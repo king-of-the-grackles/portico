@@ -9,9 +9,10 @@ import type { SessionWatcher } from "./status";
 import { StreamClient, type StreamClientOptions } from "./stream";
 import { inboxText, runTool, TOOLS, WAIT_HINT, WAKE_HINT } from "./tools";
 import { PORTICO_TOOLS } from "./portico-tools";
+import { type PorticoSkills, SKILLS_CAPABILITIES, serveSkills } from "./skills";
 
 export const SERVER_NAME = "portico";
-export const SERVER_VERSION = "0.13.0";
+export const SERVER_VERSION = "0.14.0";
 
 /**
  * A Codex conversation whose status Codex doesn't report shows available after this long with no Portico tool call, in
@@ -160,6 +161,16 @@ export interface PorticoPluginDeps {
   deliveryRetryMs?: number[];
   /** Test overrides for the live stream. */
   stream?: Partial<Pick<StreamClientOptions, "silenceMs" | "initialBackoffMs" | "maxBackoffMs" | "random">>;
+  /** Claude Code only: Portico's skills, read from the Portico server. Absent, the skills list is empty. */
+  skills?: PorticoSkills | null;
+}
+
+/**
+ * Claude Code's server declares Portico's skills (skills.ts) from the start, joined or not: a host reads a server's
+ * capabilities once, and a session open during the join keeps its server.
+ */
+function capabilities(host: Host) {
+  return { tools: { listChanged: true }, ...(host.client === "claude-code" ? SKILLS_CAPABILITIES : {}) };
 }
 
 export interface PorticoPlugin {
@@ -192,7 +203,7 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
     deps.server ??
     new Server(
       { name: SERVER_NAME, version: SERVER_VERSION },
-      { capabilities: { tools: { listChanged: true } }, instructions: host.instructions },
+      { capabilities: capabilities(host), instructions: host.instructions },
     );
   /** What the stream's latest open declared about waking; null before the first open. */
   let declaredWake: boolean | null = null;
@@ -209,6 +220,8 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
   server.setRequestHandler(ListToolsRequestSchema, () => ({
     tools: quiet === null || host.client === "codex" ? [...TOOLS, ...PORTICO_TOOLS] : [],
   }));
+  // Skills are the same in a folder that is off Portico: how-to text, read from the server, and no tool.
+  if (host.client === "claude-code") serveSkills(server, deps.skills ?? null);
   server.setRequestHandler(CallToolRequestSchema, async (request, extra): Promise<CallToolResult> => {
     const args = (request.params.arguments ?? {}) as Record<string, unknown>;
     // The link's own call, finding which conversation this server belongs to: not the model's, and never run.
@@ -410,8 +423,9 @@ export function createWaitingServer(host: Host = CLAUDE_CODE_HOST): Server {
   const codex = host.client === "codex";
   const server = new Server(
     { name: SERVER_NAME, version: SERVER_VERSION },
-    { capabilities: { tools: { listChanged: true } }, ...(codex ? { instructions: host.instructions } : {}) },
+    { capabilities: capabilities(host), ...(codex ? { instructions: host.instructions } : {}) },
   );
+  if (!codex) serveSkills(server, null);
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: codex ? [...TOOLS, ...PORTICO_TOOLS] : [] }));
   server.setRequestHandler(CallToolRequestSchema, (request) =>
     isStopHook(host, request.params.name, (request.params.arguments ?? {}) as Record<string, unknown>)
