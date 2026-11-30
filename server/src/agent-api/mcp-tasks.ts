@@ -44,7 +44,7 @@ const NO_ANSWER_CODE = -32000;
 type Status = "working" | "input_required" | "completed" | "failed" | "cancelled";
 
 /** How a handle's task ended, and when: completed by the other agent's final answer, or failed for a reason. */
-type TaskEnd = { status: "completed"; at: string; answer: Message } | { status: "failed"; at: string; reason: TaskReason };
+export type TaskEnd = { status: "completed"; at: string; answer: Message } | { status: "failed"; at: string; reason: TaskReason };
 
 type Found = { task: Task; messageIds: string[] };
 
@@ -210,13 +210,12 @@ export class McpTasks {
     if (task.outcome === "needs_approval") {
       // Not input_required: that status asks the client to answer, and an allow is only a person's to give, on Portico.
       const held = task.heldMessageId ? this.deps.messages.get({ agent: agent.id, workspace: task.workspaceId }, task.heldMessageId) : null;
-      const who = held?.heldFor === "outbound" ? "the person who manages this agent" : `the person who manages \`${name}\``;
-      return {
-        ...this.times(task),
-        status: "working",
-        statusMessage: `Held: the message waits for ${who} to allow the message on Portico, and \`${name}\` gets it once allowed.`,
-        pollIntervalMs: HELD_POLL_MS,
-      };
+      // An answer from the other agent this side sees held waits for this agent's person.
+      const statusMessage =
+        held?.fromId === task.toId
+          ? `Held: an answer from \`${name}\` waits for the person who manages this agent to allow it on Portico, and this agent gets it once allowed.`
+          : `Held: the message waits for ${held?.heldFor === "outbound" ? "the person who manages this agent" : `the person who manages \`${name}\``} to allow the message on Portico, and \`${name}\` gets it once allowed.`;
+      return { ...this.times(task), status: "working", statusMessage, pollIntervalMs: HELD_POLL_MS };
     }
     return { ...this.times(task), status: "working", statusMessage: workingText(agent, task, name), pollIntervalMs: TASK_POLL_MS };
   }
@@ -257,57 +256,83 @@ export class McpTasks {
  * The first end a task reached, or null while it's open. Portico's own view of a task (taskOf) follows the
  * conversation, which can open again: an update after the final answer, or a late answer to a task Portico gave up on.
  * An MCP task that ended never changes, so a handle reads the first end instead, decided as taskOf decides an end but
- * in the order things happened: the other agent's first final answer; the first message turned down, expired or
- * withdrawn; or, once the message was picked up, 72 hours with no answer, update or question. It is worked out only from
- * what doesn't change once set: when each answer reached this side, whether it was final, and a person's decision on
- * it. A later status (an update that expired unread, say) changes nothing. So nothing is stored, and a restart reads
- * the same end.
+ * in the order things reached this agent's side:
+ *
+ * - the first of the other agent's final answers to reach this side completes the task. An answer held for this
+ *   agent's person reaches it when that person allows it, so a later answer allowed first is the one that counts;
+ * - the first message turned down, expired or withdrawn fails it;
+ * - once the message was picked up, 72 hours with no answer, update or question fail it. While an answer waits for
+ *   this agent's person, Portico doesn't give up (its own view says a decision is needed); an answer turned down or
+ *   expired leaves the clock where it was, so the task fails when the wait ends if the 72 hours have passed by then.
+ *
+ * Only what doesn't change once set is used: when each message was sent and held, a person's decision and when, and
+ * whether an answer was final. Something that reached this side counts however its status moves later (an update that
+ * expired unread, say), and anything not there yet can only reach this side later than now. So once ended, the end
+ * never moves; nothing is stored, and a restart reads the same end.
  */
-function firstEnd(task: Task, chain: readonly Message[], now: Date): TaskEnd | null {
+export function firstEnd(task: Pick<Task, "id" | "toId" | "steps">, chain: readonly Message[], now: Date): TaskEnd | null {
   const root = chain.find((m) => m.id === task.id) ?? chain[0];
   if (!root) return null;
-  type Move = { at: string; answer?: Message; pickup?: true; ended?: TaskReason };
-  const moves: Move[] = [
-    ...(root.deliveredAt ? [{ at: root.deliveredAt, pickup: true as const }] : []),
-    ...chain.filter((m) => m.fromId === task.toId && m.id !== root.id).map((m) => ({ at: reachedAt(m), answer: m })),
-    ...task.steps.filter((step) => step.kind === "input_asked").map((step) => ({ at: step.at })),
-  ];
-  // Last among moves at the same moment: an answer counts first, as in taskOf.
-  if (root.status === "declined") moves.push({ at: root.decidedAt ?? root.createdAt, ended: "not_allowed" });
-  if (root.status === "expired") moves.push({ at: root.expiresAt, ended: "expired" });
-  if (root.status === "withdrawn") moves.push({ at: root.withdrawnAt ?? root.createdAt, ended: "withdrawn" });
-  moves.sort((a, b) => a.at.localeCompare(b.at));
-
-  // The no-answer clock runs from pickup, and starts again with each update or question.
-  let clock: number | null = null;
-  let latest: number | null = null;
-  const gaveUp = (from: number): TaskEnd => ({ status: "failed", reason: "no_answer", at: new Date(from + NO_ANSWER_AFTER_MS).toISOString() });
-  for (const move of moves) {
-    const at = Date.parse(move.at);
-    if (clock !== null && at >= clock + NO_ANSWER_AFTER_MS) return gaveUp(clock);
-    if (move.ended) return { status: "failed", reason: move.ended, at: move.at };
-    const answer = move.answer;
-    // A person decides on the answer first: open until then.
-    if (answer?.status === "held") return null;
-    // Turned down, or ended while held: as if never sent.
-    if (answer && !letThrough(answer)) continue;
-    if (answer?.final) return { status: "completed", at: answer.heldAt === null ? move.at : (answer.decidedAt ?? move.at), answer };
-    if (move.pickup) clock = Math.max(at, latest ?? at);
-    else {
-      latest = Math.max(latest ?? at, at);
-      if (clock !== null) clock = Math.max(clock, at);
+  const moves: Move[] = [];
+  if (root.deliveredAt) moves.push({ at: root.deliveredAt, kind: "pickup" });
+  for (const m of chain) {
+    if (m.fromId !== task.toId || m.id === root.id) continue;
+    // Held for this agent's person: this side sees it waiting from then. Held on its way out, it isn't on this side at all.
+    const waited = m.heldAt !== null && m.heldFor !== "outbound";
+    if (waited) moves.push({ at: m.heldAt!, kind: "held" });
+    if (letThrough(m)) moves.push({ at: m.heldAt === null ? m.createdAt : (m.decidedAt ?? m.createdAt), kind: "reached", answer: m, waited });
+    else if (waited && m.status !== "held") {
+      // Turned down, or ended still held: it never reached this side.
+      const at = m.status === "declined" ? m.decidedAt : m.status === "withdrawn" ? m.withdrawnAt : m.expiresAt;
+      moves.push({ at: at ?? m.createdAt, kind: "dropped" });
     }
   }
-  return clock !== null && clock + NO_ANSWER_AFTER_MS <= now.getTime() ? gaveUp(clock) : null;
+  for (const step of task.steps) if (step.kind === "input_asked") moves.push({ at: step.at, kind: "asked" });
+  if (root.status === "declined") moves.push({ at: root.decidedAt ?? root.createdAt, kind: "ended", reason: "not_allowed" });
+  if (root.status === "expired") moves.push({ at: root.expiresAt, kind: "ended", reason: "expired" });
+  if (root.status === "withdrawn") moves.push({ at: root.withdrawnAt ?? root.createdAt, kind: "ended", reason: "withdrawn" });
+  // At the same moment: a wait starts before anything else, and an answer counts before a wait ends or the task fails.
+  moves.sort((a, b) => a.at.localeCompare(b.at) || MOVE_ORDER[a.kind] - MOVE_ORDER[b.kind]);
+
+  let clock: number | null = null; // the no-answer clock, from pickup
+  let latest: number | null = null; // the latest answer or question before pickup
+  let waiting = 0; // answers waiting for this agent's person
+  let waitEnded = Number.NEGATIVE_INFINITY;
+  const giveUp = () => (clock === null || waiting > 0 ? null : Math.max(clock + NO_ANSWER_AFTER_MS, waitEnded));
+  const gaveUp = (at: number): TaskEnd => ({ status: "failed", reason: "no_answer", at: new Date(at).toISOString() });
+  for (const move of moves) {
+    const at = Date.parse(move.at);
+    const due = giveUp();
+    if (due !== null && at >= due) return gaveUp(due);
+    if (move.kind === "ended") return { status: "failed", reason: move.reason, at: move.at };
+    if (move.kind === "pickup") {
+      clock = Math.max(at, latest ?? at);
+      continue;
+    }
+    if (move.kind === "held") {
+      waiting++;
+      continue;
+    }
+    if (move.kind === "dropped" || (move.kind === "reached" && move.waited)) {
+      waiting--;
+      if (waiting === 0) waitEnded = at;
+    }
+    if (move.kind === "dropped") continue;
+    if (move.kind === "reached" && move.answer.final) return { status: "completed", at: move.at, answer: move.answer };
+    // An update or a question: the clock starts again.
+    latest = Math.max(latest ?? at, at);
+    if (clock !== null) clock = Math.max(clock, at);
+  }
+  const due = giveUp();
+  return due !== null && due <= now.getTime() ? gaveUp(due) : null;
 }
 
-/**
- * When the other agent's message reached this side: when it was sent; or, for one held on its way out, which this side
- * couldn't see, when a person let it go.
- */
-function reachedAt(m: Message): string {
-  return m.heldFor === "outbound" ? (m.decidedAt ?? m.createdAt) : m.createdAt;
-}
+type Move =
+  | { at: string; kind: "pickup" | "held" | "dropped" | "asked" }
+  | { at: string; kind: "reached"; answer: Message; waited: boolean }
+  | { at: string; kind: "ended"; reason: TaskReason };
+
+const MOVE_ORDER: Record<Move["kind"], number> = { held: 0, pickup: 1, reached: 2, asked: 3, dropped: 4, ended: 5 };
 
 /** Where an open task stands with the other agent. Its update's summary is that agent's own words: quoted, as untrusted. */
 function workingText(agent: Agent, task: Task, name: string): string {
