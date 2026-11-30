@@ -1,3 +1,5 @@
+import { CLIENT_CAPABILITIES, TASKS_EXTENSION } from "./mcp-tasks";
+
 /** One entry of Portico's live agent list, as `GET /api/agent/agents` returns it. */
 export interface AgentEntry {
   /** The name to address the agent by: a session's short name when unique, otherwise its full address. */
@@ -333,6 +335,31 @@ export class PorticoClient {
 
   reportStatus(report: StatusReport): Promise<{ ok: true }> {
     return this.call("POST", "/api/agent/status", report);
+  }
+
+  /**
+   * One request of MCP's Tasks extension (tasks/get, tasks/update or tasks/cancel) to Portico's /mcp, as this session,
+   * declaring the extension as Portico requires. Answers the JSON-RPC result, or the JSON-RPC error as Portico gave it.
+   * Throws ApiError when Portico can't be reached or answers something else.
+   */
+  async mcpTask(
+    method: string,
+    params: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<{ result: Record<string, unknown> } | { error: { code: number; message: string; data?: unknown } }> {
+    const meta = { [CLIENT_CAPABILITIES]: { extensions: { [TASKS_EXTENSION]: {} } } };
+    const answer = await this.call<{ result?: unknown; error?: { code?: unknown; message?: unknown; data?: unknown } }>(
+      "POST",
+      "/mcp",
+      { jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: meta } },
+      { signal },
+    );
+    if (answer.result && typeof answer.result === "object" && !Array.isArray(answer.result)) return { result: answer.result as Record<string, unknown> };
+    const error = answer.error;
+    if (error && typeof error.code === "number" && typeof error.message === "string") {
+      return { error: { code: error.code, message: error.message, ...(error.data === undefined ? {} : { data: error.data }) } };
+    }
+    throw new ApiError(200, "bad_response", "The answer from Portico was not JSON-RPC.");
   }
 
   /**

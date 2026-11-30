@@ -19,6 +19,7 @@ import { type Resolver, unauthorized } from "./auth";
 import { type JsonRpcId, type JsonRpcRequest, parseRequest, rpcError, rpcResult } from "./jsonrpc";
 import { jsonBodyLimit } from "./limits";
 import { findAgentTask, getAgentTask, listAgentTasks, TASK_FILTERS } from "./tasks";
+import { declaresTasks, McpTasks, missingTasksCapability, TASK_METHODS, TASKS_EXTENSION } from "./mcp-tasks";
 import { type AgentViews, UNTRUSTED_PROFILES } from "./views";
 import { cardPage } from "./card-page";
 import { CARD_MIME_TYPE, CARD_URI, cardNudge, cardText, type StatusCard, statusCard } from "./cards";
@@ -38,8 +39,14 @@ const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
 export const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
 /** MCP Apps: a host that knows the extension draws the status card (cards.ts) from portico_status's answer. */
 export const UI_EXTENSION = "io.modelcontextprotocol/ui";
-const MODERN_CAPABILITIES = { tools: {}, resources: {}, events: {}, extensions: { [EVENTS_EXTENSION]: {}, [UI_EXTENSION]: {}, [SKILLS_EXTENSION]: {} } };
-const LEGACY_CAPABILITIES = { tools: { listChanged: false }, resources: {}, extensions: { [UI_EXTENSION]: {}, [SKILLS_EXTENSION]: {} } };
+// Tasks (mcp-tasks.ts): a client that declares the extension on a request gets a task handle from send_message.
+const MODERN_CAPABILITIES = {
+  tools: {},
+  resources: {},
+  events: {},
+  extensions: { [EVENTS_EXTENSION]: {}, [UI_EXTENSION]: {}, [SKILLS_EXTENSION]: {}, [TASKS_EXTENSION]: {} },
+};
+const LEGACY_CAPABILITIES = { tools: { listChanged: false }, resources: {}, extensions: { [UI_EXTENSION]: {}, [SKILLS_EXTENSION]: {}, [TASKS_EXTENSION]: {} } };
 
 const MAX_WAIT = LIMITS.maxInboxWaitSeconds;
 
@@ -515,6 +522,10 @@ interface Call {
   held?: boolean;
   /** The MCP client, as it named itself, for analytics. */
   client?: ClientInfo;
+  /** The request declared the Tasks extension: its handles. Null for every other request. */
+  tasks?: McpTasks | null;
+  /** Set by send_message when the answer is a task handle instead of the usual result. */
+  task?: Record<string, unknown> | null;
 }
 
 interface ClientInfo {
@@ -563,6 +574,7 @@ async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<
       if (note) content.push({ type: "text", text: note });
       const nudge = delivery === "held" ? cardNudge(agent, "message", message.id) : null;
       if (nudge) content.push({ type: "text", text: nudge });
+      if (call.tasks) call.task = call.tasks.created(agent, message, [note, nudge]);
       // Not for a held message (a person decides within days) or an offline session: waiting would only cost turns.
       // Nor for a message that needs no reply: the note already says none is expected.
       if (!agents.isPush(agent) && !message.noReplyNeeded && (delivery === "pushed" || delivery === "queued")) content.push({ type: "text", text: WAIT_HINT });
@@ -751,8 +763,13 @@ async function handle(deps: McpDeps, all: Tool[], agent: Agent, req: JsonRpcRequ
         isError = true;
       }
       if (!isError) called(name, call.held ? "held" : "success");
+      if (call.task) return rpcResult(id, call.task);
       return rpcResult(id, { content: [...content, ...unreadLine(deps, agent, name)], ...structured, isError });
     }
+    case "tasks/get":
+    case "tasks/update":
+    case "tasks/cancel":
+      return call.tasks ? call.tasks.serve(agent, req.method, id, params) : missingTasksCapability(id);
     case "resources/list":
       return rpcResult(id, { resources: [CARD_RESOURCE] });
     case "resources/templates/list":
@@ -805,7 +822,9 @@ function eraOf(req: JsonRpcRequest, header: (name: string) => string | undefined
     };
   }
   // Mismatched headers are refused; missing ones are let through, since the body says the same thing.
-  const name = typeof params.name === "string" ? params.name : typeof params.uri === "string" ? params.uri : undefined;
+  // tasks/* name their task in Mcp-Name.
+  const name =
+    typeof params.name === "string" ? params.name : typeof params.uri === "string" ? params.uri : typeof params.taskId === "string" ? params.taskId : undefined;
   const mismatch =
     (versionHeader !== undefined && versionHeader !== requested && "MCP-Protocol-Version") ||
     (header("mcp-method") !== undefined && header("mcp-method") !== req.method && "Mcp-Method") ||
@@ -847,7 +866,10 @@ async function handleModern(
       return complete({});
     case "tools/list":
       return complete({ tools: toolsFor(agent, tools), ttlMs: HOUR_MS, cacheScope: "public" });
-    case "tools/call": {
+    case "tools/call":
+    case "tasks/get":
+    case "tasks/update":
+    case "tasks/cancel": {
       const answer = await handle(deps, tools, agent, req, call);
       return "result" in answer ? complete(answer.result as Record<string, unknown>) : { status: 200, body: answer };
     }
@@ -909,6 +931,7 @@ const KNOWN_METHODS = new Set([
   "events/unsubscribe",
   "skills/list",
   "skills/get",
+  ...TASK_METHODS,
 ]);
 
 function loggedMethod(method: string): string {
@@ -927,6 +950,7 @@ export function mcpRoutes(deps: McpDeps): Hono {
   // What each client called itself at initialize, for analytics: the server keeps no session, so a later tools/call
   // finds the name here. In memory and bounded: after a restart, or beyond the bound, the User-Agent header stands in.
   const clients = new Map<string, ClientInfo>();
+  const mcpTasks = new McpTasks(deps);
 
   mcp.get("/", (c) =>
     c.json({ error: "method_not_allowed", message: "This server doesn't offer a server-to-client stream." }, 405, {
@@ -983,6 +1007,7 @@ export function mcpRoutes(deps: McpDeps): Hono {
       signal: AbortSignal.any([c.req.raw.signal, cancel.signal]),
       valid: () => deps.resolver.agent(authorization, sessionKey)?.id === agent.id,
       client: clients.get(agent.id)?.name ? clients.get(agent.id) : clientFromUserAgent(c.req.header("user-agent")),
+      tasks: declaresTasks(req.params) ? mcpTasks : null,
     };
     try {
       if (era.kind === "modern") {

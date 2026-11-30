@@ -1,0 +1,171 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { z } from "zod";
+import { declaresTasks as serverDeclaresTasks, TASK_KEEP_MS, TASK_POLL_MS } from "../../server/src/agent-api/mcp-tasks";
+import { CLIENT_CAPABILITIES, declaresTasks, TASKS_EXTENSION } from "../src/mcp-tasks";
+import { PorticoClient } from "../src/portico-client";
+import { appAgent, connected, joinTestComputer, startPortico, startSession, type TestPortico, waitFor } from "./helpers";
+
+let p: TestPortico;
+let token: string;
+const cleanup: (() => Promise<void>)[] = [];
+
+beforeEach(async () => {
+  p = await startPortico();
+  token = joinTestComputer(p).token;
+});
+afterEach(async () => {
+  for (const fn of cleanup.splice(0)) await fn();
+  p.stop();
+});
+
+const ADDRESS = "api-claude@macbook";
+const DECLARED = { [CLIENT_CAPABILITIES]: { extensions: { [TASKS_EXTENSION]: {} } } };
+const Any = z.looseObject({});
+
+/** A session whose stream is open, so Portico knows it. */
+async function registered(opts: Partial<Parameters<typeof startSession>[1]> = {}) {
+  const s = await startSession(p, { token, key: "key-tasks-0001", ...opts });
+  cleanup.push(s.stop);
+  await waitFor(() => connected(p, ADDRESS));
+  return s;
+}
+
+type Host = Awaited<ReturnType<typeof registered>>["host"];
+
+/** tools/call as Claude Code would send it, with `_meta` when given, and the answer exactly as the plugin sent it. */
+const callTool = (host: Host, name: string, args: Record<string, unknown>, meta?: Record<string, unknown>) =>
+  host.request({ method: "tools/call", params: { name, arguments: args, ...(meta ? { _meta: meta } : {}) } }, Any) as Promise<Record<string, any>>;
+
+const taskCall = (host: Host, method: string, params: Record<string, unknown>, meta: Record<string, unknown> | null = DECLARED) =>
+  host.request({ method, params: { ...params, ...(meta ? { _meta: meta } : {}) } } as never, Any) as Promise<Record<string, any>>;
+
+/** The JSON-RPC error a request got, as the plugin sent it. */
+async function rpcErrorOf(promise: Promise<unknown>): Promise<{ code: number; message: string; data?: unknown }> {
+  try {
+    await promise;
+  } catch (err) {
+    const e = err as { code: number; message: string; data?: unknown };
+    // The SDK's client puts "MCP error <code>: " before the message it received.
+    return { code: e.code, message: e.message.replace(/^MCP error -?\d+: /, ""), ...(e.data === undefined ? {} : { data: e.data }) };
+  }
+  throw new Error("the request succeeded");
+}
+
+const ask = { to: "muse", subject: "Summarise the launch notes", text: "Please summarise them." };
+
+describe("MCP Tasks in a session", () => {
+  test("the server names the extension at initialize", async () => {
+    const { host } = await registered();
+    expect(host.getServerCapabilities()).toEqual({ tools: { listChanged: true }, extensions: { [TASKS_EXTENSION]: {} } });
+  });
+
+  test("a call that doesn't declare the extension gets the usual answer, and tasks/* say the capability is missing", async () => {
+    appAgent(p, "muse");
+    const { host } = await registered();
+    const sent = await callTool(host, "send_message", ask);
+    expect(sent).not.toHaveProperty("resultType");
+    expect(sent).not.toHaveProperty("taskId");
+    expect(sent.content).toHaveLength(1);
+    expect(JSON.parse(sent.content[0].text)).toMatchObject({ message: { to: "muse" }, delivery: "queued" });
+    const taskId = JSON.parse(sent.content[0].text).message.id as string;
+    for (const method of ["tasks/get", "tasks/update", "tasks/cancel"]) {
+      expect(await rpcErrorOf(taskCall(host, method, { taskId }, null))).toEqual({
+        code: -32021,
+        message: "Missing required client capability",
+        data: { requiredCapabilities: { extensions: { [TASKS_EXTENSION]: {} } } },
+      });
+    }
+    // Any other method the server doesn't have is still the SDK's own answer.
+    expect(await rpcErrorOf(taskCall(host, "resources/list", {}, null))).toEqual({ code: -32601, message: "Method not found" });
+  });
+
+  test("a call that declares it gets a handle from Portico, polled through the plugin to the final answer", async () => {
+    const muse = appAgent(p, "muse");
+    const { host, sock } = await registered();
+    const handle = await callTool(host, "send_message", ask, DECLARED);
+    const message = p.messages.get({ person: p.owner.id }, handle.taskId)!;
+    expect(message.text).toBe("Please summarise them.");
+    expect(handle).toMatchObject({
+      resultType: "task",
+      taskId: message.id,
+      status: "working",
+      statusMessage: "Sent: waiting for `muse` to pick the message up.",
+      createdAt: message.createdAt,
+      ttlMs: TASK_KEEP_MS,
+      pollIntervalMs: TASK_POLL_MS,
+    });
+    // Who answered on /mcp isn't passed on; the SDK adds an empty content to the handle.
+    expect(handle).not.toHaveProperty("_meta");
+    expect(handle.content).toEqual([]);
+
+    expect(await taskCall(host, "tasks/get", { taskId: handle.taskId })).toMatchObject({ resultType: "complete", taskId: handle.taskId, status: "working" });
+    expect(await taskCall(host, "tasks/update", { taskId: handle.taskId, inputResponses: {} })).toEqual({ resultType: "complete" });
+
+    // The answer: pushed into the session as before, and the task's result too.
+    p.messages.send(muse.agent, { replyTo: handle.taskId, subject: "Summary", text: "All good." });
+    await waitFor(() => sock.posts.length === 1);
+    expect(sock.posts[0]!.content).toContain("All good.");
+    const done = await taskCall(host, "tasks/get", { taskId: handle.taskId });
+    expect(done).toMatchObject({ resultType: "complete", status: "completed", statusMessage: "`muse` answered." });
+    expect(done.result.content[0].text).toContain("All good.");
+    expect(done.result.content[0].text).toContain("through its inbox already");
+  });
+
+  test("a held message's handle carries Portico's note; cancel goes to Portico, and the conversation goes on", async () => {
+    appAgent(p, "muse", { approvalRequired: true });
+    const { host } = await registered();
+    const handle = await callTool(host, "send_message", ask, DECLARED);
+    expect(handle).toMatchObject({ resultType: "task", status: "working" });
+    // Portico's note about the hold, once, as on Portico's /mcp.
+    expect(handle.statusMessage).toStartWith("Held: muse requires approval");
+    expect(handle.statusMessage).toContain(`/held/${handle.taskId}`);
+    expect(handle.statusMessage.match(/Held:/g)).toHaveLength(1);
+
+    expect(await taskCall(host, "tasks/cancel", { taskId: handle.taskId })).toEqual({ resultType: "complete" });
+    expect(await taskCall(host, "tasks/get", { taskId: handle.taskId })).toMatchObject({ status: "cancelled" });
+    expect(p.messages.get({ person: p.owner.id }, handle.taskId)!.status).toBe("held");
+    expect(await rpcErrorOf(taskCall(host, "tasks/get", { taskId: "no-such-task" }))).toEqual({ code: -32602, message: "Failed to retrieve task: Task not found" });
+  });
+
+  test("a reply and a message that needs no reply keep the usual answer, declared or not", async () => {
+    const muse = appAgent(p, "muse");
+    const { host, sock } = await registered();
+    const question = p.messages.send(muse.agent, { to: ADDRESS, subject: "Which branch?", text: "?" }).message;
+    const reply = await callTool(host, "send_message", { reply_to: question.id, subject: "Branch", text: "main" }, DECLARED);
+    expect(reply).not.toHaveProperty("taskId");
+    expect(JSON.parse(reply.content[0].text)).toMatchObject({ message: { reply_to: question.id } });
+    const note = await callTool(host, "send_message", { ...ask, no_reply_needed: true }, DECLARED);
+    expect(note).not.toHaveProperty("taskId");
+    await waitFor(() => sock.posts.length === 1);
+  });
+
+  test("with a Portico server that doesn't know the extension, the send keeps its usual answer", async () => {
+    appAgent(p, "muse");
+    class OlderPortico extends PorticoClient {
+      override async mcpTask() {
+        return { error: { code: -32601, message: "Method not found." } };
+      }
+    }
+    const { host } = await registered({ client: new OlderPortico({ url: p.url, token, sessionKey: "key-tasks-0001" }) });
+    const sent = await callTool(host, "send_message", ask, DECLARED);
+    expect(sent).not.toHaveProperty("taskId");
+    expect(JSON.parse(sent.content[0].text)).toMatchObject({ delivery: "queued" });
+  });
+
+  test("declaring is read the same way as on Portico's /mcp", () => {
+    for (const params of [
+      { _meta: DECLARED },
+      { _meta: { [CLIENT_CAPABILITIES]: { extensions: { [TASKS_EXTENSION]: { future: 1 } } } } },
+      { _meta: { [CLIENT_CAPABILITIES]: { extensions: { [TASKS_EXTENSION]: true } } } },
+      { _meta: { [CLIENT_CAPABILITIES]: { extensions: { [TASKS_EXTENSION]: null } } } },
+      { _meta: { [CLIENT_CAPABILITIES]: { extensions: {} } } },
+      { _meta: { [CLIENT_CAPABILITIES]: [] } },
+      { _meta: null },
+      {},
+      undefined,
+    ]) {
+      expect(declaresTasks(params)).toBe(serverDeclaresTasks(params));
+    }
+    expect(declaresTasks({ _meta: DECLARED })).toBe(true);
+  });
+});
