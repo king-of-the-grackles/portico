@@ -655,6 +655,46 @@ describe("MCP Tasks: the first end, over every ordering of answers, holds, decis
   }
 });
 
+describe("MCP Tasks: how long a task stays readable", () => {
+  test("ttlMs runs to when Portico's history sweep may delete the conversation: from its newest message, not its latest activity", async () => {
+    const p = makePortico();
+    const chris = await addOwner(p);
+    const dot = addAppAgent(p, chris, "dot", { kind: "dots", approvalRequired: true });
+    const muse = addAppAgent(p, chris, "muse");
+    // Open, picked up an hour after it was sent: the pickup isn't a message, so it keeps nothing longer.
+    const gaveUp = (await modern(p, dot.token, "tools/call", ask)).body.result!;
+    p.clock.advance(HOUR);
+    p.messages.inbox(muse.agent);
+    expect((await taskGet(p, dot.token, gaveUp.taskId)).body.result).toMatchObject({ status: "working", ttlMs: TASK_KEEP_MS });
+
+    // Completed by an answer held for Chris, who manages dot, and allowed hours after it was sent.
+    const answered = (await modern(p, dot.token, "tools/call", { name: "send_message", arguments: { ...ask.arguments, subject: "Second" } })).body.result!;
+    p.messages.inbox(muse.agent);
+    p.clock.advance(25 * HOUR);
+    const answer = p.messages.send(muse.agent, { replyTo: answered.taskId, subject: "Summary", text: "Here." }).message;
+    expect(answer.status).toBe("held");
+    p.clock.advance(5 * HOUR);
+    p.approvals.decide(chris.id, answer.id, "allow_once");
+    const done = (await taskGet(p, dot.token, answered.taskId)).body.result!;
+    expect(done).toMatchObject({ status: "completed", lastUpdatedAt: p.clock.now().toISOString(), ttlMs: Date.parse(answer.createdAt) - Date.parse(answered.createdAt) + TASK_KEEP_MS });
+
+    // The first one gives up 72 hours after its pickup, long after its newest message.
+    p.clock.advance(73 * HOUR);
+    const failed = (await taskGet(p, dot.token, gaveUp.taskId)).body.result!;
+    expect(failed).toMatchObject({ status: "failed", ttlMs: TASK_KEEP_MS });
+
+    // Each is there for exactly its TTL: the sweep deletes it the moment after.
+    for (const [handle, ttlMs] of [[gaveUp, failed.ttlMs], [answered, done.ttlMs]] as const) {
+      p.clock.advance(Date.parse(handle.createdAt) + ttlMs - p.clock.now().getTime());
+      p.messages.prune();
+      expect((await taskGet(p, dot.token, handle.taskId)).body.result).toMatchObject({ taskId: handle.taskId, ttlMs });
+      p.clock.advance(1);
+      p.messages.prune();
+      expect((await taskGet(p, dot.token, handle.taskId)).body.error).toEqual({ code: -32602, message: "Failed to retrieve task: Task not found" });
+    }
+  });
+});
+
 describe("MCP Tasks: cancel", () => {
   test("stops the handle, never the conversation: the message stays sent and the answer still reaches the inbox", async () => {
     const { p, dot, muse } = await setup();
