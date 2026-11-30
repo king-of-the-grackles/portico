@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { z } from "zod";
-import { declaresTasks as serverDeclaresTasks, TASK_KEEP_MS, TASK_POLL_MS } from "../../server/src/agent-api/mcp-tasks";
-import { CLIENT_CAPABILITIES, declaresTasks, TASKS_EXTENSION } from "../src/mcp-tasks";
+import { declaresTasks as serverDeclaresTasks, PEEK_META as SERVER_PEEK_META, TASK_KEEP_MS, TASK_POLL_MS } from "../../server/src/agent-api/mcp-tasks";
+import { CLIENT_CAPABILITIES, declaresTasks, PEEK_META, TASKS_EXTENSION } from "../src/mcp-tasks";
+import { createPorticoPlugin } from "../src/plugin";
 import { PorticoClient } from "../src/portico-client";
-import { appAgent, connected, joinTestComputer, startPortico, startSession, type TestPortico, waitFor } from "./helpers";
+import { appAgent, captureLog, connected, fakeHost, joinTestComputer, startPortico, startSession, type TestPortico, waitFor } from "./helpers";
 
 let p: TestPortico;
 let token: string;
@@ -152,6 +153,51 @@ describe("MCP Tasks in a session", () => {
     expect(JSON.parse(sent.content[0].text)).toMatchObject({ delivery: "queued" });
   });
 
+  test("an answer that came before the handle is never picked up by the lookup: it stays for check_inbox", async () => {
+    const muse = appAgent(p, "muse");
+    const key = "key-tasks-0002";
+    // muse answers the moment the message is sent, before this server asks Portico for the task.
+    class AnsweredAtOnce extends PorticoClient {
+      override async sendMessage(body: Parameters<PorticoClient["sendMessage"]>[0]) {
+        const sent = await super.sendMessage(body);
+        if (body.subject === "Answered at once") p.messages.send(muse.agent, { replyTo: sent.message.id, subject: "Done already", text: "Answered at once." });
+        return sent;
+      }
+    }
+    // A session Portico can't push into: whatever the lookup picked up would be gone from check_inbox.
+    const plugin = createPorticoPlugin({
+      client: new AnsweredAtOnce({ url: p.url, token, sessionKey: key }),
+      log: captureLog().log,
+      socket: null,
+      registration: async () => ({ repo: "api", folderId: "b".repeat(64) }),
+      stream: { initialBackoffMs: 10 },
+    });
+    const { host, close } = await fakeHost(plugin);
+    cleanup.push(async () => {
+      await plugin.stop();
+      await close();
+    });
+    await waitFor(() => connected(p, ADDRESS));
+    const inboxText = async () => {
+      const inbox = await callTool(host, "check_inbox", {});
+      return inbox.content[0].text as string;
+    };
+
+    // The task ended before the handle: the call keeps its usual answer, and the answer waits in the inbox.
+    const sent = await callTool(host, "send_message", { ...ask, subject: "Answered at once" }, DECLARED);
+    expect(sent).not.toHaveProperty("taskId");
+    expect(JSON.parse(sent.content[0].text)).toMatchObject({ message: { subject: "Answered at once" } });
+    expect(await inboxText()).toContain("Answered at once.");
+
+    // A retry with its key, on a conversation that has its answer, keeps the usual answer and picks nothing up either.
+    const first = await callTool(host, "send_message", { ...ask, subject: "Keyed", key: "job-7" });
+    const firstId = JSON.parse(first.content[0].text).message.id as string;
+    p.messages.send(muse.agent, { replyTo: firstId, subject: "Keyed answer", text: "The keyed answer." });
+    const retry = await callTool(host, "send_message", { ...ask, subject: "Keyed", key: "job-7" }, DECLARED);
+    expect(retry).not.toHaveProperty("taskId");
+    expect(await inboxText()).toContain("The keyed answer.");
+  });
+
   test("declaring is read the same way as on Portico's /mcp", () => {
     for (const params of [
       { _meta: DECLARED },
@@ -167,5 +213,7 @@ describe("MCP Tasks in a session", () => {
       expect(declaresTasks(params)).toBe(serverDeclaresTasks(params));
     }
     expect(declaresTasks({ _meta: DECLARED })).toBe(true);
+    // The plugin's look before a handle uses the flag Portico reads.
+    expect(PEEK_META).toBe(SERVER_PEEK_META);
   });
 });

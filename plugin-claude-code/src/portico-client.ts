@@ -339,15 +339,17 @@ export class PorticoClient {
 
   /**
    * One request of MCP's Tasks extension (tasks/get, tasks/update or tasks/cancel) to Portico's /mcp, as this session,
-   * declaring the extension as Portico requires. Answers the JSON-RPC result, or the JSON-RPC error as Portico gave it.
-   * Throws ApiError when Portico can't be reached or answers something else.
+   * declaring the extension as Portico requires; any other `_meta` in `params` goes along. Answers the JSON-RPC
+   * result, or the JSON-RPC error as Portico gave it. Throws ApiError when Portico can't be reached or answers something
+   * else.
    */
   async mcpTask(
     method: string,
     params: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<{ result: Record<string, unknown> } | { error: { code: number; message: string; data?: unknown } }> {
-    const meta = { [CLIENT_CAPABILITIES]: { extensions: { [TASKS_EXTENSION]: {} } } };
+    const given = params._meta && typeof params._meta === "object" && !Array.isArray(params._meta) ? (params._meta as Record<string, unknown>) : {};
+    const meta = { ...given, [CLIENT_CAPABILITIES]: { extensions: { [TASKS_EXTENSION]: {} } } };
     const answer = await this.call<{ result?: unknown; error?: { code?: unknown; message?: unknown; data?: unknown } }>(
       "POST",
       "/mcp",

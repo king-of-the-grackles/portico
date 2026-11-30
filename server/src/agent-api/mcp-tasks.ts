@@ -26,6 +26,12 @@ export const HELD_POLL_MS = 60_000;
  */
 export const TASK_KEEP_MS = LIMITS.historyDays * DAY_MS;
 
+/**
+ * Portico's own flag in a tasks/get's _meta: look at the task without picking its answer up. The plugin looks before it
+ * hands out a handle, and a task that ended by then keeps the usual answer, so its answer must stay for the inbox.
+ */
+export const PEEK_META = "chat.portico/peek";
+
 /** The most cancellations remembered at once: the oldest goes first. */
 const CANCELLED_MAX = 10_000;
 
@@ -101,7 +107,7 @@ export class McpTasks {
     if (!found) return rpcError(id, -32602, "Failed to retrieve task: Task not found");
     switch (method) {
       case "tasks/get":
-        return rpcResult(id, { resultType: "complete", ...(await this.detailed(agent, found)) });
+        return rpcResult(id, { resultType: "complete", ...(await this.detailed(agent, found, record(params._meta)?.[PEEK_META] === true)) });
       case "tasks/cancel":
         this.cancel(agent, found.task);
         return rpcResult(id, { resultType: "complete" });
@@ -144,8 +150,8 @@ export class McpTasks {
     this.cancelled.set(this.key(agent, task), this.now().toISOString());
   }
 
-  /** The task as tasks/get answers it: an ended task with its answer or its error. */
-  private async detailed(agent: Agent, found: { task: Task; messageIds: string[] }): Promise<McpTask> {
+  /** The task as tasks/get answers it: an ended task with its answer or its error. With `peek`, nothing is picked up. */
+  private async detailed(agent: Agent, found: { task: Task; messageIds: string[] }, peek: boolean): Promise<McpTask> {
     const { task } = found;
     const name = this.deps.views.nameOf(task.toId, agent);
     const cancelledAt = this.cancelledAt(agent, task);
@@ -159,7 +165,7 @@ export class McpTasks {
           `\`${name}\` answers, the answer reaches this agent like any message, and get_task ${task.id} reads the task.`,
       };
     }
-    if (task.outcome === "done") return this.completed(agent, found, name);
+    if (task.outcome === "done") return this.completed(agent, found, name, peek);
     if (task.outcome === "failed") {
       const message = failedText(task.reason ?? "no_answer", name);
       return { ...this.times(task), status: "failed", statusMessage: message, error: { code: NO_ANSWER_CODE, message, data: { task: task.id, reason: task.reason } } };
@@ -195,9 +201,10 @@ export class McpTasks {
 
   /**
    * A task with a final answer: the answer as check_inbox frames it, with its files' download addresses. The answer
-   * counts as picked up, so check_inbox won't hand it over a second time; one picked up already says so.
+   * counts as picked up, so check_inbox won't hand it over a second time; one picked up already says so. A peek picks
+   * nothing up: its caller may not pass the answer on.
    */
-  private async completed(agent: Agent, found: { task: Task; messageIds: string[] }, name: string): Promise<McpTask> {
+  private async completed(agent: Agent, found: { task: Task; messageIds: string[] }, name: string, peek: boolean): Promise<McpTask> {
     const { task } = found;
     const scope = { agent: agent.id, workspace: task.workspaceId };
     const answers = found.messageIds
@@ -209,7 +216,7 @@ export class McpTasks {
     const finals = answers.slice(first);
     const ids = finals.map((m) => m.id);
     const earlier = finals.filter((m) => m.status === "delivered").map((m) => m.id);
-    this.deps.messages.ack(agent, { messages: ids, updates: [] });
+    if (!peek) this.deps.messages.ack(agent, { messages: ids, updates: [] });
     const read = await getAgentTask(this.deps, agent, task.id);
     const shown = read.messages.filter((m) => ids.includes(m.id));
     const files = shown.reduce((n, m) => n + (m.attachments?.length ?? 0), 0);

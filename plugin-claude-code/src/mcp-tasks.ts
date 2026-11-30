@@ -12,6 +12,8 @@ import type { DeliveryTier, MessageView, PorticoClient } from "./portico-client"
 export const TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
 export const CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
 export const TASK_METHODS = ["tasks/get", "tasks/update", "tasks/cancel"];
+/** Portico's own flag in a tasks/get's _meta: look at the task without picking its answer up. */
+export const PEEK_META = "chat.portico/peek";
 
 /** Whether the request declares the extension in its own _meta, as Portico's /mcp checks it. */
 export function declaresTasks(params: unknown): boolean {
@@ -32,7 +34,8 @@ export function rpcError(code: number, message: string, data?: unknown): Error {
 /**
  * After a send: the handle for the conversation the message started, or null when the send keeps its usual answer (a
  * reply, a message that needs no reply, a task that ended already, or a Portico server without the extension).
- * Portico's note about the send, such as why the message was held, goes in the handle's status message.
+ * Portico's note about the send, such as why the message was held, goes in the handle's status message. The look at
+ * the task is a peek: when the other agent answered already, the answer stays for the inbox, since no handle carries it.
  */
 export async function taskHandle(
   client: Pick<PorticoClient, "mcpTask">,
@@ -40,7 +43,7 @@ export async function taskHandle(
   signal?: AbortSignal,
 ): Promise<Record<string, unknown> | null> {
   if (sent.message.reply_to !== null || sent.message.no_reply_needed === true) return null;
-  const answer = await client.mcpTask("tasks/get", { taskId: sent.message.id }, signal);
+  const answer = await client.mcpTask("tasks/get", { taskId: sent.message.id, _meta: { [PEEK_META]: true } }, signal);
   if (!("result" in answer)) return null;
   const { resultType: _type, _meta: _info, ...task } = answer.result;
   if (task.status !== "working" || task.taskId !== sent.message.id) return null;

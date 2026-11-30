@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EVENTS_EXTENSION, MODERN_PROTOCOL_VERSION, UI_EXTENSION } from "../src/agent-api/mcp";
-import { HELD_POLL_MS, TASK_KEEP_MS, TASK_POLL_MS, TASKS_EXTENSION } from "../src/agent-api/mcp-tasks";
+import { HELD_POLL_MS, PEEK_META, TASK_KEEP_MS, TASK_POLL_MS, TASKS_EXTENSION } from "../src/agent-api/mcp-tasks";
 import { addAppAgent, addOwner, DAY, HOUR, makePortico } from "./helpers";
 
 type Rpc = { jsonrpc: string; id: unknown; result?: Record<string, any>; error?: { code: number; message: string; data?: any } };
@@ -32,7 +32,10 @@ function modern(p: P, token: string, method: string, params: Record<string, unkn
     jsonrpc: "2.0",
     id: 1,
     method,
-    params: { ...params, _meta: { "io.modelcontextprotocol/protocolVersion": MODERN_PROTOCOL_VERSION, "io.modelcontextprotocol/clientCapabilities": caps } },
+    params: {
+      ...params,
+      _meta: { ...(params._meta as Record<string, unknown> | undefined), "io.modelcontextprotocol/protocolVersion": MODERN_PROTOCOL_VERSION, "io.modelcontextprotocol/clientCapabilities": caps },
+    },
   };
   const headers: Record<string, string> = { "mcp-protocol-version": MODERN_PROTOCOL_VERSION, "mcp-method": method };
   const name = typeof params.name === "string" ? params.name : typeof params.taskId === "string" ? params.taskId : undefined;
@@ -170,6 +173,18 @@ describe("MCP Tasks: a client that declares the extension", () => {
     const again = (await taskGet(p, dot.token, handle.taskId)).body.result!;
     expect(again.status).toBe("completed");
     expect(again.result.content[0].text).toContain(`This agent picked up the answer (${final.id}) through its inbox already`);
+  });
+
+  test("a look with Portico's peek flag reads a completed task without picking the answer up", async () => {
+    const { p, dot, muse } = await setup();
+    const handle = (await modern(p, dot.token, "tools/call", ask)).body.result!;
+    const answer = p.messages.send(muse.agent, { replyTo: handle.taskId, subject: "Summary", text: "Here." }).message;
+    const peeked = await modern(p, dot.token, "tasks/get", { taskId: handle.taskId, _meta: { [PEEK_META]: true } }, DECLARED);
+    expect(peeked.body.result).toMatchObject({ status: "completed" });
+    expect(p.messages.get({ agent: dot.agent.id }, answer.id)!.status).toBe("pending");
+    // A poll without the flag hands the answer over.
+    await taskGet(p, dot.token, handle.taskId);
+    expect(p.messages.get({ agent: dot.agent.id }, answer.id)!.status).toBe("delivered");
   });
 
   test("an initialize-based client that declares the extension on the request gets the handle too", async () => {
