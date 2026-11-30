@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EVENTS_EXTENSION, MODERN_PROTOCOL_VERSION, UI_EXTENSION } from "../src/agent-api/mcp";
+import { SKILLS_EXTENSION } from "../src/skills";
 import { HELD_POLL_MS, PEEK_META, TASK_KEEP_MS, TASK_POLL_MS, TASKS_EXTENSION } from "../src/agent-api/mcp-tasks";
 import { addAppAgent, addOwner, DAY, HOUR, makePortico } from "./helpers";
 
@@ -54,12 +55,12 @@ const ask = { name: "send_message", arguments: { to: "muse", subject: "Summarise
 const taskGet = (p: P, token: string, taskId: string) => modern(p, token, "tasks/get", { taskId });
 
 describe("MCP Tasks: advertising", () => {
-  test("server/discover and initialize name the extension, next to events and ui", async () => {
+  test("server/discover and initialize name the extension, next to events, ui and skills", async () => {
     const { p, dot } = await setup();
     const discover = await modern(p, dot.token, "server/discover", {});
-    expect(discover.body.result!.capabilities.extensions).toEqual({ [EVENTS_EXTENSION]: {}, [UI_EXTENSION]: {}, [TASKS_EXTENSION]: {} });
+    expect(discover.body.result!.capabilities.extensions).toEqual({ [EVENTS_EXTENSION]: {}, [UI_EXTENSION]: {}, [SKILLS_EXTENSION]: {}, [TASKS_EXTENSION]: {} });
     const init = await post(p, dot.token, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25" } });
-    expect(init.body.result!.capabilities.extensions).toEqual({ [UI_EXTENSION]: {}, [TASKS_EXTENSION]: {} });
+    expect(init.body.result!.capabilities.extensions).toEqual({ [UI_EXTENSION]: {}, [SKILLS_EXTENSION]: {}, [TASKS_EXTENSION]: {} });
   });
 });
 

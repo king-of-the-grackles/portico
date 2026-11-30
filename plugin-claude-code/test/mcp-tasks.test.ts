@@ -3,6 +3,7 @@ import { z } from "zod";
 import { declaresTasks as serverDeclaresTasks, PEEK_META as SERVER_PEEK_META, TASK_KEEP_MS, TASK_POLL_MS } from "../../server/src/agent-api/mcp-tasks";
 import { CLIENT_CAPABILITIES, declaresTasks, PEEK_META, TASKS_EXTENSION } from "../src/mcp-tasks";
 import { createPorticoPlugin } from "../src/plugin";
+import { SKILLS_EXTENSION } from "../src/skills";
 import { PorticoClient } from "../src/portico-client";
 import { appAgent, captureLog, connected, fakeHost, joinTestComputer, startPortico, startSession, type TestPortico, waitFor } from "./helpers";
 
@@ -55,9 +56,13 @@ async function rpcErrorOf(promise: Promise<unknown>): Promise<{ code: number; me
 const ask = { to: "muse", subject: "Summarise the launch notes", text: "Please summarise them." };
 
 describe("MCP Tasks in a session", () => {
-  test("the server names the extension at initialize", async () => {
+  test("the server names the extension at initialize, next to skills", async () => {
     const { host } = await registered();
-    expect(host.getServerCapabilities()).toEqual({ tools: { listChanged: true }, extensions: { [TASKS_EXTENSION]: {} } });
+    expect(host.getServerCapabilities()).toEqual({
+      tools: { listChanged: true },
+      resources: {},
+      extensions: { [SKILLS_EXTENSION]: {}, [TASKS_EXTENSION]: {} },
+    });
   });
 
   test("a call that doesn't declare the extension gets the usual answer, and tasks/* say the capability is missing", async () => {
@@ -77,7 +82,7 @@ describe("MCP Tasks in a session", () => {
       });
     }
     // Any other method the server doesn't have is still the SDK's own answer.
-    expect(await rpcErrorOf(taskCall(host, "resources/list", {}, null))).toEqual({ code: -32601, message: "Method not found" });
+    expect(await rpcErrorOf(taskCall(host, "prompts/list", {}, null))).toEqual({ code: -32601, message: "Method not found" });
   });
 
   test("a call that declares it gets a handle from Portico, polled through the plugin to the final answer", async () => {
