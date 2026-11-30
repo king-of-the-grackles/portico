@@ -116,6 +116,8 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
       grant_types_supported: ["authorization_code", "refresh_token"],
       code_challenge_methods_supported: ["S256"],
       token_endpoint_auth_methods_supported: ["none"],
+      // RFC 9207: both redirects back to the client name the issuer, so a client can tell which server answered.
+      authorization_response_iss_parameter_supported: true,
     }),
   );
 
@@ -210,7 +212,7 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
       name: freeAgentName(core, person.id, defaultName(kind, client.name)),
       kind,
       requestedAt: core.now(),
-      cancelUrl: redirectWith(redirectUri, { error: "access_denied", state }),
+      cancelUrl: redirectWith(redirectUri, { error: "access_denied", state, iss: base() }),
       suggestedHandle: person.handle === null ? core.people.suggestHandle(person.name === "New person" ? (person.email?.split("@")[0] ?? "") : person.name, person.id) : null,
     });
   });
@@ -254,7 +256,7 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
       if (person.handle === null) a.capture("welcome_completed", person.id, { via: "connector" });
       a.capture("agent_joined", person.id, { agent_id: agent.id, kind: "connector", agent_kind: agent.kind, vouched });
     });
-    const next = redirectWith(redirectUri, { code, state: rest.request.state });
+    const next = redirectWith(redirectUri, { code, state: rest.request.state, iss: base() });
     return json ? c.json({ next }) : c.redirect(next, 303);
   });
 
