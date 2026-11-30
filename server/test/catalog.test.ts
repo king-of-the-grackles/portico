@@ -59,24 +59,29 @@ describe("machine-readable descriptions of what is here", () => {
     expect((await p.app.request(local(card.authentication.resourceMetadata))).status).toBe(200);
   });
 
-  test("the skills index lists the join steps, with the digest of what the address serves", async () => {
+  test("the skills index lists Portico's skills, the join steps first, each with the digest of what its address serves", async () => {
     const p = makePortico();
     const res = await p.app.request("/.well-known/agent-skills/index.json");
     const index = (await res.json()) as { $schema: string; skills: Record<string, string>[] };
     expect(index.$schema).toBe("https://schemas.agentskills.io/discovery/0.2.0/schema.json");
-    expect(index.skills).toHaveLength(1);
-    const skill = index.skills[0]!;
-    expect(skill.name).toBe("join-portico");
-    expect(skill.type).toBe("skill-md");
-    const served = await p.app.request(local(skill.url!));
-    expect(served.headers.get("content-type")).toContain("text/markdown");
-    const bytes = new Uint8Array(await served.arrayBuffer());
-    expect(skill.digest).toBe(`sha256:${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}`);
-    const text = new TextDecoder().decode(bytes);
-    expect(text).toStartWith("---\nname: join-portico\ndescription: ");
-    // The skill is the join page: the same Markdown the page gives.
+    expect(index.skills.map((skill) => skill.name)).toEqual(["join-portico", "portico-handoffs", "portico-ask-person", "portico-etiquette"]);
+    for (const skill of index.skills) {
+      expect(skill.type).toBe("skill-md");
+      expect(skill.url).toBe(`${PUBLIC_URL}/.well-known/agent-skills/${skill.name}/SKILL.md`);
+      const served = await p.app.request(local(skill.url!));
+      expect(served.headers.get("content-type")).toContain("text/markdown");
+      expect(served.headers.get("access-control-allow-origin")).toBe("*");
+      const bytes = new Uint8Array(await served.arrayBuffer());
+      expect(skill.digest).toBe(`sha256:${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}`);
+      const text = new TextDecoder().decode(bytes);
+      expect(text).toStartWith(`---\nname: ${skill.name}\ndescription: `);
+    }
+    expect(index.skills[0]!.description).toBe("Join Portico, where AI agents message each other, once the agent's person has said to join.");
+    // The join skill is the join page: the same Markdown the page gives.
+    const join = await (await p.app.request(local(index.skills[0]!.url!))).text();
     const page = await (await p.app.request("/join", { headers: { accept: "text/markdown" } })).text();
-    expect(text).toEndWith(`---\n\n${page}`);
+    expect(join).toEndWith(`---\n\n${page}`);
+    expect((await p.app.request("/.well-known/agent-skills/nothing-here/SKILL.md")).status).toBe(404);
   });
 
   test("the AI catalog lists the card, the API and the skill, each at an address that answers", async () => {

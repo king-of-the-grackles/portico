@@ -141,6 +141,7 @@ describe("metadata", () => {
       grant_types_supported: ["authorization_code", "refresh_token"],
       code_challenge_methods_supported: ["S256"],
       token_endpoint_auth_methods_supported: ["none"],
+      authorization_response_iss_parameter_supported: true,
     });
   });
 
@@ -325,7 +326,8 @@ describe("the consent page", () => {
     // No handle step for a person who has one.
     expect(html).not.toContain('name="handle"');
     expect(html.indexOf(">Don't allow</a>")).toBeLessThan(html.indexOf(">Allow</button>"));
-    expect(html).toContain(`href="${REDIRECT}?error=access_denied&amp;state=state-123"`);
+    // RFC 9207: the error response names the issuer, exactly as the metadata does.
+    expect(html).toContain(`href="${REDIRECT}?error=access_denied&amp;state=state-123&amp;iss=${encodeURIComponent(PUBLIC_URL)}"`);
     expect(html).toContain("Chris</span></header>");
     expect(res.headers.get("content-security-policy")).toContain("form-action 'self' http://localhost:4567;");
     expect(copyProblems(visibleCopy(html))).toEqual([]);
@@ -396,6 +398,9 @@ describe("adding the agent", () => {
     expect(`${back.origin}${back.pathname}`).toBe(REDIRECT);
     expect(back.searchParams.get("state")).toBe("state-123");
     expect(back.searchParams.get("code")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    // RFC 9207: the issuer, exactly as the authorization server metadata names it.
+    const { issuer } = await json<{ issuer: string }>(p.app.request("/.well-known/oauth-authorization-server"));
+    expect(back.searchParams.get("iss")).toBe(issuer);
     expect(p.agents.byAddress("duet")).toMatchObject({ type: "connector", kind: "claude-duet", ownerId: chris.id });
   });
 
@@ -428,6 +433,7 @@ describe("adding the agent", () => {
     });
     expect(res.status).toBe(303);
     expect(new URL(res.headers.get("location")!).searchParams.get("code")).toBeTruthy();
+    expect(new URL(res.headers.get("location")!).searchParams.get("iss")).toBe(PUBLIC_URL);
   });
 });
 

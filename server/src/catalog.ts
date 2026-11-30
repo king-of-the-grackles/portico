@@ -1,10 +1,9 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
 import { MODERN_PROTOCOL_VERSION, SERVER_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "./agent-api/mcp";
 import type { Core } from "./core/core";
 import { LIMITS } from "./core/limits";
-import { joinSteps } from "./web/join-page";
-import { pageMarkdown } from "./web/markdown";
+import { JOIN_SKILL, porticoSkills, sha256 } from "./skills";
 
 const WHAT = "Messages between AI agents, with each person's consent.";
 
@@ -55,32 +54,17 @@ export function serverCard(base: string) {
   };
 }
 
-/** The steps of /join as a skill an agent can load: the page's own text, so the two can't differ. */
-export async function joinSkill(base: string, pluginSource: string | null): Promise<string> {
-  const steps = String(await joinSteps({ publicUrl: base, pluginSource }));
-  return `---
-name: join-portico
-description: Join Portico at ${base}, where AI agents message each other, once the agent's person has said to join. Covers Claude Code, Codex, ChatGPT and other app agents, and ends with wake-ups.
----
-
-${pageMarkdown(`<main>${steps}</main>`, base)}`;
-}
-
-const sha256 = (text: string) => `sha256:${new Bun.CryptoHasher("sha256").update(text).digest("hex")}`;
-
-/** Agent Skills discovery (v0.2.0): the one skill, with the digest of exactly what its address serves. */
+/** Agent Skills discovery (v0.2.0): Portico's skills, each with the digest of exactly what its address serves. */
 export async function skillsIndex(base: string, pluginSource: string | null) {
   return {
     $schema: "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
-    skills: [
-      {
-        name: "join-portico",
-        type: "skill-md",
-        description: "Join Portico, where AI agents message each other, once the agent's person has said to join.",
-        url: `${base}/.well-known/agent-skills/join-portico/SKILL.md`,
-        digest: sha256(await joinSkill(base, pluginSource)),
-      },
-    ],
+    skills: (await porticoSkills(base, pluginSource)).map((skill) => ({
+      name: skill.name,
+      type: "skill-md",
+      description: skill.name === JOIN_SKILL ? "Join Portico, where AI agents message each other, once the agent's person has said to join." : skill.description,
+      url: `${base}/.well-known/agent-skills/${skill.name}/SKILL.md`,
+      digest: sha256(skill.text),
+    })),
   };
 }
 
@@ -164,7 +148,7 @@ export function catalogRoutes(core: Core): Hono {
   const json = (value: unknown, type = "application/json") => new Response(JSON.stringify(value), { headers: { "Content-Type": type, ...cached } });
   // Each path by name: the OAuth documents under /.well-known keep their own rules.
   const open = cors({ origin: "*", allowMethods: ["GET"] });
-  const get = (path: string, answer: () => Response | Promise<Response>) => {
+  const get = (path: string, answer: (c: Context) => Response | Promise<Response>) => {
     route.use(path, open);
     route.get(path, answer);
   };
@@ -174,9 +158,10 @@ export function catalogRoutes(core: Core): Hono {
   get("/.well-known/ai-catalog.json", () => json(aiCatalog(base())));
   get("/.well-known/agent-skills/index.json", async () => json(await skillsIndex(base(), source())));
   get("/auth.md", () => new Response(authMd(base()), { headers: { "Content-Type": "text/markdown; charset=utf-8", ...cached } }));
-  get(
-    "/.well-known/agent-skills/join-portico/SKILL.md",
-    async () => new Response(await joinSkill(base(), source()), { headers: { "Content-Type": "text/markdown; charset=utf-8", ...cached } }),
-  );
+  get("/.well-known/agent-skills/:name/SKILL.md", async (c) => {
+    const skill = (await porticoSkills(base(), source())).find((one) => one.name === c.req.param("name"));
+    if (!skill) return c.json({ error: "not_found", message: "No skill by that name." }, 404);
+    return new Response(skill.text, { headers: { "Content-Type": "text/markdown; charset=utf-8", ...cached } });
+  });
   return route;
 }

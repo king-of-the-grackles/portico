@@ -19,6 +19,7 @@ import { createPorticoPlugin, createWaitingServer, type PorticoPlugin } from "./
 import { PorticoClient, type StreamRegistration } from "./portico-client";
 import { SessionLocator } from "./registry";
 import { InboxSocket, socketTarget } from "./socket";
+import { PorticoSkills } from "./skills";
 import { gitInfo, SessionWatcher } from "./status";
 import { findTranscript } from "./transcript";
 
@@ -75,6 +76,7 @@ function joinedPlugin(config: PluginConfig, file: ComputerFile, opts: { server?:
     },
     // CLAUDE_CODE_MESSAGING_SOCKET names the inbox socket; without it, the session's registry file does.
     socket: new InboxSocket(socketTarget(env, () => locator.current())),
+    skills: new PorticoSkills({ url: config.url, log }),
     registration: () =>
       (registration ??= gitInfo(cwd).then(({ repo }) => ({ repo: repo ?? basename(cwd), folderId: folderId(token, cwd) }))),
   });
