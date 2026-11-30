@@ -53,7 +53,8 @@ function frontmatter(text: string): Record<string, unknown> | null {
 
 /** Portico's skills, as the server at `url` publishes them. */
 export class PorticoSkills {
-  private readonly origin: string;
+  /** The server's address with its path, as PorticoClient calls it: a Portico behind a path prefix answers under it. */
+  private readonly base: string;
   private readonly log: Logger;
   private readonly doFetch: typeof fetch;
   private readonly now: () => number;
@@ -61,7 +62,8 @@ export class PorticoSkills {
   private loading: Promise<Loaded[]> | null = null;
 
   constructor(opts: { url: string; log: Logger; fetch?: typeof fetch; now?: () => number }) {
-    this.origin = new URL(opts.url).origin;
+    const url = new URL(opts.url);
+    this.base = `${url.origin}${url.pathname}`.replace(/\/+$/, "");
     this.log = opts.log;
     this.doFetch = opts.fetch ?? fetch;
     this.now = opts.now ?? Date.now;
@@ -83,7 +85,7 @@ export class PorticoSkills {
     } catch (err) {
       this.log("warn", "skills_read_failed", { error: errorName(err) });
       if (this.last) return this.last.skills;
-      throw new McpError(ErrorCode.InternalError, `Portico's skills couldn't be read from ${this.origin}. Try again later.`);
+      throw new McpError(ErrorCode.InternalError, `Portico's skills couldn't be read from ${this.base}. Try again later.`);
     }
   }
 
@@ -97,7 +99,7 @@ export class PorticoSkills {
   }
 
   private async get(path: string): Promise<Response> {
-    const res = await this.doFetch(`${this.origin}${path}`, { redirect: "error", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const res = await this.doFetch(`${this.base}${path}`, { redirect: "error", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res;
   }

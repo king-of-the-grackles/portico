@@ -190,6 +190,20 @@ describe("reading the skills from the server", () => {
     ]);
   });
 
+  test("a server behind a path prefix is read under the prefix, as PorticoClient calls it", async () => {
+    const one = skillText("portico-one");
+    const server = fakeServer({
+      "/base/.well-known/agent-skills/index.json": index({ name: "portico-one", text: one }),
+      "/base/.well-known/agent-skills/portico-one/SKILL.md": one,
+    });
+    for (const url of ["https://portico.example.com/base", "https://portico.example.com/base/"]) {
+      const skills = new PorticoSkills({ url, log: captureLog().log, fetch: server.fetcher });
+      expect((await skills.entries()).map((entry) => entry.uri)).toEqual(["skill://portico-one/SKILL.md"]);
+    }
+    expect(server.asked.every((path) => path.startsWith("/base/.well-known/agent-skills/"))).toBe(true);
+    expect(server.asked).toHaveLength(4);
+  });
+
   test("a server that can't be reached: an error at first, then the last good reading", async () => {
     const one = skillText("portico-one");
     const server = fakeServer({});
