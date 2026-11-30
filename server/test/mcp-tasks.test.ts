@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { EVENTS_EXTENSION, MODERN_PROTOCOL_VERSION, UI_EXTENSION } from "../src/agent-api/mcp";
 import { SKILLS_EXTENSION } from "../src/skills";
 import { HELD_POLL_MS, PEEK_META, TASK_KEEP_MS, TASK_POLL_MS, TASKS_EXTENSION } from "../src/agent-api/mcp-tasks";
-import { addAppAgent, addOwner, DAY, HOUR, makePortico } from "./helpers";
+import { addAppAgent, addOwner, DAY, HOUR, makePortico, T0 } from "./helpers";
 
 type Rpc = { jsonrpc: string; id: unknown; result?: Record<string, any>; error?: { code: number; message: string; data?: any } };
 
@@ -159,21 +162,20 @@ describe("MCP Tasks: a client that declares the extension", () => {
     expect(text!.text).toStartWith(`\`muse\` answered: task ${handle.taskId} is done.\n---\n`);
     expect(text!.text).toContain("Here it is.");
     expect(text!.text).toContain("<portico-message");
+    expect(text!.text).toContain("If this answer reached this agent through its inbox too, it is the same message, not a second answer.");
     const parsed = JSON.parse(data!.text);
-    expect(parsed.task).toMatchObject({ id: handle.taskId, outcome: "done" });
-    expect(parsed.answer).toHaveLength(1);
-    expect(parsed.answer[0]).toMatchObject({ id: final.id, done: true });
-    expect(parsed.answer[0].attachments[0]).toMatchObject({ id: file.id, name: "summary.md" });
-    expect(parsed.answer[0].attachments[0].download_url).toStartWith("https://");
+    expect(parsed.task).toBe(handle.taskId);
+    expect(parsed.answer).toMatchObject({ id: final.id, done: true });
+    expect(parsed.answer.attachments[0]).toMatchObject({ id: file.id, name: "summary.md" });
+    expect(parsed.answer.attachments[0].download_url).toStartWith("https://");
+    expect(done).toMatchObject({ lastUpdatedAt: final.createdAt, ttlMs: Date.parse(final.createdAt) - Date.parse(handle.createdAt) + TASK_KEEP_MS });
 
     // The answer counts as picked up: check_inbox doesn't hand it over again, and the update still waits there.
     const inbox = p.messages.inbox(dot.agent);
     expect(inbox.messages.map((m) => m.id)).not.toContain(final.id);
     expect(inbox.messages.map((m) => m.subject)).toEqual(["Halfway"]);
-    // A later poll gives the same answer, and says the answer came through the inbox already.
-    const again = (await taskGet(p, dot.token, handle.taskId)).body.result!;
-    expect(again.status).toBe("completed");
-    expect(again.result.content[0].text).toContain(`This agent picked up the answer (${final.id}) through its inbox already`);
+    // A later poll gives the same answer.
+    expect((await taskGet(p, dot.token, handle.taskId)).body.result).toEqual(done);
   });
 
   test("a look with Portico's peek flag reads a completed task without picking the answer up", async () => {
@@ -282,6 +284,106 @@ describe("MCP Tasks: a client that declares the extension", () => {
     const update = await modern(p, dot.token, "tasks/update", { taskId: handle.taskId, inputResponses: { allow: { action: "accept", content: { allow: true } } } });
     expect(update.body.result).toEqual({ resultType: "complete", _meta: { "io.modelcontextprotocol/serverInfo": { name: "portico", version: expect.any(String) } } });
     expect(p.messages.get({ agent: dot.agent.id }, handle.taskId)!.status).toBe("held");
+  });
+});
+
+describe("MCP Tasks: an ended task never changes", () => {
+  /** A handle for a message muse has picked up. */
+  async function pickedUp(p: P, dot: { token: string }, muse: { agent: Parameters<P["messages"]["inbox"]>[0] }) {
+    const handle = (await modern(p, dot.token, "tools/call", ask)).body.result!;
+    p.messages.inbox(muse.agent);
+    return handle;
+  }
+
+  test("completed stays completed with the same answer when the conversation goes on, as Portico's view opens again", async () => {
+    const { p, dot, muse } = await setup();
+    const handle = await pickedUp(p, dot, muse);
+    p.clock.advance(HOUR);
+    const final = p.messages.send(muse.agent, { replyTo: handle.taskId, subject: "Summary", text: "Here it is." }).message;
+    const done = (await taskGet(p, dot.token, handle.taskId)).body.result!;
+    expect(done).toMatchObject({ status: "completed", lastUpdatedAt: final.createdAt });
+
+    // muse goes on with an update that says more is coming: Portico's own view of the task is open again.
+    p.clock.advance(HOUR);
+    const update = p.messages.send(muse.agent, { replyTo: final.id, subject: "One more thing", text: "Checking a detail.", done: false }).message;
+    const task = JSON.parse((await modern(p, dot.token, "tools/call", { name: "get_task", arguments: { task: handle.taskId } })).body.result!.content[0].text).task;
+    expect(task.outcome).toBe("in_progress");
+    // The handle doesn't: the same status, answer and times, poll after poll; and a cancel changes nothing.
+    expect((await taskGet(p, dot.token, handle.taskId)).body.result).toEqual(done);
+    expect((await modern(p, dot.token, "tasks/cancel", { taskId: handle.taskId })).body.result).toMatchObject({ resultType: "complete" });
+    expect((await taskGet(p, dot.token, handle.taskId)).body.result).toEqual(done);
+
+    // dot follows up, and muse gives a second final answer: still the first answer, and the later messages reach the inbox.
+    p.clock.advance(HOUR);
+    const followUp = (await modern(p, dot.token, "tools/call", { name: "send_message", arguments: { reply_to: update.id, subject: "Thanks", text: "And the dates?" } })).body.result!;
+    expect(followUp).not.toHaveProperty("taskId");
+    p.messages.inbox(muse.agent);
+    const second = p.messages.send(muse.agent, { replyTo: update.id, subject: "Dates", text: "Monday." }).message;
+    expect((await taskGet(p, dot.token, handle.taskId)).body.result).toEqual(done);
+    expect(p.messages.inbox(dot.agent).messages.map((m) => m.id)).toEqual([update.id, second.id]);
+  });
+
+  test("failed stays failed when a late answer arrives after Portico gave up, and the answer reaches the inbox", async () => {
+    const { p, dot, muse } = await setup();
+    const handle = await pickedUp(p, dot, muse);
+    p.clock.advance(73 * HOUR);
+    const failed = (await taskGet(p, dot.token, handle.taskId)).body.result!;
+    expect(failed).toMatchObject({ status: "failed", error: { data: { reason: "no_answer" } }, lastUpdatedAt: new Date(Date.parse(handle.createdAt) + 72 * HOUR).toISOString() });
+
+    // A late update, then a late final answer: Portico's own view says done; the handle stays as it failed.
+    const late = p.messages.send(muse.agent, { replyTo: handle.taskId, subject: "Sorry", text: "Working on it.", done: false }).message;
+    expect((await taskGet(p, dot.token, handle.taskId)).body.result).toEqual(failed);
+    p.clock.advance(HOUR);
+    const answer = p.messages.send(muse.agent, { replyTo: handle.taskId, subject: "Summary", text: "Here it is." }).message;
+    const task = JSON.parse((await modern(p, dot.token, "tools/call", { name: "get_task", arguments: { task: handle.taskId } })).body.result!.content[0].text).task;
+    expect(task.outcome).toBe("done");
+    expect((await taskGet(p, dot.token, handle.taskId)).body.result).toEqual(failed);
+    // Nothing was picked up by the handle: both messages wait in the inbox.
+    expect(p.messages.inbox(dot.agent).messages.map((m) => m.id)).toEqual([late.id, answer.id]);
+    expect(failed.statusMessage).toContain("An answer sent later reaches this agent like any message.");
+  });
+
+  test("an update counts as it was sent, though it expires unread later", async () => {
+    const { p, dot, muse } = await setup();
+    const handle = await pickedUp(p, dot, muse);
+    p.clock.advance(60 * HOUR);
+    p.messages.send(muse.agent, { replyTo: handle.taskId, subject: "Halfway", text: "Half done.", done: false });
+    p.clock.advance(40 * HOUR);
+    p.messages.send(muse.agent, { replyTo: handle.taskId, subject: "Summary", text: "Here it is." });
+    const done = (await taskGet(p, dot.token, handle.taskId)).body.result!;
+    expect(done.status).toBe("completed");
+    // The update was never picked up, so it expires: without it, 100 hours passed between pickup and the answer.
+    p.clock.advance(73 * HOUR);
+    p.messages.expireDue();
+    expect((await taskGet(p, dot.token, handle.taskId)).body.result).toEqual(done);
+  });
+
+  test("a restart reads the same ends: nothing about them is kept in memory", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "portico-mcp-tasks-"));
+    let p = makePortico({ dataDir });
+    const chris = await addOwner(p);
+    const dot = addAppAgent(p, chris, "dot", { kind: "dots" });
+    const muse = addAppAgent(p, chris, "muse");
+    const completed = await pickedUp(p, dot, muse);
+    const final = p.messages.send(muse.agent, { replyTo: completed.taskId, subject: "Summary", text: "Here it is." }).message;
+    const gaveUp = (await modern(p, dot.token, "tools/call", { name: "send_message", arguments: { ...ask.arguments, subject: "Second" } })).body.result!;
+    p.messages.inbox(muse.agent);
+    const done = (await taskGet(p, dot.token, completed.taskId)).body.result!;
+    p.clock.advance(73 * HOUR);
+    const failed = (await taskGet(p, dot.token, gaveUp.taskId)).body.result!;
+    expect([done.status, failed.status]).toEqual(["completed", "failed"]);
+    // After the ends, the conversations go on.
+    p.messages.send(muse.agent, { replyTo: final.id, subject: "One more thing", text: "x", done: false });
+    p.messages.send(muse.agent, { replyTo: gaveUp.taskId, subject: "Late", text: "Here." });
+
+    const later = p.clock.now().getTime() - T0.getTime();
+    p.close();
+    p.db.close();
+    p = makePortico({ dataDir, later });
+    expect((await taskGet(p, dot.token, completed.taskId)).body.result).toEqual(done);
+    expect((await taskGet(p, dot.token, gaveUp.taskId)).body.result).toEqual(failed);
+    p.close();
+    p.db.close();
   });
 });
 

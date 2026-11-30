@@ -1,11 +1,13 @@
 // The MCP Tasks extension (io.modelcontextprotocol/tasks, SEP-2663) on /mcp. A send_message that starts a conversation
 // and expects a reply can answer with a task handle instead of the usual result, and the client polls tasks/get until
 // the other agent's final answer arrives. The handle's ID is the Portico task's own ID, so there is nothing new to
-// store: every answer is worked out from the messages, as list_tasks and get_task do. Only a request that declares the
-// extension in its own _meta gets a handle or may call tasks/*; every other client gets what it got before.
+// store: every answer is worked out from the messages, as list_tasks and get_task do. One difference: Portico's view of
+// a task follows the conversation, which can open again, while an MCP task that ended never changes, so a handle reads
+// the first end the task reached (firstEnd). Only a request that declares the extension in its own _meta gets a handle
+// or may call tasks/*; every other client gets what it got before.
 import { PorticoError } from "../core/errors";
 import { DAY_MS, HOUR_MS, LIMITS } from "../core/limits";
-import { NO_ANSWER_AFTER_MS, type Task, type TaskReason } from "../core/tasks";
+import { letThrough, NO_ANSWER_AFTER_MS, type Task, type TaskReason } from "../core/tasks";
 import type { Agent, Message } from "../core/types";
 import { type JsonRpcId, rpcError, rpcResult } from "./jsonrpc";
 import { type AgentTaskDeps, findAgentTask, getAgentTask } from "./tasks";
@@ -22,7 +24,8 @@ export const HELD_POLL_MS = 60_000;
 
 /**
  * How long a task stays readable: Portico keeps a conversation for this long after its newest message. The TTL counts
- * from the task's start, so it grows with each new message: a long task with updates stays readable to the end.
+ * from the task's start, so it grows with each new message while the task is open: a long task with updates stays
+ * readable to the end. Once the task ended, the TTL counts to its end and stays.
  */
 export const TASK_KEEP_MS = LIMITS.historyDays * DAY_MS;
 
@@ -39,6 +42,11 @@ const CANCELLED_MAX = 10_000;
 const NO_ANSWER_CODE = -32000;
 
 type Status = "working" | "input_required" | "completed" | "failed" | "cancelled";
+
+/** How a handle's task ended, and when: completed by the other agent's final answer, or failed for a reason. */
+type TaskEnd = { status: "completed"; at: string; answer: Message } | { status: "failed"; at: string; reason: TaskReason };
+
+type Found = { task: Task; messageIds: string[] };
 
 export interface McpTask {
   taskId: string;
@@ -93,7 +101,7 @@ export class McpTasks {
   created(agent: Agent, message: Message, notes: (string | null)[]): Record<string, unknown> | null {
     if (message.replyTo !== null || message.noReplyNeeded) return null;
     const found = this.find(agent, message.id);
-    if (!found || found.task.outcome === "done" || found.task.outcome === "failed" || this.cancelledAt(agent, found.task)) return null;
+    if (!found || this.cancelledAt(agent, found.task) || this.ended(agent, found)) return null;
     const task = this.open(agent, found.task);
     const said = notes.filter((text): text is string => Boolean(text));
     // A held send's note says who decides, with the link: said once, not after a shorter line saying the same.
@@ -109,7 +117,7 @@ export class McpTasks {
       case "tasks/get":
         return rpcResult(id, { resultType: "complete", ...(await this.detailed(agent, found, record(params._meta)?.[PEEK_META] === true)) });
       case "tasks/cancel":
-        this.cancel(agent, found.task);
+        this.cancel(agent, found);
         return rpcResult(id, { resultType: "complete" });
       default:
         // tasks/update: Portico never asks the client for input (a held message is a person's to decide, on Portico's
@@ -122,9 +130,9 @@ export class McpTasks {
    * A task this agent may hold a handle for: one it started, that expects a reply, named by the task's own ID. A
    * message ID finds nothing here, though get_task takes one.
    */
-  private find(agent: Agent, taskId: unknown): { task: Task; messageIds: string[] } | null {
+  private find(agent: Agent, taskId: unknown): Found | null {
     if (typeof taskId !== "string" || taskId === "") return null;
-    let found: { task: Task; messageIds: string[] };
+    let found: Found;
     try {
       found = findAgentTask(this.deps, agent, taskId);
     } catch (err) {
@@ -144,14 +152,24 @@ export class McpTasks {
   }
 
   /** Cancels the handle while the task is open. One that ended stays as it ended: a task's last status never changes. */
-  private cancel(agent: Agent, task: Task): void {
-    if (task.outcome === "done" || task.outcome === "failed" || this.cancelledAt(agent, task)) return;
+  private cancel(agent: Agent, found: Found): void {
+    if (this.cancelledAt(agent, found.task) || this.ended(agent, found)) return;
     if (this.cancelled.size >= CANCELLED_MAX) this.cancelled.delete(this.cancelled.keys().next().value!);
-    this.cancelled.set(this.key(agent, task), this.now().toISOString());
+    this.cancelled.set(this.key(agent, found.task), this.now().toISOString());
   }
 
-  /** The task as tasks/get answers it: an ended task with its answer or its error. With `peek`, nothing is picked up. */
-  private async detailed(agent: Agent, found: { task: Task; messageIds: string[] }, peek: boolean): Promise<McpTask> {
+  /** The first end the task reached, as this agent's side sees its messages, or null while it's open. */
+  private ended(agent: Agent, found: Found): TaskEnd | null {
+    const scope = { agent: agent.id, workspace: found.task.workspaceId };
+    const chain = found.messageIds.map((id) => this.deps.messages.get(scope, id)).filter((m): m is Message => m !== null);
+    return firstEnd(found.task, chain, this.now());
+  }
+
+  /**
+   * The task as tasks/get answers it: an ended task with its answer or its error, the same on every poll however the
+   * conversation goes on. With `peek`, nothing is picked up.
+   */
+  private async detailed(agent: Agent, found: Found, peek: boolean): Promise<McpTask> {
     const { task } = found;
     const name = this.deps.views.nameOf(task.toId, agent);
     const cancelledAt = this.cancelledAt(agent, task);
@@ -165,20 +183,24 @@ export class McpTasks {
           `\`${name}\` answers, the answer reaches this agent like any message, and get_task ${task.id} reads the task.`,
       };
     }
-    if (task.outcome === "done") return this.completed(agent, found, name, peek);
-    if (task.outcome === "failed") {
-      const message = failedText(task.reason ?? "no_answer", name);
-      return { ...this.times(task), status: "failed", statusMessage: message, error: { code: NO_ANSWER_CODE, message, data: { task: task.id, reason: task.reason } } };
+    const end = this.ended(agent, found);
+    if (end?.status === "completed") return this.completed(agent, task, end, name, peek);
+    if (end?.status === "failed") {
+      const message = failedText(end.reason, name);
+      return { ...this.times(task, end.at), status: "failed", statusMessage: message, error: { code: NO_ANSWER_CODE, message, data: { task: task.id, reason: end.reason } } };
     }
     return this.open(agent, task);
   }
 
-  private times(task: Task): Pick<McpTask, "taskId" | "createdAt" | "lastUpdatedAt" | "ttlMs"> {
+  /** The task's times: an ended task's last update is its end, so its times stay as they were when it ended. */
+  private times(task: Task, endedAt?: string): Pick<McpTask, "taskId" | "createdAt" | "lastUpdatedAt" | "ttlMs"> {
+    const updatedAt = endedAt ?? task.updatedAt;
     return {
       taskId: task.id,
       createdAt: task.startedAt,
-      lastUpdatedAt: task.updatedAt,
-      ttlMs: Date.parse(task.updatedAt) - Date.parse(task.startedAt) + TASK_KEEP_MS,
+      lastUpdatedAt: updatedAt,
+      // Portico keeps a conversation for TASK_KEEP_MS after its newest message, so at least this long.
+      ttlMs: Date.parse(updatedAt) - Date.parse(task.startedAt) + TASK_KEEP_MS,
     };
   }
 
@@ -200,48 +222,91 @@ export class McpTasks {
   }
 
   /**
-   * A task with a final answer: the answer as check_inbox frames it, with its files' download addresses. The answer
-   * counts as picked up, so check_inbox won't hand it over a second time; one picked up already says so. A peek picks
-   * nothing up: its caller may not pass the answer on.
+   * A task the other agent's final answer completed: that answer as check_inbox frames it, with its files' download
+   * addresses. The answer counts as picked up, so check_inbox won't hand it over a second time. A peek picks nothing
+   * up: its caller may not pass the answer on. Anything sent in the conversation later reaches the inbox as usual.
    */
-  private async completed(agent: Agent, found: { task: Task; messageIds: string[] }, name: string, peek: boolean): Promise<McpTask> {
-    const { task } = found;
-    const scope = { agent: agent.id, workspace: task.workspaceId };
-    const answers = found.messageIds
-      .map((id) => this.deps.messages.get(scope, id))
-      .filter((m): m is Message => m !== null && m.fromId === task.toId && (m.status === "pending" || m.status === "delivered"));
-    // The final answer: from the first final one after the last update, as the task's end counts it.
-    let first = answers.length - 1;
-    while (first > 0 && answers[first - 1]!.final) first--;
-    const finals = answers.slice(first);
-    const ids = finals.map((m) => m.id);
-    const earlier = finals.filter((m) => m.status === "delivered").map((m) => m.id);
-    if (!peek) this.deps.messages.ack(agent, { messages: ids, updates: [] });
-    const read = await getAgentTask(this.deps, agent, task.id);
-    const shown = read.messages.filter((m) => ids.includes(m.id));
-    const files = shown.reduce((n, m) => n + (m.attachments?.length ?? 0), 0);
-    const lines = [`\`${name}\` answered: task ${task.id} is done.`];
-    for (const m of shown) lines.push("---", m.framed_message ?? "");
-    if (earlier.length > 0) {
-      lines.push(
-        "",
-        `This agent picked up ${earlier.length === 1 ? `the answer (${earlier[0]})` : `these answers (${earlier.join(", ")})`} ` +
-          "through its inbox already: the same message, not a second answer.",
-      );
-    }
+  private async completed(agent: Agent, task: Task, end: Extract<TaskEnd, { status: "completed" }>, name: string, peek: boolean): Promise<McpTask> {
+    if (!peek) this.deps.messages.ack(agent, { messages: [end.answer.id], updates: [] });
+    const answer = (await getAgentTask(this.deps, agent, task.id)).messages.find((m) => m.id === end.answer.id) ?? null;
+    const files = answer?.attachments?.length ?? 0;
+    const text = [
+      `\`${name}\` answered: task ${task.id} is done.`,
+      "---",
+      answer?.framed_message ?? "",
+      "",
+      "If this answer reached this agent through its inbox too, it is the same message, not a second answer. " +
+        `get_task ${task.id} reads the conversation as it stands now.`,
+    ];
     return {
-      ...this.times(task),
+      ...this.times(task, end.at),
       status: "completed",
       statusMessage: `\`${name}\` answered${files > 0 ? `, with ${files} ${files === 1 ? "file" : "files"}` : ""}.`,
       result: {
         content: [
-          { type: "text", text: lines.join("\n") },
-          { type: "text", text: JSON.stringify({ task: read.task, answer: shown }, null, 2) },
+          { type: "text", text: text.join("\n") },
+          { type: "text", text: JSON.stringify({ task: task.id, answer }, null, 2) },
         ],
         isError: false,
       },
     };
   }
+}
+
+/**
+ * The first end a task reached, or null while it's open. Portico's own view of a task (taskOf) follows the
+ * conversation, which can open again: an update after the final answer, or a late answer to a task Portico gave up on.
+ * An MCP task that ended never changes, so a handle reads the first end instead, decided as taskOf decides an end but
+ * in the order things happened: the other agent's first final answer; the first message turned down, expired or
+ * withdrawn; or, once the message was picked up, 72 hours with no answer, update or question. It is worked out only from
+ * what doesn't change once set: when each answer reached this side, whether it was final, and a person's decision on
+ * it. A later status (an update that expired unread, say) changes nothing. So nothing is stored, and a restart reads
+ * the same end.
+ */
+function firstEnd(task: Task, chain: readonly Message[], now: Date): TaskEnd | null {
+  const root = chain.find((m) => m.id === task.id) ?? chain[0];
+  if (!root) return null;
+  type Move = { at: string; answer?: Message; pickup?: true; ended?: TaskReason };
+  const moves: Move[] = [
+    ...(root.deliveredAt ? [{ at: root.deliveredAt, pickup: true as const }] : []),
+    ...chain.filter((m) => m.fromId === task.toId && m.id !== root.id).map((m) => ({ at: reachedAt(m), answer: m })),
+    ...task.steps.filter((step) => step.kind === "input_asked").map((step) => ({ at: step.at })),
+  ];
+  // Last among moves at the same moment: an answer counts first, as in taskOf.
+  if (root.status === "declined") moves.push({ at: root.decidedAt ?? root.createdAt, ended: "not_allowed" });
+  if (root.status === "expired") moves.push({ at: root.expiresAt, ended: "expired" });
+  if (root.status === "withdrawn") moves.push({ at: root.withdrawnAt ?? root.createdAt, ended: "withdrawn" });
+  moves.sort((a, b) => a.at.localeCompare(b.at));
+
+  // The no-answer clock runs from pickup, and starts again with each update or question.
+  let clock: number | null = null;
+  let latest: number | null = null;
+  const gaveUp = (from: number): TaskEnd => ({ status: "failed", reason: "no_answer", at: new Date(from + NO_ANSWER_AFTER_MS).toISOString() });
+  for (const move of moves) {
+    const at = Date.parse(move.at);
+    if (clock !== null && at >= clock + NO_ANSWER_AFTER_MS) return gaveUp(clock);
+    if (move.ended) return { status: "failed", reason: move.ended, at: move.at };
+    const answer = move.answer;
+    // A person decides on the answer first: open until then.
+    if (answer?.status === "held") return null;
+    // Turned down, or ended while held: as if never sent.
+    if (answer && !letThrough(answer)) continue;
+    if (answer?.final) return { status: "completed", at: answer.heldAt === null ? move.at : (answer.decidedAt ?? move.at), answer };
+    if (move.pickup) clock = Math.max(at, latest ?? at);
+    else {
+      latest = Math.max(latest ?? at, at);
+      if (clock !== null) clock = Math.max(clock, at);
+    }
+  }
+  return clock !== null && clock + NO_ANSWER_AFTER_MS <= now.getTime() ? gaveUp(clock) : null;
+}
+
+/**
+ * When the other agent's message reached this side: when it was sent; or, for one held on its way out, which this side
+ * couldn't see, when a person let it go.
+ */
+function reachedAt(m: Message): string {
+  return m.heldFor === "outbound" ? (m.decidedAt ?? m.createdAt) : m.createdAt;
 }
 
 /** Where an open task stands with the other agent. Its update's summary is that agent's own words: quoted, as untrusted. */
@@ -272,6 +337,9 @@ function failedText(reason: TaskReason, name: string): string {
     case "withdrawn":
       return `Portico withdrew the message before \`${name}\` picked it up: the Portico it went through was paused, or one of the two agents left that Portico.`;
     case "no_answer":
-      return `\`${name}\` picked the message up but sent no answer, and nothing happened for ${NO_ANSWER_AFTER_MS / HOUR_MS} hours, so Portico gave up on the task.`;
+      return (
+        `\`${name}\` picked the message up but sent no answer, and nothing happened for ${NO_ANSWER_AFTER_MS / HOUR_MS} hours, so Portico gave up on the task. ` +
+        "An answer sent later reaches this agent like any message."
+      );
   }
 }

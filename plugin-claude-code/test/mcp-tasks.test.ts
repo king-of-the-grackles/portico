@@ -114,7 +114,7 @@ describe("MCP Tasks in a session", () => {
     const done = await taskCall(host, "tasks/get", { taskId: handle.taskId });
     expect(done).toMatchObject({ resultType: "complete", status: "completed", statusMessage: "`muse` answered." });
     expect(done.result.content[0].text).toContain("All good.");
-    expect(done.result.content[0].text).toContain("through its inbox already");
+    expect(done.result.content[0].text).toContain("If this answer reached this agent through its inbox too, it is the same message");
   });
 
   test("a held message's handle carries Portico's note; cancel goes to Portico, and the conversation goes on", async () => {
