@@ -4,10 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EVENTS_EXTENSION, MODERN_PROTOCOL_VERSION, UI_EXTENSION } from "../src/agent-api/mcp";
 import { SKILLS_EXTENSION } from "../src/skills";
-import { firstEnd, HELD_POLL_MS, PEEK_META, TASK_KEEP_MS, TASK_POLL_MS, TASKS_EXTENSION, type TaskEnd } from "../src/agent-api/mcp-tasks";
-import { neverSent, type TaskStep } from "../src/core/tasks";
-import type { Message } from "../src/core/types";
-import { addAppAgent, addOwner, DAY, HOUR, makePortico, T0 } from "./helpers";
+import { HELD_POLL_MS, PEEK_META, TASK_KEEP_MS, TASK_POLL_MS, TASKS_EXTENSION } from "../src/agent-api/mcp-tasks";
+import { addAppAgent, addMember, addOwner, DAY, HOUR, makePortico, T0, together } from "./helpers";
 
 type Rpc = { jsonrpc: string; id: unknown; result?: Record<string, any>; error?: { code: number; message: string; data?: any } };
 
@@ -59,6 +57,11 @@ const ask = { name: "send_message", arguments: { to: "muse", subject: "Summarise
 
 const taskGet = (p: P, token: string, taskId: string) => modern(p, token, "tasks/get", { taskId });
 
+/** The ends stored in a workspace's content database. */
+const storedEnds = (p: P, workspaceId: string) => p.content.find(workspaceId)?.db.query("SELECT * FROM mcp_task_ends ORDER BY task_id").all() ?? [];
+
+const NOT_FOUND = { code: -32602, message: "Failed to retrieve task: Task not found" };
+
 describe("MCP Tasks: advertising", () => {
   test("server/discover and initialize name the extension, next to events, ui and skills", async () => {
     const { p, dot } = await setup();
@@ -78,7 +81,7 @@ describe("MCP Tasks: a client that doesn't declare the extension", () => {
       (p: P, token: string) => modern(p, token, "tools/call", ask, { extensions: { [TASKS_EXTENSION]: true } }),
       (p: P, token: string) => legacy(p, token, "tools/call", ask, { extensions: {} }),
     ]) {
-      const { p, dot } = await setup();
+      const { p, dot, muse } = await setup();
       await modern(p, dot.token, "tools/list", {});
       const { status, body } = await run(p, dot.token);
       expect(status).toBe(200);
@@ -90,6 +93,10 @@ describe("MCP Tasks: a client that doesn't declare the extension", () => {
       expect(sent).toMatchObject({ message: { to: "muse", subject: "Summarise the launch notes" }, delivery: "queued" });
       // An app still hears how to wait for the reply.
       expect(result.content.at(-1).text).toContain("call check_inbox with wait");
+      // The answer reaches the inbox as it always did, and nothing is stored about the task.
+      const answer = p.messages.send(muse.agent, { replyTo: sent.message.id, subject: "Summary", text: "Here." }).message;
+      expect(p.messages.inbox(dot.agent).messages.map((m) => m.id)).toEqual([answer.id]);
+      expect(storedEnds(p, answer.workspaceId)).toEqual([]);
     }
   });
 
@@ -187,9 +194,14 @@ describe("MCP Tasks: a client that declares the extension", () => {
     const peeked = await modern(p, dot.token, "tasks/get", { taskId: handle.taskId, _meta: { [PEEK_META]: true } }, DECLARED);
     expect(peeked.body.result).toMatchObject({ status: "completed" });
     expect(p.messages.get({ agent: dot.agent.id }, answer.id)!.status).toBe("pending");
-    // A poll without the flag hands the answer over.
+    // Nor is the end stored: only a poll that passes the answer on, or a cancel, decides it.
+    expect(storedEnds(p, answer.workspaceId)).toEqual([]);
+    // A poll without the flag hands the answer over, and stores the end.
     await taskGet(p, dot.token, handle.taskId);
     expect(p.messages.get({ agent: dot.agent.id }, answer.id)!.status).toBe("delivered");
+    expect(storedEnds(p, answer.workspaceId)).toEqual([
+      { task_id: handle.taskId, status: "completed", reason: null, answer_id: answer.id, ended_at: answer.createdAt, newest_at: answer.createdAt },
+    ]);
   });
 
   test("an initialize-based client that declares the extension on the request gets the handle too", async () => {
@@ -291,10 +303,31 @@ describe("MCP Tasks: a client that declares the extension", () => {
 
 describe("MCP Tasks: an ended task never changes", () => {
   /** A handle for a message muse has picked up. */
-  async function pickedUp(p: P, dot: { token: string }, muse: { agent: Parameters<P["messages"]["inbox"]>[0] }) {
-    const handle = (await modern(p, dot.token, "tools/call", ask)).body.result!;
+  async function pickedUp(p: P, dot: { token: string }, muse: { agent: Parameters<P["messages"]["inbox"]>[0] }, to = "muse") {
+    const handle = (await modern(p, dot.token, "tools/call", { name: "send_message", arguments: { ...ask.arguments, to } })).body.result!;
     p.messages.inbox(muse.agent);
     return handle;
+  }
+
+  /**
+   * dot asks Robert's muse, through a Portico Chris shares with Robert. Robert sees each of muse's messages before it
+   * goes out, and one he allows that expires unread or is withdrawn then drops out of dot's view of the task.
+   */
+  async function heldOnTheWayOut() {
+    const p = makePortico();
+    const chris = await addOwner(p);
+    const robert = await addMember(p, "Robert");
+    const dot = addAppAgent(p, chris, "dot", { kind: "dots" });
+    const muse = addAppAgent(p, robert, "muse");
+    const shared = together(p, dot.agent, muse.agent);
+    const sender = p.agents.update(robert.id, muse.agent.id, { outboundHold: true });
+    const handle = await pickedUp(p, dot, muse, "robert/muse");
+    const send = (input: { subject: string; text: string; done?: boolean }) => {
+      const message = p.messages.send(sender, { replyTo: handle.taskId, ...input }).message;
+      expect(message).toMatchObject({ status: "held", heldFor: "outbound" });
+      return p.approvals.decide(robert.id, message.id, "allow_once");
+    };
+    return { p, chris, dot, shared, handle, send };
   }
 
   test("completed stays completed with the same answer when the conversation goes on, as Portico's view opens again", async () => {
@@ -345,23 +378,85 @@ describe("MCP Tasks: an ended task never changes", () => {
     expect(failed.statusMessage).toContain("An answer sent later reaches this agent like any message.");
   });
 
-  test("an update counts as it was sent, though it expires unread later", async () => {
-    const { p, dot, muse } = await setup();
-    const handle = await pickedUp(p, dot, muse);
-    p.clock.advance(60 * HOUR);
-    p.messages.send(muse.agent, { replyTo: handle.taskId, subject: "Halfway", text: "Half done.", done: false });
-    p.clock.advance(40 * HOUR);
-    p.messages.send(muse.agent, { replyTo: handle.taskId, subject: "Summary", text: "Here it is." });
+  test("completed stays completed when an allowed update it rested on later expires unread", async () => {
+    const { p, dot, handle, send } = await heldOnTheWayOut();
+    p.clock.advance(10 * HOUR);
+    const update = send({ subject: "Halfway", text: "Half done.", done: false });
+    // The answer comes 80 hours after pickup: in time only because the update started the 72 hours again.
+    p.clock.advance(70 * HOUR);
+    const answer = send({ subject: "Summary", text: "Here it is." });
     const done = (await taskGet(p, dot.token, handle.taskId)).body.result!;
-    expect(done.status).toBe("completed");
-    // The update was never picked up, so it expires: without it, 100 hours passed between pickup and the answer.
-    p.clock.advance(73 * HOUR);
-    p.messages.expireDue();
+    expect(done).toMatchObject({ status: "completed", lastUpdatedAt: p.clock.now().toISOString() });
+
+    p.clock.advance(3 * HOUR);
+    expect(p.messages.expireDue().map((m) => m.id)).toEqual([update.id]);
+    const task = JSON.parse((await modern(p, dot.token, "tools/call", { name: "get_task", arguments: { task: handle.taskId } })).body.result!.content[0].text);
+    expect(task.messages.map((m: { id: string }) => m.id)).toEqual([handle.taskId, answer.id]);
+    expect((await taskGet(p, dot.token, handle.taskId)).body.result).toEqual(done);
+  });
+
+  test("the answer stays the result when it later expires unread, or is withdrawn as the Portico is paused", async () => {
+    for (const then of ["expires", "paused"] as const) {
+      const { p, chris, dot, shared, handle, send } = await heldOnTheWayOut();
+      p.clock.advance(HOUR);
+      const answer = send({ subject: "Summary", text: "Here it is." });
+      // dot's client cancels as the answer arrives: the cancel finds the task ended, stores that, and picks nothing up.
+      await modern(p, dot.token, "tasks/cancel", { taskId: handle.taskId });
+      expect(p.messages.get({ agent: dot.agent.id }, answer.id)!.status).toBe("pending");
+      const before = (await modern(p, dot.token, "tasks/get", { taskId: handle.taskId, _meta: { [PEEK_META]: true } })).body.result!;
+
+      // Unread, the answer drops out of everything dot's side sees of the task.
+      if (then === "expires") {
+        p.clock.advance(73 * HOUR);
+        p.messages.expireDue();
+      } else p.workspaces.pause(chris.id, shared.id);
+      expect(p.messages.get({ agent: dot.agent.id }, answer.id)!.status).toBe(then === "expires" ? "expired" : "withdrawn");
+      const task = JSON.parse((await modern(p, dot.token, "tools/call", { name: "get_task", arguments: { task: handle.taskId } })).body.result!.content[0].text);
+      expect(task.messages.map((m: { id: string }) => m.id)).toEqual([handle.taskId]);
+
+      // The handle reads the answer by its own ID: the same answer as before, poll after poll. Only what get_task
+      // reads live about the message differs: its status, and that its Portico is paused.
+      const done = (await taskGet(p, dot.token, handle.taskId)).body.result!;
+      expect(done).toMatchObject({ status: "completed", statusMessage: "`robert/muse` answered.", lastUpdatedAt: answer.decidedAt });
+      expect(done.result.content[0].text).toContain("Here it is.");
+      const { result: was, ...rest } = before;
+      expect(done).toMatchObject(rest);
+      expect(done.result.content[0]).toEqual(was.content[0]);
+      const unchanging = (result: Record<string, any>) => {
+        const { status: _status, portico: _portico, ...answer } = JSON.parse(result.content[1].text).answer;
+        return answer;
+      };
+      expect(unchanging(done.result)).toEqual(unchanging(was));
+      expect(unchanging(done.result)).toMatchObject({ id: answer.id, subject: "Summary", done: true });
+      expect((await taskGet(p, dot.token, handle.taskId)).body.result).toEqual(done);
+    }
+  });
+
+  test("completed stays completed after the question that kept the task going is swept away", async () => {
+    const { p, chris, dot, muse } = await setup();
+    const handle = await pickedUp(p, dot, muse);
+    // muse asks Chris about the task at 60 hours: the 72 hours start again, and the answer comes at 100.
+    p.clock.advance(60 * HOUR);
+    const question = p.questions.ask(muse.agent, { question: "Which notes count?", taskId: handle.taskId });
+    p.questions.answer(chris.id, question.id, { text: "All of them." });
+    p.clock.advance(40 * HOUR);
+    const answer = p.messages.send(muse.agent, { replyTo: handle.taskId, subject: "Summary", text: "Here it is." }).message;
+    const done = (await taskGet(p, dot.token, handle.taskId)).body.result!;
+    expect(done).toMatchObject({ status: "completed", lastUpdatedAt: answer.createdAt });
+
+    // The conversation goes on, so Portico keeps it; the question ended over 30 days ago, so the daily sweep deletes it.
+    p.clock.advance(20 * DAY);
+    p.messages.send(muse.agent, { replyTo: answer.id, subject: "Also", text: "One more note.", done: false });
+    p.clock.advance(11 * DAY);
+    expect(p.questions.prune()).toBe(1);
+    p.messages.prune();
+    expect(p.questions.ofTask(handle.taskId)).toEqual([]);
     expect((await taskGet(p, dot.token, handle.taskId)).body.result).toEqual(done);
   });
 
   test("two final answers held for this agent's person: the one allowed first completes the task, whichever was sent first", async () => {
-    for (const thenA of ["allow_once", "deny"] as const) {
+    // dot's client looks after each decision, or only once both are made: B either way.
+    for (const [thenA, looks] of [["allow_once", true], ["deny", true], ["allow_once", false]] as const) {
       const p = makePortico();
       const chris = await addOwner(p);
       const dot = addAppAgent(p, chris, "dot", { kind: "dots", approvalRequired: true });
@@ -382,20 +477,22 @@ describe("MCP Tasks: an ended task never changes", () => {
       // B is allowed first: it reached dot first, so it completes the task, though A is still held.
       p.clock.advance(HOUR);
       p.approvals.decide(chris.id, b.id, "allow_once");
-      const done = (await taskGet(p, dot.token, handle.taskId)).body.result!;
-      expect(done).toMatchObject({ status: "completed", lastUpdatedAt: p.clock.now().toISOString() });
-      expect(done.result.content[0].text).toContain("Second answer.");
-      expect(JSON.parse(done.result.content[1].text).answer.id).toBe(b.id);
+      const allowedAt = p.clock.now().toISOString();
+      const first = looks ? (await taskGet(p, dot.token, handle.taskId)).body.result! : null;
 
       // Whatever happens to A then, the task stays as B completed it; A allowed reaches the inbox as usual.
       p.clock.advance(HOUR);
       p.approvals.decide(chris.id, a.id, thenA);
-      expect((await taskGet(p, dot.token, handle.taskId)).body.result).toEqual(done);
+      const done = (await taskGet(p, dot.token, handle.taskId)).body.result!;
+      expect(done).toMatchObject({ status: "completed", lastUpdatedAt: allowedAt });
+      expect(done.result.content[0].text).toContain("Second answer.");
+      expect(JSON.parse(done.result.content[1].text).answer.id).toBe(b.id);
+      if (first) expect(done).toEqual(first);
       expect(p.messages.inbox(dot.agent).messages.map((m) => m.id)).toEqual(thenA === "deny" ? [] : [a.id]);
     }
   });
 
-  test("a restart reads the same ends: nothing about them is kept in memory", async () => {
+  test("a restart reads the same ends, a cancel too: each is stored with its task", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "portico-mcp-tasks-"));
     let p = makePortico({ dataDir });
     const chris = await addOwner(p);
@@ -404,11 +501,15 @@ describe("MCP Tasks: an ended task never changes", () => {
     const completed = await pickedUp(p, dot, muse);
     const final = p.messages.send(muse.agent, { replyTo: completed.taskId, subject: "Summary", text: "Here it is." }).message;
     const gaveUp = (await modern(p, dot.token, "tools/call", { name: "send_message", arguments: { ...ask.arguments, subject: "Second" } })).body.result!;
+    const keyed = { name: "send_message", arguments: { ...ask.arguments, subject: "Third", key: "job-3" } };
+    const cancelled = (await modern(p, dot.token, "tools/call", keyed)).body.result!;
     p.messages.inbox(muse.agent);
+    await modern(p, dot.token, "tasks/cancel", { taskId: cancelled.taskId });
+    const stopped = (await taskGet(p, dot.token, cancelled.taskId)).body.result!;
     const done = (await taskGet(p, dot.token, completed.taskId)).body.result!;
     p.clock.advance(73 * HOUR);
     const failed = (await taskGet(p, dot.token, gaveUp.taskId)).body.result!;
-    expect([done.status, failed.status]).toEqual(["completed", "failed"]);
+    expect([done.status, failed.status, stopped.status]).toEqual(["completed", "failed", "cancelled"]);
     // After the ends, the conversations go on.
     p.messages.send(muse.agent, { replyTo: final.id, subject: "One more thing", text: "x", done: false });
     p.messages.send(muse.agent, { replyTo: gaveUp.taskId, subject: "Late", text: "Here." });
@@ -419,240 +520,65 @@ describe("MCP Tasks: an ended task never changes", () => {
     p = makePortico({ dataDir, later });
     expect((await taskGet(p, dot.token, completed.taskId)).body.result).toEqual(done);
     expect((await taskGet(p, dot.token, gaveUp.taskId)).body.result).toEqual(failed);
+    // The cancelled one stays cancelled, though muse answers it now, and a retry with its key gets no handle for it.
+    p.messages.send(muse.agent, { replyTo: cancelled.taskId, subject: "Done", text: "Here." });
+    expect((await taskGet(p, dot.token, cancelled.taskId)).body.result).toEqual(stopped);
+    const retry = (await modern(p, dot.token, "tools/call", keyed)).body.result!;
+    expect(retry).not.toHaveProperty("taskId");
+    expect(JSON.parse(retry.content[0].text).message.id).toBe(cancelled.taskId);
     p.close();
     p.db.close();
   });
 });
 
-/**
- * Made-up histories of a task dot started with muse, replayed hour by hour: at each hour every message is as it was
- * then, and firstEnd reads the task. Once ended, the end never moves, and it is the one expected.
- */
-describe("MCP Tasks: the first end, over every ordering of answers, holds, decisions and expiry", () => {
-  const at = (hours: number) => new Date(T0.getTime() + hours * HOUR).toISOString();
+describe("MCP Tasks: where an end is stored", () => {
+  test("two polls at once store one end, and the second reads the first's", async () => {
+    const { p, dot, muse } = await setup();
+    const handle = (await modern(p, dot.token, "tools/call", ask)).body.result!;
+    const answer = p.messages.send(muse.agent, { replyTo: handle.taskId, subject: "Summary", text: "Here." }).message;
+    const [one, two] = await Promise.all([taskGet(p, dot.token, handle.taskId), taskGet(p, dot.token, handle.taskId)]);
+    expect(one.body.result).toMatchObject({ status: "completed" });
+    expect(two.body.result).toEqual(one.body.result!);
+    expect(storedEnds(p, answer.workspaceId)).toHaveLength(1);
+  });
 
-  /** One of muse's messages in the task, with when things happened to it, in hours after dot's message. */
-  interface Said {
-    id: string;
-    sent: number;
-    /** An update with more to come; otherwise a final answer. */
-    update?: true;
-    /** Held for dot's person ("approval"), or on its way out for muse's own ("outbound"). */
-    hold?: "approval" | "outbound";
-    /** A person's decision. Undecided, a held message expires 72 hours after it was sent. */
-    decided?: { at: number; allow: boolean };
-    /** For an outbound hold that was allowed: held again for dot's person, and that person's decision. */
-    then?: { at: number; allow: boolean } | "undecided";
-    /** When dot picked it up. Never, and it expires unread 72 hours after it was sent. */
-    pickedUp?: number;
-  }
+  test("a stored end goes with its task: after the history sweep, an agent's removal or the Portico's deletion, the task isn't found", async () => {
+    for (const how of ["swept", "agent removed", "Portico deleted"] as const) {
+      const p = makePortico();
+      const chris = await addOwner(p);
+      const dot = addAppAgent(p, chris, "dot", { kind: "dots" });
+      // For the deletion, a Portico Chris shares with Robert, through which dot reaches Robert's muse.
+      const robert = how === "Portico deleted" ? await addMember(p, "Robert") : chris;
+      const muse = addAppAgent(p, robert, "muse");
+      const shared = how === "Portico deleted" ? together(p, dot.agent, muse.agent) : null;
+      const to = shared ? "robert/muse" : "muse";
+      const handle = (await modern(p, dot.token, "tools/call", { name: "send_message", arguments: { ...ask.arguments, to } })).body.result!;
+      p.messages.inbox(muse.agent);
+      const answer = p.messages.send(muse.agent, { replyTo: handle.taskId, subject: "Summary", text: "Here." }).message;
+      const done = (await taskGet(p, dot.token, handle.taskId)).body.result!;
+      expect(done).toMatchObject({ status: "completed" });
+      expect(storedEnds(p, answer.workspaceId)).toHaveLength(1);
 
-  interface History {
-    /** When muse picked dot's message up. */
-    pickup?: number;
-    /** dot's message turned down, expired or withdrawn, and when. */
-    rootEnd?: { at: number; status: "declined" | "expired" | "withdrawn" };
-    said?: Said[];
-    /** Questions asked about the task. */
-    asked?: number[];
-  }
-
-  function messageAt(m: Partial<Message>): Message {
-    return {
-      workspaceId: "w",
-      threadId: "t",
-      subject: "s",
-      text: "x",
-      replyTo: "root",
-      rootId: "root",
-      summary: null,
-      final: true,
-      noReplyNeeded: false,
-      status: "pending",
-      heldAt: null,
-      heldFor: null,
-      decision: null,
-      decidedBy: null,
-      decidedAt: null,
-      deliveredAt: null,
-      withdrawnAt: null,
-      senderNotifiedAt: null,
-      ...m,
-    } as Message;
-  }
-
-  /** The task's messages as dot's side saw them at hour `now`. */
-  function chainAt(h: History, now: number): Message[] {
-    const root = messageAt({ id: "root", fromId: "dot", toId: "muse", replyTo: null, final: false, createdAt: at(0), expiresAt: at(72) });
-    if (h.rootEnd && h.rootEnd.at <= now) {
-      root.status = h.rootEnd.status;
-      if (h.rootEnd.status === "declined") Object.assign(root, { decidedAt: at(h.rootEnd.at), heldAt: at(0), heldFor: "approval", decision: "deny" });
-      if (h.rootEnd.status === "withdrawn") root.withdrawnAt = at(h.rootEnd.at);
-    } else if (h.pickup !== undefined && h.pickup <= now) Object.assign(root, { status: "delivered", deliveredAt: at(h.pickup) });
-    const chain = [root];
-    for (const s of h.said ?? []) {
-      if (s.sent > now) continue;
-      const m = messageAt({ id: s.id, fromId: "muse", toId: "dot", final: !s.update, createdAt: at(s.sent), expiresAt: at(s.sent + 72) });
-      const expired = s.sent + 72 <= now;
-      // Let through: picked up, or still waiting in the inbox, or expired there unread.
-      const through = () => (m.status = s.pickedUp !== undefined && s.pickedUp <= now ? "delivered" : expired ? "expired" : "pending");
-      const decide = (d: { at: number; allow: boolean } | undefined) => {
-        if (!d || d.at > now) return void (m.status = expired ? "expired" : "held");
-        Object.assign(m, { decision: d.allow ? "allow_once" : "deny", decidedAt: at(d.at) });
-        if (d.allow) through();
-        else m.status = "declined";
-      };
-      if (!s.hold) through();
+      if (how === "agent removed") p.agents.remove(chris.id, muse.agent.id);
       else {
-        Object.assign(m, { heldAt: at(s.sent), heldFor: s.hold });
-        if (s.hold === "outbound" && s.then && s.decided?.allow && s.decided.at <= now) {
-          // Allowed on muse's side, then held again on dot's side from then.
-          Object.assign(m, { heldFor: "approval", heldAt: at(s.decided.at) });
-          decide(s.then === "undecided" ? undefined : s.then);
-        } else decide(s.decided);
+        // A deleted Portico keeps its history for the history window, as Portico does, and the handle with it.
+        if (shared) {
+          p.workspaces.remove(chris.id, shared.id);
+          expect((await taskGet(p, dot.token, handle.taskId)).body.result).toEqual(done);
+        }
+        p.clock.advance(Date.parse(answer.createdAt) + TASK_KEEP_MS + 1 - p.clock.now().getTime());
+        p.messages.prune();
       }
-      // A message that never left muse's side isn't on dot's side at all.
-      if (!neverSent(m)) chain.push(m);
+      // The row went with the task's first message, in a database that is still there.
+      expect(p.content.find(answer.workspaceId)).not.toBeNull();
+      expect(storedEnds(p, answer.workspaceId)).toEqual([]);
+      if (shared) {
+        expect(await p.sweepArchived()).toBe(1);
+        expect(p.content.find(shared.id)).toBeNull();
+      }
+      expect((await taskGet(p, dot.token, handle.taskId)).body.error).toEqual(NOT_FOUND);
     }
-    return chain;
-  }
-
-  function endAt(h: History, now: number) {
-    const steps = (h.asked ?? []).filter((q) => q <= now).map((q) => ({ kind: "input_asked", at: at(q) }) as TaskStep);
-    const end = firstEnd({ id: "root", toId: "muse", steps }, chainAt(h, now), new Date(at(now)));
-    return end && { status: end.status, at: end.at, ...(end.status === "completed" ? { answer: end.answer.id } : { reason: end.reason }) };
-  }
-
-  type Expected = { status: TaskEnd["status"]; at: number; answer?: string; reason?: string } | null;
-  const cases: [string, History, Expected][] = [
-    ["an update, then the final answer", { pickup: 1, said: [{ id: "u", sent: 10, update: true }, { id: "f", sent: 20 }] }, { status: "completed", at: 20, answer: "f" }],
-    [
-      "a final answer, then an update and a second final answer",
-      { pickup: 1, said: [{ id: "f1", sent: 10 }, { id: "u", sent: 12, update: true }, { id: "f2", sent: 14 }] },
-      { status: "completed", at: 10, answer: "f1" },
-    ],
-    [
-      "two final answers held for dot's person, the later allowed first, the earlier allowed after",
-      { pickup: 1, said: [{ id: "a", sent: 25, hold: "approval", decided: { at: 30, allow: true } }, { id: "b", sent: 26, hold: "approval", decided: { at: 28, allow: true } }] },
-      { status: "completed", at: 28, answer: "b" },
-    ],
-    [
-      "two final answers held for dot's person, the later allowed, the earlier turned down after",
-      { pickup: 1, said: [{ id: "a", sent: 25, hold: "approval", decided: { at: 30, allow: false } }, { id: "b", sent: 26, hold: "approval", decided: { at: 28, allow: true } }] },
-      { status: "completed", at: 28, answer: "b" },
-    ],
-    [
-      "two final answers held, the earlier allowed first",
-      { pickup: 1, said: [{ id: "a", sent: 25, hold: "approval", decided: { at: 27, allow: true } }, { id: "b", sent: 26, hold: "approval", decided: { at: 28, allow: true } }] },
-      { status: "completed", at: 27, answer: "a" },
-    ],
-    [
-      "a held final answer turned down, then one that isn't held",
-      { pickup: 1, said: [{ id: "a", sent: 25, hold: "approval", decided: { at: 27, allow: false } }, { id: "b", sent: 40 }] },
-      { status: "completed", at: 40, answer: "b" },
-    ],
-    [
-      "a final answer that isn't held reaches dot while an earlier one waits for dot's person",
-      { pickup: 1, said: [{ id: "a", sent: 25, hold: "approval", decided: { at: 50, allow: true } }, { id: "b", sent: 30 }] },
-      { status: "completed", at: 30, answer: "b" },
-    ],
-    [
-      "a held final answer nobody decides on expires: the task fails when the wait ends",
-      { pickup: 1, said: [{ id: "a", sent: 25, hold: "approval" }] },
-      { status: "failed", at: 97, reason: "no_answer" },
-    ],
-    [
-      "a held update allowed starts the clock again, at the allow",
-      { pickup: 1, said: [{ id: "u", sent: 25, update: true, hold: "approval", decided: { at: 40, allow: true } }, { id: "f", sent: 105 }] },
-      { status: "completed", at: 105, answer: "f" },
-    ],
-    [
-      "a held update turned down leaves the clock where it was",
-      { pickup: 1, said: [{ id: "u", sent: 25, update: true, hold: "approval", decided: { at: 60, allow: false } }, { id: "f", sent: 100 }] },
-      { status: "failed", at: 73, reason: "no_answer" },
-    ],
-    [
-      "a held final answer allowed after the 72 hours would have run out",
-      { pickup: 1, said: [{ id: "a", sent: 50, hold: "approval", decided: { at: 100, allow: true } }] },
-      { status: "completed", at: 100, answer: "a" },
-    ],
-    [
-      "a held final answer turned down after the 72 hours would have run out",
-      { pickup: 1, said: [{ id: "a", sent: 50, hold: "approval", decided: { at: 100, allow: false } }] },
-      { status: "failed", at: 100, reason: "no_answer" },
-    ],
-    [
-      "a held answer sent after Portico gave up",
-      { pickup: 1, said: [{ id: "a", sent: 80, hold: "approval", decided: { at: 90, allow: true } }] },
-      { status: "failed", at: 73, reason: "no_answer" },
-    ],
-    [
-      "an update that expires unread still counts",
-      { pickup: 1, said: [{ id: "u", sent: 60, update: true }, { id: "f", sent: 100, pickedUp: 101 }] },
-      { status: "completed", at: 100, answer: "f" },
-    ],
-    [
-      "a final answer that expires unread still counts",
-      { pickup: 1, said: [{ id: "f", sent: 10 }, { id: "u", sent: 20, update: true }] },
-      { status: "completed", at: 10, answer: "f" },
-    ],
-    [
-      "a late update and a late answer after Portico gave up",
-      { pickup: 1, said: [{ id: "u", sent: 80, update: true }, { id: "f", sent: 81 }] },
-      { status: "failed", at: 73, reason: "no_answer" },
-    ],
-    ["a question starts the clock again", { pickup: 1, asked: [60], said: [{ id: "f", sent: 100 }] }, { status: "completed", at: 100, answer: "f" }],
-    ["an answer before pickup", { said: [{ id: "f", sent: 5 }] }, { status: "completed", at: 5, answer: "f" }],
-    ["updates before pickup count from pickup", { pickup: 50, said: [{ id: "u", sent: 5, update: true }, { id: "f", sent: 110 }] }, { status: "completed", at: 110, answer: "f" }],
-    ["no answer at all", { pickup: 1 }, { status: "failed", at: 73, reason: "no_answer" }],
-    ["not picked up and not ended yet", {}, null],
-    ["dot's message turned down", { rootEnd: { at: 3, status: "declined" } }, { status: "failed", at: 3, reason: "not_allowed" }],
-    ["dot's message expired", { rootEnd: { at: 72, status: "expired" } }, { status: "failed", at: 72, reason: "expired" }],
-    ["dot's message withdrawn", { rootEnd: { at: 10, status: "withdrawn" } }, { status: "failed", at: 10, reason: "withdrawn" }],
-    [
-      "held on muse's side and allowed after Portico gave up: dot's side never saw it before",
-      { pickup: 1, said: [{ id: "a", sent: 50, hold: "outbound", decided: { at: 100, allow: true } }] },
-      { status: "failed", at: 73, reason: "no_answer" },
-    ],
-    [
-      // Picked up, as a client's first completed poll picks it up. Left unread until it expires, it would drop out of
-      // everything dot's side sees (neverSent goes by its status), and with it out of the task.
-      "held on muse's side and allowed in time",
-      { pickup: 1, said: [{ id: "a", sent: 50, hold: "outbound", decided: { at: 60, allow: true }, pickedUp: 60 }] },
-      { status: "completed", at: 60, answer: "a" },
-    ],
-    [
-      "held on muse's side and turned down there: it never shows",
-      { pickup: 1, said: [{ id: "a", sent: 20, hold: "outbound", decided: { at: 25, allow: false } }, { id: "f", sent: 30 }] },
-      { status: "completed", at: 30, answer: "f" },
-    ],
-    [
-      "held on muse's side, then for dot's person: it reaches dot at the second allow",
-      { pickup: 1, said: [{ id: "a", sent: 50, hold: "outbound", decided: { at: 55, allow: true }, then: { at: 65, allow: true } }] },
-      { status: "completed", at: 65, answer: "a" },
-    ],
-    [
-      "held on muse's side, then for dot's person, who lets it expire: the wait counts from the second hold",
-      { pickup: 1, said: [{ id: "a", sent: 50, hold: "outbound", decided: { at: 55, allow: true }, then: "undecided" }] },
-      { status: "failed", at: 122, reason: "no_answer" },
-    ],
-  ];
-
-  for (const [name, history, expected] of cases) {
-    test(name, () => {
-      let first: ReturnType<typeof endAt> = null;
-      let since = -1;
-      for (let hour = 0; hour <= 300; hour++) {
-        const end = endAt(history, hour);
-        if (first) expect({ hour, end }).toEqual({ hour, end: first });
-        else if (end) [first, since] = [end, hour];
-      }
-      const want = expected && { status: expected.status, at: at(expected.at), ...(expected.answer ? { answer: expected.answer } : { reason: expected.reason }) };
-      expect(first as unknown).toEqual(want);
-      // Ended when it happened, not later: the end is read at the first hour after it.
-      if (expected) expect(since).toBe(Math.ceil(expected.at));
-    });
-  }
+  });
 });
 
 describe("MCP Tasks: how long a task stays readable", () => {
@@ -690,7 +616,7 @@ describe("MCP Tasks: how long a task stays readable", () => {
       expect((await taskGet(p, dot.token, handle.taskId)).body.result).toMatchObject({ taskId: handle.taskId, ttlMs });
       p.clock.advance(1);
       p.messages.prune();
-      expect((await taskGet(p, dot.token, handle.taskId)).body.error).toEqual({ code: -32602, message: "Failed to retrieve task: Task not found" });
+      expect((await taskGet(p, dot.token, handle.taskId)).body.error).toEqual(NOT_FOUND);
     }
   });
 });

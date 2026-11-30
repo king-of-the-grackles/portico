@@ -151,33 +151,36 @@ export async function getAgentTask(
 ): Promise<{ task: AgentTaskView; messages: AgentTaskMessageView[] }> {
   const found = findAgentTask(deps, agent, id);
   deps.agents.checkedIn(agent);
-  /** Each file with a fresh download address; a file Portico won't hand out says why instead. */
-  const withLinks = (message: Message): Promise<AgentTaskFileView[]> =>
-    Promise.all(
-      deps.files.of(message).map(async (file): Promise<AgentTaskFileView> => {
-        try {
-          const link = await deps.files.link(file);
-          return { ...deps.views.file(file), download_url: link.url, download_expires_at: link.expiresAt };
-        } catch (err) {
-          if (!(err instanceof PorticoError)) throw err;
-          return { ...deps.views.file(file), unavailable: err.message };
-        }
-      }),
-    );
   const messages: AgentTaskMessageView[] = [];
   for (const messageId of found.messageIds) {
     const m = deps.messages.get({ agent: agent.id, workspace: found.task.workspaceId }, messageId);
     // A message that never left its sender's side isn't there at all for the other agent.
     if (!m || (m.fromId !== agent.id && neverSent(m))) continue;
-    const { text, subject, thread_id: _thread, expires_at: _expires, attachments: _files, ...rest } = deps.views.message(m, agent);
-    if (m.fromId !== agent.id && !letThrough(m)) {
-      messages.push({ ...rest, done: m.final, withheld: true });
-      continue;
-    }
-    const files = await withLinks(m);
-    const attachments = files.length > 0 ? { attachments: files } : {};
-    if (m.fromId === agent.id) messages.push({ ...rest, subject, done: m.final, text, ...attachments });
-    else messages.push({ ...rest, subject, done: m.final, framed_message: deps.views.delivery(m, agent).framed_message, ...attachments });
+    messages.push(await agentTaskMessage(deps, agent, m));
   }
   return { task: agentTaskView(deps.views, agent, found.task), messages };
+}
+
+/**
+ * One message of a task as get_task shows it to the agent: its own text as written, the other agent's framed like a
+ * delivery, or withheld while a person hasn't let it through. Each file comes with a fresh download address.
+ */
+export async function agentTaskMessage(deps: AgentTaskDeps, agent: Agent, m: Message): Promise<AgentTaskMessageView> {
+  const { text, subject, thread_id: _thread, expires_at: _expires, attachments: _files, ...rest } = deps.views.message(m, agent);
+  if (m.fromId !== agent.id && !letThrough(m)) return { ...rest, done: m.final, withheld: true };
+  // Each file with a fresh download address; a file Portico won't hand out says why instead.
+  const files = await Promise.all(
+    deps.files.of(m).map(async (file): Promise<AgentTaskFileView> => {
+      try {
+        const link = await deps.files.link(file);
+        return { ...deps.views.file(file), download_url: link.url, download_expires_at: link.expiresAt };
+      } catch (err) {
+        if (!(err instanceof PorticoError)) throw err;
+        return { ...deps.views.file(file), unavailable: err.message };
+      }
+    }),
+  );
+  const attachments = files.length > 0 ? { attachments: files } : {};
+  if (m.fromId === agent.id) return { ...rest, subject, done: m.final, text, ...attachments };
+  return { ...rest, subject, done: m.final, framed_message: deps.views.delivery(m, agent).framed_message, ...attachments };
 }
