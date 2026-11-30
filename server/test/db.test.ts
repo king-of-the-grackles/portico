@@ -64,10 +64,12 @@ describe("the two kinds of database", () => {
 
   test("a new content database holds threads, messages and files, at its own version, and nothing of the directory", () => {
     const db = openContentDb(":memory:");
-    expect(tablesOf(db)).toEqual(["files", "message_files", "messages", "threads"]);
+    expect(tablesOf(db)).toEqual(["files", "mcp_task_ends", "message_files", "messages", "threads"]);
     expect(versionOf(db)).toBe(CONTENT_VERSION);
     expect(kindOf(db)).toBe(CONTENT.applicationId);
-    expect(CONTENT_MIGRATIONS).toEqual([]);
+    // One migration since the baseline: how MCP task handles ended.
+    expect(CONTENT_MIGRATIONS).toHaveLength(1);
+    expect(CONTENT_VERSION).toBe(2);
     // No foreign key leaves the database: agent IDs are plain text.
     const foreign = tablesOf(db).flatMap((table) => db.query(`PRAGMA foreign_key_list(${table})`).all() as { table: string }[]);
     expect([...new Set(foreign.map((key) => key.table))].sort()).toEqual(["files", "messages", "threads"]);
@@ -206,7 +208,8 @@ describe("migrations, for both kinds", () => {
 
   test("a content database has its own list: a feature in a workspace arrives as one migration, per database", () => {
     const path = tempPath("content.db");
-    const first = openContentDb(path);
+    const first = new Database(path, { strict: true });
+    prepare(first, { kind: CONTENT, migrations: [] });
     first.run("INSERT INTO threads (id, a_id, b_id, started_by, created_at, last_message_at) VALUES ('t1', 'a', 'b', 'a', 't', 't')");
     first.close();
     const addBoard: Migration = (db) => db.run("CREATE TABLE board_posts (id TEXT PRIMARY KEY, text TEXT NOT NULL)");
@@ -302,6 +305,64 @@ describe("migrations, for both kinds", () => {
     expect(versionOf(backup)).toBe(204);
     expect(tablesOf(backup)).not.toContain("questions");
     backup.close();
+  });
+
+  test("a content database at version 1 opens at 2 with its data intact, and gains the stored ends of MCP tasks and nothing else", () => {
+    const path = tempPath("content.db");
+    const before = new Database(path, { strict: true });
+    before.run("PRAGMA foreign_keys = ON");
+    prepare(before, { kind: CONTENT, migrations: [] });
+    expect(versionOf(before)).toBe(1);
+    const at = "2026-10-27T12:00:00.000Z";
+    before.query("INSERT INTO threads (id, a_id, b_id, started_by, created_at, last_message_at) VALUES ('t1', 'a1', 'a2', 'a1', $at, $at)").run({ at });
+    const message = before.query(
+      `INSERT INTO messages (id, thread_id, from_id, to_id, subject, text, reply_to, root_id, final, status, created_at, expires_at)
+       VALUES ($id, 't1', $from, $to, 's', 'x', $replyTo, 'm1', 1, 'delivered', $at, $at)`,
+    );
+    message.run({ id: "m1", from: "a1", to: "a2", replyTo: null, at });
+    message.run({ id: "m2", from: "a2", to: "a1", replyTo: "m1", at });
+    before.query("INSERT INTO files (id, uploader_id, name, type, size, created_at) VALUES ('f1', 'a2', 'notes.md', 'text/markdown', 3, $at)").run({ at });
+    before.run("INSERT INTO message_files (message_id, file_id, position) VALUES ('m2', 'f1', 0)");
+    const schemaBefore = before.query("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string; sql: string }[];
+    const tables = ["threads", "messages", "files", "message_files"];
+    const rowsBefore = Object.fromEntries(tables.map((table) => [table, before.query(`SELECT * FROM ${table} ORDER BY 1`).all()]));
+    before.close();
+
+    const db = openContentDb(path);
+    expect(versionOf(db)).toBe(2);
+    for (const [table, rows] of Object.entries(rowsBefore)) expect(db.query(`SELECT * FROM ${table} ORDER BY 1`).all()).toEqual(rows);
+    const schemaAfter = db.query("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string; sql: string }[];
+    expect(schemaAfter.filter((item) => item.name !== "mcp_task_ends")).toEqual(schemaBefore);
+    expect(schemaAfter.map((item) => item.name)).toContain("mcp_task_ends");
+    // An end belongs to a task's first message that is there, with one of the three statuses.
+    const end = db.query("INSERT INTO mcp_task_ends (task_id, status, reason, answer_id, ended_at, newest_at) VALUES ($task, $status, NULL, 'm2', $at, $at)");
+    end.run({ task: "m1", status: "completed", at });
+    expect(() => end.run({ task: "m2", status: "working", at })).toThrow();
+    expect(() => end.run({ task: "gone", status: "cancelled", at })).toThrow();
+    expect(db.query("PRAGMA foreign_key_list(mcp_task_ends)").all()).toMatchObject([{ table: "messages", from: "task_id", to: "id", on_delete: "CASCADE" }]);
+    // It goes with that message, and with the thread the message is in.
+    end.run({ task: "m2", status: "failed", at });
+    db.run("DELETE FROM messages WHERE id = 'm2'");
+    expect(db.query("SELECT task_id FROM mcp_task_ends").all()).toEqual([{ task_id: "m1" }]);
+    db.run("DELETE FROM threads WHERE id = 't1'");
+    expect(db.query("SELECT COUNT(*) AS n FROM mcp_task_ends").get()).toEqual({ n: 0 });
+    db.close();
+    // The copy made before the upgrade is the database as it was, beside it in the workspace's folder.
+    const backups = readdirSync(join(path, "..")).filter((file) => file.endsWith(".bak"));
+    expect(backups).toHaveLength(1);
+    expect(backups[0]).toStartWith("content.db.v1-");
+    const backup = new Database(join(path, "..", backups[0]!), { readonly: true });
+    expect(versionOf(backup)).toBe(1);
+    expect(tablesOf(backup)).not.toContain("mcp_task_ends");
+    expect(backup.query("SELECT COUNT(*) AS n FROM messages").get()).toEqual({ n: 2 });
+    backup.close();
+
+    // A new content database is made at version 2 directly, with no copy.
+    const fresh = tempPath("content.db");
+    const made = openContentDb(fresh);
+    expect([versionOf(made), tablesOf(made).includes("mcp_task_ends")]).toEqual([2, true]);
+    made.close();
+    expect(readdirSync(join(fresh, "..")).filter((file) => file.endsWith(".bak"))).toEqual([]);
   });
 
   test("a migration that breaks a foreign key is rolled back", () => {

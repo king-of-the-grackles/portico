@@ -18,6 +18,19 @@ export const TASK_OUTCOMES: readonly TaskOutcome[] = ["needs_approval", "in_prog
  */
 export type TaskReason = "not_allowed" | "expired" | "no_answer" | "withdrawn";
 
+/**
+ * How the MCP task handle for a task ended: decided once, by the first tasks/get or tasks/cancel to see an end, then
+ * only read. `answerId` is the answer that completed it; `newestAt` is when the newest message the end was decided on
+ * was sent.
+ */
+export interface HandleEnd {
+  status: "completed" | "failed" | "cancelled";
+  reason: TaskReason | null;
+  answerId: string | null;
+  endedAt: string;
+  newestAt: string;
+}
+
 /** A task where nothing happens for this long after pickup, or after the latest update, didn't go through. */
 export const NO_ANSWER_AFTER_MS = LIMITS.messageExpiryHours * HOUR_MS;
 
@@ -365,6 +378,30 @@ export class Tasks {
       if (chain.length > 0) return { task: taskOf(rootId, chain, this.now(), this.questions?.ofTask(rootId) ?? []), messageIds: chain.map((m) => m.id) };
     }
     return null;
+  }
+
+  /** How the task's MCP handle ended, as stored (agent-api/mcp-tasks.ts), or null while nothing is. */
+  handleEnd(task: Pick<Task, "id" | "workspaceId">): HandleEnd | null {
+    const row = this.content
+      .find(task.workspaceId)
+      ?.db.query("SELECT status, reason, answer_id, ended_at, newest_at FROM mcp_task_ends WHERE task_id = $id")
+      .get({ id: task.id }) as { status: HandleEnd["status"]; reason: TaskReason | null; answer_id: string | null; ended_at: string; newest_at: string } | null;
+    return row ? { status: row.status, reason: row.reason, answerId: row.answer_id, endedAt: row.ended_at, newestAt: row.newest_at } : null;
+  }
+
+  /**
+   * Stores how the task's MCP handle ended, unless an end is stored already: the first write wins, and a stored end
+   * never changes. Returns the end as stored. The row goes with the task's first message.
+   */
+  recordHandleEnd(task: Pick<Task, "id" | "workspaceId">, end: HandleEnd): HandleEnd {
+    this.content
+      .for(task.workspaceId)
+      .db.query(
+        `INSERT OR IGNORE INTO mcp_task_ends (task_id, status, reason, answer_id, ended_at, newest_at)
+         VALUES ($id, $status, $reason, $answerId, $endedAt, $newestAt)`,
+      )
+      .run({ id: task.id, ...end });
+    return this.handleEnd(task)!;
   }
 
   /** The task a message belongs to, looked for only in the scope's workspaces. */

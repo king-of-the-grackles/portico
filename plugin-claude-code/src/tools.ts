@@ -1,5 +1,5 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { ApiError, type Inbox, MAX_INBOX_WAIT_SECONDS, type PorticoClient } from "./portico-client";
+import { ApiError, type DeliveryTier, type Inbox, MAX_INBOX_WAIT_SECONDS, type MessageView, type PorticoClient } from "./portico-client";
 import { PORTICO_TOOL_NAMES } from "./portico-tools";
 
 /** Portico's built-in limits, as its /mcp tools name them. */
@@ -332,7 +332,7 @@ export async function runTool(
   name: string,
   args: Args,
   signal?: AbortSignal,
-  opts: { replyHint?: string | null; noWait?: boolean } = {},
+  opts: { replyHint?: string | null; noWait?: boolean; sent?: (sent: { message: MessageView; delivery: DeliveryTier; note: string | null }) => void } = {},
 ): Promise<CallToolResult> {
   try {
     switch (name) {
@@ -361,6 +361,7 @@ export async function runTool(
         if (note) result.content.push({ type: "text", text: note });
         // No word on how the reply will come for a message that needs none: Portico's note says none is expected.
         if (opts.replyHint && message.no_reply_needed !== true && (delivery === "pushed" || delivery === "queued")) result.content.push({ type: "text", text: opts.replyHint });
+        opts.sent?.({ message, delivery, note: note ?? null });
         return result;
       }
       case "create_upload": {

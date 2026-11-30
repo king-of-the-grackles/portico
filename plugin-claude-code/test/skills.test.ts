@@ -5,6 +5,7 @@ import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { CODEX_HOST } from "../src/codex/server";
+import { TASKS_EXTENSION } from "../src/mcp-tasks";
 import { createPorticoPlugin, createWaitingServer } from "../src/plugin";
 import { PorticoClient } from "../src/portico-client";
 import { PorticoSkills, SKILLS_EXTENSION, SKILLS_TTL_MS } from "../src/skills";
@@ -109,10 +110,10 @@ describe("Portico's skills in Claude Code", () => {
 
   test("a computer that hasn't joined declares skills and lists none; Codex's bridge declares none", async () => {
     const host = await skillsHost(createWaitingServer());
-    expect(host.getServerCapabilities()?.extensions).toEqual({ [SKILLS_EXTENSION]: {} });
+    expect(host.getServerCapabilities()?.extensions).toEqual({ [SKILLS_EXTENSION]: {}, [TASKS_EXTENSION]: {} });
     expect(await host.request({ method: "skills/list", params: {} }, Result)).toMatchObject({ skills: [], resultType: "complete" });
     const codex = await skillsHost(createWaitingServer(CODEX_HOST));
-    expect(codex.getServerCapabilities()).toEqual({ tools: { listChanged: true } });
+    expect(codex.getServerCapabilities()).toEqual({ tools: { listChanged: true }, extensions: { [TASKS_EXTENSION]: {} } });
   });
 });
 

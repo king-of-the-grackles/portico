@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { cardPage } from "../src/agent-api/card-page";
 import { CARD_MIME_TYPE, CARD_STATES, CARD_URI, cardText, type StatusCard } from "../src/agent-api/cards";
 import { appTools, mcpTools, MODERN_PROTOCOL_VERSION, UI_EXTENSION } from "../src/agent-api/mcp";
+import { TASKS_EXTENSION } from "../src/agent-api/mcp-tasks";
 import { porticoTools } from "../src/agent-api/portico-tools";
 import { SKILLS_EXTENSION } from "../src/skills";
 import { wakeSteps } from "../src/core/wake-setup";
@@ -103,7 +104,11 @@ describe("the card's page as a resource", () => {
   test("the initialize-based versions: the capability, resources/list and resources/read", async () => {
     const { p, dot } = await world();
     const init = await legacy(p, dot, "initialize", { protocolVersion: "2025-06-18", capabilities: {} });
-    expect(init.body.result!.capabilities).toEqual({ tools: { listChanged: false }, resources: {}, extensions: { [UI_EXTENSION]: {}, [SKILLS_EXTENSION]: {} } });
+    expect(init.body.result!.capabilities).toEqual({
+      tools: { listChanged: false },
+      resources: {},
+      extensions: { [UI_EXTENSION]: {}, [SKILLS_EXTENSION]: {}, [TASKS_EXTENSION]: {} },
+    });
     expect((await legacy(p, dot, "resources/list")).body.result).toEqual({
       resources: [{ uri: CARD_URI, name: "portico_status_card", title: "Portico status card", description: expect.any(String), mimeType: "text/html;profile=mcp-app" }],
     });

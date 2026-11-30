@@ -103,4 +103,20 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
  * Every change to a workspace's content database since its baseline (version 1): the first is version 2. Each content
  * database is upgraded when it is next opened, so a feature that lives in a workspace arrives as one migration here.
  */
-export const CONTENT_MIGRATIONS: readonly Migration[] = [];
+export const CONTENT_MIGRATIONS: readonly Migration[] = [
+  // 2: how the MCP task handle for a task ended (the Tasks extension, agent-api/mcp-tasks.ts). A row is written once,
+  // by the first tasks/get or tasks/cancel that sees the end, and never changed: an MCP task that ended stays as it
+  // ended. `task_id` is the task's first message, and the row goes with that message (the history sweep, an agent's
+  // removal, the Portico's deletion). `reason` is set for failed, `answer_id` for completed: the message that completed
+  // it. `newest_at` is when the newest message the end was decided on was sent: the handle's TTL counts from it.
+  (db) => {
+    db.run(`CREATE TABLE mcp_task_ends (
+      task_id TEXT PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE,
+      status TEXT NOT NULL CHECK (status IN ('completed', 'failed', 'cancelled')),
+      reason TEXT,
+      answer_id TEXT,
+      ended_at TEXT NOT NULL,
+      newest_at TEXT NOT NULL
+    )`);
+  },
+];

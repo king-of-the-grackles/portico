@@ -3,7 +3,8 @@ import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } fr
 import { frameNotice, InboxDelivery, stopNotice } from "./delivery";
 import { INSTRUCTIONS } from "./instructions";
 import { errorName, type Logger } from "./log";
-import { type Inbox, type PorticoClient, startsTurn, type StatusReport, type StreamRegistration } from "./portico-client";
+import { type DeliveryTier, type Inbox, type MessageView, type PorticoClient, startsTurn, type StatusReport, type StreamRegistration } from "./portico-client";
+import { declaresTasks, TASKS_EXTENSION, taskHandle, taskRequests } from "./mcp-tasks";
 import { type InboxSocket, SocketError } from "./socket";
 import type { SessionWatcher } from "./status";
 import { StreamClient, type StreamClientOptions } from "./stream";
@@ -12,7 +13,7 @@ import { PORTICO_TOOLS } from "./portico-tools";
 import { type PorticoSkills, SKILLS_CAPABILITIES, serveSkills } from "./skills";
 
 export const SERVER_NAME = "portico";
-export const SERVER_VERSION = "0.14.0";
+export const SERVER_VERSION = "0.15.0";
 
 /**
  * A Codex conversation whose status Codex doesn't report shows available after this long with no Portico tool call, in
@@ -167,10 +168,12 @@ export interface PorticoPluginDeps {
 
 /**
  * Claude Code's server declares Portico's skills (skills.ts) from the start, joined or not: a host reads a server's
- * capabilities once, and a session open during the join keeps its server.
+ * capabilities once, and a session open during the join keeps its server. Every host's server declares MCP's Tasks
+ * extension (mcp-tasks.ts), which a request uses only by declaring the extension itself.
  */
 function capabilities(host: Host) {
-  return { tools: { listChanged: true }, ...(host.client === "claude-code" ? SKILLS_CAPABILITIES : {}) };
+  const skills = host.client === "claude-code" ? SKILLS_CAPABILITIES : { extensions: {} };
+  return { tools: { listChanged: true }, ...skills, extensions: { ...skills.extensions, [TASKS_EXTENSION]: {} } };
 }
 
 export interface PorticoPlugin {
@@ -238,6 +241,7 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
     if (quiet === null) guessCodexStatus("busy");
     // A conversation Portico can wake needn't wait: a turn starts when something arrives.
     const wakes = link?.canWake === true;
+    const sent: { value?: { message: MessageView; delivery: DeliveryTier; note: string | null } } = {};
     const result: CallToolResult =
       quiet !== null
         ? { content: [{ type: "text", text: quiet }], isError: true }
@@ -245,10 +249,25 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
           await runTool(client, request.params.name, args, extra.signal, {
             replyHint: socket ? null : wakes ? WAKE_HINT : WAIT_HINT,
             noWait: wakes,
+            sent: (value) => {
+              sent.value = value;
+            },
           });
+    // A call that declares MCP's Tasks extension gets a task handle for a conversation it starts. The message is sent
+    // either way: when Portico can't give the handle, the call keeps its usual answer. Notices wait for the next result.
+    if (sent.value && declaresTasks(request.params)) {
+      const handle = await taskHandle(client, sent.value, extra.signal).catch((err) => {
+        log("warn", "task_handle_failed", { error: errorName(err) });
+        return null;
+      });
+      // The SDK checks a tools/call answer as a CallToolResult: a handle passes, with an empty content added.
+      if (handle) return handle as CallToolResult;
+    }
     for (const text of notes.splice(0)) result.content.push({ type: "text", text });
     return result;
   });
+  // tasks/get, tasks/update and tasks/cancel go to Portico; any other method is still "Method not found".
+  server.fallbackRequestHandler = taskRequests(client, () => quiet) as NonNullable<Server["fallbackRequestHandler"]>;
 
   /** Codex only: reports the conversation's status, once per change and in order. A failed report is only logged. */
   let lastCodexStatus: StatusReport["status"] | null = null;
