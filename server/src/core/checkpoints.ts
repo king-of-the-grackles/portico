@@ -401,8 +401,12 @@ export class Checkpoints {
       // A Portico's messages. A checkpoint of them is held against the chain whether or not there is still a chain,
       // or a content database at all: with a checkpoint saved and nothing to hold it against, that is the finding.
       const chain = safely(() => this.messages.checkChain(workspaceId));
-      if (chain || all.some((c) => c.log === "messages")) {
-        one("messages", chain ?? none, (seq) => lookup(() => this.messages.chainAt(workspaceId, seq), null), lookup(() => this.messages.chainAnchor(workspaceId), 0));
+      // The directory's own line that this Portico's chain of messages was begun. With that line and no chain to
+      // read, the content database is gone, before any checkpoint of it or after: Portico removes one only together
+      // with the Portico's row here, and that line with it.
+      const begun = lookup(() => this.db.query("SELECT 1 FROM content_chain_starts WHERE workspace_id = $workspaceId").get({ workspaceId }) !== null, false);
+      if (chain || begun || all.some((c) => c.log === "messages")) {
+        one("messages", chain ?? (begun ? unreadableChain() : none), (seq) => lookup(() => this.messages.chainAt(workspaceId, seq), null), lookup(() => this.messages.chainAnchor(workspaceId), 0));
       }
     }
     const ok = logs.every((log) => log.ok) && !checkpointsGone;

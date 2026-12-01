@@ -1,4 +1,4 @@
-import type { Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -283,6 +283,8 @@ describe("a stored signed message, with each thing its verification rests on edi
         one(w.p.db, "INSERT INTO chain_anchors (workspace_id, seq, hash, at) VALUES ($id, $seq, $hash, '9999')", { id: w.launch.id, ...head });
       },
     };
+    // The whole content database gone, before any checkpoint of its messages: the directory still says its chain was begun.
+    cases["the Portico's content database removed"] = (w) => w.p.content.remove(w.launch.id);
     const before = await world({ checkpoints: false });
     expect(before.p.checkpoints.list(before.launch.id)).toEqual([]);
     expect(before.p.checkpoints.check(before.launch.id).ok).toBe(true);
@@ -456,6 +458,84 @@ describe("the same damage, through everything a person or a job touches", () => 
       expect(await doctorCommand(["--record"], io as never)).toBe(2);
       expect(out.join("\n")).toContain("✗");
       expect(out.join("\n")).not.toContain("Nothing was changed.");
+    });
+  }
+});
+
+describe("before any checkpoint exists: a Portico's content database, the directory's line for it, or both removed while the server was stopped", () => {
+  const MAIL = { apiKey: "re_test", from: "Portico <notices@mail.portico.example>", webhookSecret: null };
+  type Removed = "the content database" | "the directory's line" | "both";
+  /**
+   * What each surface must say. The content database gone with the directory's line still there: a finding
+   * everywhere. The line gone alone: nothing of the record is lost, and it checks clean. Both gone before any
+   * checkpoint was ever made: nothing in the data folder is left to show it, which is the stated limit (what was
+   * written since the last checkpoint, removed together with everything that linked it).
+   */
+  const EXPECTED: Record<Removed, { found: boolean }> = { "the content database": { found: true }, "the directory's line": { found: false }, both: { found: false } };
+
+  for (const removed of Object.keys(EXPECTED) as Removed[]) {
+    test(`${removed}: the owner's check, the page, the daily job, the record email and portico doctor each give the one stated answer`, async () => {
+      const dataDir = mkdtempSync(join(tmpdir(), "po-early-"));
+      cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
+      const first = await world({ dataDir, checkpoints: false, portico: { config: { mail: MAIL } } });
+      const launchId = first.launch.id;
+      first.p.db.query("UPDATE people SET email = 'chris@example.com' WHERE id = $id").run({ id: first.chris.id });
+      expect(first.p.checkpoints.list(launchId)).toEqual([]);
+      expect(first.p.db.query("SELECT COUNT(*) AS n FROM content_chain_starts WHERE workspace_id = $id").get({ id: launchId })).toEqual({ n: 1 });
+      const [chrisId, mayaId] = [first.chris.id, first.maya.id];
+      // The server stops; the files are changed; the server starts again over the same folder.
+      first.p.close();
+      first.p.db.close();
+      if (removed !== "the directory's line") rmSync(join(dataDir, "porticos", launchId), { recursive: true, force: true });
+      if (removed !== "the content database") {
+        const directory = new Database(join(dataDir, "portico.db"), { strict: true });
+        directory.query("DELETE FROM content_chain_starts WHERE workspace_id = $id").run({ id: launchId });
+        directory.close();
+      }
+      const hooks = fakeWebhooks();
+      const p = makePortico({ dataDir, config: { mail: MAIL }, mailPost: hooks.post, later: 60_000 });
+      const [chris, maya] = [p.people.get(chrisId)!, p.people.get(mayaId)!];
+      const cookie = signIn(p, chris);
+      const { found } = EXPECTED[removed];
+
+      const res = await callPerson(p, cookie, "POST", `/api/porticos/${launchId}/record/check`);
+      expect(res.status).toBe(200);
+      const { check } = (await res.json()) as { check: RecordCheckView & { checkpointed: boolean } };
+      expect([check.ok, check.checkpointed]).toEqual([!found, !found]);
+      // The messages' own line of the answer: a finding, a clean chain, or (both gone) no line at all.
+      expect(check.logs.find((log) => log.log === "messages")?.ok).toBe(removed === "the content database" ? false : removed === "both" ? undefined : true);
+      expect((await callPerson(p, cookie, "GET", `/api/porticos/${launchId}`)).status).toBe(200);
+      expect((await p.app.request(`${PUBLIC_URL}/p/${launchId}`, { headers: { cookie, host: "portico.example.com" } })).status).toBe(200);
+      expect(text(renderHome(pageState(p, launchId, { ...check, checkedAt: p.clock.now().toISOString() })))).toContain(found ? "Something does not match." : "Nothing was changed.");
+      // The daily job: no checkpoint of messages that are gone, and it goes on.
+      p.clock.advance(DAY);
+      expect(() => p.sweepDaily()).not.toThrow();
+      expect(p.checkpoints.list(launchId).some((c) => c.log === "messages")).toBe(removed === "the directory's line");
+      // The record email. (The test's counter of IDs began again with the restart, so a step that meets an ID from
+      // before the restart is simply taken again: each try uses up the next ID.)
+      const again = <T,>(step: () => T): T => {
+        for (let tries = 0; ; tries++) {
+          try {
+            return step();
+          } catch (err) {
+            if (tries > 500 || !String(err).includes("UNIQUE constraint failed")) throw err;
+          }
+        }
+      };
+      const pilot = again(() => addAppAgent(p, maya, "pilot"));
+      again(() => p.workspaces.addAgent(maya.id, launchId, pilot.agent.id));
+      hooks.sent.length = 0;
+      expect(await p.sweepRecordMail()).toBeGreaterThan(0);
+      const mail = hooks.sent.map((sent) => JSON.parse(sent.body) as { text: string }).find((m) => m.text.includes(`/p/${launchId}`))!;
+      if (found) expect(mail.text).toContain("No checkpoint of the record of");
+      else expect(mail.text).toMatch(/Checkpoint of the record of .* code/);
+      // portico doctor --record, on the host.
+      p.close();
+      p.db.close();
+      const out: string[] = [];
+      const io = { env: { PORTICO_DATA_DIR: dataDir, PORTICO_SECRETS_KEY: TEST_SECRETS_KEY }, cwd: dataDir, out: (line: string) => void out.push(line), err: (line: string) => void out.push(line) };
+      expect(await doctorCommand(["--record"], io as never)).toBe(found ? 2 : 0);
+      expect(out.join("\n").includes("✗")).toBe(found);
     });
   }
 });

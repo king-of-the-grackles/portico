@@ -124,11 +124,12 @@ function recordCheck(io: CliIo): number {
       const found = content.find(workspaceId)?.db ?? null;
       return found && has(found, "message_chain") && has(found, "chain_anchor") ? found : null;
     };
-    /** A chain of messages that should be there and isn't: the content is at a chained version, or checkpoints of the chain exist. */
+    /** A chain of messages that should be there and isn't: the content is at a chained version, checkpoints of the chain exist, or the directory says it was begun. */
     const chainGone = (workspaceId: string): boolean => {
       const found = content.find(workspaceId)?.db ?? null;
       const checkpointed = db.query("SELECT 1 FROM log_checkpoints WHERE workspace_id = $workspaceId AND log = 'messages'").get({ workspaceId }) !== null;
-      if (!found) return checkpointed;
+      // No content database at all: gone if checkpoints of its chain exist, or the directory's line says the chain was begun.
+      if (!found) return checkpointed || (has(db, "content_chain_starts") && db.query("SELECT 1 FROM content_chain_starts WHERE workspace_id = $workspaceId").get({ workspaceId }) !== null);
       return links(workspaceId) === null && (versionOf(found) >= CHAINED_CONTENT_VERSION || checkpointed);
     };
     const checkpoints = new Checkpoints({
