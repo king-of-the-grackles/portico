@@ -222,6 +222,17 @@ describe("the workflow that puts a branch on dev", () => {
     expect(workflow).toContain('"$GITHUB_WORKSPACE/scripts/deploy/plan-dev-branch.sh" "$DEPLOY_SHA" "$GITHUB_SHA" "$DEV_URL"');
     expect(workflow).toContain('"$GITHUB_WORKSPACE/scripts/deploy/build-image.sh" fly.dev.toml "$DEV_APP" "$DEPLOY_SHA"');
     expect(workflow).toContain("cp fly.dev.toml branch/fly.dev.toml");
+    // No step runs anything out of the branch's folder. The two that work inside it call main's scripts on it, and
+    // hold dev's Fly token at most; the steps that hold dev's sign-in keys run main's copy of the browser suite.
+    const steps = workflow.slice(workflow.indexOf("\n  deploy:\n")).split(/\n      - /).slice(1);
+    const inBranch = steps.filter((step) => /working-directory: branch/.test(step));
+    expect(inBranch.map((step) => step.split("\n")[0])).toEqual(["name: Plan", "name: Build the image"]);
+    for (const step of inBranch) expect(step).toMatch(/run: \|\n\s+"\$GITHUB_WORKSPACE\/scripts\/deploy\/[a-z-]+\.sh" /);
+    for (const step of steps) expect(step).not.toMatch(/(^|[\s"'(])\.?\/?branch\/[^\s]*\.(sh|ts|js)|bun (run|x|install)[^\n]*branch|cd branch/);
+    const withKeys = steps.filter((step) => step.includes("secrets.DESCOPE_"));
+    expect(withKeys).toHaveLength(2);
+    for (const step of withKeys) expect(step).toContain("working-directory: e2e\n");
+    for (const step of steps.filter((s) => /bun install|playwright|run\.sh/.test(s))) expect(step).toContain("working-directory: e2e\n");
     // Every checkout drops its credentials.
     expect(workflow.match(/uses: actions\/checkout@/g)).toHaveLength(3);
     expect(workflow.match(/persist-credentials: false/g)).toHaveLength(3);

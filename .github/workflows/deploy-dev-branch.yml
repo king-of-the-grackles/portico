@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
       run_e2e:
-        description: Run the browser suite against dev afterwards
+        description: Run main's browser suite against dev afterwards
         required: false
         type: boolean
         default: false
@@ -236,7 +236,9 @@ jobs:
           fi
           scripts/deploy/wait-healthz.sh "$DEV_URL" "" 300
 
-      # Optional. The suite is the branch's own, against dev; a failure fails the run and leaves the branch on dev.
+      # Optional. The suite is main's copy (the folder e2e/ of the first checkout), never the branch's: these steps hold
+      # dev's sign-in keys, and code from an unreviewed branch must not run next to them. A test the branch adds or
+      # changes is run on a computer with e2e/local.sh. A failure fails the run and leaves the branch on dev.
       - uses: oven-sh/setup-bun@v2
         if: inputs.run_e2e
         with:
@@ -246,7 +248,7 @@ jobs:
       - name: Install the suite and Chromium
         id: install
         if: inputs.run_e2e
-        working-directory: branch/e2e
+        working-directory: e2e
         run: |
           bun install --frozen-lockfile
           bunx playwright install --with-deps chromium
@@ -254,7 +256,7 @@ jobs:
       - name: Run the browser suite
         id: e2e
         if: inputs.run_e2e
-        working-directory: branch/e2e
+        working-directory: e2e
         env:
           E2E_BASE_URL: ${{ env.DEV_URL }}
           DESCOPE_PROJECT_ID: ${{ secrets.DESCOPE_PROJECT_ID }}
@@ -263,7 +265,7 @@ jobs:
 
       - name: Clean up test people and agents
         if: always() && inputs.run_e2e && steps.install.outcome == 'success'
-        working-directory: branch/e2e
+        working-directory: e2e
         env:
           E2E_BASE_URL: ${{ env.DEV_URL }}
           DESCOPE_PROJECT_ID: ${{ secrets.DESCOPE_PROJECT_ID }}
@@ -275,7 +277,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: e2e-test-results
-          path: branch/e2e/test-results/
+          path: e2e/test-results/
           if-no-files-found: ignore
           retention-days: 14
 

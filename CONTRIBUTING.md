@@ -66,11 +66,12 @@ The approval is only as good as the environment's settings: a required reviewer 
 
 ```sh
 gh workflow run deploy-dev-branch.yml --ref main -f branch=agent/my-fix
-gh workflow run deploy-dev-branch.yml --ref main -f branch=agent/my-fix -f run_e2e=true           # and the browser suite
+gh workflow run deploy-dev-branch.yml --ref main -f branch=agent/my-fix -f run_e2e=true           # and main's browser suite
 gh workflow run deploy-dev-branch.yml --ref main -f branch=agent/my-fix -f allow_migration=true   # see below first
 gh workflow run deploy-dev-branch.yml --ref main -f branch=main                                    # put main back on dev
 ```
 
+- **Who can start it:** anyone who can push to this repository. The branch's code then runs on dev with dev's own settings and data, unreviewed, so dev's app must hold no secret that production also uses.
 - **Dev only.** The file names one app (`portico-dev`) and one environment (`dev`), and no input can name another. The steps and deploy scripts that run are `main`'s, and so is `fly.dev.toml`: the branch is only what gets built. `main` through the Deploy workflow stays the only way to production.
 - **Only this repository's branches.** The input is a branch name, checked out as `refs/heads/<name>` here: not a tag, a pull request or a fork.
 - **Never together with a Deploy run.** Both workflows share one concurrency group, so they never deploy to dev at the same time. A branch run also refuses to start while a Deploy run is going, queued or waiting for its production approval: during that wait dev stays on the commit being approved. Start it again afterwards.
@@ -79,7 +80,7 @@ gh workflow run deploy-dev-branch.yml --ref main -f branch=main                 
   - A branch whose `server/src/migrations.ts` and `server/src/db.ts` are `main`'s goes.
   - A branch that lacks a change `main` made to those files is refused. Bring `main` into the branch first.
   - A branch that changes them is refused unless `allow_migration=true`. With it, dev's volume is snapshotted first and the branch's migration runs on dev. From then until that change is merged, `main`'s code may refuse to start on dev: a Deploy run of `main` then fails at dev, puts the branch build back, and nothing reaches production. The ways back are to merge the change, or for a person to restore the snapshot the run's summary names. Use it for a migration that is about to be merged, not for an experiment.
-- After the deploy the run waits for `dev.portico.chat/healthz` to answer with the branch's commit; if the deploy or that wait fails, the image that ran before is deployed again. `run_e2e=true` then runs the branch's browser suite against dev.
+- After the deploy the run waits for `dev.portico.chat/healthz` to answer with the branch's commit; if the deploy or that wait fails, the image that ran before is deployed again. `run_e2e=true` then runs the browser suite against dev: `main`'s copy of it, because those steps hold dev's sign-in keys and a branch's unreviewed code doesn't run next to them. A test the branch adds or changes is run with `e2e/local.sh`.
 
 It needs no settings beyond the ones above: the `dev` environment's secrets, and `DEPLOY_ENABLED`.
 
