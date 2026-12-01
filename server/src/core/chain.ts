@@ -173,6 +173,17 @@ export interface ChainedMessage {
   files: string[];
   /** The key that signed it (its thumbprint), when its sender signed it. */
   keyId: string | null;
+  /** The message was declined, which is when Portico lets its files go. Not part of the fingerprint: for the check only. */
+  declined?: boolean;
+}
+
+/**
+ * Whether the files a message has now fit the ones it was sent with: the same, in the same order. Only a declined
+ * message may have fewer, since declining is the one thing in ordinary use that lets a message's files go.
+ */
+export function filesFit(now: string[], sent: string[], declined: boolean): boolean {
+  if (declined) return now.every((id) => sent.includes(id));
+  return now.length === sent.length && now.every((id, i) => id === sent[i]);
 }
 
 export function newChainSalt(): string {
@@ -279,16 +290,16 @@ export function checkMessageChain(
       continue;
     }
     const salt = openSalt(link.message_id, link.salt, link.enc === 1);
-    // The fingerprint is over the files the message was sent with. Fewer now is Portico letting a declined message's
-    // files go; one that wasn't among them is a change.
+    // The fingerprint is over the files the message was sent with. A declined message may have fewer now; anything
+    // else that differs is a change.
     let sent: string[] = [];
     try {
       sent = JSON.parse(link.files) as string[];
     } catch {
       sent = [];
     }
-    const filesFit = Array.isArray(sent) && message.files.every((id) => sent.includes(id));
-    if (salt === null || !filesFit || messageHash(link.prev, link.seq, { ...message, files: sent }, salt) !== link.hash) check.changed.push(link.seq);
+    const fit = Array.isArray(sent) && filesFit(message.files, sent, message.declined === true);
+    if (salt === null || !fit || messageHash(link.prev, link.seq, { ...message, files: sent }, salt) !== link.hash) check.changed.push(link.seq);
   }
   const last = links[links.length - 1];
   check.head = last ? { seq: last.seq, hash: last.hash } : null;

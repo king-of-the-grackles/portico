@@ -201,6 +201,16 @@ describe("what ordinary use changes after a message is sent", () => {
     expect(read().status).toBe("declined");
     expect(log(p, launch.id, "messages")).toMatchObject({ ok: true, chain: { changed: [], missing: [] } });
     expect(p.messages.signatureOf(read()).state).toBe("verified");
+    // A message that wasn't declined keeps every file it was sent with: one taken off it in the database is a change.
+    const kept = await p.files.createUpload(session.agent, { name: "kept.txt", text: "kept" });
+    const keptFields = { ...fields, to: "chris/muse", subject: "Kept", files: [kept.file.id] };
+    const delivered = p.messages.send(session.agent, { to: keptFields.to, subject: keptFields.subject, text: keptFields.text, attachments: [kept.file.id], signed: signMessage(pair, keptFields, p.clock.now().getTime()) }).message;
+    await flush();
+    const readKept = () => p.messages.get({ workspace: delivered.workspaceId }, delivered.id)!;
+    expect(p.messages.signatureOf(readKept()).state).toBe("verified");
+    p.content.find(delivered.workspaceId)!.db.query("DELETE FROM message_files WHERE message_id = $id").run({ id: delivered.id });
+    expect(p.messages.signatureOf(readKept()).state).toBe("failed");
+    expect(p.checkpoints.check(delivered.workspaceId).logs.find((l) => l.log === "messages")!.chain.changed).toHaveLength(1);
     // A file the message was never sent with, filed under it afterwards, is still a change, to the chain and the signature.
     const other = await p.files.createUpload(session.agent, { name: "other.txt", text: "x" });
     content().query("INSERT INTO files (id, uploader_id, name, type, size, created_at) VALUES ($id, NULL, 'other.txt', 'text/plain', 1, $at)").run({ id: other.file.id, at: p.clock.now().toISOString() });
@@ -404,6 +414,44 @@ describe("portico doctor --record", () => {
     expect(found).toMatch(/✗ Portico \d of \d, record: \d+ changed after being written/);
     expect(found).toMatch(/✗ Portico \d of \d, message links: 1 gone that Portico did not remove \(first at entry 1\)/);
     expect(found).toContain("Something does not match.");
+  });
+});
+
+describe("portico doctor --record looks and changes nothing", () => {
+  test("a data folder from the version before is left at its version, and told there is nothing to check yet", async () => {
+    const dataDir = tempDir();
+    const path = join(dataDir, "portico.db");
+    const before = new Database(path, { strict: true });
+    prepare(before, { migrations: DIRECTORY_MIGRATIONS.slice(0, 7) });
+    before.close();
+    const out: string[] = [];
+    const io = { env: { PORTICO_DATA_DIR: dataDir, PORTICO_SECRETS_KEY: TEST_SECRETS_KEY }, cwd: dataDir, out: (line: string) => void out.push(line), err: (line: string) => void out.push(line) };
+    expect(await doctorCommand(["--record"], io as never)).toBe(0);
+    expect(out.join(" ")).toContain("from before the chained record");
+    const after = new Database(path, { readonly: true });
+    expect(after.query("PRAGMA user_version").get()).toEqual({ user_version: 207 });
+    expect(after.query("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'signing_keys'").get()).toEqual({ n: 0 });
+    after.close();
+  });
+
+  test("a Portico whose content is still at the version before is passed over, and its file is not upgraded", async () => {
+    const dataDir = tempDir();
+    const { p, launch } = await scene({ dataDir });
+    p.sweepDaily();
+    p.close();
+    p.db.close();
+    const file = join(dataDir, "porticos", launch.id, "content.db");
+    const old = new Database(file, { strict: true });
+    for (const table of ["message_signatures", "message_chain", "chain_anchor"]) old.run(`DROP TABLE ${table}`);
+    old.run("PRAGMA user_version = 3");
+    old.close();
+    const out: string[] = [];
+    const io = { env: { PORTICO_DATA_DIR: dataDir, PORTICO_SECRETS_KEY: TEST_SECRETS_KEY }, cwd: dataDir, out: (line: string) => void out.push(line), err: (line: string) => void out.push(line) };
+    await doctorCommand(["--record"], io as never);
+    expect(out.join("\n")).toContain("✓ The server's own record, record:");
+    const after = new Database(file, { readonly: true });
+    expect(after.query("PRAGMA user_version").get()).toEqual({ user_version: 3 });
+    after.close();
   });
 });
 

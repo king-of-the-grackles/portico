@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { checkMessage, signedBy } from "../../../plugin-claude-code/src/signing";
-import { type ChainCheck, type ChainedMessage, chainMessage, checkMessageChain, filesAsSent, pruneMessageChain } from "./chain";
+import { type ChainCheck, type ChainedMessage, chainMessage, checkMessageChain, filesAsSent, filesFit, pruneMessageChain } from "./chain";
 import type { SigningKeys } from "./signing-keys";
 import type { Agents } from "./agents";
 import type { Changes } from "./changes";
@@ -1098,6 +1098,7 @@ export class Messages {
       summary: m.summary,
       files,
       keyId,
+      declined: m.status === "declined",
     };
   }
 
@@ -1136,11 +1137,11 @@ export class Messages {
     if (!sender) return failed();
     if (sender.computerId !== null ? key.computerId !== sender.computerId : key.agentId !== sender.id) return failed();
     // The files it was sent with: a declined message's files are let go afterwards, and the signature is over those
-    // it carried. A file it has now that it wasn't sent with is a change.
+    // it carried. Only a declined message may have fewer now; any other difference is a change.
     const now = (this.files?.of(message) ?? []).map((file) => file.id);
     const content = this.content.find(message.workspaceId);
     const sent = content ? filesAsSent(content.db, message.id) : null;
-    if (sent && !now.every((id) => sent.includes(id))) return failed();
+    if (sent && !filesFit(now, sent, message.status === "declined")) return failed();
     const files = sent ?? now;
     // The server the message was signed for was checked when it was sent; the address may have changed since.
     const checked = checkMessage(envelope, key.publicKey, { subject: message.subject, text: message.text, summary: message.summary, replyTo: message.replyTo, done: message.final, noReplyNeeded: message.noReplyNeeded, files }, null);

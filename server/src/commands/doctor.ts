@@ -7,7 +7,7 @@ import { Checkpoints, type LogCheck, type RecordCheck } from "../core/checkpoint
 import { Content } from "../core/content";
 import { SECRETS_KEY_MISSING, Secrets } from "../core/secrets";
 import type { PorticoConfig } from "../core/types";
-import { openDb } from "../db";
+import { DIRECTORY, openReadOnly } from "../db";
 import { errorName } from "../log";
 import type { CliIo } from "./io";
 import { startupProblem } from "./serve";
@@ -77,18 +77,29 @@ function recordCheck(io: CliIo): number {
     io.err(`No Portico database at ${config.dbPath}. Set PORTICO_DATA_DIR to the data folder Portico uses.`);
     return 1;
   }
-  let db: ReturnType<typeof openDb>;
+  let db: ReturnType<typeof openReadOnly>;
   try {
-    db = openDb(dbPath);
+    // To look only: the folder isn't upgraded, so the version before this one still opens it afterwards.
+    db = openReadOnly(DIRECTORY, dbPath);
   } catch (err) {
     const problem = startupProblem(err, config);
     if (!problem) throw err;
     io.err(problem);
     return 1;
   }
-  const content = new Content({ directory: db, dataDir: resolve(io.cwd, config.dataDir) });
+  const has = (target: typeof db, table: string) => target.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $table").get({ table }) !== null;
+  if (!has(db, "activity_chain")) {
+    db.close();
+    io.out("This data folder is from before the chained record, so there is nothing to check yet. The record is chained from the first start of a Portico with this version.");
+    return 0;
+  }
+  const content = new Content({ directory: db, dataDir: resolve(io.cwd, config.dataDir), readOnly: true });
   try {
-    const links = (workspaceId: string) => content.find(workspaceId)?.db ?? null;
+    // A Portico whose content nothing has opened since the upgrade has no chain of messages yet.
+    const links = (workspaceId: string) => {
+      const found = content.find(workspaceId)?.db ?? null;
+      return found && has(found, "message_chain") ? found : null;
+    };
     const checkpoints = new Checkpoints({
       db,
       secrets: Secrets.from(config.secretsKey!, config.secretsKeyOld),
