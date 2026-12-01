@@ -76,7 +76,10 @@ export interface PassResult {
   left: number;
   /**
    * Cleaning up still owed after the pass: files whose bytes in the old form are still in storage, and databases
-   * whose pages or log may still hold the old form because the rewrite did not go through.
+   * whose pages or log may still hold the old form because the rewrite did not go through. Also unfinished files of
+   * writes into the data folder (`.part`) too new to tell from a write still under way: a write that was stopped
+   * leaves one, in plain text when files are stored plain, and it is removed once nothing has written to it for a
+   * quarter of an hour.
    */
   pending: number;
   /** Rows left plain because no Portico's key is theirs (a notice or question whose person is gone: pruned soon). */
@@ -103,12 +106,16 @@ export interface PassDeps {
   tables?: readonly SealedTable[];
   /** Rows per transaction. Between two, everything else Portico does gets its turn. */
   batch?: number;
+  /** How long since its last byte a write's unfinished file counts as abandoned. Tests set it. */
+  partStaleMs?: number;
   /** Tests only: run without taking the data folder's pass lock, to show that two passes at once still lose nothing. */
   unlocked?: boolean;
   log?: Log;
 }
 
 const SCRUB = "scrub_pending";
+/** A write into the data folder that hasn't added a byte for this long was stopped: what it left is removed. */
+const PART_STALE_MS = 15 * 60_000;
 /** A note in a content database: this file's row was marked, and its bytes in the old form are still to be removed. */
 const OLD_BYTES = "file_old:";
 
@@ -369,7 +376,9 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
     if (!dryRun) {
       for (const t of tables) if (t.db === "directory") result.left += countOld(db, t, false);
       if (db.query("SELECT 1 FROM settings WHERE key = 'scrub_pending'").get() !== null) result.pending++;
+      const folders = ["uploads"];
       content.each(({ db: contentDb, workspaceId }) => {
+        folders.push(`${workspaceFileKey(workspaceId, "")}`.replace(/\/$/, ""));
         try {
           for (const t of tables) if (t.db === "content") result.left += countOld(contentDb, t, true);
           result.left += (contentDb.query("SELECT COUNT(*) AS n FROM files WHERE source IS NULL AND enc = $old").get({ old: deps.encryptFiles ? 0 : 1 }) as { n: number }).n;
@@ -378,6 +387,18 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
           failedStep({ workspace_id: workspaceId, step: "count" }, err);
         }
       });
+      // What a write that was stopped left beside a file's place, whatever the file's row says now: a decryption
+      // stopped halfway leaves plain bytes there under a row still marked encrypted.
+      for (const folder of folders) {
+        try {
+          const parts = await deps.store.sweepParts?.(folder, deps.partStaleMs ?? PART_STALE_MS);
+          if (!parts) break;
+          result.pending += parts.left;
+          if (parts.removed + parts.left > 0) log("file_parts_swept", { removed: parts.removed, left: parts.left });
+        } catch (err) {
+          failedStep({ step: "parts" }, err);
+        }
+      }
     }
   } catch (err) {
     failedStep({}, err);
@@ -524,7 +545,9 @@ export function passWords(result: PassResult): string[] {
   const unexplained = result.left - result.skipped;
   if (unexplained > 0) lines.push(`${unexplained} rows or files are still ${result.direction === "encrypt" ? "in plain text" : "encrypted"} after this run. Run it again; the log says what stopped.`);
   if (result.pending > 0) {
-    lines.push(`${result.pending} clean-ups are still owed: bytes in the old form are still in storage or in a database file. Run this again; the log says what stopped.`);
+    lines.push(
+      `${result.pending} clean-ups are still owed: bytes in the old form are still in storage or in a database file, or a write into the data folder left an unfinished file too new to tell from one still under way (those are removed after 15 minutes). Run this again; the log says what stopped.`,
+    );
   }
   if (result.skipped > 0) lines.push(`${result.skipped} rows belong to nobody who is still on Portico and were left as they are: the daily sweep deletes them.`);
   if (result.uploadsLeft > 0) lines.push(`${result.uploadsLeft} uploads no message carries yet are in the other form and were left: each is deleted within a day.`);

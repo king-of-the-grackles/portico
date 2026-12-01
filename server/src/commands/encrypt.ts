@@ -88,7 +88,9 @@ export async function encryptCommand(args: string[], io: CliIo): Promise<number>
     if (result.failed > 0) return 2;
     if (dryRun) return 0;
     if (result.unreadable > 0 || result.pending > 0 || result.left > result.skipped) return 2;
-    return result.skipped + result.uploadsLeft + copies + orphans > 0 ? 4 : 0;
+    if (result.skipped + result.uploadsLeft + copies + orphans === 0) return 0;
+    io.out("Ending with 4: everything this command can change is done. What the lines above name is still stored; Portico deletes each by itself, by the time its line says.");
+    return 4;
   } finally {
     content.close();
     db.close();

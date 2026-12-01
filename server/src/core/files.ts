@@ -650,8 +650,10 @@ export class Files {
     }
     const expiresAt = new Date(now.getTime() + LIMITS.fileLinkMinutes * MINUTE_MS).toISOString();
     // Encrypted bytes are read through Portico, which opens them: a bucket's own address would hand out what is stored.
+    // So are bytes still plain while files are being encrypted: the pass may encrypt them and remove the plain object
+    // a moment from now, and an address into the bucket would then lead nowhere. Portico's own finds them either way.
     const url =
-      (at.place ? null : this.store.downloadUrl(at.key, file.name, LIMITS.fileLinkMinutes * 60)) ?? this.signedUrl("get", file.workspaceId, file.id, expiresAt);
+      (at.place || this.encrypt ? null : this.store.downloadUrl(at.key, file.name, LIMITS.fileLinkMinutes * 60)) ?? this.signedUrl("get", file.workspaceId, file.id, expiresAt);
     return { url, expiresAt };
   }
 
@@ -847,14 +849,55 @@ export class Files {
    * A ready file's bytes for the download route, as they were uploaded: the workspace's copy the signed address names,
    * or the upload when the address names no workspace. Null when there is no such file, or its bytes are gone.
    */
-  async open(workspaceId: string | null, id: string): Promise<{ file: StoredFile; body: ReadableStream<Uint8Array> | Blob } | null> {
-    const content = workspaceId === null ? null : this.content.find(workspaceId);
-    const file = workspaceId === null ? this.upload(id) : content ? this.fileIn(content, id) : null;
-    if (!file || file.status !== "ready") return null;
-    const at = this.location(file);
-    if (!at || (await this.store.stat(at.key)) === null) return null;
-    // Plain bytes in the data folder are handed to the response as the file itself.
-    if (!at.place && this.store instanceof FolderStore) return { file, body: Bun.file(this.store.path(at.key)) };
-    return { file, body: streamOf(this.plain(at)) };
+  async open(workspaceId: string | null, id: string): Promise<{ file: StoredFile; body: ReadableStream<Uint8Array> } | null> {
+    // The record is never kept across an await: it is asked for again each time.
+    const record = () => {
+      const content = workspaceId === null ? null : this.content.find(workspaceId);
+      const file = workspaceId === null ? this.upload(id) : content ? this.fileIn(content, id) : null;
+      return file && file.status === "ready" ? file : null;
+    };
+    // The pass that changes how files are stored (content-encryption.ts) may mark the record and remove the bytes in
+    // the old form while this waits on storage. Then the bytes are where the record now says, and the read starts
+    // over from there. The first piece is read before anything is handed back, so the bytes are open by then and a
+    // removal after that can't cut the download short.
+    for (let attempt = 0; ; attempt++) {
+      const file = record();
+      const at = file ? this.location(file) : null;
+      if (!file || !at) return null;
+      const moved = () => {
+        const now = record();
+        const place = now ? this.location(now) : null;
+        return attempt < 3 && place !== null && place.key !== at.key;
+      };
+      if ((await this.store.stat(at.key)) === null) {
+        if (moved()) continue;
+        return null;
+      }
+      try {
+        return { file, body: streamOf(await primed(this.plain(at))) };
+      } catch (err) {
+        if (moved()) continue;
+        throw err;
+      }
+    }
   }
+}
+
+/** The same pieces, with the first already read: whatever stops the read from starting is thrown here, not later. */
+async function primed(source: AsyncIterable<Uint8Array>): Promise<AsyncIterable<Uint8Array>> {
+  const iterator = source[Symbol.asyncIterator]();
+  const first = await iterator.next();
+  return (async function* () {
+    try {
+      if (first.done) return;
+      yield first.value;
+      for (;;) {
+        const next = await iterator.next();
+        if (next.done) return;
+        yield next.value;
+      }
+    } finally {
+      await iterator.return?.();
+    }
+  })();
 }

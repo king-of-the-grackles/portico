@@ -29,6 +29,12 @@ export interface FileStore {
   /** The stored size, and a mark that changes when the bytes do; null when nothing is stored. */
   stat(key: string): Promise<{ size: number; etag: string } | null>;
   remove(key: string): Promise<void>;
+  /**
+   * The data folder only: removes what writes that were stopped left under `prefix` (a folder of keys), the files a
+   * write keeps beside its place until every byte has arrived. One last written to less than `staleMs` ago may be a
+   * write still under way and is left. Returns how many went, and how many are still there.
+   */
+  sweepParts?(prefix: string, staleMs: number): Promise<{ removed: number; left: number }>;
   /** The data folder only: whether the disk can take `bytes` more and still leave room for the databases. */
   hasRoom?(bytes: number): boolean;
 }
@@ -213,6 +219,32 @@ export class FolderStore implements FileStore {
     } catch {
       return null;
     }
+  }
+
+  async sweepParts(prefix: string, staleMs: number): Promise<{ removed: number; left: number }> {
+    const dir = this.path(prefix);
+    const counts = { removed: 0, left: 0 };
+    let names: string[] = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      // No folder, nothing left in it.
+    }
+    for (const name of names) {
+      if (!name.endsWith(".part")) continue;
+      try {
+        if (Date.now() - statSync(join(dir, name)).mtimeMs < staleMs) {
+          counts.left++;
+          continue;
+        }
+        rmSync(join(dir, name));
+        counts.removed++;
+      } catch (err) {
+        // Gone meanwhile (the write finished): nothing is left of it. Anything else: it is still there.
+        if ((err as { code?: string }).code !== "ENOENT") counts.left++;
+      }
+    }
+    return counts;
   }
 
   async remove(key: string): Promise<void> {

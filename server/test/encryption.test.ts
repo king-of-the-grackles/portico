@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encryptCommand } from "../src/commands/encrypt";
@@ -54,6 +54,8 @@ async function* from(...chunks: Uint8Array[]): AsyncGenerator<Uint8Array> {
 /** Chris with two agents and Bob with one, sharing a Portico; in a data folder when one is given. */
 async function world(opts: Parameters<typeof makePortico>[0] = {}) {
   const p = makePortico(opts);
+  // The start's own pass over the (empty) folder is done before a test runs one of its own.
+  await p.contentReady;
   const chris = await addOwner(p, "Chris");
   const bob = await addMember(p, "Bob");
   const muse = addAppAgent(p, chris, "muse");
@@ -591,6 +593,120 @@ describe("existing data: the pass that encrypts it, and the way back", () => {
     stop(p);
   });
 
+  for (const direction of ["encrypt", "decrypt"] as const) {
+    for (const moment of ["while the download asks storage whether the bytes are there", "after it was told they are, before it read the first of them"] as const) {
+      test(`a download keeps working when the pass changes the file to ${direction === "encrypt" ? "encrypted" : "plain"} and removes the old bytes ${moment}`, async () => {
+        const bucket = fakeBucket();
+        const dataDir = tempDir();
+        const encrypt = direction === "encrypt";
+        const w = await world({ dataDir, fileStore: bucket.store, config: encrypt ? OFF : {} });
+        const t = await traffic(w);
+        const { p, shared } = w;
+        const bare = workspaceFileKey(shared.id, t.file.id);
+        const [old, next] = encrypt ? [bare, `${bare}.e1`] : [`${bare}.e1`, bare];
+        expect([bucket.objects.has(old), bucket.objects.has(next)]).toEqual([true, false]);
+        // The whole pass runs inside the download's wait on storage: the row is marked and the old bytes are removed.
+        let ran = 0;
+        let started = false;
+        const convert = async () => {
+          // (The pass reads the old bytes through the same store: only the download's own first look starts it.)
+          if (started) return;
+          started = true;
+          expect((await runContentEncryptionPass({ db: p.db, content: p.content, keys: p.keys, store: bucket.store, encryptText: encrypt, encryptFiles: encrypt })).files).toBe(1);
+          expect([bucket.objects.has(old), bucket.objects.has(next)]).toEqual([false, true]);
+          ran++;
+        };
+        const { stat, read } = bucket.store;
+        if (moment.startsWith("while")) {
+          bucket.store.stat = async (key) => {
+            if (key === old) await convert();
+            return stat(key);
+          };
+        } else {
+          bucket.store.read = (key) =>
+            (async function* () {
+              if (key === old) await convert();
+              yield* read(key);
+            })();
+        }
+        const opened = await p.files.open(shared.id, t.file.id);
+        expect(ran).toBe(1);
+        expect(opened).not.toBeNull();
+        expect(await new Response(opened!.body).text()).toBe(FILE);
+        // And through the address an agent was given before the pass ran.
+        expect(await reads(w, t)).toEqual(AS_SENT);
+        stop(p);
+      });
+    }
+  }
+
+  test("while files are being encrypted, a file still plain in the bucket gets Portico's own download address, never the bucket's", async () => {
+    const bucket = fakeBucket();
+    const dataDir = tempDir();
+    const w = await world({ dataDir, fileStore: bucket.store, config: OFF });
+    const t = await traffic(w);
+    // With files stored plain, the bucket's own address is what is handed out, as before.
+    expect((await w.p.files.link(w.p.files.forAgent(w.scout.agent, t.file.id)!)).url).toStartWith("https://bucket.example/");
+    stop(w.p);
+    // The next start encrypts, and can't write the file yet: it stays plain for now.
+    const { writeFrom } = bucket.store;
+    bucket.store.writeFrom = async () => {
+      throw new Error("stopped");
+    };
+    const on = makePortico({ dataDir, fileStore: bucket.store });
+    expect((await on.contentReady).left).toBe(1);
+    const own = workspaceFileKey(w.shared.id, t.file.id);
+    expect([bucket.objects.has(own), bucket.objects.has(`${own}.e1`)]).toEqual([true, false]);
+    // An address into the bucket would stop working the moment the pass gets to the file. Portico's own doesn't.
+    const link = await on.files.link(on.files.forAgent(w.scout.agent, t.file.id)!);
+    expect(link.url).toStartWith(PUBLIC_URL);
+    const viaTask = await callAs(on, w.scout, "GET", `/api/agent/files/${t.file.id}`);
+    expect(viaTask.headers.get("location")).toStartWith(PUBLIC_URL);
+    bucket.store.writeFrom = writeFrom;
+    expect((await runContentEncryptionPass({ db: on.db, content: on.content, keys: on.keys, store: bucket.store, encryptFiles: true })).files).toBe(1);
+    expect([bucket.objects.has(own), bucket.objects.has(`${own}.e1`)]).toEqual([false, true]);
+    expect(await (await on.app.request(link.url.slice(PUBLIC_URL.length))).text()).toBe(FILE);
+    stop(on);
+  });
+
+  test("what a stopped write left beside a file's place is removed whatever the row says, and counts until it is", async () => {
+    const dataDir = tempDir();
+    const w = await world({ dataDir });
+    const t = await traffic(w);
+    await uploadsAgeOut(w.p);
+    const { p, shared } = w;
+    expect(marksIn(everythingIn(dataDir))).toEqual([]);
+    // A decryption that was stopped before its last step: plain bytes under the name a write keeps until it is whole,
+    // beside a file whose row says "encrypted" and with no note anywhere. And the same beside an upload's place.
+    const beside = join(dataDir, `${workspaceFileKey(shared.id, t.file.id)}.${crypto.randomUUID()}.part`);
+    mkdirSync(join(dataDir, "uploads"), { recursive: true });
+    const upload = join(dataDir, "uploads", `${t.file.id}.${crypto.randomUUID()}.part`);
+    for (const path of [beside, upload]) writeFileSync(path, FILE);
+    expect(marksIn(everythingIn(dataDir))).toEqual(["FILEMARK"]);
+    const run = (partStaleMs?: number) => runContentEncryptionPass({ db: p.db, content: p.content, keys: p.keys, store: new FolderStore(dataDir), encryptFiles: true, partStaleMs });
+    // Written to a moment ago, each may be a write still under way: left, and the run doesn't pass for finished.
+    const fresh = await run();
+    expect(fresh).toMatchObject({ files: 0, failed: 0, left: 0, pending: 2 });
+    expect(passWords(fresh).join("\n")).toContain("2 clean-ups are still owed");
+    expect([existsSync(beside), existsSync(upload)]).toEqual([true, true]);
+    stop(p);
+    const out: string[] = [];
+    const io = { env: { PORTICO_DATA_DIR: dataDir, PORTICO_SECRETS_KEY: TEST_SECRETS_KEY } as Record<string, string | undefined>, cwd: process.cwd(), out: (line: string) => out.push(line), err: (line: string) => out.push(line) };
+    expect(await encryptCommand([], io)).toBe(2);
+    expect(marksIn(everythingIn(dataDir))).toEqual(["FILEMARK"]);
+    // Nothing has written to them for a quarter of an hour: they are what a stopped write left, and they go.
+    const longAgo = new Date(Date.now() - 16 * 60_000);
+    for (const path of [beside, upload]) utimesSync(path, longAgo, longAgo);
+    expect(await encryptCommand([], io)).toBe(0);
+    expect([existsSync(beside), existsSync(upload)]).toEqual([false, false]);
+    expect(marksIn(everythingIn(dataDir))).toEqual([]);
+    // The file itself was never touched.
+    const again = makePortico({ dataDir });
+    await again.contentReady;
+    expect(await reads({ ...w, p: again }, t)).toEqual(AS_SENT);
+    stop(again);
+  });
+
   test("`portico encrypt` does the same from the command line, and says what it did in numbers", async () => {
     const dataDir = tempDir();
     const w = await world({ dataDir, config: OFF });
@@ -1045,6 +1161,7 @@ describe("the two migrations", () => {
     // copies the upgrade saved beside the databases hold plain text. It says so, and ends with 4.
     out.length = 0;
     expect(await encryptCommand([], io)).toBe(4);
+    expect(out.at(-1)).toStartWith("Ending with 4: everything this command can change is done.");
     expect(out.join("\n")).toContain("2 copies of the databases saved before an upgrade");
     expect(out.join("\n")).toContain("1 uploads no message carries yet");
     // With those gone, and nothing else left in plain text, it ends with 0.
