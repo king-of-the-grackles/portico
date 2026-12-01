@@ -7,7 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { type ComputerFile, ComputerFileError, readComputerFile, writeComputerFile, writeFileAtomically } from "./computer";
 import { callPortico, CommandError, isComputerName, refusal } from "./computer-api";
 import { switchFolder } from "./folders";
-import { type KeyRef, type KeyStoreDeps, loadKey, removeKey, saveKey } from "./keystore";
+import { type KeyRef, type KeyStoreDeps, keyState, KeyUnreadableError, loadKey, removeKey, saveKey, unreadableWords } from "./keystore";
 import { makeProof, newKeyPair } from "./signing";
 
 /**
@@ -288,7 +288,11 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
   // one (it joined with a plugin from before keys, or the key was lost or taken off), the join asks for a key only.
   let rekey: { existing: ComputerFile; proof?: string } | null = null;
   if (existing && !opts.replace && existing.url === url) {
-    const held = existing.key ? loadKey(path, existing.key, deps.keys) : null;
+    // A key that is there and can't be read now is very likely still the registered one: the join stops and says how
+    // to get it back. Only a key that is provably gone is answered with a request for a new one.
+    const kept = existing.key ? keyState(path, existing.key, deps.keys) : null;
+    if (existing.key && kept?.state === "unreadable") throw new CommandError(unreadableWords(path, existing.key.storage, kept.why, "the join again"));
+    const held = kept?.state === "held" ? kept.pair : null;
     const proofOf = (method: string, callPath: string) => (held ? { dpop: makeProof(held, { method, url: `${url}${callPath}`, token: existing.token, now: now() }) } : undefined);
     const answer = await callPortico(url, "GET", "/api/computer", { token: existing.token, fetch: deps.fetch, headers: proofOf("GET", "/api/computer") });
     if (!answer.ok && answer.status !== 401) throw new CommandError(refusal(url, answer));
@@ -324,6 +328,8 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
     try {
       key = saveKey(path, made, deps.keys);
     } catch (err) {
+      // A key file that is there and can't be read: the new key is not written over it.
+      if (err instanceof KeyUnreadableError) throw new CommandError(`${unreadableWords(path, err.storage, err.why, "the join again")} Nothing changed on Portico.`);
       const reason = (err as NodeJS.ErrnoException).code ?? "error";
       throw new CommandError(`The signing key for this computer could not be kept (${reason}). Nothing changed on Portico.`);
     }

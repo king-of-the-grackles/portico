@@ -56,6 +56,14 @@ someone holding only a copied token would send: allow it only when the join was 
 
 Messages the old key signed still show as verified.
 
+### If the key is there but can't be read
+
+A locked keychain, or a `key.json` whose owner can't open it, is not a lost key: the registered key is still there.
+The plugin says which it is and how to get the key back (unlock the keychain; `chmod 600` the file), and the join
+stops without making a new key, so nothing is ever written over a key it couldn't read. Once the key can be read
+again, restart the session and everything works as before. A new key is made only when the old one is provably gone:
+the keychain answers and has no such entry, or `key.json` is missing or readable and doesn't hold it.
+
 While the key can't be read, nothing this computer sends reaches Portico, and `leave` removes nothing: Portico still
 has the computer and can't be told to remove it without the key. `leave` says so and keeps everything in place.
 Remove the computer under Settings › Computers, or unlock the keychain, and run `leave` again.

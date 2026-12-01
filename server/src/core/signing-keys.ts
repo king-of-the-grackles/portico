@@ -73,8 +73,9 @@ export function checkKeyStorage(value: unknown): KeyStorage {
 /** What a request without a usable proof is told. Never names a key or a token. */
 const PROOF_WORDS: Record<ProofProblem | "missing" | "wrong_key" | "replayed", string> = {
   missing:
-    "This computer or agent registered a signing key, so its token works only with that key's proof (a DPoP header) on every request. " +
-    "A plugin older than 0.16 can't make one: update the plugin, or remove the key on Portico's Settings page to go back to the token alone.",
+    "This computer or agent registered a signing key, so its token works only with that key's proof (a DPoP header) on every request, and this request carried none. " +
+    "Portico can't tell why. On plugin 0.16 or later it means the key couldn't be read on that computer: unlock its keychain or make the key file readable again, then restart the session. " +
+    "A plugin older than 0.16 can't make a proof at all: update it. Or remove the key on Portico's Settings page to go back to the token alone.",
   malformed: "The DPoP proof can't be read.",
   bad_signature: "The DPoP proof's signature doesn't match the key the proof names.",
   wrong_request: "The DPoP proof is for another request: its method or address differs from this one.",

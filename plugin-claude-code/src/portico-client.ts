@@ -254,6 +254,11 @@ export interface PorticoClientOptions {
   check?: (message: MessageDelivery, self: Self | null) => Checked | null;
   /** The clock proofs and signatures are dated by, for tests. */
   now?: () => number;
+  /**
+   * Why this session has no key to prove although the computer registered one (session-key.ts), asked for when
+   * Portico refuses a request for the key. Its words then stand in place of Portico's, which can't know the cause.
+   */
+  keyTrouble?: () => string | null;
 }
 
 /** The agent API under `/api/agent`, as this session: the computer token plus the session key. */
@@ -304,6 +309,14 @@ export class PorticoClient {
 
   /** Portico said this computer's key is no longer registered: nothing more is signed by this session. */
   private keyRemoved = false;
+
+  private ownKeyTrouble(): string | null {
+    try {
+      return this.opts.keyTrouble?.() ?? null;
+    } catch {
+      return null;
+    }
+  }
 
   /** Whether messages sent through this client are signed: the computer holds a key that Portico still has registered. */
   get signs(): boolean {
@@ -543,11 +556,10 @@ export class PorticoClient {
     }
     if (!res.ok) {
       const error = (data ?? {}) as { error?: unknown; message?: unknown };
-      throw new ApiError(
-        res.status,
-        typeof error.error === "string" ? error.error : "http_error",
-        typeof error.message === "string" ? error.message : `Portico answered HTTP ${res.status}.`,
-      );
+      const code = typeof error.error === "string" ? error.error : "http_error";
+      // Refused for the key while this computer can't read its own: this computer knows why, and Portico doesn't.
+      const own = res.status === 401 && code === "key_required" ? this.ownKeyTrouble() : null;
+      throw new ApiError(res.status, code, own ?? (typeof error.message === "string" ? error.message : `Portico answered HTTP ${res.status}.`));
     }
     if (data === null || typeof data !== "object") throw new ApiError(res.status, "bad_response", "The answer from Portico was not JSON.");
     return data as T;

@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { addSession } from "../../server/test/helpers";
 import { trimToLimit as serverTrim } from "../../server/src/core/lengths";
 import { checkAndFrame, checkDelivered, knownKeysPath } from "../src/checks";
 import { readComputerFile, writeComputerFile } from "../src/computer";
 import { joinComputer } from "../src/join";
-import { keyFilePath, type KeyStoreDeps, loadKey, proofHeaders, removeKey, type Run, saveKey } from "../src/keystore";
+import { keyFilePath, type KeyStoreDeps, keyState, KeyUnreadableError, loadKey, proofHeaders, removeKey, type Run, saveKey } from "../src/keystore";
 import { trimToLimit } from "../src/lengths";
+import { stopNotice } from "../src/delivery";
 import { ApiError, type MessageDelivery, PorticoClient } from "../src/portico-client";
-import { keyNotice, sessionSigner } from "../src/session-key";
+import { keyNotice, keyTrouble, sessionSigner } from "../src/session-key";
 import { newKeyPair, signMessage, thumbprint } from "../src/signing";
 import { appAgent, codeFromPage, joinTestComputer, startPortico, tempDir, type TestPortico } from "./helpers";
 
@@ -22,14 +23,18 @@ afterEach(() => {
 const configPath = () => join(tempDir(), "computer.json");
 
 /** A keychain that keeps what it is given, and records every command with its arguments and what came on stdin. */
-function fakeKeychain(opts: { broken?: boolean } = {}) {
+function fakeKeychain(opts: { broken?: boolean; locked?: boolean } = {}) {
   const held = new Map<string, string>();
   const calls: { command: string; args: string[]; input?: string }[] = [];
   const run: Run = (command, args, input) => {
     calls.push({ command, args, input });
     if (opts.broken) return null;
+    // Locked: what is kept stays kept, and every command is turned away the way the real ones are.
+    if (opts.locked) return { status: command === "security" ? 36 : 1, stdout: "" };
     if (command === "secret-tool") {
       const account = args[args.indexOf("account") + 1]!;
+      // A search the keyring answers lists what it holds, and nothing for an entry that isn't there.
+      if (args[0] === "search") return { status: 0, stdout: held.has(account) ? `[/org/freedesktop/secrets/collection/login/1]\nattribute.account = ${account}\n` : "" };
       if (args[0] === "store") return held.set(account, input!.trim()), { status: 0, stdout: "" };
       if (args[0] === "lookup") return held.has(account) ? { status: 0, stdout: `${held.get(account)}\n` } : { status: 1, stdout: "" };
       if (args[0] === "clear") return held.delete(account), { status: 0, stdout: "" };
@@ -47,6 +52,19 @@ function fakeKeychain(opts: { broken?: boolean } = {}) {
     return { status: 1, stdout: "" };
   };
   return { run, held, calls };
+}
+
+/** The folder a computer file lives in, made as the join makes it. */
+function writeComputerFolderFor(path: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+}
+
+/** An app agent for a keyed session to write to, made once per Portico. */
+const mused = new WeakSet<object>();
+function appAgentName(): string {
+  if (!mused.has(p!)) appAgent(p!, "muse");
+  mused.add(p!);
+  return "muse";
 }
 
 /** As outside the tests, where nothing forces the file: the keychain is tried first. */
@@ -307,13 +325,159 @@ describe("when this computer's key can't be read (a locked keychain) and Portico
     }
     const stream = await client.openStream(new AbortController().signal);
     expect([stream.status, ((await stream.json()) as { error: string }).error]).toEqual([401, "key_required"]);
-    expect(await keyNotice(path, file, signer)).toContain("can't be read from");
+    expect(await keyNotice(path, file, signer)).toContain("signing key is gone from");
     // The way back is the join, which asks a person: it starts a request for a new key and registers nothing itself.
     const lines: string[] = [];
     const waiting = await joinComputer({ address: p!.url, waitSeconds: 0 }, { configPath: path, out: (line) => lines.push(line), readCode: undefined, now, pollMs: 1 }).catch((err: unknown) => err);
     expect((waiting as Error).name).toBe("JoinWaiting");
     expect(lines[0]).toBe('This computer is on Portico already as "studio". It asks for a signing key: nothing new joins.');
     expect(p!.signingKeys.history({ computerId: p!.computers.list(p!.owner.id)[0]!.id })).toHaveLength(1);
+  });
+});
+
+describe("a key that is still there and can't be read is never taken for a lost one", () => {
+  /** Ways a key file can be there and unreadable. A file its owner can't open reads fine for root, so that one is skipped there. */
+  const UNREADABLE: Record<string, { make: (file: string) => void; undo: (file: string, before: Buffer) => void; says: string; skip?: boolean }> = {
+    "its owner can't open it (mode 000)": { make: (file) => chmodSync(file, 0o000), undo: (file) => chmodSync(file, 0o600), says: "chmod 600", skip: process.getuid?.() === 0 },
+    "it isn't a key file any more": { make: (file) => writeFileSync(file, "{ not json"), undo: (file, before) => writeFileSync(file, before), says: "isn't a key file any more" },
+  };
+
+  for (const [name, how] of Object.entries(UNREADABLE)) {
+    test.skipIf(how.skip === true)(`the key file, when ${name}: the join stops, says how to get the key back, writes nothing over it, and asks Portico for nothing`, async () => {
+      const { path, now, file, computer, client } = await keyed();
+      const keyFile = keyFilePath(path);
+      const before = readFileSync(keyFile);
+      how.make(keyFile);
+      const damaged = how.skip === undefined && name.startsWith("it isn't") ? readFileSync(keyFile) : null;
+      expect(keyState(path, file.key!).state).toBe("unreadable");
+      const requests = () => (p!.db.query("SELECT COUNT(*) AS n FROM consent_requests").get() as { n: number }).n;
+      const asked = requests();
+      for (const run of [
+        () => joinComputer({ address: p!.url }, { configPath: path, out: () => {}, readCode: codeFromPage(p!), now, pollMs: 1 }),
+        // Joining as a new computer would keep its new key in the same file: it stops too.
+        () => joinComputer({ address: p!.url, replace: true }, { configPath: path, out: () => {}, readCode: codeFromPage(p!), now, pollMs: 1 }),
+      ]) {
+        const err = (await run().catch((caught: unknown) => caught)) as Error;
+        expect(err.name).toBe("CommandError");
+        expect(err.message).toContain(how.says);
+        expect(err.message).toContain("no new key was made");
+        expect(err.message).toContain(keyFile);
+      }
+      expect(requests()).toBe(asked);
+      if (damaged) expect(readFileSync(keyFile).equals(damaged)).toBe(true);
+      expect(readComputerFile(path)!.key).toEqual(file.key!);
+      // Nothing else that forgets a key writes over the file either.
+      removeKey(path, { thumbprint: "someone-else", storage: "file" });
+      expect(() => saveKey(path, newKeyPair())).toThrow(KeyUnreadableError);
+      // The key put back as it was: the registered key is the one in the file, and everything works with no new request.
+      how.undo(keyFile, before);
+      expect(readFileSync(keyFile).equals(before)).toBe(true);
+      expect(await joinComputer({ address: p!.url }, { configPath: path, out: () => {}, readCode: undefined, now, pollMs: 1 })).toMatchObject({ already: true });
+      await client().sendMessage({ to: appAgentName(), subject: "After", text: "Signed with the same key as before." });
+      expect(p!.signingKeys.history({ computerId: computer.id })).toHaveLength(1);
+      expect(requests()).toBe(asked);
+    });
+  }
+
+  test("a first join beside a key file that can't be read keeps the file as it is and joins nothing", async () => {
+    p ??= await startPortico();
+    const path = configPath();
+    const now = () => p!.clock.now().getTime();
+    writeComputerFolderFor(path);
+    writeFileSync(keyFilePath(path), "{ not json");
+    const err = (await joinComputer({ address: p.url, name: "fresh" }, { configPath: path, out: () => {}, readCode: codeFromPage(p), now, pollMs: 1 }).catch((caught: unknown) => caught)) as Error;
+    expect(err.name).toBe("CommandError");
+    expect(err.message).toContain("Nothing changed on Portico.");
+    expect(readFileSync(keyFilePath(path), "utf8")).toBe("{ not json");
+    expect(existsSync(path)).toBe(false);
+  });
+
+  for (const platform of ["darwin", "linux"] as const) {
+    test(`${platform}: a locked keychain is "can't be read", an entry that isn't there is "gone", and only "gone" is answered with a new key`, async () => {
+      p ??= await startPortico();
+      const now = () => p!.clock.now().getTime();
+      const path = configPath();
+      const chain = fakeKeychain();
+      const keys: KeyStoreDeps = { platform, run: chain.run, env: auto };
+      await joinComputer({ address: p.url, name: `chain-${platform}`, client: "claude-code" }, { configPath: path, out: () => {}, readCode: codeFromPage(p), now, pollMs: 1, keys });
+      const file = readComputerFile(path)!;
+      expect(file.key!.storage).toBe("keychain");
+      const kept = new Map(chain.held);
+      // Locked: the same commands are turned away. The join stops, and never tries to store anything.
+      const lockedChain = fakeKeychain({ locked: true });
+      const locked: KeyStoreDeps = { platform, run: lockedChain.run, env: auto };
+      expect(keyState(path, file.key!, locked)).toEqual({ state: "unreadable", why: "locked" });
+      const err = (await joinComputer({ address: p.url }, { configPath: path, out: () => {}, readCode: codeFromPage(p), now, pollMs: 1, keys: locked }).catch((caught: unknown) => caught)) as Error;
+      expect(err.name).toBe("CommandError");
+      expect(err.message).toContain("Unlock the keychain");
+      expect(err.message).toContain("no new key was made");
+      expect(lockedChain.calls.some((call) => call.args[0] === "store" || call.args[0] === "-i" || call.args[0] === "clear" || call.args[0] === "delete-generic-password")).toBe(false);
+      expect(existsSync(keyFilePath(path))).toBe(false);
+      expect(readComputerFile(path)!.key).toEqual(file.key!);
+      expect(keyTrouble(path, file, { deps: locked })).toContain("Unlock the keychain");
+      // A keychain that doesn't answer at all (no command, or a prompt nobody sees) is no proof either.
+      expect(keyState(path, file.key!, { platform, run: fakeKeychain({ broken: true }).run, env: auto }).state).toBe("unreadable");
+      // Unlocked again, the key is the same one and nothing is asked.
+      expect([...chain.held]).toEqual([...kept]);
+      expect(await joinComputer({ address: p.url }, { configPath: path, out: () => {}, readCode: undefined, now, pollMs: 1, keys })).toMatchObject({ already: true });
+      // The entry truly deleted, with the keychain answering: provably gone, and the join asks for a new key.
+      chain.held.clear();
+      expect(keyState(path, file.key!, keys)).toEqual({ state: "none" });
+      expect(keyTrouble(path, file, { deps: keys })).toContain("signing key is gone from");
+      expect(await joinComputer({ address: p.url }, { configPath: path, out: () => {}, readCode: codeFromPage(p), now, pollMs: 1, keys })).toMatchObject({ rekeyed: true });
+    });
+  }
+
+  test("the Codex bridge's join stops the same way", async () => {
+    const { path, now, file } = await keyed();
+    const keyFile = keyFilePath(path);
+    writeFileSync(keyFile, "{ not json");
+    const out: string[] = [];
+    const io = { env: { PORTICO_COMPUTER_CONFIG: path, PORTICO_CLAUDE_HOME: join(dirname(path), ".claude"), CODEX_HOME: join(dirname(path), ".codex"), PATH: "" }, cwd: dirname(path), out: (line: string) => out.push(line), err: (line: string) => out.push(line) };
+    const { runCodexCli } = await import("../src/codex/cli");
+    expect(await runCodexCli(["join", p!.url], io as never, { now })).not.toBe(0);
+    expect(out.join(" ")).toContain("no new key was made");
+    expect(readFileSync(keyFile, "utf8")).toBe("{ not json");
+    expect(readComputerFile(path)!.key).toEqual(file.key!);
+    const { runCli } = await import("../src/cli-run");
+    out.length = 0;
+    expect(await runCli(["join", p!.url], io as never, { findClaude: () => null, now })).not.toBe(0);
+    expect(out.join(" ")).toContain("no new key was made");
+    expect(readFileSync(keyFile, "utf8")).toBe("{ not json");
+  });
+
+  test("what the session is told fits the cause: the key's own trouble at the start, the same words when a call is refused, and a stream refused for the key isn't called a removed computer", async () => {
+    const { path, now, file, session } = await keyed();
+    const keyFile = keyFilePath(path);
+    writeFileSync(keyFile, "{ not json");
+    const signer = sessionSigner(path, file, () => {});
+    expect(signer).toBeUndefined();
+    const notice = (await keyNotice(path, file, signer))!;
+    expect(notice).toContain("this computer's signing key can't be read");
+    expect(notice).toContain("nothing is sent unsigned in its place");
+    expect(notice).toContain("no new key was made");
+    expect(notice).not.toContain(file.token);
+    // A call refused for the key: this computer's own reason, not Portico's guess about an old plugin.
+    const client = new PorticoClient({ url: p!.url, token: file.token, sessionKey: session.key, signer, now, keyTrouble: () => keyTrouble(path, file) });
+    const err = (await client.sendMessage({ to: "muse", subject: "x", text: "x" }).catch((caught: unknown) => caught)) as ApiError;
+    expect([err.status, err.code]).toEqual([401, "key_required"]);
+    expect(err.message).toBe(notice);
+    expect(err.message).not.toContain("older than 0.16");
+    // Without the plugin's own words (an older client), Portico's text names both causes and asserts neither.
+    const bare = (await new PorticoClient({ url: p!.url, token: file.token, sessionKey: session.key, now }).listAgents().catch((caught: unknown) => caught)) as ApiError;
+    expect(bare.message).toContain("Portico can't tell why.");
+    expect(bare.message).toContain("On plugin 0.16 or later it means the key couldn't be read on that computer");
+    expect(bare.message).toContain("A plugin older than 0.16 can't make a proof at all");
+    // The live stream refused for the key: the computer was not removed, and the notice doesn't say it may have been.
+    const stream = await client.openStream(new AbortController().signal);
+    const body = (await stream.json()) as { error: string; message: string };
+    const stopped = stopNotice({ reason: "rejected", status: stream.status, code: body.error, message: body.message });
+    expect(stopped).toContain("Portico still has this computer");
+    expect(stopped).toContain("signing key");
+    expect(stopped).not.toContain("may have been removed");
+    expect(stopped).not.toContain("no longer accepts this computer's token");
+    // A token that is truly gone still says so.
+    expect(stopNotice({ reason: "rejected", status: 401, code: "unauthorized", message: "" })).toContain("no longer accepts this computer's token");
   });
 });
 
@@ -414,8 +578,8 @@ describe("an older plugin, and a computer that joined before keys", () => {
     const file = { url: "https://portico.example.com", computer: "studio", token: "pc_x", off: [], key: ref };
     const logged: unknown[] = [];
     expect(sessionSigner(path, file, (level, msg, fields) => logged.push([level, msg, fields]))).toBeUndefined();
-    expect(logged).toEqual([["error", "signing_key_unreadable", { storage: "file" }]]);
-    for (let n = 0; n < 2; n++) expect(await keyNotice(path, file, undefined)).toContain("can't be read from");
+    expect(logged).toEqual([["error", "signing_key_unreadable", { storage: "file", state: "none" }]]);
+    for (let n = 0; n < 2; n++) expect(await keyNotice(path, file, undefined)).toContain("signing key is gone from");
   });
 });
 
