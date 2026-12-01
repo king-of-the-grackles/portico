@@ -339,7 +339,7 @@ export class OAuthStore {
       }
       if (row.client_id?.startsWith(ROTATED)) {
         const clientId = row.client_id.slice(ROTATED.length);
-        const again = input.clientId === undefined || input.clientId === clientId ? this.sameAgain(refreshToken, row, clientId) : null;
+        const again = input.clientId === undefined || input.clientId === clientId ? this.sameAgain(refreshToken, row, clientId, input.keyThumbprint ?? null) : null;
         if (again) {
           // A warning, though a retry is expected: a refresh token handed in twice is worth seeing in the log.
           log("warn", "oauth_refresh_retried", { agent_id: row.agent_id, client_id: clientId });
@@ -364,7 +364,9 @@ export class OAuthStore {
       });
       db.query("DELETE FROM agent_tokens WHERE agent_id = $agentId AND client_id = $clientId AND kind = 'access'").run({ agentId: agent.id, clientId: row.client_id });
       log("info", "oauth_tokens_issued", { agent_id: agent.id, client_id: row.client_id, grant: "refresh_token" });
-      return this.tokensFor(agent, row.client_id, successor(refreshToken, salt), row.key_thumbprint);
+      // The tokens stay bound to the key the old one was bound to. One that was bound to none takes the key this
+      // request proved, when it proved one: a client that starts proving a key gets tokens that need it from then on.
+      return this.tokensFor(agent, row.client_id, successor(refreshToken, salt), row.key_thumbprint ?? input.keyThumbprint ?? null);
     })();
     if (outcome instanceof OAuthProblem) throw outcome;
     return outcome;
@@ -394,19 +396,22 @@ export class OAuthStore {
    * again, while they are still the newest of the line (the refresh token not swapped in turn, the access token not
    * ended). Null when it is no retry: the minute is over, those tokens moved on or are gone, or the agent is.
    */
-  private sameAgain(refreshToken: string, row: RefreshRow, clientId: string): TokenSet | null {
+  private sameAgain(refreshToken: string, row: RefreshRow, clientId: string, proved: string | null): TokenSet | null {
     const now = this.deps.now().getTime();
     if (row.rotated_at === null || row.grace_salt === null || now - Date.parse(row.rotated_at) > REFRESH_GRACE_MS) return null;
     const next = successor(refreshToken, row.grace_salt);
     const head = this.refreshRow(hashSecret(next.refresh));
     if (!head || head.agent_id !== row.agent_id || head.client_id !== clientId) return null;
+    // The swap bound its tokens to a key: only a request that proves that same key is that client retrying. (Tokens
+    // the swap left unbound come back as they are, whatever the retry proves: the same pair, never another binding.)
+    if (head.key_thumbprint !== null && head.key_thumbprint !== proved) return null;
     const access = this.deps.db
       .query("SELECT expires_at FROM agent_tokens WHERE token_hash = $hash AND kind = 'access' AND client_id = $clientId")
       .get({ hash: hashSecret(next.access), clientId }) as { expires_at: string } | null;
     const agent = this.deps.agents.get(row.agent_id);
     if (!access || Date.parse(access.expires_at) <= now || !agent || agent.revokedAt !== null) return null;
     const left = Math.max(1, Math.floor((Date.parse(access.expires_at) - now) / 1000));
-    return { access_token: next.access, token_type: row.key_thumbprint ? "DPoP" : "Bearer", expires_in: left, refresh_token: next.refresh };
+    return { access_token: next.access, token_type: head.key_thumbprint ? "DPoP" : "Bearer", expires_in: left, refresh_token: next.refresh };
   }
 
   /** A new access token and refresh token for the client: random, or the ones a swap makes from the old refresh token. */

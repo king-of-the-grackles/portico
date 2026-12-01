@@ -430,3 +430,168 @@ describe("a connector that registers itself and sends a bearer token", () => {
     expect([bad.status, ((await bad.json()) as Json).error]).toEqual([400, "invalid_dpop_proof"]);
   });
 });
+
+describe("tokens and keys: every state a token can be in, and every way it can be used", () => {
+  const REDIRECT = "http://localhost:4567/callback";
+  /** A world with a self-registered connector: tokens are asked for as it would, with whatever proof the cell says. */
+  async function table() {
+    const { p, cookie, web } = await scene();
+    const reg = await p.app.request(`${PUBLIC_URL}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: "Cursor", redirect_uris: [REDIRECT] }) });
+    const clientId = ((await reg.json()) as Json).client_id as string;
+    const A = newKeyPair();
+    const B = newKeyPair();
+    const proof = (key: ReturnType<typeof newKeyPair>, url: string, accessToken?: string, method = "POST") => makeProof(key, { method, url, token: accessToken, now: p.clock.now().getTime() });
+    type With = "none" | "A" | "B" | "bad";
+    const header = (how: With, url: string, accessToken?: string, method = "POST"): Record<string, string> =>
+      how === "none" ? {} : { dpop: how === "bad" ? "not-a-proof" : proof(how === "A" ? A : B, url, accessToken, method) };
+    const TOKEN = `${PUBLIC_URL}/oauth/token`;
+    /** A fresh code for a new agent of the person. */
+    const code = async () => {
+      const { verifier, challenge } = pkce();
+      return { code: await allow(p, cookie, clientId, REDIRECT, challenge, "other"), verifier };
+    };
+    const exchange = async (c: { code: string; verifier: string }, how: With) => {
+      const res = await token(p, { grant_type: "authorization_code", client_id: clientId, code: c.code, code_verifier: c.verifier, redirect_uri: REDIRECT }, header(how, TOKEN));
+      return { status: res.status, body: (await res.json()) as Json };
+    };
+    const refresh = async (refreshToken: string, how: With) => {
+      const res = await token(p, { grant_type: "refresh_token", client_id: clientId, refresh_token: refreshToken }, header(how, TOKEN));
+      return { status: res.status, body: (await res.json()) as Json };
+    };
+    /** Tokens in the state the row starts from: bound to nothing, or to key A. */
+    const start = async (bound: "unbound" | "A") => (await exchange(await code(), bound === "A" ? "A" : "none")).body;
+    const use = async (accessToken: string, how: With) => {
+      const viaMcp = await p.app.request(`${PUBLIC_URL}/mcp`, { method: "POST", headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json", ...header(how, `${PUBLIC_URL}/mcp`, accessToken) }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+      const viaApi = await p.app.request(`${PUBLIC_URL}/api/agent/agents`, { headers: { authorization: `Bearer ${accessToken}`, ...header(how, `${PUBLIC_URL}/api/agent/agents`, accessToken, "GET") } });
+      return [viaMcp.status, viaApi.status];
+    };
+    return { p, cookie, web, clientId, code, exchange, refresh, start, use };
+  }
+
+  test("a code: no proof gives plain tokens, a proof gives tokens bound to that key, and a bad proof gives nothing and uses nothing up", async () => {
+    const t = await table();
+    const plain = await t.exchange(await t.code(), "none");
+    expect([plain.status, plain.body.token_type]).toEqual([200, "Bearer"]);
+    const bound = await t.exchange(await t.code(), "A");
+    expect([bound.status, bound.body.token_type]).toEqual([200, "DPoP"]);
+    const c = await t.code();
+    const bad = await t.exchange(c, "bad");
+    expect([bad.status, bad.body.error]).toEqual([400, "invalid_dpop_proof"]);
+    expect((await t.exchange(c, "none")).status).toBe(200);
+  });
+
+  test("using a token: an unbound one works with or without any proof; one bound to a key works only with that key's proof, at /mcp and at the API", async () => {
+    const t = await table();
+    const plain = await t.start("unbound");
+    const bound = await t.start("A");
+    const seen: Record<string, number[]> = {};
+    for (const how of ["none", "A", "B", "bad"] as const) {
+      seen[`unbound, ${how}`] = await t.use(plain.access_token, how);
+      seen[`bound to A, ${how}`] = await t.use(bound.access_token, how);
+    }
+    expect(seen).toEqual({
+      "unbound, none": [200, 200],
+      "unbound, A": [200, 200],
+      "unbound, B": [200, 200],
+      "unbound, bad": [200, 200],
+      "bound to A, none": [401, 401],
+      "bound to A, A": [200, 200],
+      "bound to A, B": [401, 401],
+      "bound to A, bad": [401, 401],
+    });
+  });
+
+  test("a refresh: the new tokens are never bound to less than the old ones, and a refused refresh uses nothing up", async () => {
+    const t = await table();
+    const rows: Record<string, unknown[]> = {};
+    for (const from of ["unbound", "A"] as const) {
+      for (const how of ["none", "A", "B", "bad"] as const) {
+        const before = await t.start(from);
+        const got = await t.refresh(before.refresh_token, how);
+        // What the new access token needs, when one was given: [without a proof, with A's].
+        const needs = got.status === 200 ? [(await t.use(got.body.access_token, "none"))[0], (await t.use(got.body.access_token, "A"))[0]] : null;
+        // A refused refresh leaves the old refresh token good for whoever holds the right key.
+        const still = got.status === 200 ? null : (await t.refresh(before.refresh_token, from === "A" ? "A" : "none")).status;
+        rows[`${from} token, ${how}`] = [got.status, got.status === 200 ? got.body.token_type : got.body.error, needs, still];
+      }
+    }
+    expect(rows).toEqual({
+      //                    status  type or error          new token: [no proof, proof A]   old token still good
+      "unbound token, none": [200, "Bearer", [200, 200], null],
+      "unbound token, A": [200, "DPoP", [401, 200], null],
+      "unbound token, B": [200, "DPoP", [401, 401], null],
+      "unbound token, bad": [400, "invalid_dpop_proof", null, 200],
+      "A token, none": [400, "invalid_grant", null, 200],
+      "A token, A": [200, "DPoP", [401, 200], null],
+      "A token, B": [400, "invalid_grant", null, 200],
+      "A token, bad": [400, "invalid_dpop_proof", null, 200],
+    });
+  });
+
+  test("a refresh sent again inside the grace minute gets the same pair with the same binding, or nothing: never another binding", async () => {
+    const t = await table();
+    const rows: Record<string, unknown[]> = {};
+    const cases: [string, "unbound" | "A", "none" | "A", "none" | "A" | "B" | "bad"][] = [
+      ["unbound, swapped plain, retried plain", "unbound", "none", "none"],
+      ["unbound, swapped plain, retried with A", "unbound", "none", "A"],
+      ["unbound, swapped with A, retried with A", "unbound", "A", "A"],
+      ["unbound, swapped with A, retried plain", "unbound", "A", "none"],
+      ["unbound, swapped with A, retried with B", "unbound", "A", "B"],
+      ["A, swapped with A, retried with A", "A", "A", "A"],
+      ["A, swapped with A, retried plain", "A", "A", "none"],
+      ["A, swapped with A, retried with B", "A", "A", "B"],
+      ["A, swapped with A, retried with a bad proof", "A", "A", "bad"],
+    ];
+    for (const [name, from, first, again] of cases) {
+      const before = await t.start(from);
+      const swapped = await t.refresh(before.refresh_token, first);
+      expect([name, swapped.status]).toEqual([name, 200]);
+      const retry = await t.refresh(before.refresh_token, again);
+      const same = retry.status === 200 ? retry.body.access_token === swapped.body.access_token && retry.body.refresh_token === swapped.body.refresh_token : null;
+      // Whether the pair the swap gave still works afterwards, for whoever holds the key it needs.
+      const pairStill = (await t.use(swapped.body.access_token, first === "A" ? "A" : "none"))[0];
+      rows[name] = [retry.status, retry.status === 200 ? retry.body.token_type : retry.body.error, same, pairStill];
+    }
+    expect(rows).toEqual({
+      //                                              status  type or error   same pair   the swap's pair still works
+      "unbound, swapped plain, retried plain": [200, "Bearer", true, 200],
+      "unbound, swapped plain, retried with A": [200, "Bearer", true, 200],
+      "unbound, swapped with A, retried with A": [200, "DPoP", true, 200],
+      // Not the client that swapped it: as with any refresh token handed in twice, the whole line ends.
+      "unbound, swapped with A, retried plain": [400, "invalid_grant", null, 401],
+      "unbound, swapped with A, retried with B": [400, "invalid_grant", null, 401],
+      "A, swapped with A, retried with A": [200, "DPoP", true, 200],
+      // Refused for the key before anything else is looked at: nothing ends.
+      "A, swapped with A, retried plain": [400, "invalid_grant", null, 200],
+      "A, swapped with A, retried with B": [400, "invalid_grant", null, 200],
+      "A, swapped with A, retried with a bad proof": [400, "invalid_dpop_proof", null, 200],
+    });
+  });
+
+  test("a connector stored as one that signs: the same table holds once the request is signed, and nothing in it is reached without the signature", async () => {
+    const { p, cookie, web } = await scene();
+    const A = newKeyPair();
+    const signed = () => ({ client_assertion_type: ASSERTION, client_assertion: assertion(p, CHATGPT, web.key) });
+    const dpop = () => ({ dpop: makeProof(A, { method: "POST", url: `${PUBLIC_URL}/oauth/token`, now: p.clock.now().getTime() }) });
+    const grant = async (extra: Record<string, string>, headers: Record<string, string>) => {
+      const { verifier, challenge } = pkce();
+      const code = await allow(p, cookie, CHATGPT, CHATGPT_REDIRECT, challenge);
+      const res = await token(p, { grant_type: "authorization_code", client_id: CHATGPT, code, code_verifier: verifier, redirect_uri: CHATGPT_REDIRECT, ...extra }, headers);
+      return { status: res.status, body: (await res.json()) as Json };
+    };
+    // Without the signature: nothing, with or without a proof of a key.
+    expect((await grant({}, {})).status).toBe(401);
+    expect((await grant({}, dpop())).status).toBe(401);
+    // Signed: plain tokens without a proof, bound ones with.
+    const plain = await grant(signed(), {});
+    const bound = await grant(signed(), dpop());
+    expect([plain.body.token_type, bound.body.token_type]).toEqual(["Bearer", "DPoP"]);
+    const refresh = async (refreshToken: string, extra: Record<string, string>, headers: Record<string, string>) => (await token(p, { grant_type: "refresh_token", refresh_token: refreshToken, ...extra }, headers)).status;
+    // A refresh needs the signature in every cell, and the key as well where the token is bound to one.
+    expect(await refresh(plain.body.refresh_token, {}, {})).toBe(401);
+    expect(await refresh(bound.body.refresh_token, {}, dpop())).toBe(401);
+    expect(await refresh(bound.body.refresh_token, signed(), {})).toBe(400);
+    expect(await refresh(bound.body.refresh_token, signed(), dpop())).toBe(200);
+    expect(await refresh(plain.body.refresh_token, signed(), {})).toBe(200);
+  });
+});
