@@ -10,7 +10,8 @@ Checks before a pull request: `bun run typecheck`, `bun test`, and `bun run type
   `bun server/src/cli.ts serve` on a free port with a temporary `PORTICO_DATA_DIR` and use the headless browser.
   See `e2e/README.md`.
 - **`dev.portico.chat` and `app.portico.chat` are deployed only by the Deploy workflow** (`.github/workflows/deploy.yml`),
-  from `main`, after CI passes. A branch is never deployed to either, not even to dev: a hand-deployed branch with a
+  from `main`, after CI passes. Production always waits there for one approval by a person; agents never approve it.
+  A branch is never deployed to either, not even to dev: a hand-deployed branch with a
   migration broke that pipeline.
 - **Agents never run `fly deploy` or `wrangler deploy`**, for any app. The `fly deploy` steps in the README are for
   people setting up their own Portico.
@@ -23,6 +24,7 @@ Checks before a pull request: `bun run typecheck`, `bun test`, and `bun run type
   In the pull request's text, name the flows to record on one line: `Smoke flows: join`. When no flow in
   `e2e/smoke/flows/` shows the change, add or edit one in the same pull request (see `e2e/README.md`).
 - **What the label does:** after the merge the Deploy workflow puts the commit on dev, runs the browser suite, and then
-  waits in the environment `visible-change`. The flows are recorded on dev with `e2e/smoke.sh --commit <commit> <flows>`
-  (the run's summary prints the line) and a person watches the recording before approving production.
+  waits for a person's approval, as every production deploy does. For a labelled change the flows are recorded on dev
+  with `e2e/smoke.sh --commit <commit> <flows>` (the run's summary prints the line) and the person watches the
+  recording before approving production.
 - Code, tests, deploy scripts and docs that leave every screen and email as it was are not visible: no label.

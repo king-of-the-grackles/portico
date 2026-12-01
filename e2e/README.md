@@ -55,7 +55,7 @@ A failed test leaves a trace and screenshots under `test-results/`: `bunx playwr
 ## Record a visible change on dev
 
 `./smoke.sh` records one flow on dev as a short video for a person who reads no code: what they watch before a
-visible change goes to production (see "Deploys" in the main README).
+visible change goes to production (see "Deploys" in CONTRIBUTING.md).
 
 ```sh
 cd e2e
