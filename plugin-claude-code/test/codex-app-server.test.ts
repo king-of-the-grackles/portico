@@ -14,7 +14,8 @@ type Message = { id?: number; method?: string; params?: unknown };
 
 /** An app-server on a Unix socket: answers with `answer`, and records what clients sent. */
 function appServer(answer: (message: Message, ws: ServerWebSocket<unknown>) => unknown) {
-  const dir = mkdtempSync(join(tmpdir(), "portico-app-server-"));
+  // A short folder name: the socket's path has to fit in the 103 bytes macOS gives one.
+  const dir = mkdtempSync(join(tmpdir(), "pas-"));
   const path = join(dir, "app-server-control.sock");
   const received: Message[] = [];
   const sockets: ServerWebSocket<unknown>[] = [];
@@ -86,7 +87,7 @@ describe("the Codex app-server client", () => {
   });
 
   test("with no app-server on the socket, connecting fails", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "portico-app-server-"));
+    const dir = mkdtempSync(join(tmpdir(), "pas-"));
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
     const failure = await connectAppServer({ path: join(dir, "missing.sock"), version: "1", timeoutMs: 1000 }).catch((err) => err);
     expect(failure).toBeInstanceOf(AppServerError);
