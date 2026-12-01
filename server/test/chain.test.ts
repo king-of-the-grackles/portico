@@ -159,7 +159,10 @@ describe("a Portico's messages are chained", () => {
     const stored = () => content().query("SELECT m.text, s.envelope, s.enc AS senc, c.salt, c.enc AS cenc FROM messages m JOIN message_signatures s ON s.message_id = m.id JOIN message_chain c ON c.message_id = m.id").get() as Json;
     expect([stored().senc, stored().cenc, stored().envelope.startsWith("enc:v1:"), stored().salt.startsWith("enc:v1:")]).toEqual([1, 1, true, true]);
     const pass = (encryptText: boolean) => runContentEncryptionPass({ db: p.db, content: p.content, keys: p.keys, store: new FolderStore(dataDir), encryptText, encryptFiles: encryptText });
+    // The pass a start runs in the background has to be done first: only one runs over a data folder at a time.
+    await p.contentReady;
     const off = await pass(false);
+    expect(off.busy).toBe(false);
     expect(off.rows.message_signatures).toBe(1);
     expect(off.rows.message_chain).toBe(4);
     expect([stored().senc, stored().cenc, stored().text, stored().envelope.startsWith("enc:v1:")]).toEqual([0, 0, "Signed words.", false]);
