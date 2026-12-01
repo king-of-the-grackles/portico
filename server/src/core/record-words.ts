@@ -67,7 +67,7 @@ export function recordWords(entry: ActivityEntry, names: RecordNames): string | 
     case "portico_burst":
       return `${other} sent ${typeof d.count === "string" ? d.count : "many"} messages to ${who}'s agents within ${LIMITS.burstMinutes} minutes.`;
     case "signature_failed":
-      return `A stored message from ${other} to ${agent} no longer matched its sender's signature when it was read.`;
+      return `A message from ${other} to ${agent} was found changed after sending: it no longer matches what its sender signed.`;
     case "portico_refusals":
       return `${agent} had ${typeof d.count === "string" ? d.count : "many"} sends refused within ${LIMITS.refusedMinutes} minutes.`;
     default:

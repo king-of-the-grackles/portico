@@ -339,6 +339,18 @@ button.trow-main:hover { background: #f5f7f3; }
 .tmsg-at { margin-left: auto; font-size: 12px; line-height: 16px; color: var(--muted); }
 .tmsg-tag { margin-left: auto; }
 .tmsg-tag + .tmsg-at { margin-left: 0; }
+/* A message's mark: Signed, Not signed, or the one bad state, Changed after sending, which looks it. */
+.tmsg-head:has(.mark) { flex-wrap: wrap; row-gap: 4px; }
+.mark { min-height: 24px; }
+button.mark { border: none; font-family: inherit; cursor: pointer; transition: background-color 300ms var(--ease); }
+.mark-signed { background: #e1ece6; color: #1f4d3e; }
+button.mark-signed:hover { background: #d2e3d9; }
+.mark-unsigned { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
+button.mark-unsigned:hover { background: var(--teal-wash); }
+.mark-changed { background: var(--danger); color: #ffffff; }
+.mark-note { margin: 0; font-size: 13px; line-height: 18px; color: var(--muted); }
+.mark-note-bad { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--danger); }
+.tmsg-changed { background: #fdf5f4; box-shadow: 0 0 0 1px var(--danger), inset 4px 0 0 var(--danger); }
 .tmsg-subject { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 .tmsg-text { margin: 0; max-width: 72ch; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-soft); }
 .more-row { display: flex; justify-content: center; }
@@ -478,6 +490,14 @@ button.trow-main:hover { background: #f5f7f3; }
 .record-check .record-result { display: block; margin: 12px 0; font-weight: 400; }
 .record-check .record-result p { margin: 0 0 4px; }
 .record-check .h-sub { margin: 16px 0 8px; }
+.record-check .record-result.record-neutral { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); }
+.record-check .record-head { margin-bottom: 4px; }
+.record-check .record-next { margin-top: 12px; }
+.record-check .record-result .btn { margin-top: 4px; }
+.record-check .record-small { margin-top: 8px; font-size: 13px; line-height: 18px; }
+.record-more { gap: 4px; }
+.record-code { white-space: nowrap; }
+.record-how { margin: 0 0 12px; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; max-width: 72ch; font-size: 14px; line-height: 20px; color: var(--muted); }
 .sagents { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; }
 .sagent { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border-radius: 10px; background: #ffffff; }
 .sagent .actions { margin-left: auto; }

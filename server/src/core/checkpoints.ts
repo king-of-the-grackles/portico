@@ -73,6 +73,15 @@ export interface RecordCheck {
   ok: boolean;
 }
 
+/**
+ * How many links a chain has, in the words the Portico's page uses for the same count (sealedCount in the page's
+ * workspace.ts): "1 sealed record entry", "2 sealed messages".
+ */
+export function sealedCount(log: ChainLog, entries: number): string {
+  const [one, many] = log === "activity" ? ["sealed record entry", "sealed record entries"] : ["sealed message", "sealed messages"];
+  return `${entries} ${entries === 1 ? one : many}`;
+}
+
 /** A fingerprint as a person compares it: its first 16 characters in fours. */
 export function checkpointCode(head: string): string {
   return (head.slice(0, 16).match(/.{4}/g) ?? []).join(" ");
@@ -334,11 +343,13 @@ export class Checkpoints {
     } catch {
       whole = false;
     }
-    if (!whole) return `No checkpoint of the record of ${place} goes with this email: the record did not check clean. Its owner sees what was found on that page, under Record.`;
+    if (!whole) return `This email carries no code for ${place}: its record did not pass Portico's check. Its owner sees what was found on its page, under Record.`;
     const current = this.current(workspaceId);
     if (current.length === 0) return null;
-    const parts = current.map((c) => `${c.log === "activity" ? "record" : "messages"} entry ${c.seq}, code ${checkpointCode(c.head)}`);
-    return `Checkpoint of the record of ${place}, to compare later with the codes that page lists under Record: ${parts.join("; ")}.`;
+    // Counted as the Portico's page counts them (sealedCount): a checkpoint's place in the record is the server's, shared
+    // by every Portico, and would read as a number the page never shows.
+    const parts = current.map((c) => `${sealedCount(c.log, c.entries)}, code ${checkpointCode(c.head)}`);
+    return `For your records, ${place} as this email went out: ${parts.join("; ")}. Its page lists the newest codes under Record, in Details, to compare.`;
   }
 
   private stateOf(c: Checkpoint, hashAt: (seq: number) => string | null, prunedThrough: number): CheckpointState {

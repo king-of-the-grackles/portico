@@ -142,34 +142,50 @@ export interface WorkspacePageData {
    * at a moment, as a short code to hold against the one a record email carried.
    */
   checkpoints: CheckpointView[];
-  /** The checkpoints can't be read at all (the table they are kept in is gone): the page says so, and Check the record reports it. */
+  /** The checkpoints can't be read at all (the table they are kept in is gone): the page says so, and Check for changes reports it. */
   checkpointsUnreadable?: boolean;
 }
 
 /** A checkpoint as the page lists it: which chain, how far it had got, when, and the code. Never a name or a word of content. */
 export interface CheckpointView {
   log: "activity" | "messages";
+  /** The place of the chain's newest link then. The record's places are the server's, shared by every Portico. */
   seq: number;
+  /** How many links the chain had then: the count the page and the record email both name. */
+  entries: number;
   at: string;
   code: string;
 }
 
-/** What "Check the record" answers: for each chain, how many entries it has and what was found. Numbers only. */
+/** What "Check for changes" answers: for each chain, how many entries it has and what was found. Numbers only. */
 export interface RecordCheckView {
   checkedAt: string;
   ok: boolean;
   /** Whether a checkpoint of the record as it stands was made with this check: never of a record that didn't check clean. */
   checkpointed?: boolean;
-  logs: { log: "activity" | "messages"; entries: number; removed: number; broken: number; changed: number; missing: number; checkpoints: number; checkpointsDiffer: number; ok: boolean }[];
+  logs: {
+    log: "activity" | "messages";
+    entries: number;
+    /** Entries or messages no link covers, as expected (from before the chain began, or older than its links): not checked. */
+    older: number;
+    removed: number;
+    broken: number;
+    changed: number;
+    missing: number;
+    checkpoints: number;
+    checkpointsDiffer: number;
+    ok: boolean;
+  }[];
 }
 
-export function recordCheckView(check: RecordCheck): RecordCheckView {
+export function recordCheckView(check: RecordCheck, older: Partial<Record<"activity" | "messages", number>> = {}): RecordCheckView {
   return {
     checkedAt: check.checkedAt,
     ok: check.ok,
     logs: check.logs.map((log) => ({
       log: log.log,
       entries: log.chain.entries,
+      older: older[log.log] ?? 0,
       removed: log.chain.removed,
       broken: log.chain.broken.length + (log.chain.anchorAhead ? 1 : 0),
       changed: log.chain.changed.length,
@@ -224,7 +240,7 @@ export function workspacePageData(core: Core, me: Person, id: string): Workspace
     shares: core.shares.openFor(me.id, workspace.id).map((s) => views.share(s)),
     record: recordFor(core, me, workspace),
     asks,
-    checkpoints: workspace.ownerId === me.id ? shown.checkpoints.map((c) => ({ log: c.log, seq: c.seq, at: c.at, code: checkpointCode(c.head) })) : [],
+    checkpoints: workspace.ownerId === me.id ? shown.checkpoints.map((c) => ({ log: c.log, seq: c.seq, entries: c.entries, at: c.at, code: checkpointCode(c.head) })) : [],
     ...(workspace.ownerId === me.id && shown.unreadable ? { checkpointsUnreadable: true } : {}),
   };
 }
@@ -272,7 +288,7 @@ export function workspaceRoutes(core: Core): Hono<PersonEnv> {
 
   route.get("/porticos/:id", (c) => c.json(workspacePageData(core, currentPerson(c), c.req.param("id"))));
 
-  // "Check the record": the Portico's chains are read whole and held against their fingerprints and checkpoints. For
+  // "Check for changes": the Portico's chains are read whole and held against their fingerprints and checkpoints. For
   // the owner, and asked for, since it reads everything the chains cover. The check comes first; a checkpoint is made
   // afterwards, and only of a record that checked clean, so the page has one to show and none is put over damage.
   route.post("/porticos/:id/record/check", (c) => {
@@ -280,7 +296,17 @@ export function workspaceRoutes(core: Core): Hono<PersonEnv> {
     const workspace = workspaces.requireFor(me.id, c.req.param("id"));
     if (workspace.ownerId !== me.id) throw new PorticoError("not_allowed", "Only the owner of a Portico checks its record.");
     const found = core.checkpoints.checkAndMark(workspace.id);
-    return c.json({ check: { ...recordCheckView(found), checkpointed: found.checkpointed } });
+    // What no check covers, so the page can say what was not checked. A count that can't be read is left at none:
+    // the check itself already reports a record that can't be read.
+    const count = (run: () => number): number => {
+      try {
+        return run();
+      } catch {
+        return 0;
+      }
+    };
+    const older = { activity: count(() => core.activity.unchained(workspace.id)), messages: count(() => core.messages.unchained(workspace.id)) };
+    return c.json({ check: { ...recordCheckView(found, older), checkpointed: found.checkpointed } });
   });
 
   route.patch("/porticos/:id", async (c) => {

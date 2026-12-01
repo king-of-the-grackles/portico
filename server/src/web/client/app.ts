@@ -590,6 +590,7 @@ function startHome(root: HTMLElement, data: HomeData): void {
       wsConfirm: null,
       peopleOpen: same ? s().peopleOpen : false,
       recordCheck: same ? s().recordCheck : null,
+      recordDetails: same ? s().recordDetails : false,
       workspacePage: route.page === "workspace" && s().workspacePage?.workspace.id === route.id ? s().workspacePage : null,
       notice: same ? s().notice : null,
       ...(same
@@ -1028,6 +1029,8 @@ function startHome(root: HTMLElement, data: HomeData): void {
         }
         case "ws-people-toggle":
           return page.set({ peopleOpen: !s().peopleOpen });
+        case "ws-record-details":
+          return page.set({ recordDetails: !s().recordDetails });
         case "ws-agents-open":
           return page.set({ wsForm: { kind: "agents", agentIds: [], error: "" } });
         case "ws-rename-open":
@@ -1116,6 +1119,8 @@ function startHome(root: HTMLElement, data: HomeData): void {
           return toggleTask(id);
         case "message-toggle":
           return page.set({ shownMessages: { ...s().shownMessages, [id]: !s().shownMessages[id] } });
+        case "mark-toggle":
+          return page.set({ shownMarks: { ...s().shownMarks, [id]: !s().shownMarks[id] } });
         case "outcome":
           return setFilter({ outcome: (id || null) as HomeState["filter"]["outcome"] });
         case "events-toggle": {

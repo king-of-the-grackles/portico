@@ -9,6 +9,7 @@ import type { AnswerLevel, AnswerVia, Question, Questions, QuestionStatus } from
 import { neverSent, type Task, type TaskOutcome, type TaskReason, type Tasks, type TaskStepKind } from "../core/tasks";
 import type { Workspaces } from "../core/workspaces";
 import type { SigningKey, SigningKeys } from "../core/signing-keys";
+import type { Computers } from "../core/computers";
 import type {
   Agent,
   AgentKind,
@@ -139,6 +140,11 @@ export interface MessageView {
    * since), `relayed` (not signed: Portico passed the words on) or `failed` (signed, and no longer matching).
    */
   signature: "verified" | "relayed" | "failed";
+  /**
+   * For a message its computer's key signed: that computer's name, so the page can say which computer it was. Null
+   * for an app's own key, or a computer no longer known.
+   */
+  signedBy?: string | null;
 }
 
 /** A held message as its approval card shows it, with the facts Portico checks itself (managedBy: the sender's manager). */
@@ -317,6 +323,8 @@ export interface ViewDeps {
   questions: Questions;
   tasks: Tasks;
   signingKeys?: SigningKeys;
+  /** To name the computer whose key signed a message. */
+  computers?: Pick<Computers, "get">;
 }
 
 /** The longest text a reply quote or a thread's last line carries; the page clips further. */
@@ -390,8 +398,15 @@ export function personViews(deps: ViewDeps, me: Person) {
     };
   };
 
+  /** The name of the computer a key belongs to, when there is one and it is still known. */
+  const computerName = (keyId: string): string | null => {
+    const key = deps.signingKeys?.byThumbprint(keyId) ?? null;
+    return key?.computerId ? (deps.computers?.get(key.computerId)?.name ?? null) : null;
+  };
+
   const message = (m: Message): MessageView => {
     const original = messages.original(m);
+    const signature = messages.signatureOf(m);
     return {
       id: m.id,
       threadId: m.threadId,
@@ -417,7 +432,8 @@ export function personViews(deps: ViewDeps, me: Person) {
       decidedBy: m.decidedBy ? personRef(m.decidedBy) : null,
       noReplyNeeded: m.noReplyNeeded,
       files: files.of(m).map((f) => ({ id: f.id, name: f.name, type: f.type, size: f.size })),
-      signature: signatureWord(messages.signatureOf(m).state),
+      signature: signatureWord(signature.state),
+      signedBy: signature.state === "verified" && signature.holder === "computer" ? computerName(signature.keyId) : null,
     };
   };
 

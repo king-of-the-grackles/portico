@@ -165,8 +165,10 @@ export interface HomeState {
   wsForm: WorkspaceForm | null;
   /** The People list on a Portico's page. */
   peopleOpen: boolean;
-  /** What the owner's last "Check the record" on the Portico's page found. Gone when another Portico's page opens. */
+  /** What the owner's last "Check for changes" on the Portico's page found. Gone when another Portico's page opens. */
   recordCheck: RecordCheckView | null;
+  /** The Record's Details, opened: how the seals work, and the saved codes. */
+  recordDetails: boolean;
   /** What waits for a second press: `delete`, `leave`, `person:<id>` or `share:<id>`. */
   wsConfirm: string | null;
   /** Share links copied in this page, by share ID. */
@@ -186,6 +188,8 @@ export interface HomeState {
   openTasks: Record<string, TaskDetail | null>;
   /** Decision cards showing the whole message. */
   shownMessages: Record<string, boolean>;
+  /** Messages whose mark (Signed, Not signed) shows its one-line explanation, by message ID: a tap opens it. */
+  shownMarks: Record<string, boolean>;
   /** The agent page's folds. */
   detailsOpen: boolean;
   settingsOpen: boolean;

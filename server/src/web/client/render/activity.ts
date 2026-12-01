@@ -56,7 +56,7 @@ export function eventText(e: ActivityView): { tag: string; line: string; who: st
     case "key_removed":
       return { tag: "Key", line: `Signing key removed from ${keyHolder(e.detail)}: its token works alone again`, who: person };
     case "signature_failed":
-      return { tag: "Warning", line: `A stored message from ${other} to ${agent} no longer matched its sender's signature`, who: "Portico" };
+      return { tag: "Warning", line: `A message from ${other} to ${agent} was found changed after sending: it no longer matches what its sender signed`, who: "Portico" };
     case "agent_revoked":
       return { tag: "Revoked", line: `${agent} revoked: signed out and out of every Portico`, who: person };
     case "input_asked":

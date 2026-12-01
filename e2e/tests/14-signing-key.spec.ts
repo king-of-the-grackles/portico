@@ -44,12 +44,12 @@ test("an agent joins with a signing key: its token alone is refused, its message
   const forged = await signer.call("POST", "/api/agent/messages", { to: "helper", subject, text: "Other words.", signed: signedOnly(signer, subject) });
   expect(forged.status).toBe(400);
 
-  // The task on Today shows which message was verified and which only relayed.
+  // The task on Today shows which message was signed and which was not.
   await page.goto("/");
   const task = page.getByRole("listitem").filter({ hasText: subject }).first();
   await task.getByText(subject, { exact: true }).first().click();
-  await expect(task.getByText("Verified", { exact: true })).toBeVisible();
-  await expect(task.getByText("Relayed", { exact: true })).toBeVisible();
+  await expect(task.getByRole("button", { name: "Signed", exact: true })).toBeVisible();
+  await expect(task.getByRole("button", { name: "Not signed", exact: true })).toBeVisible();
 
   // Settings lists the agent's key, and Remove key puts the agent back on its token alone.
   await page.goto("/settings#computers");
@@ -62,9 +62,10 @@ test("an agent joins with a signing key: its token alone is refused, its message
   // The owner checks the record of the Portico the two agents share.
   const porticos = (await (await page.request.get("/api/porticos")).json()).workspaces as { id: string; kind: string }[];
   await page.goto(`/p/${porticos.find((w) => w.kind === "personal")!.id}`);
-  await page.getByRole("button", { name: "Check the record" }).click();
-  await expect(page.getByText("Nothing was changed.")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Checkpoints" })).toBeVisible();
+  await page.getByRole("button", { name: "Check for changes" }).click();
+  await expect(page.getByText("No changes found.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Details" }).click();
+  await expect(page.getByRole("heading", { name: "Saved codes" })).toBeVisible();
 });
 
 /** The signature of the message as first written, to send with other words. */

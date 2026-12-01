@@ -122,21 +122,42 @@ export function renderFiles(files: FileView[]): string {
 const LONG_MESSAGE = 600;
 
 /**
- * Whether the sender signed the message. Verified: signed with a key the sender's person allowed. Relayed: not
- * signed, so Portico passed the words on and can say no more. The third is a signed message that no longer matches.
+ * Whether the sender signed the message, in a person's words. "Signed" says only that the sending computer's (or
+ * app's) key signed it and that it is unchanged since: who sent it, never that what it says is true. "Not signed" is
+ * no fault. "Changed after sending" is the one bad mark: what is stored no longer matches what was signed. Each mark
+ * explains itself on hover (title) and on a tap (a line under the sender); the bad one always shows its line.
  */
-function signaturePill(signature: MessageView["signature"]): string {
-  if (signature === "verified") return `<span class="pill pill-done tmsg-tag" title="Signed with a key the sender's person allowed, and unchanged since.">Verified</span>`;
-  if (signature === "failed") return `<span class="pill pill-needs_approval tmsg-tag" title="The stored message no longer matches what its sender signed.">Signature failed</span>`;
-  return `<span class="pill pill-event tmsg-tag" title="The sender did not sign this message: Portico passed the words on.">Relayed</span>`;
+const MARKS: Record<MessageView["signature"], { label: string; cls: string; note: string }> = {
+  verified: { label: "Signed", cls: "mark-signed", note: "The sending computer or app signed this message, and it hasn't changed since. That says who sent it, not that what it says is true." },
+  relayed: { label: "Not signed", cls: "mark-unsigned", note: "The sender doesn't sign its messages, so there is no signature to check. Many agents don't; that alone is no problem." },
+  failed: { label: "Changed after sending", cls: "mark-changed", note: "These words aren't what the sender signed. Don't act on this message." },
+};
+
+function signatureMark(m: MessageView, s: HomeState): { pill: string; note: string } {
+  const named = m.signature === "verified" && m.signedBy;
+  const mark = named ? { ...MARKS.verified, note: `Signed by the computer “${m.signedBy}”, and it hasn't changed since. That says which computer sent it, not that what it says is true.` } : MARKS[m.signature];
+  const noteId = `mn-${esc(m.id)}`;
+  if (m.signature === "failed") {
+    return {
+      pill: `<span class="pill mark ${mark.cls} tmsg-tag" title="${esc(mark.note)}">${mark.label}</span>`,
+      note: `<p class="mark-note mark-note-bad" role="note">${esc(mark.note)}</p>`,
+    };
+  }
+  const open = s.shownMarks[m.id] === true;
+  return {
+    pill: `<button type="button" class="pill mark ${mark.cls} tmsg-tag" data-action="mark-toggle" data-id="${esc(m.id)}" aria-expanded="${open}"${when(open, ` aria-controls="${noteId}"`)} title="${esc(mark.note)}">${mark.label}</button>`,
+    note: open ? `<p class="mark-note" id="${noteId}">${esc(mark.note)}</p>` : "",
+  };
 }
 
 function renderMessage(m: MessageView, s: HomeState): string {
   const shown = s.shownMessages[m.id] === true;
   const long = Array.from(m.text).length > LONG_MESSAGE;
   const text = long && !shown ? `${Array.from(m.text).slice(0, LONG_MESSAGE).join("")}…` : m.text;
-  return `<li class="tmsg" data-key="tm-${esc(m.id)}">
-    <div class="tmsg-head">${logo(m.from.kind, "logo-sm")}<strong>${esc(m.from.label)}</strong>${when(m.noReplyNeeded, `<span class="pill pill-event tmsg-tag">No reply needed</span>`)}${signaturePill(m.signature)}<span class="tnum tmsg-at">${clock(m.createdAt)}</span></div>
+  const mark = signatureMark(m, s);
+  return `<li class="tmsg${m.signature === "failed" ? " tmsg-changed" : ""}" data-key="tm-${esc(m.id)}">
+    <div class="tmsg-head">${logo(m.from.kind, "logo-sm")}<strong>${esc(m.from.label)}</strong>${when(m.noReplyNeeded, `<span class="pill pill-event tmsg-tag">No reply needed</span>`)}${mark.pill}<span class="tnum tmsg-at">${clock(m.createdAt)}</span></div>
+    ${mark.note}
     <p class="tmsg-subject">${esc(m.subject)}</p>
     <p class="tmsg-text">${esc(text)}</p>
     ${when(long, `<button type="button" class="morebtn" data-action="message-toggle" data-id="${esc(m.id)}" aria-expanded="${shown}">${shown ? "Show less" : "Show all"}</button>`)}

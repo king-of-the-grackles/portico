@@ -570,20 +570,75 @@ describe("checkpoints", () => {
     expect(await p.sweepRecordMail()).toBe(1);
     const mail = JSON.parse(hooks.sent[0]!.body) as { to: string[]; text: string; html: string };
     expect(mail.to).toEqual(["chris@example.com"]);
-    expect(mail.text).toMatch(/Checkpoint of the record of the Portico “Together”, to compare later with the codes that page lists under Record: record entry \d+, code ([0-9a-f]{4} ?){4}; messages entry 3, code ([0-9a-f]{4} ?){4}\./);
-    expect(mail.html).toContain("Checkpoint of the record of");
+    expect(mail.text).toMatch(/For your records, the Portico “Together” as this email went out: \d+ sealed record entries, code ([0-9a-f]{4} ?){4}; 3 sealed messages, code ([0-9a-f]{4} ?){4}\. Its page lists the newest codes under Record, in Details, to compare\./);
+    expect(mail.html).toContain("For your records, the Portico “Together” as this email went out:");
     for (const word of ["Revenue", "41 thousand", "Numbers"]) expect(mail.text).not.toContain(word);
-    // The code in the email is the one the page lists for the same entry.
-    const code = /record entry (\d+), code ((?:[0-9a-f]{4} ?){4})/.exec(mail.text)!;
+    // The code in the email is the one the page lists beside the same count.
+    const code = /(\d+) sealed record entries, code ((?:[0-9a-f]{4} ?){4})/.exec(mail.text)!;
     const page = (await (await callPerson(p, signIn(p, chris), "GET", `/api/porticos/${launch.id}`)).json()) as Json;
-    expect(page.checkpoints.find((c: Json) => c.log === "activity" && c.seq === Number(code[1])).code).toBe(code[2]!.trim());
+    expect(page.checkpoints.find((c: Json) => c.log === "activity" && c.entries === Number(code[1])).code).toBe(code[2]!.trim());
   });
 
   test("the checkpoint sentence names the Portico and carries the code of each chain", async () => {
     const { p, launch } = await scene();
     const line = p.checkpoints.line(launch.id, "the Portico “Together”")!;
-    expect(line).toMatch(/^Checkpoint of the record of the Portico “Together”, to compare later with the codes that page lists under Record: record entry \d+, code ([0-9a-f]{4} ?){4}; messages entry 3, code ([0-9a-f]{4} ?){4}\.$/);
+    expect(line).toMatch(/^For your records, the Portico “Together” as this email went out: \d+ sealed record entries, code ([0-9a-f]{4} ?){4}; 3 sealed messages, code ([0-9a-f]{4} ?){4}\. Its page lists the newest codes under Record, in Details, to compare\.$/);
     expect(p.checkpoints.list(launch.id)).toHaveLength(2);
+  });
+
+  test("the email counts the Portico's own entries, as its check does, never the server's place in the record", async () => {
+    // Plenty written elsewhere on the server first, so the record's places run far ahead of this Portico's count.
+    const { p, chris, launch } = await scene();
+    const elsewhere = addAppAgent(p, chris, "scout");
+    for (let i = 0; i < 12; i++) p.agents.update(chris.id, elsewhere.agent.id, { approvalRequired: i % 2 === 0 });
+    const scout = addAppAgent(p, chris, "pilot");
+    p.workspaces.addAgent(chris.id, launch.id, scout.agent.id);
+    const line = p.checkpoints.line(launch.id, "the Portico “Together”")!;
+    const found = ((await (await callPerson(p, signIn(p, chris), "POST", `/api/porticos/${launch.id}/record/check`)).json()) as Json).check;
+    const record = found.logs.find((l: Json) => l.log === "activity");
+    const newest = p.checkpoints.list(launch.id).find((c) => c.log === "activity")!;
+    expect(newest.seq).toBeGreaterThan(record.entries);
+    expect(line).toContain(`: ${record.entries} sealed record entries, code `);
+    expect(line).not.toContain(String(newest.seq));
+    const page = (await (await callPerson(p, signIn(p, chris), "GET", `/api/porticos/${launch.id}`)).json()) as Json;
+    expect(page.checkpoints.find((c: Json) => c.log === "activity").entries).toBe(record.entries);
+  });
+
+  test("what was written before the record was chained is counted as not checked, and is no finding", async () => {
+    const { p, chris, launch } = await scene();
+    // As a folder upgraded now would read: the directory's chain begins after everything written so far.
+    const seq = (p.db.query("SELECT MAX(seq) AS s FROM activity").get() as { s: number }).s;
+    const before = (p.db.query("SELECT COUNT(*) AS n FROM activity WHERE workspace_id = $id").get({ id: launch.id }) as { n: number }).n;
+    p.db.run("DELETE FROM activity_chain");
+    p.db.run("DELETE FROM log_checkpoints WHERE log = 'activity'");
+    p.db.query("UPDATE chain_start SET seq = $seq, sig = $sig WHERE one = 1").run({ seq, sig: p.checkpoints.marks.sign("start", "server", `activity:${seq}`, "") });
+    expect(p.activity.unchained(launch.id)).toBe(before);
+    expect(p.messages.unchained(launch.id)).toBe(0);
+    const found = ((await (await callPerson(p, signIn(p, chris), "POST", `/api/porticos/${launch.id}/record/check`)).json()) as Json).check;
+    expect(found.ok).toBe(true);
+    expect(found.logs.map((l: Json) => [l.log, l.entries, l.older])).toEqual([
+      ["activity", 0, before],
+      ["messages", 3, 0],
+    ]);
+    // A new entry is sealed, and the older ones stay not checked.
+    p.workspaces.addAgent(chris.id, launch.id, addAppAgent(p, chris, "pilot").agent.id);
+    expect(p.activity.unchained(launch.id)).toBe(before);
+    expect(check(p, launch.id).logs.find((l) => l.log === "activity")!.chain.entries).toBe(1);
+  });
+
+  test("messages stored before a Portico's message chain began are counted as not checked, and are no finding", async () => {
+    const { p, launch, content, send } = await scene();
+    // As a content database upgraded now would read: its chain begins after the three messages stored so far.
+    const last = content().query("SELECT created_at AS at, rowid AS place FROM messages ORDER BY rowid DESC LIMIT 1").get() as { at: string; place: number };
+    content().run("DELETE FROM message_chain");
+    content().run("DELETE FROM chain_anchor");
+    p.db.run("DELETE FROM log_checkpoints WHERE log = 'messages'");
+    content().query("UPDATE chain_start SET at = $at, place = $place, sig = $sig WHERE one = 1").run({ ...last, sig: p.checkpoints.marks.sign("start", launch.id, `messages:${last.place}`, last.at) });
+    expect(p.messages.unchained(launch.id)).toBe(3);
+    expect(log(p, launch.id, "messages").ok).toBe(true);
+    send("After the chain began.");
+    expect(p.messages.unchained(launch.id)).toBe(3);
+    expect(log(p, launch.id, "messages").chain.entries).toBe(1);
   });
 });
 

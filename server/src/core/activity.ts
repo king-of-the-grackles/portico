@@ -206,6 +206,22 @@ export class Activity {
   }
 
   /**
+   * How many entries of a Portico's record were written before the record was chained (chain.ts), so no check can
+   * cover them: what the owner's check names as not checked. Reads counts only, and checks nothing.
+   */
+  unchained(workspaceId: string): number {
+    return (
+      this.db
+        .query(
+          `SELECT COUNT(*) AS n FROM activity a WHERE a.workspace_id = $workspaceId
+             AND a.seq <= COALESCE((SELECT seq FROM chain_start WHERE one = 1), 0)
+             AND NOT EXISTS (SELECT 1 FROM activity_chain c WHERE c.seq = a.seq)`,
+        )
+        .get({ workspaceId }) as { n: number }
+    ).n;
+  }
+
+  /**
    * One Portico's record, newest first: who came in and left, shares, holds, refused sends and pauses. With `after`,
    * only the entries written after that one (its `seq`). An alert shows only to the person it is for (`forPerson`),
    * and so does anything about a message held on its way out: that is the sender's person's alone.

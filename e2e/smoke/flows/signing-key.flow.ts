@@ -1,9 +1,9 @@
-// An agent joins with a signing key: what the person is told on the Allow page, the Verified and Relayed marks on a
+// An agent joins with a signing key: what the person is told on the Allow page, the Signed and Not signed marks on a
 // task's messages, the key under Settings, and the owner's check of a Portico's record.
 import { finishKeyedJoin, readJoinCode, sayStartedThisJoin, startKeyedJoin } from "../../lib/agent";
 import { expect, test } from "../lib/recorder";
 
-test("An agent joins with a signing key, its message shows as verified, and the record checks", async ({ world, rec }) => {
+test("An agent joins with a signing key, its message shows as signed, and the record checks", async ({ world, rec }) => {
   const { page } = rec;
   rec.cannotShow("The agents' side. One makes its key, proves it on every request and signs its message, all over the network, off screen. The tests check that its token alone is refused.");
   rec.cannotShow("What the receiving agent reads: 'Verified: signed with the key its person allowed for this agent', or 'Relayed by Portico: the sender did not sign this message'. The tests check that text.");
@@ -40,10 +40,11 @@ test("An agent joins with a signing key, its message shows as verified, and the 
   await page.goto("/");
   const task = page.getByRole("listitem").filter({ hasText: subject }).first();
   await task.getByText(subject, { exact: true }).first().click();
-  await expect(task.getByText("Verified", { exact: true })).toBeVisible();
-  await expect(task.getByText("Relayed", { exact: true })).toBeVisible();
-  await task.getByText("Verified", { exact: true }).scrollIntoViewIfNeeded();
-  await rec.step("verified-and-relayed", "The task, opened. The signed message is marked Verified. The answer, from an agent with no key, is marked Relayed.", { hold: 6000 });
+  await expect(task.getByRole("button", { name: "Signed", exact: true })).toBeVisible();
+  await expect(task.getByRole("button", { name: "Not signed", exact: true })).toBeVisible();
+  await task.getByRole("button", { name: "Signed", exact: true }).click();
+  await expect(task.getByText("That says who sent it, not that what it says is true.")).toBeVisible();
+  await rec.step("signed-and-not-signed", "The task, opened. The signed message is marked Signed; a tap says what that means. The answer, from an agent with no key, is marked Not signed.", { hold: 6000 });
 
   await page.goto("/settings#computers");
   const row = page.getByRole("listitem").filter({ hasText: name }).last();
@@ -53,11 +54,12 @@ test("An agent joins with a signing key, its message shows as verified, and the 
 
   const porticos = (await (await page.request.get("/api/porticos")).json()).workspaces as { id: string; kind: string }[];
   await page.goto(`/p/${porticos.find((w) => w.kind === "personal")!.id}`);
-  const check = page.getByRole("button", { name: "Check the record" });
+  const check = page.getByRole("button", { name: "Check for changes" });
   await check.scrollIntoViewIfNeeded();
-  await rec.step("record", "On a Portico's page, under Record, its owner can check that nothing recorded was changed afterwards.", { hold: 4000, shot: false });
+  await rec.step("record", "On a Portico's page, under Record, its owner can check for changes made afterwards.", { hold: 4000, shot: false });
   await check.click();
-  await expect(page.getByText("Nothing was changed.")).toBeVisible();
-  await page.getByRole("heading", { name: "Checkpoints" }).scrollIntoViewIfNeeded();
-  await rec.step("record-checked", "The check found nothing changed. Below are the checkpoints, each with the code the record emails carry.", { hold: 7000 });
+  await expect(page.getByText("No changes found.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Details" }).click();
+  await page.getByRole("heading", { name: "Saved codes" }).scrollIntoViewIfNeeded();
+  await rec.step("record-checked", "The check found no changes, and says what it checked. Under Details: how the seals work, and the saved codes the record emails carry.", { hold: 7000 });
 });

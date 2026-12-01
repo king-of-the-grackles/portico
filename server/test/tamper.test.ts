@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { newKeyPair, signMessage } from "../../plugin-claude-code/src/signing";
+import { personViews } from "../src/api/views";
 import { type RecordCheckView, workspacePageData } from "../src/api/workspaces";
 import { doctorCommand } from "../src/commands/doctor";
 import { homeState, renderHome } from "../src/web/client/render/home";
@@ -430,7 +431,7 @@ describe("the same damage, through everything a person or a job touches", () => 
       // The page and its data still open.
       expect((await callPerson(p, cookie, "GET", `/api/porticos/${launch.id}`)).status).toBe(200);
       expect((await p.app.request(`${PUBLIC_URL}/p/${launch.id}`, { headers: { cookie, host: "portico.example.com" } })).status).toBe(200);
-      expect(text(renderHome(pageState(p, launch.id, { ...check, checkedAt: p.clock.now().toISOString(), logs: [] })))).toContain("Something does not match.");
+      expect(text(renderHome(pageState(p, launch.id, { ...check, checkedAt: p.clock.now().toISOString(), logs: [] })))).toContain("Something doesn't match what was written.");
       // The daily job passes over what it can't read and goes on: the untouched Portico gets its checkpoint.
       p.clock.advance(DAY);
       expect(() => p.sweepDaily()).not.toThrow();
@@ -445,11 +446,11 @@ describe("the same damage, through everything a person or a job touches", () => 
       expect(await p.sweepRecordMail()).toBeGreaterThan(0);
       const mails = hooks.sent.map((sent) => JSON.parse(sent.body) as { text: string });
       const mail = mails.find((m) => m.text.includes(`/p/${launch.id}`))!;
-      expect(mail.text).toContain("No checkpoint of the record of");
-      expect(mail.text).not.toMatch(/Checkpoint of the record of .* code/);
+      expect(mail.text).toContain("This email carries no code for");
+      expect(mail.text).not.toMatch(/as this email went out: .* code/);
       // Damage to one Portico's own chain leaves the other's email as it would be: with its checkpoint.
       const other = mails.find((m) => m.text.includes(`/p/${well.id}`));
-      if (other && (name === "the table of a Portico's message links dropped" || name === "a Portico's content database gone")) expect(other.text).toMatch(/Checkpoint of the record of .* code/);
+      if (other && (name === "the table of a Portico's message links dropped" || name === "a Portico's content database gone")) expect(other.text).toMatch(/as this email went out: .* code/);
       // And on the host: portico doctor --record finishes and fails.
       p.close();
       p.db.close();
@@ -506,7 +507,9 @@ describe("before any checkpoint exists: a Portico's content database, the direct
       expect(check.logs.find((log) => log.log === "messages")?.ok).toBe(removed === "the content database" ? false : removed === "both" ? undefined : true);
       expect((await callPerson(p, cookie, "GET", `/api/porticos/${launchId}`)).status).toBe(200);
       expect((await p.app.request(`${PUBLIC_URL}/p/${launchId}`, { headers: { cookie, host: "portico.example.com" } })).status).toBe(200);
-      expect(text(renderHome(pageState(p, launchId, { ...check, checkedAt: p.clock.now().toISOString() })))).toContain(found ? "Something does not match." : "Nothing was changed.");
+      const shown = text(renderHome(pageState(p, launchId, { ...check, checkedAt: p.clock.now().toISOString() })));
+      if (found) expect(shown).toContain("Something doesn't match what was written.");
+      else expect(shown).toContain("No changes found.");
       // The daily job: no checkpoint of messages that are gone, and it goes on.
       p.clock.advance(DAY);
       expect(() => p.sweepDaily()).not.toThrow();
@@ -527,8 +530,8 @@ describe("before any checkpoint exists: a Portico's content database, the direct
       hooks.sent.length = 0;
       expect(await p.sweepRecordMail()).toBeGreaterThan(0);
       const mail = hooks.sent.map((sent) => JSON.parse(sent.body) as { text: string }).find((m) => m.text.includes(`/p/${launchId}`))!;
-      if (found) expect(mail.text).toContain("No checkpoint of the record of");
-      else expect(mail.text).toMatch(/Checkpoint of the record of .* code/);
+      if (found) expect(mail.text).toContain("This email carries no code for");
+      else expect(mail.text).toMatch(/as this email went out: .* code/);
       // portico doctor --record, on the host.
       p.close();
       p.db.close();
@@ -540,7 +543,7 @@ describe("before any checkpoint exists: a Portico's content database, the direct
   }
 });
 
-/** The Portico's page as the browser draws it, with the answer to Check the record. */
+/** The Portico's page as the browser draws it, with the answer to Check for changes. */
 function pageState(p: TestPortico, workspaceId: string, check: RecordCheckView): HomeState {
   const me = p.people.list().find((person) => person.role === "owner")!;
   const data = workspacePageData(p, me, workspaceId);
@@ -602,3 +605,16 @@ const ONLY_THE_RECORD = [
   "record: its newest entry removed with its link",
   "record: its newest link removed, the entry left",
 ];
+
+describe("the mark a person sees names the computer that signed", () => {
+  test("a message its computer's key signed names that computer; a message nobody signed, or one changed since, names none", async () => {
+    const w = await world();
+    const views = personViews(w.p, w.chris);
+    const read = (id: string) => views.message(w.p.messages.get({ workspace: w.launch.id }, id)!);
+    expect([read(w.target.id).signature, read(w.target.id).signedBy]).toEqual(["verified", "studio"]);
+    expect([read(w.plain.id).signature, read(w.plain.id).signedBy]).toEqual(["relayed", null]);
+    one(w.content(), "UPDATE messages SET text = $v WHERE id = $id", { id: w.target.id, v: w.seal("messages", "text", w.target.id, "Other words.") });
+    expect([read(w.target.id).signature, read(w.target.id).signedBy]).toEqual(["failed", null]);
+    w.p.close();
+  });
+});

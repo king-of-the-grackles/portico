@@ -1249,6 +1249,26 @@ export class Messages {
     return { ...head, entries: (content.db.query("SELECT COUNT(*) AS n FROM message_chain").get() as { n: number }).n };
   }
 
+  /**
+   * How many of a Portico's messages no link covers, as expected: stored before its chain began, or kept for their
+   * task after the history sweep took their link. What the owner's check names as not checked. Counts only.
+   */
+  unchained(workspaceId: string): number {
+    const content = this.content.find(workspaceId);
+    if (!content) return 0;
+    const began = content.db.query("SELECT at, place FROM chain_start WHERE one = 1").get() as { at: string; place: number } | null;
+    const pruned = content.db.query("SELECT at FROM chain_anchor WHERE one = 1").get() as { at: string } | null;
+    return (
+      content.db
+        .query(
+          `SELECT COUNT(*) AS n FROM messages m
+           WHERE NOT EXISTS (SELECT 1 FROM message_chain c WHERE c.message_id = m.id)
+             AND (m.created_at < $startAt OR (m.created_at = $startAt AND m.rowid <= $place) OR m.created_at <= $prunedAt)`,
+        )
+        .get({ startAt: began?.at ?? "", place: began?.place ?? 0, prunedAt: pruned?.at ?? "" }) as { n: number }
+    ).n;
+  }
+
   /** How far a Portico's message chain was pruned: the place of the last link the history sweep took. 0 when none was. */
   chainAnchor(workspaceId: string): number {
     const content = this.content.find(workspaceId);

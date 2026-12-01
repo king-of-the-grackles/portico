@@ -204,40 +204,131 @@ function pauseRow(s: HomeState, w: WorkspaceView): string {
 }
 
 const LOG_NAME = { activity: "The record", messages: "Messages" } as const;
+type LogView = RecordCheckView["logs"][number];
 
-/** One chain's result in words. Numbers only: the check never names an entry's or a message's content. */
-function recordCheckLine(log: RecordCheckView["logs"][number]): string {
-  const found = [
-    log.broken > 0 ? `${plural(log.broken, "link")} out of order` : "",
-    log.changed > 0 ? `${plural(log.changed, "entry", "entries")} changed after being written` : "",
-    log.missing > 0 ? `${plural(log.missing, "entry", "entries")} gone that Portico did not remove` : "",
-    log.checkpointsDiffer > 0 ? (log.checkpointsDiffer === 1 ? "1 checkpoint that no longer matches" : `${log.checkpointsDiffer} checkpoints that no longer match`) : "",
+/**
+ * A chain's count, in the words the record email uses for the same count (sealedCount in core/checkpoints.ts), so the
+ * page and the email name one number the same way.
+ */
+export function sealedCount(log: LogView["log"], n: number): string {
+  return log === "activity" ? plural(n, "sealed record entry", "sealed record entries") : plural(n, "sealed message");
+}
+
+/** What a check found wrong in one chain, in plain words. Numbers only: the check never names an entry's or a message's content. */
+function findings(log: LogView): string[] {
+  const [one, many, done] = log.log === "activity" ? ["entry", "entries", "written"] : ["message", "messages", "sent"];
+  return [
+    log.changed > 0 ? `${plural(log.changed, one, many)} changed after being ${done}` : "",
+    log.missing > 0 ? `${plural(log.missing, one, many)} removed, not by Portico` : "",
+    log.broken > 0 ? `seals broken in ${plural(log.broken, "place")}` : "",
+    log.checkpointsDiffer > 0 ? `${plural(log.checkpointsDiffer, "saved code")} that no longer ${log.checkpointsDiffer === 1 ? "matches" : "match"}` : "",
   ].filter(Boolean);
-  const removed = log.removed > 0 ? ` ${plural(log.removed, "message")} went with an agent that was removed, which is expected.` : "";
-  const match = log.checkpoints === 1 ? "1 checkpoint matches" : `${log.checkpoints} checkpoints match`;
-  // A chain starts with the first entry written after the server took this version: until then there is nothing to check.
-  if (found.length === 0 && log.entries === 0) return `${LOG_NAME[log.log]}: nothing to check yet. Entries are chained from the first one written from now on.${removed}`;
-  return found.length === 0
-    ? `${LOG_NAME[log.log]}: ${plural(log.entries, "entry", "entries")} in order and unchanged, and ${match}.${removed}`
-    : `${LOG_NAME[log.log]}: ${found.join(", ")}.${removed}`;
 }
 
 /**
- * The owner's check of the chained record: a button, what the last check found, and the newest checkpoints, each with
- * the code a record email carried at the time.
+ * The headline of a check that found something: the one thing found, said plainly, when it is a single change to
+ * messages or to the record; otherwise that something doesn't match.
  */
-function recordCheckBlock(s: HomeState, checkpoints: CheckpointView[], unreadable = false): string {
+function damageHead(logs: LogView[]): string {
+  const found = logs.filter((log) => !log.ok || findings(log).length > 0);
+  const [only] = found;
+  if (found.length === 1 && only && findings(only).length === 1 && only.changed > 0) {
+    const n = only.changed;
+    return only.log === "messages"
+      ? `${n === 1 ? "One message was" : `${n} messages were`} changed after being sent.`
+      : `${n === 1 ? "One record entry was" : `${n} record entries were`} changed after being written.`;
+  }
+  return "Something doesn't match what was written.";
+}
+
+/** What no check covers, as expected: entries and messages from before the seals began, or older than theirs. */
+function olderLine(logs: LogView[]): string {
+  const parts = logs.filter((log) => log.older > 0).map((log) => (log.log === "activity" ? plural(log.older, "older record entry", "older record entries") : plural(log.older, "older message")));
+  if (parts.length === 0) return "";
+  const total = logs.reduce((n, log) => n + log.older, 0);
+  return `Not checked: ${parts.join(" and ")}, which ${total === 1 ? "isn't" : "aren't"} sealed.`;
+}
+
+/**
+ * What the last check found. The headline never says more than was checked: "No changes found" only when everything
+ * here was sealed and checked, "Partly checked" when older entries or messages aren't sealed, "Nothing to check yet"
+ * when nothing is. A check that found something says what, and what to do.
+ */
+function recordResult(s: HomeState, w: WorkspaceView, check: RecordCheckView): string {
+  const logs = check.logs;
+  const checked = logs.filter((log) => log.entries > 0);
+  const covered = checked.length > 0;
+  const older = olderLine(logs);
+  const stamp = `Checked ${date(check.checkedAt, s.now)}`;
+  const removed = logs
+    .filter((log) => log.removed > 0)
+    .map((log) => `${plural(log.removed, log.log === "activity" ? "entry" : "message", log.log === "activity" ? "entries" : "messages")} went with an agent that was removed, as expected.`);
+  const lines: string[] = [];
+  let head: string;
+  let tone: string;
+  if (!check.ok) {
+    head = damageHead(logs);
+    tone = "notice-error-strip";
+    lines.push(`${stamp}.`);
+    for (const log of logs) {
+      const found = findings(log);
+      if (found.length > 0) lines.push(`${LOG_NAME[log.log]}: ${found.join(", ")}.`);
+      else if (log.entries > 0) lines.push(`${LOG_NAME[log.log]}: ${sealedCount(log.log, log.entries)}, no change found.`);
+    }
+  } else if (!covered) {
+    head = "Nothing to check yet.";
+    tone = "record-neutral";
+    lines.push(`${stamp}.`, older ? `${older} New entries and messages are sealed when written.` : "Nothing has been recorded or sent here yet.");
+  } else {
+    head = older ? "Partly checked: no changes found." : "No changes found.";
+    tone = older ? "record-neutral" : "";
+    lines.push(`${stamp}: ${checked.map((log) => sealedCount(log.log, log.entries)).join(" and ")}.`);
+    if (older) lines.push(older);
+    if (logs.some((log) => log.checkpoints > 0)) lines.push("The codes under Details still match.");
+  }
+  lines.push(...removed);
+  const next = check.ok
+    ? ""
+    : `<p class="record-next"><strong>What to do:</strong> don't rely on the messages or the record of ${esc(w.phrase)} until you know why. If you didn't expect this, pause the Portico.</p>
+      ${when(logs.some((log) => log.log === "messages" && log.changed > 0), `<p>A signed message that was changed shows “Changed after sending” under Conversations.</p>`)}
+      ${when(w.pausedAt === null, `<p><button type="button" class="btn btn-danger" data-action="ws-pause"${when(s.busy === "ws-pause", " disabled")}>Pause the Portico</button></p>`)}
+      ${when(check.checkpointed === false, `<p class="record-small">Portico saved no new code, since it saves one only when nothing is found.</p>`)}`;
+  return `<div class="record-result notice-strip ${tone}" role="status"><p class="record-head"><strong>${head}</strong></p>${lines.map((line) => `<p>${esc(line)}</p>`).join("")}${next}</div>`;
+}
+
+/**
+ * The owner's check of the sealed (chained) record: a short explanation, the button, what the last check found, and
+ * under Details how the seals work and the newest saved codes, each with the count a record email names beside it.
+ */
+function recordCheckBlock(s: HomeState, w: WorkspaceView, checkpoints: CheckpointView[], unreadable = false): string {
   const check = s.recordCheck;
+  const open = s.recordDetails;
   return `<div class="record-check" data-key="record-check">
-      <p class="sec-help">Each entry and each message carries a fingerprint of the one before it, so a change or a removal after the fact shows. Checkpoints mark where the record stood; the newest goes out with the record emails, as a copy to compare.</p>
-      <p><button type="button" class="btn btn-secondary" data-action="ws-record-check"${when(s.busy === "ws-record-check", " disabled")}>Check the record</button></p>
-      ${when(check, () => `<div class="record-result ${check!.ok ? "notice-strip" : "notice-strip notice-error-strip"}" role="status"><p><strong>${check!.ok ? "Nothing was changed." : "Something does not match."}</strong> Checked ${date(check!.checkedAt, s.now)}.</p>${check!.logs.map((log) => `<p>${esc(recordCheckLine(log))}</p>`).join("")}${when(check!.checkpointed === false, `<p>No new checkpoint was made, since a checkpoint is only made of a record that checked clean.</p>`)}</div>`)}
-      ${when(unreadable, `<div class="record-result notice-strip notice-error-strip" role="status"><p><strong>The checkpoints can't be read.</strong> Press Check the record to see what else is affected.</p></div>`)}
+      <p class="sec-help">Portico seals each entry in this record, and each message, as it is written, so a later change or removal shows up when you check.${when(w.kind === "shared", " Emails about who came in or left carry a short code; Details lists the same codes to compare.")}</p>
+      <p><button type="button" class="btn btn-secondary" data-action="ws-record-check"${when(s.busy === "ws-record-check", " disabled")}>Check for changes</button></p>
+      ${when(check, () => recordResult(s, w, check!))}
+      ${when(unreadable, `<div class="record-result notice-strip notice-error-strip" role="status"><p><strong>The saved codes can't be read.</strong> Press Check for changes to see what else is affected.</p></div>`)}
+      <button type="button" class="morebtn record-more" data-action="ws-record-details" aria-expanded="${open}"${when(open, ` aria-controls="record-details"`)}>${ICON.caret(open ? "is-open" : "")}Details</button>
       ${when(
-        checkpoints.length > 0,
-        () => `<h3 class="h-sub">Checkpoints</h3><ul class="rows card-list">${checkpoints
-          .map((c) => `<li class="srow" data-key="cp-${esc(c.log)}-${c.seq}"><span class="row-text"><span class="row-help">${LOG_NAME[c.log]}, entry ${c.seq}: code <span class="tnum">${esc(c.code)}</span></span></span><span class="tnum row-help">${date(c.at, s.now)}</span></li>`)
-          .join("")}</ul>`,
+        open,
+        () => `<div class="record-details" id="record-details">
+        <ul class="record-how">
+          <li>Each seal is a fingerprint of an entry or a message and of the one before it, so the seals form a chain: changing or removing one breaks the seals after it.</li>
+          <li>Only what was written since this Portico server began sealing is sealed. A message's seal is let go with the rest of the old history, even when the message is kept.</li>
+          <li>Once a day, and with each email about who came in or left, Portico saves a checkpoint: the newest fingerprint, signed with this server's own key. Its code is the start of that fingerprint. Each check holds every saved checkpoint against the record.</li>
+          <li>Portico checks its own data. Someone able to rewrite all of it could rebuild the seals and the checkpoints. A code in one of your emails that differs from the one listed here for the same date and count is what shows that.</li>
+          <li>The check reports counts only. It never shows what an entry or a message says.</li>
+        </ul>
+        ${
+          checkpoints.length > 0
+            ? `<h3 class="h-sub">${w.kind === "shared" ? "Codes to compare with your emails" : "Saved codes"}</h3>
+        <p class="sec-help">The newest ${checkpoints.length}, each for the record as it stood then.</p>
+        <ul class="rows card-list">${checkpoints
+          .map((c) => `<li class="srow" data-key="cp-${esc(c.log)}-${c.seq}"><span class="row-text"><span class="row-help">${esc(sealedCount(c.log, c.entries))}: code <span class="tnum record-code">${esc(c.code)}</span></span></span><span class="tnum row-help">${date(c.at, s.now)}</span></li>`)
+          .join("")}</ul>`
+            : `<p class="sec-help">No codes saved yet.</p>`
+        }
+      </div>`,
       )}
     </div>`;
 }
@@ -331,7 +422,7 @@ export function renderWorkspace(s: HomeState, id: string): string {
       <h2 id="h-ws-record" class="h-section">Record</h2>
       <p class="sec-help">Joins, shares and held messages. Never what a message says.</p>
       ${record.length === 0 ? `<p class="empty">Nothing recorded yet.</p>` : `<ul class="rows card-list">${record.map((r) => `<li class="srow" data-key="wr-${esc(r.id)}"><span class="row-text"><span class="row-help">${esc(r.text)}</span></span><span class="tnum row-help">${date(r.at, s.now)}</span></li>`).join("")}</ul>`}
-      ${when(w.isOwner, () => recordCheckBlock(s, data?.checkpoints ?? [], data?.checkpointsUnreadable === true))}
+      ${when(w.isOwner, () => recordCheckBlock(s, w, data?.checkpoints ?? [], data?.checkpointsUnreadable === true))}
     </section>
     ${when(
       !shared && w.isOwner,
