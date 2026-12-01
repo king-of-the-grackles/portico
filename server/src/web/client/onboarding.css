@@ -121,8 +121,10 @@
 /* A request for a new key: what someone else could do with it, above the buttons, in the notice's own colours. */
 .ask .key-warn { display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 22px; }
 .ask .key-warn p { color: inherit; }
-/* The code page: the line that says the page moves on by itself, with the breathing dot. */
-.ask .code-wait { display: inline-flex; align-items: center; justify-content: center; gap: 8px; color: var(--ink-soft); }
+/* The code page: the line that says the page moves on by itself, with the breathing dot right before its first word,
+   so the two stay one centred group however the sentence wraps. */
+.ask .code-wait { color: var(--ink-soft); }
+.ask .code-wait .dot-wait { margin-right: 8px; vertical-align: 0.1em; }
 /* A join that worked: a tick above the heading. */
 .done-card .done-mark { color: var(--teal); flex: none; }
 /* A held message's page: what happened, after deciding, and the one-step stop under the buttons. */
