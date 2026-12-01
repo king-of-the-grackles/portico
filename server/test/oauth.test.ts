@@ -330,6 +330,10 @@ describe("the consent page", () => {
     // The client picks its own name; where approval sends access is what can be trusted, shown as a quote above the buttons.
     expect(html).toContain("Access goes to <strong>“localhost:4567”</strong>. Any app can use that name: only allow if you just added Portico in your own app and that address belongs to it.");
     expect(html).not.toContain('name="mine"');
+    // Nothing was checked: no tick, and the name and the kind are asked up front, not under Details.
+    expect(html).not.toContain("consent-checked");
+    expect(html).not.toContain("<summary>Details</summary>");
+    expect(html).toContain('<legend class="lbl">Kind</legend>');
     expect(html.indexOf("only allow if")).toBeLessThan(html.indexOf('type="submit"'));
     expect(html).toContain('value="claude-duet" aria-describedby="c-name-help"');
     expect(html).toMatch(/value="claude-duet" checked>Claude Duet/);

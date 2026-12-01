@@ -7,7 +7,7 @@ import { makeProof, newKeyPair } from "../../plugin-claude-code/src/signing";
 import type { SafeGet } from "../src/core/webhooks";
 import { isDocumentClientId } from "../src/oauth/client-documents";
 import { s256 } from "../src/oauth/store";
-import { addOwner, HOUR, makePortico, PUBLIC_URL, signIn } from "./helpers";
+import { addOwner, copyProblems, HOUR, makePortico, PUBLIC_URL, signIn, visibleCopy } from "./helpers";
 
 type P = ReturnType<typeof makePortico>;
 type Json = Record<string, any>;
@@ -126,12 +126,26 @@ describe("a client known by a document at its own address", () => {
     const page = await p.app.request(`${PUBLIC_URL}/oauth/authorize?${query(CHATGPT_REDIRECT)}`, { headers: { cookie } });
     expect(page.status).toBe(200);
     const html = await page.text();
-    // Two short lines up front; how it was checked waits under Details, closed.
-    expect(html).toContain("<strong>Verified: this request comes from “chatgpt.com”.</strong><br>Only allow if you just added Portico there yourself.");
-    expect(html).toContain('<details class="stuck"><summary>Details</summary>');
+    // The heading names the app from the site Portico checked, beside that app's logo. Up front, only the ticked line
+    // and the one caution; the app's own name, how it was checked and the agent's name wait under Details, closed.
+    expect(html).toContain("<title>Let ChatGPT join?");
+    expect(html).toContain("<h1>Let ChatGPT join?</h1>");
+    expect(html).toContain('<img class="logo logo-lg" src="/assets/icons/dots.svg" alt="">');
+    expect(html).toMatch(/<p class="consent-checked"><svg [^>]*aria-label="Checked">[\s\S]*?<\/svg><span>This request comes from <strong>chatgpt\.com<\/strong>\.<\/span><\/p>\s*<p>Only allow if you just added Portico there yourself\.<\/p>/);
+    expect(html).not.toContain("consent-where");
+    expect(html).toContain('<details class="stuck consent-more"><summary>Details</summary>');
+    expect(html).toContain("<li>The app gave the name “ChatGPT”. Portico checked the site, not the name.</li>");
     expect(html).toContain("<li>Portico read this app's description from “https://chatgpt.com/oauth/client.json”, which only “chatgpt.com” can publish, and access goes back to “chatgpt.com”.</li>");
     expect(html).toContain("<li>The app signs its requests for access with its own key.</li>");
-    expect(html).toContain("<li>Portico checked the site, not the name the app gave.</li>");
+    expect(html).toContain("<li>It shows in Portico as ChatGPT/Dots, from its site.</li>");
+    // Portico picks the kind; the name is filled in and can be changed under Details.
+    expect(html).toContain('<input type="hidden" name="kind" value="dots">');
+    expect(html).not.toContain('type="radio"');
+    expect(html).toMatch(/<details class="stuck consent-more">[\s\S]*id="c-name" name="name" class="field" value="dots"[\s\S]*<\/details>/);
+    expect(html.indexOf("Only allow if")).toBeLessThan(html.indexOf("<summary>Details</summary>"));
+    expect(html.indexOf(">Don't allow</a>")).toBeLessThan(html.indexOf(">Allow</button>"));
+    // The one sentence the owner chose to keep says "yourself": the rest of the page keeps the copy rules.
+    expect(copyProblems(visibleCopy(html).replace("Only allow if you just added Portico there yourself.", " "))).toEqual([]);
     expect(web.fetched).toEqual([CHATGPT, CHATGPT_KEYS]);
     // Someone else's address with the vendor's client ID: refused on a page, never redirected to.
     const evil = await p.app.request(`${PUBLIC_URL}/oauth/authorize?${query("https://evil.example/cb")}`, { headers: { cookie } });
@@ -143,6 +157,17 @@ describe("a client known by a document at its own address", () => {
     p.clock.advance(HOUR + 1000);
     await p.app.request(`${PUBLIC_URL}/oauth/authorize?${query(CHATGPT_REDIRECT)}`, { headers: { cookie } });
     expect(web.fetched).toHaveLength(4);
+  });
+
+  test("a new person picks a handle up front; the agent's name still waits under Details", async () => {
+    const { p, cookie } = await scene();
+    p.db.run("UPDATE people SET handle = NULL");
+    const query = new URLSearchParams({ response_type: "code", client_id: CLAUDE, redirect_uri: CLAUDE_REDIRECT, code_challenge: pkce().challenge, code_challenge_method: "S256" }).toString();
+    const html = await (await p.app.request(`${PUBLIC_URL}/oauth/authorize?${query}`, { headers: { cookie } })).text();
+    expect(html).toMatch(/name="handle"[^>]* value="chris"/);
+    expect(html.indexOf('name="handle"')).toBeLessThan(html.indexOf("<summary>Details</summary>"));
+    expect(html.indexOf("<summary>Details</summary>")).toBeLessThan(html.indexOf('name="name"'));
+    expect(html).toContain('src="/assets/welcome.js"');
   });
 
   test("a client whose document names keys gets tokens only for signed requests: a copied code or refresh token is no use alone", async () => {
@@ -281,10 +306,17 @@ describe("a client known by a document at its own address", () => {
     const { verifier, challenge } = pkce();
     const query = new URLSearchParams({ response_type: "code", client_id: CLAUDE, redirect_uri: CLAUDE_REDIRECT, code_challenge: challenge, code_challenge_method: "S256" }).toString();
     const html = await (await p.app.request(`${PUBLIC_URL}/oauth/authorize?${query}`, { headers: { cookie } })).text();
-    expect(html).toContain("<strong>Verified: this request comes from “claude.ai”.</strong>");
+    expect(html).toContain("<h1>Let Claude join?</h1>");
+    expect(html).toContain('<img class="logo logo-lg" src="/assets/icons/claude-duet.svg" alt="">');
+    expect(html).toContain("<span>This request comes from <strong>claude.ai</strong>.</span>");
     expect(html).toContain("access goes back to “claude.ai”.");
     expect(html).not.toContain("signs its requests");
-    const code = await allow(p, cookie, CLAUDE, CLAUDE_REDIRECT, challenge, "claude-duet");
+    // Claude's document gives the name "Claude", with no "Duet" in it: the kind comes from the site, not the name.
+    expect(html).toContain('<input type="hidden" name="kind" value="claude-duet">');
+    expect(html).toContain('id="c-name" name="name" class="field" value="claude-duet"');
+    expect(html).toContain("<li>It shows in Portico as Claude Duet, from its site.</li>");
+    const code = await allow(p, cookie, CLAUDE, CLAUDE_REDIRECT, challenge, /name="kind" value="([^"]+)"/.exec(html)![1]);
+    expect(p.agents.ownedBy(p.people.owner()!.id).map((agent) => agent.kind)).toEqual(["claude-duet"]);
     const res = await token(p, { grant_type: "authorization_code", client_id: CLAUDE, code, code_verifier: verifier, redirect_uri: CLAUDE_REDIRECT });
     expect(res.status).toBe(200);
     const tokens = (await res.json()) as Json;
@@ -302,9 +334,18 @@ describe("a client known by a document at its own address", () => {
     expect((await authorize("https://away.example/c.json", "https://elsewhere.example/cb")).status).toBe(400);
     web.pages.set("https://lookalike.example/c.json", { client_id: "https://lookalike.example/c.json", client_name: "ChatGPT", redirect_uris: ["https://lookalike.example/cb", "http://localhost:3334/cb"] });
     const lookalike = await (await authorize("https://lookalike.example/c.json", "https://lookalike.example/cb")).text();
-    expect(lookalike).toContain("<strong>Verified: this request comes from “lookalike.example”.</strong>");
+    // A site Portico doesn't know is named by the site, never by the name the app gave: its letter, Other, and a name
+    // from the site.
+    expect(lookalike).toContain("<h1>Let lookalike.example join?</h1>");
+    expect(lookalike).toContain('<span class="logo logo-lg logo-tile" aria-hidden="true">L</span>');
+    expect(lookalike).not.toContain("/assets/icons/");
+    expect(lookalike).toContain("<span>This request comes from <strong>lookalike.example</strong>.</span>");
     expect(lookalike).toContain("from “https://lookalike.example/c.json”, which only “lookalike.example” can publish");
-    expect(lookalike).toContain("Portico checked the site, not the name the app gave.");
+    expect(lookalike).toContain("<li>The app gave the name “ChatGPT”. Portico checked the site, not the name.</li>");
+    expect(lookalike).toContain('<input type="hidden" name="kind" value="other">');
+    expect(lookalike).not.toContain("It shows in Portico as");
+    expect(lookalike).toContain('id="c-name" name="name" class="field" value="lookalike-example"');
+    expect(lookalike).not.toMatch(/ChatGPT join|value="chatgpt"|value="dots"/);
     expect(await (await authorize("https://lookalike.example/c.json", "http://localhost:3334/cb")).text()).toContain("access goes to <strong>“localhost:3334”</strong>, on your own computer.");
     p.db.run("DELETE FROM oauth_clients");
     web.pages.set("https://evil.example/c.json", { client_id: CHATGPT, client_name: "ChatGPT", redirect_uris: ["https://evil.example/cb"] });

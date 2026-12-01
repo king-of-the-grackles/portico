@@ -14,7 +14,7 @@ import type { AgentKind } from "../core/types";
 import { slugify } from "../core/words";
 import { log } from "../log";
 import { notSetUpPage } from "../web/layout";
-import { type AuthorizeRequest, badRequestPage, CONNECTOR_CHOICES, consentPage, waitingPage } from "./consent";
+import { type AuthorizeRequest, badRequestPage, CONNECTOR_CHOICES, consentPage, siteKind, waitingPage } from "./consent";
 import { readJws } from "../../../plugin-claude-code/src/signing";
 import { safeGet } from "../core/webhooks";
 import { ASSERTION_ALGS, ClientDocuments, isDocumentClientId } from "./client-documents";
@@ -244,12 +244,13 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     // After signing in the browser comes back to this same page, which asks a new person for the handle itself.
     if (!person) return c.redirect(`/sign-in?next=${encodeURIComponent(authorizeReturnPath(c.req.url))}`, 303);
     if (person.status !== "active") return waitingPage(c);
-    const kind = guessKind(client.name);
+    // A client verified from its site gets its kind and its suggested name from the site, never from the name it gave.
+    const kind = client.documentHost ? siteKind(client.documentHost) : guessKind(client.name);
     return consentPage(c, {
       person,
       client,
       request: { clientId: client.clientId, redirectUri, ...rest.request },
-      name: freeAgentName(core, person.id, defaultName(kind, client.name)),
+      name: freeAgentName(core, person.id, defaultName(kind, client.documentHost ?? client.name)),
       kind,
       requestedAt: core.now(),
       cancelUrl: redirectWith(redirectUri, { error: "access_denied", state, iss: base() }),
@@ -392,11 +393,11 @@ function sameResourceOrigin(resource: string, publicUrl: string): boolean {
   }
 }
 
-/** The name the consent page suggests: the kind's own name, or the client's name as a slug. */
-function defaultName(kind: AgentKind, clientName: string): string {
+/** The name the consent page suggests: the kind's own name, or else the verified site or the client's name as a slug. */
+function defaultName(kind: AgentKind, siteOrName: string): string {
   if (kind === "dots") return "dots";
   if (kind === "claude-duet") return "claude-duet";
-  return slugify(clientName, "connector");
+  return slugify(siteOrName, "connector");
 }
 
 /** The first form of a name the person can take: `<base>`, `<base>-2`, … */
