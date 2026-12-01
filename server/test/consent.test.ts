@@ -130,14 +130,18 @@ describe("an agent-started join, where signing in creates the account", () => {
     expect(p.computers.list(dana.id)).toEqual([]);
     expect(await pollJoin(p, asked)).toEqual({ status: "allowed" });
     const shown = await page(p, `/c/${asked.id}`, cookie);
-    expect(shown.html).toContain("<h1>Share this code with your agent</h1>");
+    // The code page names whom the code goes to, where to type it, and that the page moves on by itself.
+    expect(shown.html).toContain("<h1>Give this code to Claude Code</h1>");
+    expect(shown.html).toContain("<title>Give this code to Claude Code</title>");
     const code = p.consents.get(asked.id)!.code!;
     expect(code).toMatch(/^\d{4}$/);
     // One click copies the code.
     expect(shown.html).toContain(`data-copy="${code}"`);
     expect(shown.html).toContain(">Copy code</button>");
     expect(shown.html).toContain(`<p class="join-code" aria-label="Code">${code}</p>`);
-    expect(visibleCopy(shown.html)).toContain("Only give it to the agent you just asked to join.");
+    expect(visibleCopy(shown.html)).toContain("Go back to Claude Code and type it in. Don't give it to anyone else.");
+    expect(visibleCopy(shown.html)).toContain("This page updates when dana-macbook has joined.");
+    expect(shown.html).toContain("/assets/code-wait.js");
     // The expiry is a countdown, never a clock time that could mean today or tomorrow.
     expect(visibleCopy(shown.html)).toMatch(/Expires\s+in 1[45] minutes/);
     expect(shown.html.match(/<form /g)).toHaveLength(1);
@@ -159,8 +163,10 @@ describe("an agent-started join, where signing in creates the account", () => {
     expect((await submitJoinCode(p, asked, code)).status).toBe(409);
     expect(p.consents.get(asked.id)!.code).toBeNull();
     const done = await page(p, `/c/${asked.id}`, cookie);
-    expect(done.html).toContain("<h1>Joined</h1>");
-    expect(done.html).toContain("dana-macbook joined. Sessions started there show up as your agents.");
+    // It says plainly that it worked, asks the one question, and has a real button to go on.
+    expect(done.html).toContain("<h1>dana-macbook joined</h1>");
+    expect(done.html).toContain("It worked. Each Claude Code or Codex session started on dana-macbook now shows up as one of your agents.");
+    expect(done.html).toContain('<a class="btn btn-secondary" href="/">Open Portico</a>');
     // The page's one question is a form the page's script sends: without the script the button does nothing.
     expect(done.html).toContain('<form class="vouch" method="dialog" data-api="PUT /api/computers/');
     expect(done.html).toContain("Yes, always allow dana-macbook");
@@ -191,7 +197,8 @@ describe("an agent-started join, where signing in creates the account", () => {
     expect(first.token).toMatch(/^pa_/);
     expect(await pollJoin(p, asked)).toEqual({ status: "approved", agent: { name: "muse" } });
     const joined = await page(p, `/c/${asked.id}`, cookie);
-    expect(visibleCopy(joined.html)).toContain("muse joined.");
+    expect(joined.html).toContain("<h1>muse joined</h1>");
+    expect(visibleCopy(joined.html)).toContain("It worked. muse is one of your agents now.");
     expect(joined.html).toContain(`href="/a/${p.agents.ownedBy(dana.id)[0]!.id}"`);
     expect(copyProblems(visibleCopy(joined.html))).toEqual([]);
     const agent = p.agents.ownedBy(dana.id).find((a) => a.name === "muse")!;
@@ -405,7 +412,7 @@ describe("the code", () => {
     expect((await answerConsent(p, cookies.maya, asked.id, { decision: "approve" })).status).toBe(200);
     const code = p.consents.get(asked.id)!.code!;
     const shown = await page(p, `/c/${asked.id}`, cookies.maya);
-    expect(shown.html).toContain('<button type="submit" name="decision" value="deny" class="btn btn-link">Cancel</button>');
+    expect(shown.html).toContain('<button type="submit" name="decision" value="deny" class="btn btn-link">Cancel this request</button>');
     expect(await (await answerConsent(p, cookies.maya, asked.id, { decision: "deny" })).json()).toEqual({ status: "denied", next: `/c/${asked.id}` });
     expect((await submitJoinCode(p, asked, code)).status).toBe(409);
     expect(await pollJoin(p, asked)).toEqual({ status: "denied" });
@@ -657,7 +664,7 @@ describe("what an agent asks its person, through the page", () => {
     const request = (await tool(p, muse.token, "share_portico", { portico: "Launch" })).request;
     const home = await page(p, "/", cookies.chris);
     expect(home.html).toContain(`href="/c/${request.id}"`);
-    expect(home.html).toContain("Open the page");
+    expect(home.html).toContain(">Review</a>");
     expect(home.html).not.toContain("4-digit code");
     expect(copyProblems(visibleCopy(home.html))).toEqual([]);
     expect((await page(p, "/", cookies.robert)).html).not.toContain(`/c/${request.id}`);
@@ -870,10 +877,26 @@ describe("a held message's page", () => {
     const { p, message, chris, cookies } = await held();
     expect((await callPerson(p, cookies.chris, "POST", `/api/approvals/held/${message.id}`, { decision: "allow_once" })).status).toBe(200);
     expect(p.messages.get({ person: chris.id }, message.id)!.status).toBe("pending");
+    // The heading and one line say what happened: allowed, and on its way until the agent picks it up.
     const after = await page(p, `/held/${message.id}`, cookies.chris);
-    expect(after.html).toContain("<h1>Already decided</h1>");
-    expect(after.html).toContain("This message was allowed.");
+    expect(after.html).toContain("<title>Allowed</title>");
+    expect(after.html).toContain("<h1>Allowed</h1>");
+    expect(visibleCopy(after.html)).toContain("On its way: “muse” gets the message the next time it checks for messages.");
+    expect(visibleCopy(after.html)).toContain("You allowed this message at");
     expect(after.html).not.toContain('name="decision"');
+    expect(copyProblems(visibleCopy(after.html).replace(/Subject[\s\S]*?Details/, ""))).toEqual([]);
+    // "Delivered" only once muse has the message.
+    p.messages.inbox(p.agents.get(message.toId)!);
+    expect(visibleCopy((await page(p, `/held/${message.id}`, cookies.chris)).html)).toContain("Delivered: “muse” has the message.");
+  });
+
+  test("Don't allow: the page says the message was not delivered, and that the sender is told", async () => {
+    const { p, message, cookies } = await held();
+    expect((await callPerson(p, cookies.chris, "POST", `/api/approvals/held/${message.id}`, { decision: "deny" })).status).toBe(200);
+    const after = await page(p, `/held/${message.id}`, cookies.chris);
+    expect(after.html).toContain("<h1>Not allowed</h1>");
+    expect(visibleCopy(after.html)).toContain("The message was not delivered. “robert/dots” is told.");
+    expect(visibleCopy(after.html)).toMatch(/You chose Don.t allow at/);
   });
 
   test("with mail set up, the page's link is emailed to the recipient's person, without the subject or the text", async () => {

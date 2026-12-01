@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { frameMessage } from "../src/core/framing";
 import { captureLogs } from "../src/log";
-import { addAppAgent, addComputer, addOwner, addSession, answerConsent, askToJoin, callAs, callPerson, fakeWebhooks, flush, joinCodeOn, makePortico, PUBLIC_URL, signIn, type TestPortico, together } from "./helpers";
+import { addAppAgent, addComputer, addOwner, addSession, answerConsent, askToJoin, callAs, callPerson, copyProblems, fakeWebhooks, flush, joinCodeOn, makePortico, PUBLIC_URL, signIn, type TestPortico, together, visibleCopy } from "./helpers";
 
 type Json = Record<string, any>;
 
@@ -303,11 +303,25 @@ describe("a new key for a computer that already joined", () => {
     const asked = await askToJoin(p, { kind: "computer", name: "old-mac", public_key: pair.x, key_storage: "file" }, { authorization: `Bearer ${old.token}` });
     const page = await (await p.app.request(`/c/${asked.id}`, { headers: { cookie } })).text();
     expect(page).toContain("a new signing key");
+    // Up front, never under Details: when to allow, and what Don't allow is for. Don't allow is the main button.
+    const copy = visibleCopy(page);
+    expect(copy).toContain("Only allow if you are at old-mac and just ran the join there.");
+    expect(copy).toMatch(/If you didn.t, choose Don.t allow: someone else may be trying to use old-mac.s access\./);
+    expect(page.indexOf("Only allow if you are at old-mac")).toBeLessThan(page.indexOf("<details"));
+    expect(page).toContain('<button type="submit" name="decision" value="deny" class="btn btn-primary" formnovalidate>Don\'t allow</button>');
+    expect(page).toContain('<button type="submit" name="decision" value="approve" class="btn btn-plain">Allow</button>');
+    // A first key replaces nothing, and the page doesn't say it does.
+    expect(copy).toContain("It has no signing key yet: this is its first.");
+    expect(copy).not.toContain("The key it had before stops working.");
+    expect(copyProblems(copy)).toEqual([]);
     const maya = p.people.create({ name: "Maya", role: "member", status: "active", passwordHash: "x" });
     expect((await p.app.request(`/c/${asked.id}`, { headers: { cookie: signIn(p, await maya) } })).status).toBe(404);
     expect((await callAs(p, { token: old.token }, "GET", "/api/computer")).status).toBe(200);
     await answerConsent(p, cookie, asked.id, { decision: "approve" });
     const code = await joinCodeOn(p, cookie, asked.id);
+    const coded = await (await p.app.request(`/c/${asked.id}`, { headers: { cookie } })).text();
+    expect(coded).toContain("<h1>Give this code to old-mac</h1>");
+    expect(visibleCopy(coded)).toContain("This page updates when old-mac has its new key.");
     const path = `/api/join/${asked.id}/code`;
     const res = await p.app.request(path, {
       method: "POST",
@@ -316,6 +330,12 @@ describe("a new key for a computer that already joined", () => {
     });
     expect(res.status).toBe(200);
     expect(p.signingKeys.active({ computerId: old.computer.id })).toMatchObject({ storage: "file", thumbprint: thumbprint(pair.x) });
+    // Nothing joined, and the page after says so: the computer has its key, and nothing more is asked.
+    const done = await (await p.app.request(`/c/${asked.id}`, { headers: { cookie } })).text();
+    expect(done).toContain("<h1>old-mac has its new key</h1>");
+    expect(visibleCopy(done)).toContain("Done. Its agents and history are unchanged.");
+    expect(done).not.toMatch(/joined/i);
+    expect(done).not.toContain('class="vouch"');
     expect((await callAs(p, { token: old.token }, "GET", "/api/computer")).status).toBe(401);
   });
 
@@ -538,14 +558,21 @@ describe("a request for a new key that doesn't prove the old one", () => {
       return await (await p.app.request(`/c/${asked.id}`, { headers: { cookie } })).text();
     };
     const alone = await ask({});
-    expect(alone).toContain("This request did not come from the key registered now: it used the token alone.");
+    // Up front, in one plain sentence; how Portico knows, under Details.
+    expect(visibleCopy(alone)).toMatch(/Someone with a copy of studio.s access could send this same request\./);
+    expect(alone.indexOf("could send this same request")).toBeLessThan(alone.indexOf("<details"));
+    expect(alone).toContain("This request came with the token alone, without proof of the key registered now.");
+    expect(alone.indexOf("came with the token alone")).toBeGreaterThan(alone.indexOf("<details"));
+    expect(copyProblems(visibleCopy(alone))).toEqual([]);
     const proved = await ask({ dpop: makeProof(pair, { method: "POST", url: `${PUBLIC_URL}/api/join`, token, now: p.clock.now().getTime() }) });
     expect(proved).toContain("a new signing key");
-    expect(proved).not.toContain("it used the token alone");
+    expect(proved).not.toContain("came with the token alone");
+    expect(proved).not.toContain("could send this same request");
+    expect(visibleCopy(proved)).toContain("Only allow if you are at studio and just ran the join there.");
     // A computer with no key yet has nothing to prove: no warning.
     const old = addComputer(p, (await p.people.list())[0]!, "old-mac");
     const first = await askToJoin(p, { kind: "computer", name: "old-mac", public_key: newKeyPair().x }, { authorization: `Bearer ${old.token}` });
-    expect(await (await p.app.request(`/c/${first.id}`, { headers: { cookie } })).text()).not.toContain("it used the token alone");
+    expect(await (await p.app.request(`/c/${first.id}`, { headers: { cookie } })).text()).not.toContain("came with the token alone");
   });
 });
 

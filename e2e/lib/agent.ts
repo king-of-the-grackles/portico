@@ -82,9 +82,9 @@ export async function allowOnConsentPage(page: Page, ask: { link: string }, opts
   if (opts.handle && (await handle.count()) > 0) await handle.fill(opts.handle);
   if (opts.mine !== false) await sayStartedThisJoin(page);
   await page.locator('button[name="decision"][value="approve"]').click();
-  const heading = page.getByRole("heading", { level: 1, name: /^(Allowed|Joined|Share this code with your agent)$/ });
+  const heading = page.getByRole("heading", { level: 1, name: /^(Allowed|.+ joined|.+ has its new key|Give this code to .+)$/ });
   await expect(heading).toBeVisible();
-  if ((await heading.innerText()).trim() !== "Share this code with your agent") return null;
+  if (!(await heading.innerText()).trim().startsWith("Give this code to ")) return null;
   return readJoinCode(page);
 }
 
@@ -121,18 +121,18 @@ export async function joinThroughPage(page: Page, join: Join, opts: AllowOptions
 
 /**
  * A held message's own page, /held/<id>, answered by the signed-in person: Allow (this message), Always allow (the
- * tick on the page, then Allow) or Don't allow.
+ * "Don't ask again" tick on the page, then Allow) or Don't allow. The page then says what happened.
  */
 export async function decideHeld(page: Page, messageId: string, choice: "Allow" | "Always allow" | "Don't allow"): Promise<void> {
   await page.goto(`/held/${messageId}`);
-  await expect(page.getByRole("heading", { level: 1, name: "Allow this message?" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Let .+ message .+\?$/ })).toBeVisible();
   // One Allow button: what it sends is "this message", unless the box is ticked.
   await expect(page.getByRole("button", { name: "Allow", exact: true })).toHaveCount(1);
-  if (choice === "Always allow") await page.getByRole("checkbox", { name: /^Always allow / }).check();
+  if (choice === "Always allow") await page.getByRole("checkbox", { name: /^Don't ask again for / }).check();
   const sent = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith(`/api/approvals/held/${messageId}`));
   await page.getByRole("button", { name: choice === "Don't allow" ? "Don't allow" : "Allow", exact: true }).click();
   expect((await sent).postDataJSON(), "what the page sent for this press").toEqual({ decision: choice === "Always allow" ? "always_allow" : choice === "Allow" ? "allow_once" : "deny" });
-  await expect(page.getByRole("heading", { level: 1, name: "Already decided" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: choice === "Don't allow" ? "Not allowed" : /^(Allowed|Waiting for .+)$/ })).toBeVisible();
 }
 
 // ---- the agent API ----

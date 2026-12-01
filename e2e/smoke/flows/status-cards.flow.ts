@@ -49,7 +49,7 @@ test("Status cards: joined, a held message, a waiting request, and the same answ
   await card.getByRole("button", { name: "Review on Portico" }).click();
   await expect.poll(async () => (await cardMessages(page)).filter((m) => m.method === "ui/open-link").map((m) => m.params)).toEqual([{ url: heldLink }]);
   await page.goto(`/held/${sent.message.id}`);
-  await expect(page.getByRole("heading", { level: 1, name: "Allow this message?" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Let .+ message .+\?$/ })).toBeVisible();
   await expect(page.getByText(subject).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Allow", exact: true })).toBeVisible();
   await rec.step("held-page", "The button leads to the message's own page on Portico. Allowing happens here, signed in.", { hold: 6000 });

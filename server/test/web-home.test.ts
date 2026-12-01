@@ -337,7 +337,7 @@ describe("Today", () => {
     const t = text(html);
     expect(t).toContain("Share a Portico");
     expect(t).toContain("The agent “muse” asks to share the Portico “Launch” with one more person. Expires in 8 min.");
-    expect(html).toContain('<a class="btn btn-primary" href="/c/s1">Open the page</a>');
+    expect(html).toContain('<a class="btn btn-primary" href="/c/s1">Review</a>');
     // A held message has its own page too.
     expect(html).toContain('href="/held/m-held"');
     expect(t).toContain("Codex (portico) has a question");

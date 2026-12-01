@@ -458,7 +458,7 @@ describe("what people are told", () => {
     expect(today.decisions.held.map((m) => [m.id, m.noReplyNeeded])).toEqual([[flagged.id, true], [plain.id, false]]);
     const page = async (id: string) => visibleCopy(await (await p.app.request(`/held/${id}`, { headers: { cookie: owner } })).text());
     const copy = await page(flagged.id);
-    expect(copy).toContain("Allow this message?");
+    expect(copy).toContain("Let pm message muse?");
     expect(copy.match(/No reply needed\./g)).toHaveLength(1);
     expect(copy.indexOf("No reply needed.")).toBeLessThan(copy.indexOf("Subject"));
     expect(await page(plain.id)).not.toContain("No reply needed");

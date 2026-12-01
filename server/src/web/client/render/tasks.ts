@@ -234,7 +234,7 @@ export function renderConsentCard(s: HomeState, r: ConsentCard): string {
       <h3 id="dq-${esc(r.id)}" class="dcard-title">${esc(r.title)}</h3>
       <p class="dcard-why tnum">${esc(r.asks)} ${expiresIn(r.expiresAt, s.now)}</p>
     </div></div>
-    <div class="actions"><a class="btn btn-primary" href="${esc(r.link)}">Open the page</a></div>
+    <div class="actions"><a class="btn btn-primary" href="${esc(r.link)}">Review</a></div>
   </article>`;
 }
 

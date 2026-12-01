@@ -117,3 +117,14 @@
 .join-steps > summary::-webkit-details-marker { display: none; }
 .join-steps.doc > * + * { margin-top: 16px; }
 .join-steps h2 { margin: 24px 0 0; font-size: 20px; line-height: 28px; }
+
+/* A request for a new key: what someone else could do with it, above the buttons, in the notice's own colours. */
+.ask .key-warn { display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 22px; }
+.ask .key-warn p { color: inherit; }
+/* The code page: the line that says the page moves on by itself, with the breathing dot. */
+.ask .code-wait { display: inline-flex; align-items: center; justify-content: center; gap: 8px; color: var(--ink-soft); }
+/* A join that worked: a tick above the heading. */
+.done-card .done-mark { color: var(--teal); flex: none; }
+/* A held message's page: what happened, after deciding, and the one-step stop under the buttons. */
+.ask .result { color: var(--ink); font-weight: 600; }
+.ask .stop { font-size: 14px; line-height: 20px; text-align: center; }

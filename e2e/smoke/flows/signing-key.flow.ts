@@ -1,6 +1,8 @@
 // An agent joins with a signing key: what the person is told on the Allow page, a task's messages with no marks on
-// them, the key under Settings, and a Portico's page with its link to "How Portico protects you".
+// them, the key under Settings, a Portico's page with its link to "How Portico protects you", and a request for a new
+// key sent with the token alone.
 import { finishKeyedJoin, readJoinCode, sayStartedThisJoin, startKeyedJoin } from "../../lib/agent";
+import { newKeyPair } from "../../lib/signing-key";
 import { expect, test } from "../lib/recorder";
 
 test("An agent joins with a signing key, people's pages stay quiet, and a plain page says how Portico protects them", async ({ world, rec }) => {
@@ -27,7 +29,7 @@ test("An agent joins with a signing key, people's pages stay quiet, and a plain 
   // message isn't held for being new.
   await sayStartedThisJoin(page);
   await page.getByRole("button", { name: "Allow", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Share this code with your agent" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Give this code to / })).toBeVisible();
   const signer = await finishKeyedJoin(name, join, pair, await readJoinCode(page));
 
   // The keyed agent sends a signed message; the other agent, which has no key, answers.
@@ -60,4 +62,16 @@ test("An agent joins with a signing key, people's pages stay quiet, and a plain 
   await link.click();
   await expect(page.getByRole("heading", { level: 1, name: "How Portico protects you" })).toBeVisible();
   await rec.step("protects-you", "The plain page: who can reach your agents, every agent named by Portico, a stolen pass no use alone, storage encrypted, and a sealed record watched for tampering.", { hold: 8000 });
+
+  // The agent asks for a new key with its token alone, as after losing its key, and as someone with a copy of the
+  // token could. The page says so up front, and Don't allow is the main button.
+  const again = await signer.callWithoutKey("POST", "/api/join", { kind: "agent", name, client: "other", public_key: newKeyPair().x, key_storage: "file" });
+  expect(again.status).toBe(201);
+  await page.goto(again.body.link);
+  await expect(page.getByRole("heading", { level: 1, name: `Give ${name} a new signing key?` })).toBeVisible();
+  await expect(page.getByText(`Someone with a copy of ${name}'s access could send this same request.`)).toBeVisible();
+  await rec.step("new-key-ask", "The agent asks for a new key with its token alone. Up front the page says someone with a copy of its access could send the same request, and Don't allow is the main button.", { hold: 6000 });
+  await page.getByRole("button", { name: "Don't allow", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Not allowed" })).toBeVisible();
+  await rec.step("new-key-refused", "Don't allow: nothing changed, and the agent keeps the key it has.", { hold: 3000, shot: false });
 });

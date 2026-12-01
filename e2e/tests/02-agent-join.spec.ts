@@ -38,7 +38,7 @@ test("an agent joins through the consent page and lists its Portico", async ({ w
   await sayStartedThisJoin(page);
   // Alice started this join herself and presses Allow: the page shows the code, and nothing has joined yet.
   await page.getByRole("button", { name: "Allow", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Share this code with your agent" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Give this code to / })).toBeVisible();
   const code = await readJoinCode(page);
   expect(await joinStatus(join)).toEqual({ status: "allowed" });
 
@@ -55,7 +55,7 @@ test("an agent joins through the consent page and lists its Portico", async ({ w
   expect(await joinStatus(join)).not.toHaveProperty("token");
   expect((await submitJoinCode(join, code)).body).not.toHaveProperty("token");
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: /^(Joined|Allowed)$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: `${name} joined` })).toBeVisible();
   await context.close();
 
   const agent = reuse ? world.adopt("alice", name, joined.body.token) : new AgentClient("alice", name, joined.body.token);
@@ -77,7 +77,7 @@ test("a join someone else started gets nothing, even after the person presses Al
   const page = await browserAs(alice);
   await page.goto(attack.link);
   await page.getByRole("button", { name: "Allow", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Share this code with your agent" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Give this code to / })).toBeVisible();
   const code = await readJoinCode(page);
 
   // The poll says "allowed" and nothing more; guessing is refused; Alice has no new agent.
