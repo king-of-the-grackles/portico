@@ -56,6 +56,24 @@ function redirectHost(redirectUri: string): string {
 }
 
 /**
+ * For a client known by its document: two short lines up front, and how it was checked under Details, closed, as on
+ * the computer and app Allow pages. The line about signing is there only when the document says the app signs.
+ */
+function verified(site: string, documentUrl: string, accessHost: string, signs: boolean) {
+  const access = accessHost === site ? html`back to ${quote(site)}` : html`to <strong>${quote(accessHost)}</strong>, on your own computer`;
+  return {
+    lines: html`<p class="consent-where"><strong>Verified: this request comes from ${quote(site)}.</strong><br>Only allow if you just added Portico there yourself.</p>`,
+    // Below the head, not inside it: opening it then leaves the logo where it was.
+    details: html`<details class="stuck"><summary>Details</summary>
+    <ul>
+    <li>Portico read this app's description from ${quote(documentUrl)}, which only ${quote(site)} can publish, and access goes ${access}.</li>
+    ${signs ? html`<li>The app signs its requests for access with its own key.</li>` : ""}
+    <li>Portico checked the site, not the name the app gave.</li>
+    </ul></details>`,
+  };
+}
+
+/**
  * A connector's consent page: the same family as the consent page at /c/<id>, with no code, since the app sent the
  * signed-in person here itself. Portico's own words, the app's name as a quote, a handle the first time, a Name, a
  * kind, then Don't allow and Allow.
@@ -63,6 +81,9 @@ function redirectHost(redirectUri: string): string {
 export async function consentPage(c: Context, o: ConsentOptions): Promise<Response> {
   const hidden = (name: string, value: string | null) =>
     value === null ? "" : html`<input type="hidden" name="${name}" value="${value}">`;
+  const where = o.client.documentHost
+    ? verified(o.client.documentHost, o.client.documentUrl ?? o.client.documentHost, redirectHost(o.request.redirectUri), o.client.authMethod === "private_key_jwt")
+    : null;
   const body = html`<header class="top">${HOMEMARK}<span class="me"><span class="mono" aria-hidden="true">${initial(o.person.name)}</span>${o.person.name}</span></header>
 <main class="narrow">
   <div class="consent">
@@ -72,12 +93,13 @@ export async function consentPage(c: Context, o: ConsentOptions): Promise<Respon
         <h1>Allow this app to join?</h1>
         <p class="tnum consent-when">The app gave the name ${quote(o.client.name)}. Started <time datetime="${o.requestedAt.toISOString()}" data-local-time>${utcClock(o.requestedAt)}</time></p>
         ${
-          o.client.documentHost
-            ? html`<p class="consent-where">Verified from <strong>${quote(o.client.documentHost)}</strong>: this app is described by a document at ${quote(o.client.documentUrl ?? o.client.documentHost)}, which only that site's owner can publish, and access goes ${redirectHost(o.request.redirectUri) === o.client.documentHost ? "back to that same site" : html`to <strong>${quote(redirectHost(o.request.redirectUri))}</strong>, on your own computer`}.${o.client.authMethod === "private_key_jwt" ? " The app signs each of its requests for access with its own key." : ""} What was checked is the site, not the name: any site can call its app by any name. Only allow if you just added Portico in the app yourself and ${quote(o.client.documentHost)} is that app's own site.</p>`
+          where
+            ? where.lines
             : html`<p class="consent-where">Access goes to <strong>${quote(redirectHost(o.request.redirectUri))}</strong>. Any app can use that name: only allow if you just added Portico in your own app and that address belongs to it.</p>`
         }
       </div>
     </div>
+    ${where ? where.details : ""}
     <form method="post" action="/oauth/authorize" data-api="POST /oauth/authorize">
       ${hidden("client_id", o.request.clientId)}${hidden("redirect_uri", o.request.redirectUri)}${hidden("state", o.request.state)}
       ${hidden("code_challenge", o.request.challenge)}${hidden("code_challenge_method", "S256")}${hidden("resource", o.request.resource)}
