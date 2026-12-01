@@ -821,8 +821,9 @@ export class Agents {
   /**
    * A new key for an app, asked for with its current one. The current key keeps working for
    * LIMITS.appKeyOverlapHours, so calls already under way and an app whose settings change by hand aren't cut off.
-   * Asking again with the same old key in that time replaces the new key it got before, as long as nothing used that
-   * one yet: an answer that got lost costs nothing. Once the new key is in use, the old one makes no more.
+   * A key that was replaced never makes another and never touches the one that replaced it: whoever else holds the
+   * old key (a leak is the usual reason to replace one) can't take the new one over, and is cut off when the old key
+   * runs out. The new key names the old one in parent_id.
    */
   replaceAppKey(token: string): { agent: Agent; token: string; expiresAt: string; previousExpiresAt: string } {
     return this.db.transaction(() => {
@@ -834,18 +835,12 @@ export class Agents {
         throw new PorticoError("unauthorized", "Missing or invalid bearer token.");
       }
       if (row.kind !== "api") throw new PorticoError("not_allowed", ONLY_APP_KEYS);
-      if (row.rotated_at !== null) {
-        const used = this.db.query("SELECT 1 FROM agent_tokens WHERE parent_id = $id AND last_used_at IS NOT NULL").get({ id: row.id });
-        if (used) throw new PorticoError("conflict", "This key was replaced already, and the new key is in use. Use the new key.");
-        this.db.query("DELETE FROM agent_tokens WHERE parent_id = $id").run({ id: row.id });
-      }
+      if (row.rotated_at !== null) throw new PorticoError("conflict", "This key was replaced already. Use the key that replaced it.");
       const overlapEnd = this.iso(LIMITS.appKeyOverlapHours * HOUR_MS);
       const previousExpiresAt = row.expires_at !== null && row.expires_at < overlapEnd ? row.expires_at : overlapEnd;
-      this.db
-        .query("UPDATE agent_tokens SET rotated_at = COALESCE(rotated_at, $at), expires_at = $until WHERE id = $id")
-        .run({ id: row.id, at: this.iso(), until: previousExpiresAt });
+      this.db.query("UPDATE agent_tokens SET rotated_at = $at, expires_at = $until WHERE id = $id").run({ id: row.id, at: this.iso(), until: previousExpiresAt });
       const next = this.issueToken(agent.id, "api", { parentId: row.id });
-      this.log("app_key_replaced", { agent_id: agent.id, again: row.rotated_at !== null });
+      this.log("app_key_replaced", { agent_id: agent.id });
       return { agent, token: next, expiresAt: this.iso(LIMITS.appKeyIdleDays * DAY_MS), previousExpiresAt };
     })();
   }

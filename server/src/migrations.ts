@@ -99,8 +99,8 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
     db.run("CREATE INDEX questions_status_expires ON questions (status, expires_at)");
   },
   // 206: an app's key (`api`) lapses once it goes unused for LIMITS.appKeyIdleDays: each use moves expires_at on, at
-  // most once a day, and last_used_at says when it last did. A key that was replaced has rotated_at and keeps working
-  // for a while beside its successor, which names it in parent_id. A connector's refresh token that was swapped keeps,
+  // most once a day, and last_used_at says when it last did. A key that was replaced has rotated_at, keeps working
+  // for a while beside its successor (which names it in parent_id) and never makes another. A connector's refresh token that was swapped keeps,
   // for a minute after rotated_at, the salt (grace_salt) that makes the same answer again for a client that retries the
   // swap. Keys from before this version never lapsed: each gets the full idle window from the upgrade, so the upgrade
   // cuts no app off.

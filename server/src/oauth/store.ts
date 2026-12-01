@@ -20,13 +20,10 @@ const ROTATED = "rotated:";
 
 /**
  * A client that hands in a refresh token again within this of swapping it is retrying (an answer that got lost, or
- * several of its requests refreshing at once), not a second party: it gets the same tokens the swap gave. After this,
- * handing it in again deletes the line as before.
+ * several of its requests refreshing at once), not a second party: it gets the same tokens the swap gave, as long as
+ * nothing has swapped those yet. Otherwise, and after this, handing it in again deletes the line as before.
  */
 export const REFRESH_GRACE_MS = 60 * 1000;
-
-/** The most swaps a retry follows to the newest tokens of its line. */
-const GRACE_STEPS = 5;
 
 /**
  * The tokens a swap gives, made from the refresh token handed in and a salt the swap kept: the same tokens each time,
@@ -295,10 +292,10 @@ export class OAuthStore {
 
   /**
    * Swaps a refresh token for a new access token and a new refresh token. The old refresh token stops working, and so
-   * do the access tokens the client held. A client that hands the old refresh token in again within REFRESH_GRACE_MS
-   * gets the same tokens as the swap gave, or the newest of its line when it swapped again meanwhile: a retry signs
-   * nobody out. Handed in later, the refresh token was copied by someone: the agent's tokens for that client are all
-   * deleted (RFC 9700 §4.14.2), and the app signs in again.
+   * do the access tokens the client held. A client that hands the old refresh token in again within REFRESH_GRACE_MS,
+   * while the tokens that swap gave are still the newest of the line, gets those same tokens: a retry signs nobody out.
+   * Handed in later, or after those tokens were swapped in turn, the refresh token was copied by someone: the agent's
+   * tokens for that client are all deleted (RFC 9700 §4.14.2), and the app signs in again.
    */
   refresh(input: { refreshToken: unknown; clientId: unknown }): TokenSet {
     const { db } = this.deps;
@@ -316,7 +313,8 @@ export class OAuthStore {
         const clientId = row.client_id.slice(ROTATED.length);
         const again = input.clientId === undefined || input.clientId === clientId ? this.sameAgain(refreshToken, row, clientId) : null;
         if (again) {
-          log("info", "oauth_refresh_retried", { agent_id: row.agent_id, client_id: clientId });
+          // A warning, though a retry is expected: a refresh token handed in twice is worth seeing in the log.
+          log("warn", "oauth_refresh_retried", { agent_id: row.agent_id, client_id: clientId });
           return again;
         }
         // Returned, not thrown, so the revocation commits.
@@ -351,33 +349,23 @@ export class OAuthStore {
   }
 
   /**
-   * For a refresh token handed in again within the grace minute of its swap: the tokens that swap gave, made again,
-   * or, when the client swapped those too in the meantime, the newest of the line. Null when it is no retry: the
-   * minute is over, the line is gone, or the agent is.
+   * For a refresh token handed in again within the grace minute of its swap: exactly the tokens that swap gave, made
+   * again, while they are still the newest of the line (the refresh token not swapped in turn, the access token not
+   * ended). Null when it is no retry: the minute is over, those tokens moved on or are gone, or the agent is.
    */
   private sameAgain(refreshToken: string, row: RefreshRow, clientId: string): TokenSet | null {
     const now = this.deps.now().getTime();
-    let token = refreshToken;
-    let swap: Pick<RefreshRow, "rotated_at" | "grace_salt"> = row;
-    for (let step = 0; step < GRACE_STEPS; step++) {
-      if (swap.rotated_at === null || swap.grace_salt === null || now - Date.parse(swap.rotated_at) > REFRESH_GRACE_MS) return null;
-      const next = successor(token, swap.grace_salt);
-      const head = this.refreshRow(hashSecret(next.refresh));
-      if (!head || head.agent_id !== row.agent_id) return null;
-      if (head.client_id === clientId) {
-        const access = this.deps.db
-          .query("SELECT expires_at FROM agent_tokens WHERE token_hash = $hash AND kind = 'access' AND client_id = $clientId")
-          .get({ hash: hashSecret(next.access), clientId }) as { expires_at: string } | null;
-        const agent = this.deps.agents.get(row.agent_id);
-        if (!access || Date.parse(access.expires_at) <= now || !agent || agent.revokedAt !== null) return null;
-        const left = Math.max(1, Math.floor((Date.parse(access.expires_at) - now) / 1000));
-        return { access_token: next.access, token_type: "Bearer", expires_in: left, refresh_token: next.refresh };
-      }
-      if (head.client_id !== ROTATED + clientId) return null;
-      token = next.refresh;
-      swap = head;
-    }
-    return null;
+    if (row.rotated_at === null || row.grace_salt === null || now - Date.parse(row.rotated_at) > REFRESH_GRACE_MS) return null;
+    const next = successor(refreshToken, row.grace_salt);
+    const head = this.refreshRow(hashSecret(next.refresh));
+    if (!head || head.agent_id !== row.agent_id || head.client_id !== clientId) return null;
+    const access = this.deps.db
+      .query("SELECT expires_at FROM agent_tokens WHERE token_hash = $hash AND kind = 'access' AND client_id = $clientId")
+      .get({ hash: hashSecret(next.access), clientId }) as { expires_at: string } | null;
+    const agent = this.deps.agents.get(row.agent_id);
+    if (!access || Date.parse(access.expires_at) <= now || !agent || agent.revokedAt !== null) return null;
+    const left = Math.max(1, Math.floor((Date.parse(access.expires_at) - now) / 1000));
+    return { access_token: next.access, token_type: "Bearer", expires_in: left, refresh_token: next.refresh };
   }
 
   /** A new access token and refresh token for the client: random, or the ones a swap makes from the old refresh token. */

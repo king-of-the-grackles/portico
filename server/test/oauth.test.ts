@@ -547,7 +547,7 @@ describe("tokens", () => {
       const tokens = (await next.json()) as Tokens;
       expect((await mcpTools(p, tokens.access_token)).status).toBe(200);
       // Nothing of any token reaches the log: the retries are logged by agent and client only.
-      expect(lines.some((line) => line.includes('"msg":"oauth_refresh_retried"'))).toBe(true);
+      expect(lines.some((line) => line.includes('"level":"warn"') && line.includes('"msg":"oauth_refresh_retried"'))).toBe(true);
       expect(lines.some((line) => line.includes("oauth_refresh_reused"))).toBe(false);
       for (const value of [first.refresh_token, swap.access_token, swap.refresh_token, tokens.access_token, tokens.refresh_token]) {
         expect(lines.join("\n")).not.toContain(value);
@@ -557,19 +557,17 @@ describe("tokens", () => {
     }
   });
 
-  test("a retry after the client swapped again meanwhile gets the newest tokens of its line", async () => {
+  test("inside the minute, a hand-in after the tokens its swap gave were swapped in turn is reuse: the line ends", async () => {
     const { p, clientId, code, verifier } = await authorized();
     const first = await json<Tokens>(exchange(p, clientId, code, verifier));
     const second = await json<Tokens>(token(p, { grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token }));
     p.clock.advance(10_000);
     const third = await json<Tokens>(token(p, { grant_type: "refresh_token", client_id: clientId, refresh_token: second.refresh_token }));
     p.clock.advance(10_000);
-    const late = await json<Tokens>(token(p, { grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token }));
-    expect(late.access_token).toBe(third.access_token);
-    expect(late.refresh_token).toBe(third.refresh_token);
-    // The access token the second swap ended stays ended.
-    expect((await mcpTools(p, second.access_token)).status).toBe(401);
-    expect((await mcpTools(p, third.access_token)).status).toBe(200);
+    // Whoever holds the first refresh token never had the second's answer: it gets nothing newer, and the line ends.
+    expect(await json(token(p, { grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token }))).toMatchObject({ error: "invalid_grant" });
+    expect((await mcpTools(p, third.access_token)).status).toBe(401);
+    expect((p.db.query("SELECT COUNT(*) AS n FROM agent_tokens").get() as { n: number }).n).toBe(0);
   });
 
   test("within the grace minute, another client's hand-in still ends the line, and so does a removed agent's", async () => {

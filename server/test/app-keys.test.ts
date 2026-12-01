@@ -138,28 +138,30 @@ describe("an app's key", () => {
     }
   });
 
-  test("a lost answer costs nothing: asking again with the old key replaces the unused new one, and once a new key is used the old one makes no more", async () => {
+  test("a replaced key never makes another and never touches the key that replaced it, even before that key is used", async () => {
     const p = makePortico();
     const chris = await addOwner(p);
     const { token: old } = addAppAgent(p, chris, "muse");
     const first = await replace(p, old);
-    p.clock.advance(10 * 60_000);
-    const second = await replace(p, old);
-    expect(second.res.status).toBe(200);
-    // The overlap still ends when the first replacement said.
-    expect(second.body.previous_key_expires_at).toBe(first.body.previous_key_expires_at);
-    expect(await works(p, first.body.token)).toBe(false);
-    expect(await works(p, second.body.token)).toBe(true);
-    const third = await replace(p, old);
-    expect(third.res.status).toBe(409);
-    expect(third.body.error).toBe("conflict");
-    // Nothing changed: the key in use and the old one both still work.
-    expect(await works(p, second.body.token)).toBe(true);
-    expect(await works(p, old)).toBe(true);
+    expect(first.res.status).toBe(200);
+    // Whoever else holds the old key (a leak) asks right away, before the app used its new key: refused, nothing changes.
+    for (const delay of [0, 10 * 60_000, 20 * HOUR]) {
+      p.clock.advance(delay);
+      const again = await replace(p, old);
+      expect(again.res.status).toBe(409);
+      expect(again.body.error).toBe("conflict");
+    }
+    expect(row(p, first.body.token)).toMatchObject({ last_used_at: null, rotated_at: null });
+    expect(await works(p, first.body.token)).toBe(true);
+    expect(row(p, old)!.expires_at).toBe(first.body.previous_key_expires_at);
+    // The old key is cut off when its overlap ends, whatever it asked meanwhile.
+    p.clock.advance(4 * HOUR);
+    expect(await works(p, old)).toBe(false);
     // The new key is replaced the same way in its turn.
-    const next = await replace(p, second.body.token);
+    const next = await replace(p, first.body.token);
     expect(next.res.status).toBe(200);
     expect(await works(p, next.body.token)).toBe(true);
+    expect(row(p, next.body.token)!.parent_id).not.toBeNull();
   });
 
   test("only an app's key is replaced here: a session and a connector are refused and keep their credentials", async () => {

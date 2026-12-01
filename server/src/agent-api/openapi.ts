@@ -731,10 +731,10 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
           summary: "Get a new key for this app in place of the key this call is made with.",
           description:
             `An app's key stops working once it goes ${LIMITS.appKeyIdleDays} days unused; each call moves that on. Call this to replace ` +
-            "the key, for example when it may have leaked: the answer holds the new key, once. Keep the new key where the current " +
-            `one is kept, then use only the new one. The current key keeps working until previous_key_expires_at, ${LIMITS.appKeyOverlapHours} ` +
-            "hours at most. If the answer got lost, call again with the current key before the new one is used: that gives another " +
-            "new key in place of the first. Only an app's key is replaced here: a connector signs in again through OAuth.",
+            "the key: the answer holds the new key, once, so keep it before anything else, where the current one is kept, then use " +
+            `only the new one. The current key keeps working until previous_key_expires_at, ${LIMITS.appKeyOverlapHours} hours at most, and ` +
+            "never makes another key. If the key may have leaked, also tell the person who manages this agent: removing the agent " +
+            "on Portico ends every key at once. Only an app's key is replaced here: a connector signs in again through OAuth.",
           responses: {
             "200": jsonResponse("The new key.", {
               type: "object",
