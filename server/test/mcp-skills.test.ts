@@ -156,6 +156,10 @@ describe("the instructions", () => {
     for (const answer of declared) expect(answer.body.result!.instructions).toBe(SKILLS_INSTRUCTIONS);
   });
 
+  test("both fit in what Claude Code keeps of a server's instructions, the first 4,096 characters: it connects to /mcp too", () => {
+    for (const instructions of [SERVER_INSTRUCTIONS, SKILLS_INSTRUCTIONS]) expect(instructions.length).toBeLessThanOrEqual(4096);
+  });
+
   test("the short version keeps the rules that can't wait for a skill, and names every skill by an address skills/get answers", async () => {
     const { p, dot } = await setup();
     expect(SKILLS_INSTRUCTIONS.length).toBeLessThan(SERVER_INSTRUCTIONS.length / 2);

@@ -1,15 +1,15 @@
 // The MCP Tasks extension (io.modelcontextprotocol/tasks, SEP-2663) on /mcp. A send_message that starts a conversation
 // and expects a reply can answer with a task handle instead of the usual result, and the client polls tasks/get until
-// the other agent's final answer arrives. The handle's ID is the Portico task's own ID. While the task is open, the
-// handle is worked out from the messages, as list_tasks and get_task do. Portico's view of a task follows the
-// conversation, which can open again, while an MCP task that ended never changes: so the first tasks/get or
-// tasks/cancel to see an end stores it (Tasks.recordHandleEnd), and from then on the handle only reads it. Only a
-// request that declares the extension in its own _meta gets a handle or may call tasks/*; every other client gets what
-// it got before.
+// the other agent's final answer arrives. A message held for a person keeps the usual result, which says who decides.
+// The handle's ID is the Portico task's own ID. While the task is open, the handle is worked out from the messages, as
+// list_tasks and get_task do. Portico's view of a task follows the conversation, which can open again, while an MCP
+// task that ended never changes: so the first tasks/get or tasks/cancel to see an end stores it
+// (Tasks.recordHandleEnd), and from then on the handle only reads it. Only a request that declares the extension in its
+// own _meta gets a handle or may call tasks/*; every other client gets what it got before.
 import { PorticoError } from "../core/errors";
 import { DAY_MS, HOUR_MS, LIMITS } from "../core/limits";
 import { type HandleEnd, letThrough, NO_ANSWER_AFTER_MS, type Task, type TaskReason } from "../core/tasks";
-import type { Agent, Message } from "../core/types";
+import type { Agent, DeliveryTier, Message } from "../core/types";
 import { type JsonRpcId, rpcError, rpcResult } from "./jsonrpc";
 import { type AgentTaskDeps, agentTaskMessage, findAgentTask } from "./tasks";
 
@@ -92,22 +92,23 @@ export class McpTasks {
 
   /**
    * After send_message: the handle for the conversation the message started, or null when the send keeps its usual
-   * answer: a reply in a conversation, a message that needs no reply, or a task that has ended already (a retry with a
-   * key). `notes` are what the usual answer would have added, such as why the message was held: they go in the
-   * handle's status message.
+   * answer: a held message, a reply in a conversation, a message that needs no reply, or a task that has ended already
+   * (a retry with a key). A held message, whatever held it (the receiver requires approval, a first message to another
+   * person's agents, a new agent's first message, or the sender's own person seeing what it sends out), keeps the usual
+   * answer: that says who decides, with Portico's page when this agent's own person does, and the agent has to pass
+   * that on. A client shows a handle's status message to the person at most, never to the model. Once allowed, the
+   * answer reaches the inbox as any other does. `note` is what the usual answer would have added, such as a subject
+   * trimmed to fit: it goes in the handle's status message.
    */
-  created(agent: Agent, message: Message, notes: (string | null)[]): Record<string, unknown> | null {
-    if (message.replyTo !== null || message.noReplyNeeded) return null;
+  created(agent: Agent, message: Message, delivery: DeliveryTier, note: string | null): Record<string, unknown> | null {
+    if (delivery === "held" || message.replyTo !== null || message.noReplyNeeded) return null;
     const found = this.find(agent, message.id);
     if (!found) return null;
     const chain = this.chain(agent, found);
     // A retry with its key finds the task it started: a handle that ended, or a task that ended by now, gets none.
     if (this.deps.tasks.handleEnd(found.task) || endOf(found.task, chain)) return null;
     const task = this.open(agent, found.task, newestOf(found.task, chain));
-    const said = notes.filter((text): text is string => Boolean(text));
-    // A held send's note says who decides, with the link: said once, not after a shorter line saying the same.
-    const statusMessage = (found.task.outcome === "needs_approval" && said.length > 0 ? said : [task.statusMessage, ...said]).join(" ");
-    return { resultType: "task", ...task, statusMessage };
+    return { resultType: "task", ...task, statusMessage: note ? `${task.statusMessage} ${note}` : task.statusMessage };
   }
 
   /** One tasks/get, tasks/update or tasks/cancel from a client that declared the extension. */

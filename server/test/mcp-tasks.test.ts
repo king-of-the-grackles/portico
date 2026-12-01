@@ -62,6 +62,12 @@ const storedEnds = (p: P, workspaceId: string) => p.content.find(workspaceId)?.d
 
 const NOT_FOUND = { code: -32602, message: "Failed to retrieve task: Task not found" };
 
+/** The message ID in send_message's usual answer. */
+const sentId = (result: Record<string, any>) => JSON.parse(result.content[0].text).message.id as string;
+
+/** A send's usual answer with its message's ID written the same way, so the answers to two sends compare. */
+const sameAnswer = (result: Record<string, any>) => JSON.parse(JSON.stringify(result).replaceAll(sentId(result), "<id>"));
+
 describe("MCP Tasks: advertising", () => {
   test("server/discover and initialize name the extension, next to events, ui and skills", async () => {
     const { p, dot } = await setup();
@@ -227,30 +233,6 @@ describe("MCP Tasks: a client that declares the extension", () => {
     expect(refused.body.result).not.toHaveProperty("taskId");
   });
 
-  test("a held message is working, with who decides; denied, the task fails with a JSON-RPC error", async () => {
-    const { p, chris, dot } = await setup({ approvalRequired: true });
-    const { body } = await modern(p, dot.token, "tools/call", ask);
-    const handle = body.result!;
-    expect(handle).toMatchObject({ resultType: "task", status: "working", pollIntervalMs: HELD_POLL_MS });
-    // The send's own note says why it is held and where a person decides, once.
-    expect(handle.statusMessage).toStartWith("Held: muse requires approval");
-    expect(handle.statusMessage).toContain(`/held/${handle.taskId}`);
-    expect(handle.statusMessage.match(/Held:/g)).toHaveLength(1);
-    // Polled, the task says who decides.
-    expect((await taskGet(p, dot.token, handle.taskId)).body.result!.statusMessage).toBe(
-      "Held: the message waits for the person who manages `muse` to allow the message on Portico, and `muse` gets it once allowed.",
-    );
-
-    p.approvals.decide(chris.id, handle.taskId, "deny");
-    const failed = (await taskGet(p, dot.token, handle.taskId)).body.result!;
-    expect(failed).toMatchObject({
-      status: "failed",
-      statusMessage: "A person didn't allow the message, so `muse` never got it.",
-      error: { code: -32000, message: "A person didn't allow the message, so `muse` never got it.", data: { task: handle.taskId, reason: "not_allowed" } },
-    });
-    expect(failed).not.toHaveProperty("result");
-  });
-
   test("a message nobody picked up expires, and one picked up without an answer gives up: both fail", async () => {
     const { p, dot, muse } = await setup();
     const expiring = (await modern(p, dot.token, "tools/call", ask)).body.result!;
@@ -294,10 +276,175 @@ describe("MCP Tasks: a client that declares the extension", () => {
 
   test("tasks/update is acknowledged and changes nothing: Portico never asks the client for input", async () => {
     const { p, dot } = await setup({ approvalRequired: true });
-    const handle = (await modern(p, dot.token, "tools/call", ask)).body.result!;
-    const update = await modern(p, dot.token, "tasks/update", { taskId: handle.taskId, inputResponses: { allow: { action: "accept", content: { allow: true } } } });
+    // A held send gets no handle, but its task can still be named by the message's ID.
+    const taskId = sentId((await modern(p, dot.token, "tools/call", ask)).body.result!);
+    const update = await modern(p, dot.token, "tasks/update", { taskId, inputResponses: { allow: { action: "accept", content: { allow: true } } } });
     expect(update.body.result).toEqual({ resultType: "complete", _meta: { "io.modelcontextprotocol/serverInfo": { name: "portico", version: expect.any(String) } } });
-    expect(p.messages.get({ agent: dot.agent.id }, handle.taskId)!.status).toBe("held");
+    expect(p.messages.get({ agent: dot.agent.id }, taskId)!.status).toBe("held");
+  });
+});
+
+describe("MCP Tasks: a held send", () => {
+  /**
+   * Every way a send is held, each in its own Portico server: who sends, to whom, what held it, and whether the
+   * sender's own person decides on Portico's page, so the answer carries that page's address.
+   */
+  const HOLDS = [
+    {
+      kind: "approval",
+      why: "the receiver requires approval",
+      make: async (p: P) => {
+        const chris = await addOwner(p);
+        const dot = addAppAgent(p, chris, "dot", { kind: "dots" });
+        addAppAgent(p, chris, "muse", { approvalRequired: true });
+        return { chris, sender: dot, to: "muse", page: true };
+      },
+    },
+    {
+      kind: "first_contact",
+      why: "the first message to another person's agent",
+      make: async (p: P) => {
+        const chris = await addOwner(p);
+        const robert = await addMember(p, "Robert");
+        const dot = addAppAgent(p, chris, "dot", { kind: "dots" });
+        const muse = addAppAgent(p, robert, "muse");
+        // A Portico the two share, without Robert having allowed Chris's agents yet.
+        const shared = p.workspaces.create(chris.id, "Launch");
+        p.workspaces.admit(shared.id, robert.id);
+        p.workspaces.addAgent(chris.id, shared.id, dot.agent.id);
+        p.workspaces.addAgent(robert.id, shared.id, muse.agent.id);
+        return { chris, sender: dot, to: "robert/muse", page: false };
+      },
+    },
+    {
+      kind: "new_agent",
+      why: "a new agent's first message to an agent of the same person",
+      make: async (p: P) => {
+        const chris = await addOwner(p);
+        const dot = addAppAgent(p, chris, "dot", { kind: "dots" });
+        addAppAgent(p, chris, "muse");
+        p.agents.markUnproven({ agentId: dot.agent.id });
+        return { chris, sender: dot, to: "muse", page: true };
+      },
+    },
+    {
+      kind: "new_agent",
+      why: "the same from a connector, which also hears about the status card (what the dev test hit)",
+      make: async (p: P) => {
+        const chris = await addOwner(p);
+        const agent = p.agents.create({ ownerId: chris.id, name: "dot", kind: "dots", type: "connector" });
+        const dot = { agent, token: p.agents.issueToken(agent.id, "api") };
+        addAppAgent(p, chris, "muse");
+        p.agents.markUnproven({ agentId: agent.id });
+        return { chris, sender: dot, to: "muse", page: true };
+      },
+    },
+    {
+      kind: "outbound",
+      why: "the sender's own person asked to see what it sends to other people's agents",
+      make: async (p: P) => {
+        const chris = await addOwner(p);
+        const robert = await addMember(p, "Robert");
+        const dot = addAppAgent(p, chris, "dot", { kind: "dots" });
+        const muse = addAppAgent(p, robert, "muse");
+        together(p, dot.agent, muse.agent);
+        p.agents.update(chris.id, dot.agent.id, { outboundHold: true });
+        return { chris, sender: dot, to: "robert/muse", page: true };
+      },
+    },
+    {
+      kind: "outbound",
+      why: "a new agent nobody confirmed, writing to another person's agent",
+      make: async (p: P) => {
+        const chris = await addOwner(p);
+        const robert = await addMember(p, "Robert");
+        const dot = addAppAgent(p, chris, "dot", { kind: "dots" });
+        const muse = addAppAgent(p, robert, "muse");
+        together(p, dot.agent, muse.agent);
+        p.agents.markUnproven({ agentId: dot.agent.id });
+        return { chris, sender: dot, to: "robert/muse", page: true };
+      },
+    },
+  ] as const;
+
+  for (const hold of HOLDS) {
+    test(`held because ${hold.why}: the usual answer, with who decides, and no handle`, async () => {
+      const p = makePortico();
+      const { sender, to, page } = await hold.make(p);
+      const send = { name: "send_message", arguments: { ...ask.arguments, to } };
+      const answers = {
+        declared: (await modern(p, sender.token, "tools/call", send)).body.result!,
+        declaredLegacy: (await legacy(p, sender.token, "tools/call", send, DECLARED)).body.result!,
+        undeclared: (await modern(p, sender.token, "tools/call", send, {})).body.result!,
+        undeclaredLegacy: (await legacy(p, sender.token, "tools/call", send)).body.result!,
+      };
+      for (const result of Object.values(answers)) {
+        expect(result).not.toHaveProperty("taskId");
+        expect(result.resultType === undefined || result.resultType === "complete").toBe(true);
+        expect(p.messages.get({ agent: sender.agent.id }, sentId(result))).toMatchObject({ status: "held", heldFor: hold.kind });
+      }
+      // Exactly what a client without Tasks gets, in each era.
+      expect(sameAnswer(answers.declared)).toEqual(sameAnswer(answers.undeclared));
+      expect(sameAnswer(answers.declaredLegacy)).toEqual(sameAnswer(answers.undeclaredLegacy));
+
+      const { declared } = answers;
+      const id = sentId(declared);
+      expect(JSON.parse(declared.content[0].text)).toMatchObject({ delivery: "held" });
+      const said = declared.content.slice(1).map((part: { text: string }) => part.text).join("\n");
+      expect(said).toStartWith("Held");
+      expect(said).toContain("The message is not delivered.");
+      // The page where the sender's own person decides; another person's page is nobody else's to open.
+      if (page) expect(said).toContain(`/held/${id}`);
+      else expect(said).not.toContain("/held/");
+      // A connector is told to show the card too; nobody is told to wait for a reply that can't come yet.
+      expect(said.includes(`portico_status with message: "${id}"`)).toBe(sender.agent.type === "connector");
+      expect(said).not.toContain("call check_inbox with wait");
+    });
+  }
+
+  test("a retry of a held message with its key keeps the usual answer too", async () => {
+    const { p, dot } = await setup({ approvalRequired: true });
+    const keyed = { name: "send_message", arguments: { ...ask.arguments, key: "job-1" } };
+    const first = (await modern(p, dot.token, "tools/call", keyed)).body.result!;
+    const retry = (await modern(p, dot.token, "tools/call", keyed)).body.result!;
+    expect(retry).not.toHaveProperty("taskId");
+    expect(sentId(retry)).toBe(sentId(first));
+    expect(JSON.parse(retry.content[0].text)).toMatchObject({ delivery: "held" });
+  });
+
+  test("once allowed, the answer reaches the inbox as for any send without a handle, and a send no longer held gets a handle", async () => {
+    const { p, chris, dot, muse } = await setup({ approvalRequired: true });
+    const id = sentId((await modern(p, dot.token, "tools/call", ask)).body.result!);
+    p.approvals.decide(chris.id, id, "always_allow");
+    expect(p.messages.inbox(muse.agent).messages.map((m) => m.id)).toEqual([id]);
+    const answer = p.messages.send(muse.agent, { replyTo: id, subject: "Summary", text: "Here." }).message;
+    const inbox = p.messages.inbox(dot.agent);
+    expect(inbox.messages.map((m) => m.id)).toEqual([answer.id]);
+    expect(inbox.updates.map((m) => m.id)).toEqual([id]);
+    expect(storedEnds(p, answer.workspaceId)).toEqual([]);
+
+    // muse always allows dot now: the next send isn't held, and gets a handle.
+    const next = (await modern(p, dot.token, "tools/call", { name: "send_message", arguments: { ...ask.arguments, subject: "Next" } })).body.result!;
+    expect(next).toMatchObject({ resultType: "task", status: "working", pollIntervalMs: TASK_POLL_MS });
+    expect(p.messages.get({ agent: dot.agent.id }, next.taskId)!.status).toBe("pending");
+  });
+
+  test("a client that polls the message's ID on its own reads the task: working while held, failed once turned down", async () => {
+    const { p, chris, dot } = await setup({ approvalRequired: true });
+    const taskId = sentId((await modern(p, dot.token, "tools/call", ask)).body.result!);
+    expect((await taskGet(p, dot.token, taskId)).body.result!).toMatchObject({
+      status: "working",
+      pollIntervalMs: HELD_POLL_MS,
+      statusMessage: "Held: the message waits for the person who manages `muse` to allow the message on Portico, and `muse` gets it once allowed.",
+    });
+    p.approvals.decide(chris.id, taskId, "deny");
+    const failed = (await taskGet(p, dot.token, taskId)).body.result!;
+    expect(failed).toMatchObject({
+      status: "failed",
+      statusMessage: "A person didn't allow the message, so `muse` never got it.",
+      error: { code: -32000, message: "A person didn't allow the message, so `muse` never got it.", data: { task: taskId, reason: "not_allowed" } },
+    });
+    expect(failed).not.toHaveProperty("result");
   });
 });
 

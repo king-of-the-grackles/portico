@@ -574,7 +574,7 @@ async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<
       if (note) content.push({ type: "text", text: note });
       const nudge = delivery === "held" ? cardNudge(agent, "message", message.id) : null;
       if (nudge) content.push({ type: "text", text: nudge });
-      if (call.tasks) call.task = call.tasks.created(agent, message, [note, nudge]);
+      if (call.tasks) call.task = call.tasks.created(agent, message, delivery, note);
       // Not for a held message (a person decides within days) or an offline session: waiting would only cost turns.
       // Nor for a message that needs no reply: the note already says none is expected.
       if (!agents.isPush(agent) && !message.noReplyNeeded && (delivery === "pushed" || delivery === "queued")) content.push({ type: "text", text: WAIT_HINT });
