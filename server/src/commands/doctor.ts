@@ -94,12 +94,22 @@ function recordCheck(io: CliIo): number {
   const has = (target: typeof db, table: string) => target.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $table").get({ table }) !== null;
   const versionOf = (target: typeof db) => (target.query("PRAGMA user_version").get() as { user_version: number }).user_version;
   // From before the chain by its version, never by a table being absent: a chain that was taken out is a finding.
+  const chainTables = ["activity_chain", "log_checkpoints", "chain_anchors"];
+  // A version from before the chain with the chain's tables in the folder: the version was set back.
+  if (versionOf(db) < CHAINED_DIRECTORY_VERSION && chainTables.some((table) => has(db, table))) {
+    db.close();
+    io.out("✗ This data folder says it is from before the chained record, and holds the chained record's tables: its version was set back.");
+    io.out("  Next: keep the data folder as it is, and compare the checkpoint codes in the record emails with a copy of the folder from before.");
+    return 2;
+  }
+  // With no trace of a chain at all, a folder from before is just that. (A folder put back to before the chain whole,
+  // tables and all, is what the checkpoint codes in the record emails are for: nothing in the folder can show it.)
   if (versionOf(db) < CHAINED_DIRECTORY_VERSION) {
     db.close();
     io.out("This data folder is from before the chained record, so there is nothing to check yet. The record is chained from the first start of a Portico with this version.");
     return 0;
   }
-  if (!has(db, "activity_chain") || !has(db, "log_checkpoints") || !has(db, "chain_anchors")) {
+  if (!chainTables.every((table) => has(db, table))) {
     db.close();
     io.out("✗ The chained record's own tables are gone from this data folder, which no Portico does.");
     io.out("  Next: keep the data folder as it is, and compare the checkpoint codes in the record emails with a copy of the folder from before.");

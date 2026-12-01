@@ -488,6 +488,14 @@ describe("portico doctor --record doesn't take a missing chain for an old folder
     expect(second.code).toBe(2);
     expect(second.said).toContain("✗ The chained record's own tables are gone");
     expect(second.said).not.toContain("nothing to check yet");
+    // And the directory's version set back to pass for a folder from before, with the rest of the chain still there.
+    const back = new Database(join(dataDir, "portico.db"), { strict: true });
+    back.run("PRAGMA user_version = 207");
+    back.close();
+    const third = await run(dataDir);
+    expect(third.code).toBe(2);
+    expect(third.said).toContain("its version was set back");
+    expect(third.said).not.toContain("nothing to check yet");
   });
 });
 
