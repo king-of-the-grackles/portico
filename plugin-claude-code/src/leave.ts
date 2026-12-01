@@ -64,14 +64,16 @@ export async function leaveComputer(deps: LeaveDeps): Promise<string[]> {
       lines.push(`Nothing was removed on this computer: ${deps.configPath} and the plugin are as they were. Once the computer is removed in Settings, or the keychain is unlocked, run leave again.`);
       return lines;
     }
-    // The signing key goes with the computer: from the keychain or the file, wherever it was kept.
-    if (file.key) {
-      removeKey(deps.configPath, file.key);
-      lines.push("Removed this computer's signing key.");
-    }
   } else if (lines.length === 0) lines.push(`No computer file at ${deps.configPath}, so there was nothing to tell Portico.`);
 
+  // The computer file first, the key it names after: should the file not go, it still names a key that is kept, and
+  // leave can be run again.
   if (removeComputerFile(deps.configPath)) lines.push(`Removed ${deps.configPath}.`);
+  // The signing key goes with the computer: from the keychain or the file, wherever it was kept.
+  if (file?.key) {
+    removeKey(deps.configPath, file.key);
+    lines.push("Removed this computer's signing key.");
+  }
   const rule = removeLine(removePorticoAllowRule(deps.settingsPath));
   if (rule) lines.push(rule);
   if (deps.codexHome) lines.push(...removeFromCodex(deps.codexHome));

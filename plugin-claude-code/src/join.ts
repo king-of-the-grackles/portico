@@ -86,6 +86,8 @@ export interface JoinDeps {
   readCode?: (question: string) => Promise<string | null>;
   /** How the signing key is kept: the keychain's commands and the platform, for tests. */
   keys?: KeyStoreDeps;
+  /** How computer.json is written, for tests of a write that fails. */
+  writeConfig?: typeof writeComputerFile;
 }
 
 export interface Joined {
@@ -205,9 +207,21 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
   /** Ends a waiting join. One that didn't finish also gives up the key that was made for it. */
   const forget = (unused?: PendingJoin | null) => {
-    if (unused?.key) removeKey(path, unused.key, deps.keys);
+    if (unused?.key) dropKey(unused.key);
     rmSync(pendingPath, { force: true });
   };
+  /** Removes a key from where it is kept, unless computer.json names it: the key in use is never removed from here. */
+  const dropKey = (key: KeyRef) => {
+    let inUse: string | undefined;
+    try {
+      inUse = readComputerFile(path)?.key?.thumbprint;
+    } catch {
+      // A computer file that can't be read may name any key: none is removed.
+      return;
+    }
+    if (inUse !== key.thumbprint) removeKey(path, key, deps.keys);
+  };
+  const writeConfig = deps.writeConfig ?? writeComputerFile;
 
   /** Hands the code in. The right one finishes the join; a wrong one throws WrongCode while tries are left. */
   const handIn = async (pending: PendingJoin, typed: string, existing: ComputerFile | null): Promise<Joined> => {
@@ -230,27 +244,41 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
       const token = answer.body.token;
       // A server from before signing keys takes the join and says nothing of the key: the key is given up, not kept.
       const key = pending.key && answer.body.signing_key === "registered" ? pending.key : null;
-      forget(key ? null : pending);
+      if (!key) forget(pending);
+      // From here on the order is always: the new computer file is saved, then the waiting join is forgotten, then
+      // the key the file named before is removed. A failure at any step leaves a file whose key is still kept.
       // The computer was on Portico already and only asked for a key: its file keeps its token and gains the key.
       if (answer.body.rekeyed === true && existing && key) {
         try {
-          writeComputerFile(path, { ...existing, key });
+          writeConfig(path, { ...existing, key });
         } catch (err) {
+          // The waiting join and its key stay: Portico now expects that key, and the next run takes it up from here.
           const reason = (err as NodeJS.ErrnoException).code ?? "error";
-          throw new CommandError(`${path} could not be written (${reason}). Portico now expects the new key, which this computer can't find again: run the join once more.`);
+          throw new CommandError(`${path} could not be written (${reason}). Portico now expects the new key, which is kept on this computer: run the join again once the file can be written, and it takes the key up with nothing more to allow.`);
         }
-        if (existing.key && existing.key.thumbprint !== key.thumbprint) removeKey(path, existing.key, deps.keys);
+        rmSync(pendingPath, { force: true });
+        if (existing.key && existing.key.thumbprint !== key.thumbprint) dropKey(existing.key);
         return { url, computer: existing.computer, path, unsynced: [], already: false, key, rekeyed: true };
       }
       if (typeof answered === "string" && !computer) {
+        forget(pending);
         throw new CommandError(`Portico at ${url} finished the join with a computer name that isn't one Portico makes. Nothing was written. Remove the new computer in Settings › Computers, then run the join again.`);
       }
       if (!computer || typeof token !== "string" || !token) {
+        forget(pending);
         throw new CommandError(`Portico at ${url} finished the join but sent no token (the token is handed over once). Run the join again to ask anew.`);
       }
-      // A computer joining anew gives up the key it held as the computer it was.
-      if (existing?.key && existing.key.thumbprint !== key?.thumbprint) removeKey(path, existing.key, deps.keys);
-      return finish(url, computer, token, existing, path, deps, key);
+      return finish(url, computer, token, existing, path, deps, key, {
+        write: writeConfig,
+        // The token came once and couldn't be kept: the new computer can't be used from here, so its key goes too.
+        // What was here before (the computer file and its key, when this join replaced one) is as it was.
+        failed: () => forget(pending),
+        // A computer joining anew gives up the key it held as the computer it was: only now that the new file is saved.
+        saved: () => {
+          rmSync(pendingPath, { force: true });
+          if (existing?.key && existing.key.thumbprint !== key?.thumbprint) dropKey(existing.key);
+        },
+      });
     }
     if (answer.status === 400) throw new WrongCode(refusal(url, answer));
     if (answer.status === 401) {
@@ -301,6 +329,25 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
     if (answer.ok && state !== "none" && (state !== "registered" || held)) {
       return { url, computer: existing.computer, path, unsynced: [], already: true, key: state === "registered" ? (existing.key ?? null) : null, rekeyed: false };
     }
+    // A request for a key that was allowed, whose key never made it into the computer file (the file couldn't be
+    // written then): Portico already takes that key, so it is taken up now, with nothing more to ask a person.
+    const waiting = readPending(pendingPath);
+    const allowed = waiting?.rekey === true && waiting.url === url && waiting.key ? loadKey(path, waiting.key, deps.keys) : null;
+    if (waiting?.key && allowed) {
+      const proved = await callPortico(url, "GET", "/api/computer", { token: existing.token, fetch: deps.fetch, headers: { dpop: makeProof(allowed, { method: "GET", url: `${url}/api/computer`, token: existing.token, now: now() }) } });
+      if (proved.ok && proved.body?.signing_key === "registered") {
+        try {
+          writeConfig(path, { ...existing, key: waiting.key });
+        } catch (err) {
+          const reason = (err as NodeJS.ErrnoException).code ?? "error";
+          throw new CommandError(`${path} could not be written (${reason}). Portico expects the new key, which is kept on this computer: run the join again once the file can be written.`);
+        }
+        rmSync(pendingPath, { force: true });
+        if (existing.key && existing.key.thumbprint !== waiting.key.thumbprint) dropKey(existing.key);
+        deps.out(`This computer's new signing key, allowed on Portico earlier, is now in ${path}. Nothing more to allow.`);
+        return { url, computer: existing.computer, path, unsynced: [], already: false, key: waiting.key, rekeyed: true };
+      }
+    }
     // Refused, with a token that may simply be gone. Only a Portico that takes signing keys is asked for one: a server
     // from before keys would read the request as a new computer asking to join.
     if (!answer.ok && !(await takesKeys(url, deps.fetch))) {
@@ -320,7 +367,7 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
   if (!pending) {
     const name = rekey ? rekey.existing.computer : (opts.name ?? defaultComputerName((deps.hostname ?? systemHostname)()));
     const replaces = earlier && earlier.url === url ? { id: earlier.id, poll_secret: earlier.pollSecret } : undefined;
-    if (earlier?.key) removeKey(path, earlier.key, deps.keys);
+    if (earlier?.key) dropKey(earlier.key);
     // The key is made here and its private half never leaves this computer: Portico gets the public half, and
     // registers it once a person allows the join and this computer hands in the code with the key's proof.
     let key: KeyRef;
@@ -361,8 +408,10 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
       writeComputerFolder(path);
       writeFileAtomically(pendingPath, `${JSON.stringify(pending, null, 2)}\n`, 0o600);
     } catch (err) {
+      // Nothing here remembers the request, so the key made for it is of no use: it goes.
+      dropKey(key);
       const reason = (err as NodeJS.ErrnoException).code ?? "error";
-      throw new CommandError(`${pendingPath} could not be written (${reason}), so the join can't be finished from here. Nothing changed on Portico.`);
+      throw new CommandError(`${pendingPath} could not be written (${reason}), so the join can't be finished from here. Portico's page for it runs out by itself; nothing else changed.`);
     }
   }
   if (pending.rekey) deps.out(`This computer is on Portico already as "${existing!.computer}". It asks for a signing key: nothing new joins.`);
@@ -438,14 +487,26 @@ function writeComputerFolder(path: string): void {
   if (made || basename(dir) === ".portico") chmodSync(dir, 0o700);
 }
 
-async function finish(url: string, computer: string, token: string, existing: ComputerFile | null, path: string, deps: JoinDeps, key: KeyRef | null): Promise<Joined> {
+async function finish(
+  url: string,
+  computer: string,
+  token: string,
+  existing: ComputerFile | null,
+  path: string,
+  deps: JoinDeps,
+  key: KeyRef | null,
+  steps: { write: typeof writeComputerFile; saved: () => void; failed: () => void },
+): Promise<Joined> {
   const off = existing?.off ?? [];
   try {
-    writeComputerFile(path, { url, computer, token, off, ...(key ? { key } : {}) });
+    steps.write(path, { url, computer, token, off, ...(key ? { key } : {}) });
   } catch (err) {
+    steps.failed();
     const reason = (err as NodeJS.ErrnoException).code ?? "error";
-    throw new CommandError(`${path} could not be written (${reason}). The join was allowed but its token is lost: remove computer "${computer}" in Settings, then join again.`);
+    const before = existing ? ` This computer is as it was before: still "${existing.computer}" on ${existing.url}, with its key.` : "";
+    throw new CommandError(`${path} could not be written (${reason}). The join was allowed but its token is lost: remove computer "${computer}" in Settings, then join again.${before}`);
   }
+  steps.saved();
   const unsynced: string[] = [];
   for (const folder of off) {
     try {

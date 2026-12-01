@@ -250,13 +250,14 @@ async function leave(args: string[], io: CodexCliIo, deps: CodexCliDeps): Promis
       io.out(`Nothing was removed on this computer: ${configPath} and Portico's entries in Codex's files are as they were. Once the computer is removed in Settings, or the keychain is unlocked, run leave again.`);
       return 1;
     }
-    // The signing key goes with the computer: from the keychain or the file, wherever it was kept.
-    if (file.key) {
-      removeKey(configPath, file.key);
-      io.out("Removed this computer's signing key.");
-    }
   }
+  // The computer file first, the key it names after: should the file not go, it still names a key that is kept.
   if (removeComputerFile(configPath)) io.out(`Removed ${configPath}.`);
+  // The signing key goes with the computer: from the keychain or the file, wherever it was kept.
+  if (file?.key) {
+    removeKey(configPath, file.key);
+    io.out("Removed this computer's signing key.");
+  }
   for (const line of removeFromCodex(codexHome(io.env))) io.out(line);
   io.out(`This computer has left Portico. To remove the bridge too, delete ${bridgeFile(deps)} (in ${dirname(bridgeFile(deps))}).`);
   return 0;

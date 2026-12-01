@@ -5,7 +5,8 @@ import { addSession } from "../../server/test/helpers";
 import { trimToLimit as serverTrim } from "../../server/src/core/lengths";
 import { checkAndFrame, checkDelivered, knownKeysPath } from "../src/checks";
 import { readComputerFile, writeComputerFile } from "../src/computer";
-import { joinComputer } from "../src/join";
+import { callPortico } from "../src/computer-api";
+import { joinComputer, pendingJoinPath } from "../src/join";
 import { keyFilePath, type KeyStoreDeps, keyState, KeyUnreadableError, loadKey, proofHeaders, removeKey, type Run, saveKey } from "../src/keystore";
 import { trimToLimit } from "../src/lengths";
 import { stopNotice } from "../src/delivery";
@@ -478,6 +479,108 @@ describe("a key that is still there and can't be read is never taken for a lost 
     expect(stopped).not.toContain("no longer accepts this computer's token");
     // A token that is truly gone still says so.
     expect(stopNotice({ reason: "rejected", status: 401, code: "unauthorized", message: "" })).toContain("no longer accepts this computer's token");
+  });
+});
+
+describe("a step that fails halfway leaves a computer that works: as it was, or as it now is", () => {
+  const failing: typeof writeComputerFile = () => {
+    throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
+  };
+  const works = async (path: string, now: () => number) => {
+    const file = readComputerFile(path)!;
+    return (await callPortico(file.url, "GET", "/api/computer", { token: file.token, headers: proofHeaders(path, file, "GET", "/api/computer", { now }) })).status;
+  };
+  const keysKept = (path: string) => Object.keys((JSON.parse(existsSync(keyFilePath(path)) ? readFileSync(keyFilePath(path), "utf8") : '{"keys":{}}') as { keys: object }).keys);
+
+  test("join --replace allowed on Portico, and the new computer file can't be written: the old file and its key are as they were, and the computer still works", async () => {
+    const { path, now, file } = await keyed();
+    const before = readFileSync(path, "utf8");
+    const err = (await joinComputer({ address: p!.url, replace: true, name: "second" }, { configPath: path, out: () => {}, readCode: codeFromPage(p!), now, pollMs: 1, writeConfig: failing }).catch((caught: unknown) => caught)) as Error;
+    expect(err.name).toBe("CommandError");
+    expect(err.message).toContain("could not be written (ENOSPC)");
+    expect(err.message).toContain('This computer is as it was before: still "studio"');
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(loadKey(path, file.key!)).not.toBeNull();
+    // Only the old key is kept: the one made for the computer that couldn't be saved is gone, with the waiting join.
+    expect(keysKept(path)).toEqual([file.key!.thumbprint]);
+    expect(existsSync(pendingJoinPath(path))).toBe(false);
+    expect(await works(path, now)).toBe(200);
+    // With the file writable again the same command goes through, and only then does the old key go.
+    const again = await joinComputer({ address: p!.url, replace: true, name: "third" }, { configPath: path, out: () => {}, readCode: codeFromPage(p!), now, pollMs: 1 });
+    expect(again.already).toBe(false);
+    const after = readComputerFile(path)!;
+    expect(keysKept(path)).toEqual([after.key!.thumbprint]);
+    expect(await works(path, now)).toBe(200);
+  });
+
+  test("a first join allowed on Portico whose file can't be written leaves nothing behind here", async () => {
+    p ??= await startPortico();
+    const path = configPath();
+    const now = () => p!.clock.now().getTime();
+    const err = (await joinComputer({ address: p.url, name: "fresh" }, { configPath: path, out: () => {}, readCode: codeFromPage(p), now, pollMs: 1, writeConfig: failing }).catch((caught: unknown) => caught)) as Error;
+    expect(err.message).toContain('remove computer "fresh" in Settings, then join again');
+    expect([existsSync(path), existsSync(pendingJoinPath(path)), keysKept(path)]).toEqual([false, false, []]);
+  });
+
+  test("a new key allowed on Portico whose file can't be written: the key is kept, and the next run takes it up with nothing more to allow", async () => {
+    const { path, now, file, computer } = await keyed();
+    removeKey(path, file.key!);
+    const requests = () => (p!.db.query("SELECT COUNT(*) AS n FROM consent_requests").get() as { n: number }).n;
+    const err = (await joinComputer({ address: p!.url }, { configPath: path, out: () => {}, readCode: codeFromPage(p!), now, pollMs: 1, writeConfig: failing }).catch((caught: unknown) => caught)) as Error;
+    expect(err.message).toContain("Portico now expects the new key, which is kept on this computer");
+    // Portico has the new key; the file still names the old one; the waiting join and its key are kept.
+    expect(p!.signingKeys.history({ computerId: computer.id }).map((k) => k.retiredReason)).toEqual([null, "replaced"]);
+    expect(readComputerFile(path)!.key).toEqual(file.key!);
+    expect(existsSync(pendingJoinPath(path))).toBe(true);
+    expect(keysKept(path)).toHaveLength(1);
+    const asked = requests();
+    // The next run: no page, no code. It says what it did.
+    const lines: string[] = [];
+    const again = await joinComputer({ address: p!.url }, { configPath: path, out: (line) => lines.push(line), readCode: undefined, now, pollMs: 1 });
+    expect(again).toMatchObject({ rekeyed: true, computer: "studio" });
+    expect(lines.join(" ")).toContain("allowed on Portico earlier");
+    expect(requests()).toBe(asked);
+    expect(existsSync(pendingJoinPath(path))).toBe(false);
+    expect(keysKept(path)).toEqual([readComputerFile(path)!.key!.thumbprint]);
+    expect(await works(path, now)).toBe(200);
+    expect(p!.signingKeys.history({ computerId: computer.id })).toHaveLength(2);
+  });
+
+  test("a waiting join left behind that names the key in use never costs the computer that key", async () => {
+    const { path, now, file } = await keyed();
+    // As after a crash between saving the computer file and forgetting the join that led to it.
+    writeFileSync(pendingJoinPath(path), JSON.stringify({ url: p!.url, id: "gone", pollSecret: "x", link: `${p!.url}/c/gone`, expiresAt: new Date(now() - 1000).toISOString(), key: file.key }));
+    expect(await joinComputer({ address: p!.url }, { configPath: path, out: () => {}, readCode: undefined, now, pollMs: 1 })).toMatchObject({ already: true });
+    // A join as a new computer starts a new request, which replaces the one left behind: the key in use stays.
+    const waiting = (await joinComputer({ address: p!.url, replace: true, waitSeconds: 0 }, { configPath: path, out: () => {}, readCode: undefined, now, pollMs: 1 }).catch((caught: unknown) => caught)) as Error;
+    expect(waiting.name).toBe("JoinWaiting");
+    expect(loadKey(path, file.key!)).not.toBeNull();
+    expect(await works(path, now)).toBe(200);
+  });
+
+  test.skipIf(process.getuid?.() === 0)("leave, for the plugin and the Codex bridge: a computer file that won't go keeps the key it names", async () => {
+    for (const bridge of [false, true]) {
+      const { path, now, file } = await keyed(bridge ? "codex-box" : "studio");
+      const out: string[] = [];
+      const io = { env: { PORTICO_COMPUTER_CONFIG: path, PORTICO_CLAUDE_HOME: join(dirname(path), ".claude"), CODEX_HOME: join(dirname(path), ".codex"), PATH: "" }, cwd: dirname(path), out: (line: string) => out.push(line), err: (line: string) => out.push(line) };
+      const { runCli } = await import("../src/cli-run");
+      const { runCodexCli } = await import("../src/codex/cli");
+      const run = () => (bridge ? runCodexCli(["leave"], io as never, { now }) : runCli(["leave"], io as never, { findClaude: () => null, now }));
+      // The folder won't let the file be removed.
+      chmodSync(dirname(path), 0o500);
+      const failed = await run().then((status) => status, () => "threw");
+      chmodSync(dirname(path), 0o700);
+      expect(failed).not.toBe(0);
+      expect(existsSync(path)).toBe(true);
+      expect(loadKey(path, file.key!)).not.toBeNull();
+      expect(out.join(" ")).not.toContain("Removed this computer's signing key.");
+      // Run again: Portico says the computer is gone already, and everything here goes, the file before its key.
+      out.length = 0;
+      expect(await run()).toBe(0);
+      expect(out.join(" ")).toContain("was already gone from Portico");
+      expect(out.findIndex((line) => line.startsWith("Removed ") && line.includes("computer.json"))).toBeLessThan(out.indexOf("Removed this computer's signing key."));
+      expect([existsSync(path), loadKey(path, file.key!)]).toEqual([false, null]);
+    }
   });
 });
 
