@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { readdirSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DAY_MS, LIMITS } from "./core/limits";
-import { CONTENT_MIGRATIONS, DIRECTORY_MIGRATIONS, type Migration } from "./migrations";
+import { CONTENT_ENCRYPTION, CONTENT_MIGRATIONS, DIRECTORY_ENCRYPTION, DIRECTORY_MIGRATIONS, type Migration } from "./migrations";
 
 /**
  * The directory, `<data folder>/portico.db`: who is on Portico and who reaches whom. People, sign-ins, computers,
@@ -502,6 +502,15 @@ export const SCHEMA_VERSION = DIRECTORY.baseVersion + DIRECTORY.migrations.lengt
 /** A content database's current schema version. */
 export const CONTENT_VERSION = CONTENT.baseVersion + CONTENT.migrations.length;
 
+/**
+ * The first schema version of each kind whose database holds content encrypted. A copy saved before an upgrade from an
+ * earlier version (`backupPath`) holds that content in plain text.
+ */
+export const ENCRYPTION_VERSION = {
+  directory: DIRECTORY.baseVersion + DIRECTORY_MIGRATIONS.indexOf(DIRECTORY_ENCRYPTION) + 1,
+  content: CONTENT.baseVersion + CONTENT_MIGRATIONS.indexOf(CONTENT_ENCRYPTION) + 1,
+};
+
 /** What every refusal of an earlier Portico's data says. */
 export const FRESH_FOLDER =
   "The data folder was made by an earlier Portico that this version can't open. Start with a fresh data folder: set " +
@@ -665,6 +674,29 @@ function open(kind: DbKind, path: string, log?: DbLog): Database {
     // not left in the page's free space for whoever reads the file later.
     if (kind === DIRECTORY) db.run("PRAGMA secure_delete = ON");
     prepare(db, { kind, path, log });
+  } catch (err) {
+    db.close();
+    throw err;
+  }
+  return db;
+}
+
+/**
+ * Opens a database file to look and change nothing: nothing is made, upgraded or copied, and every write is refused.
+ * For `portico encrypt --dry-run`, which may be pointed at a folder the previous version still has to be able to open.
+ * The file may be at any version this Portico could upgrade, so a caller asks which tables and columns are there.
+ * Refuses what `prepare` refuses. (SQLite itself may leave an empty `-wal` and a `-shm` file beside the database, as
+ * any reader of it does; the database file's bytes stay as they were.)
+ */
+export function openReadOnly(kind: DbKind, path: string): Database {
+  const db = new Database(path, { readonly: true, strict: true });
+  try {
+    db.run("PRAGMA busy_timeout = 5000");
+    const version = pragma(db, "user_version");
+    const applicationId = pragma(db, "application_id");
+    if (applicationId !== kind.applicationId) throw new SchemaMismatchError(version, applicationId === 0 ? "older" : "wrong_kind", kind.name);
+    if (version < kind.baseVersion) throw new SchemaMismatchError(version, "older", kind.name);
+    if (version > kind.baseVersion + kind.migrations.length) throw new SchemaMismatchError(version, "newer", kind.name);
   } catch (err) {
     db.close();
     throw err;

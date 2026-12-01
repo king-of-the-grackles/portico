@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { CONTENT, openContentDb, pruneBackups } from "../db";
+import { CONTENT, openContentDb, openReadOnly, pruneBackups } from "../db";
 import { MINUTE_MS } from "./limits";
 
 /** One workspace's content database, open. Never kept across an `await`: ask Content again instead. */
@@ -33,6 +33,11 @@ export interface ContentDeps {
   dataDir: string;
   /** Tests: content databases in memory, as the directory is. */
   memory?: boolean;
+  /**
+   * Opens each content database to look only (openReadOnly in db.ts): none is made or upgraded, and a write throws.
+   * For a dry run. The directory given must be open the same way.
+   */
+  readOnly?: boolean;
   /** How long a content database stays open with nothing using it. */
   idleMs?: number;
   now?: () => Date;
@@ -59,6 +64,7 @@ export class Content {
   private readonly directory: Database;
   private readonly root: string;
   private readonly memory: boolean;
+  private readonly readOnly: boolean;
   private readonly idleMs: number;
   private readonly now: () => Date;
   private readonly log: (msg: string, fields: Record<string, unknown>) => void;
@@ -68,6 +74,7 @@ export class Content {
     this.directory = deps.directory;
     this.root = join(deps.dataDir, CONTENT_FOLDER);
     this.memory = deps.memory ?? false;
+    this.readOnly = deps.readOnly ?? false;
     this.idleMs = deps.idleMs ?? IDLE_MS;
     this.now = deps.now ?? (() => new Date());
     this.log = deps.log ?? (() => {});
@@ -289,8 +296,11 @@ export class Content {
     if (open) return open;
     if (!safeName(workspaceId)) return null;
     if (!create && (this.memory || !existsSync(this.path(workspaceId)))) return null;
-    if (!this.memory) mkdirSync(this.dir(workspaceId), { recursive: true });
-    const db = openContentDb(this.memory ? ":memory:" : this.path(workspaceId), (msg, fields) => this.log(msg, { ...fields, workspace_id: workspaceId }));
+    if (this.readOnly && (this.memory || !existsSync(this.path(workspaceId)))) return null;
+    if (!this.memory && !this.readOnly) mkdirSync(this.dir(workspaceId), { recursive: true });
+    const db = this.readOnly
+      ? openReadOnly(CONTENT, this.path(workspaceId))
+      : openContentDb(this.memory ? ":memory:" : this.path(workspaceId), (msg, fields) => this.log(msg, { ...fields, workspace_id: workspaceId }));
     const entry: Entry = { workspaceId, db, lastUsed: this.now().getTime(), pins: 0, transient: false };
     this.entries.set(workspaceId, entry);
     return entry;

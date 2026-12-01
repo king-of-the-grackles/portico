@@ -16,6 +16,8 @@ import { Computers } from "./core/computers";
 import { consentWords, newAgentWords, quote } from "./core/consent-words";
 import { Consents } from "./core/consents";
 import { Content } from "./core/content";
+import { type PassResult, runContentEncryptionPass } from "./core/content-encryption";
+import { ContentKeys, type KeyWrapper, LocalKeyWrapper } from "./core/content-keys";
 import { type AccountCheck, accountFrom, Descope } from "./core/descope";
 import { EventSubscriptions, NOTICE_WAITING } from "./core/events";
 import { type FileStore, fileStoreFor } from "./core/file-store";
@@ -68,6 +70,8 @@ export interface PorticoOptions {
    * PORTICO_DESCOPE_PROJECT_ID. By default Descope checks the token when the project ID is set.
    */
   accountCheck?: AccountCheck;
+  /** What wraps each Portico's data key; by default the local wrapper, which seals it with PORTICO_SECRETS_KEY. */
+  keyWrapper?: KeyWrapper;
   /** When webhook retries run; tests run them by hand. */
   schedule?: (fn: () => void, ms: number) => void;
 }
@@ -76,6 +80,11 @@ export interface Portico extends Core {
   app: Hono;
   /** Done once every stored wake URL key and event secret is under the current secrets key. Never rejects. */
   secretsReady: Promise<void>;
+  /**
+   * Done once everything stored is in the form the settings ask for: encrypted under each Portico's key, or plain
+   * text again with encryption switched off. Runs in the background from the start; reads work throughout. Never rejects.
+   */
+  contentReady: Promise<PassResult>;
   /** check_inbox calls waiting for something to pick up. */
   inboxWaits: InboxWaits;
   /** Run every minute: expiries. */
@@ -108,6 +117,13 @@ export interface Portico extends Core {
 
 const logInfo = (msg: string, fields: Record<string, unknown>) => log("info", msg, fields);
 
+/**
+ * When a deleted Portico's key is destroyed. `purge`: with the Portico's row, once the history window has emptied its
+ * conversations, which stay readable until then to the people who were in them. `delete`: at once, when the Portico is
+ * deleted, which makes those conversations unreadable from that moment.
+ */
+const KEY_DESTROYED_AT: "purge" | "delete" = "purge";
+
 /** Wires every piece of Portico together. Used by startServer and by the tests. */
 export function createPortico(config: PorticoConfig, opts: PorticoOptions): Portico {
   const { db } = opts;
@@ -117,6 +133,9 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   encryptStoredLinkSecrets({ db, secrets, signingKey: config.signingKey, signingKeyOld: oldKeyStillHeld(config.signingKeyOld), log: (msg, fields) => log("info", msg, fields) });
   const now = opts.now ?? (() => new Date());
   const newId = opts.newId ?? (() => crypto.randomUUID());
+  // One data key per Portico, wrapped: content is stored encrypted under it.
+  const keys = new ContentKeys({ db, wrapper: opts.keyWrapper ?? new LocalKeyWrapper(secrets), on: config.contentEncryption, now, log: logInfo });
+  keys.rewrap();
   const changes = new Changes();
   // Message content never lives in the directory: each workspace has a database of its own, in memory when the
   // directory is (tests).
@@ -427,11 +446,23 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
 
   const allowList = new AllowList(db);
   const contacts = new Contacts(db);
-  const agentNotices = new AgentNotices(db, now);
+  /** What belongs to a person and to no conversation goes under the key of that person's personal Portico. */
+  const personalKey = (personId: string) => workspaces.personal(personId).id;
+  const agentNotices = new AgentNotices(db, now, undefined, {
+    keys,
+    keyWorkspace: (agentId) => {
+      const agent = agents.get(agentId);
+      return agent ? personalKey(agent.ownerId) : null;
+    },
+  });
+  const fileStore = opts.fileStore ?? fileStoreFor(config);
   const files: Files = new Files({
     db,
     content,
-    store: opts.fileStore ?? fileStoreFor(config),
+    store: fileStore,
+    keys,
+    encrypt: config.fileEncryption,
+    keyWorkspace: personalKey,
     agents,
     publicUrl: () => settings.publicUrl(),
     signingKey: config.signingKey,
@@ -442,6 +473,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   });
   const messages: Messages = new Messages({
     content,
+    keys,
     agents,
     workspaces,
     alwaysAllows: (agentId, senderId) => allowList.has(agentId, senderId),
@@ -462,7 +494,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     log: logInfo,
   });
   messages.extraUnread = (agentId) => agentNotices.count(agentId);
-  const tasks = new Tasks({ content, now, questions: { ofTask: (id) => questions.ofTask(id), byTask: () => questions.byTask() } });
+  const tasks = new Tasks({ content, keys, now, questions: { ofTask: (id) => questions.ofTask(id), byTask: () => questions.byTask() } });
   const mail = new ShareMail({
     db,
     config: config.mail,
@@ -731,6 +763,8 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   };
   const questions: Questions = new Questions({
     db,
+    keys,
+    keyWorkspace: personalKey,
     agents,
     people,
     activity,
@@ -834,6 +868,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
       }
       case "deleted":
         messages.withdraw(workspace.id, null);
+        if (KEY_DESTROYED_AT === "delete") keys.destroy(workspace.id);
         for (const id of event.agentIds) tellAgent(id, `${place.charAt(0).toUpperCase()}${place.slice(1)} was deleted. This agent reaches nobody through that Portico any more.`);
         return;
     }
@@ -858,6 +893,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     for (const { workspaceId, agentIds } of gone) {
       try {
         messages.withdraw(workspaceId, null);
+        if (KEY_DESTROYED_AT === "delete") keys.destroy(workspaceId);
         const workspace = workspaces.known(workspaceId);
         const place = workspace ? placeWords(workspace) : "a Portico";
         for (const id of agentIds) tellAgent(id, `${place.charAt(0).toUpperCase()}${place.slice(1)} was deleted: the owner's account was removed. This agent reaches nobody through that Portico any more.`);
@@ -959,12 +995,15 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
 
   // Old rows come under the secrets key in the background: reads meanwhile take a row either way.
   const secretsReady = encryptStoredSecrets({ db, secrets, wakeUrls, events, notices: agentNotices, log: logInfo }).then(() => undefined);
+  // Likewise what was stored before content was encrypted, or, with encryption switched off, what was stored since.
+  const contentReady = secretsReady.then(() => runContentEncryptionPass({ db, content, keys, store: fileStore, encryptFiles: config.fileEncryption, log: logInfo }));
 
   const core: Core = {
     config,
     analytics,
     db,
     content,
+    keys,
     settings,
     changes,
     people,
@@ -1024,11 +1063,22 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
       for (const id of workspaces.archived()) {
         if (!content.isEmpty(id)) continue;
         // The directory row goes first, then the content: a stop in between leaves a folder the next sweep finds.
+        // The Portico's key goes with the row, in the same step: what is left of its content can't be read by anyone.
         if (!workspaces.purge(id)) continue;
+        keys.forget(id);
         await files.dropWorkspace(id);
         removed++;
       }
+      if (removed > 0) {
+        // The destroyed keys' bytes leave the write-ahead log too, not only the database file.
+        try {
+          db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+        } catch {
+          // Something else is reading: the log is emptied by the next checkpoint.
+        }
+      }
       for (const id of content.orphans()) {
+        keys.forget(id);
         await files.dropWorkspace(id);
         log("info", "content_orphan_removed", { workspace_id: id });
         removed++;
@@ -1043,6 +1093,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     ...core,
     app,
     secretsReady,
+    contentReady,
     inboxWaits,
     sweepFiles,
     sweepArchived,

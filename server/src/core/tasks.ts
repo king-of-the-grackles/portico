@@ -1,4 +1,5 @@
 import type { Content, ContentDb, Scope } from "./content";
+import type { ContentKeys } from "./content-keys";
 import { HOUR_MS, LIMITS } from "./limits";
 import type { TaskQuestion } from "./questions";
 import { finalFacts } from "./types";
@@ -270,22 +271,33 @@ interface TaskRow {
   withdrawn_at: string | null;
   held_for: string | null;
   sender_notified_at: string | null;
+  enc: number;
 }
 
 const COLUMNS = `id, thread_id, from_id, to_id, subject, reply_to, root_id, summary, final, status, held_at, held_for, decision,
-  decided_by, decided_at, created_at, expires_at, delivered_at, withdrawn_at, sender_notified_at`;
+  decided_by, decided_at, created_at, expires_at, delivered_at, withdrawn_at, sender_notified_at, enc`;
 
-function toTaskMessage(row: TaskRow, workspaceId: string): TaskMessage {
-  return {
+/**
+ * A row as a task needs it. A subject and a summary stored encrypted are opened only when something reads them: a list
+ * of tasks goes through every message of every task, and shows one subject and one summary of each.
+ */
+function toTaskMessage(row: TaskRow, workspaceId: string, keys: ContentKeys): TaskMessage {
+  const lazy = <T extends string | null>(column: "subject" | "summary", stored: T): { get: () => T; enumerable: true; configurable: true } => {
+    let opened: T | undefined;
+    return {
+      get: () => (opened ??= (stored === null || !row.enc ? stored : (keys.open({ portico: workspaceId, table: "messages", column, row: row.id }, stored) as T))),
+      enumerable: true,
+      configurable: true,
+    };
+  };
+  const message = {
     id: row.id,
     workspaceId,
     threadId: row.thread_id,
     fromId: row.from_id,
     toId: row.to_id,
-    subject: row.subject,
     replyTo: row.reply_to,
     rootId: row.root_id,
-    summary: row.summary,
     // The `final` column holds two facts: see FINAL in types.ts.
     ...finalFacts(row.final),
     status: row.status as MessageStatus,
@@ -300,6 +312,7 @@ function toTaskMessage(row: TaskRow, workspaceId: string): TaskMessage {
     withdrawnAt: row.withdrawn_at,
     senderNotifiedAt: row.sender_notified_at,
   };
+  return Object.defineProperties(message, { subject: lazy("subject", row.subject), summary: lazy("summary", row.summary) }) as TaskMessage;
 }
 
 export interface TaskFilter {
@@ -322,6 +335,7 @@ export interface TaskFilter {
 
 export interface TasksDeps {
   content: Content;
+  keys: ContentKeys;
   /** The questions agents asked their own people about tasks: one task's, and every task's by task ID. No text. */
   questions?: { ofTask: (taskId: string) => TaskQuestion[]; byTask: () => Map<string, TaskQuestion[]> };
   now?: () => Date;
@@ -336,11 +350,13 @@ type BuildFilter = Omit<TaskFilter, "outcome" | "before" | "since" | "limit">;
  */
 export class Tasks {
   private readonly content: Content;
+  private readonly keys: ContentKeys;
   private readonly questions: TasksDeps["questions"];
   private readonly now: () => Date;
 
   constructor(deps: TasksDeps) {
     this.content = deps.content;
+    this.keys = deps.keys;
     this.questions = deps.questions;
     this.now = deps.now ?? (() => new Date());
   }
@@ -373,7 +389,7 @@ export class Tasks {
   get(scope: Scope, rootId: string, mine: string[] | null = null): { task: Task; messageIds: string[] } | null {
     for (const { db, workspaceId } of this.content.of(scope)) {
       const chain = (db.query(`SELECT ${COLUMNS} FROM messages WHERE root_id = $rootId ORDER BY created_at, rowid`).all({ rootId }) as TaskRow[])
-        .map((row) => toTaskMessage(row, workspaceId))
+        .map((row) => toTaskMessage(row, workspaceId, this.keys))
         .filter((m) => readable(m, mine));
       if (chain.length > 0) return { task: taskOf(rootId, chain, this.now(), this.questions?.ofTask(rootId) ?? []), messageIds: chain.map((m) => m.id) };
     }
@@ -450,7 +466,7 @@ export class Tasks {
     const rows = content.db.query(`SELECT ${COLUMNS} FROM messages ${where} ORDER BY created_at, rowid`).all(bindings) as TaskRow[];
     const chains = new Map<string, TaskMessage[]>();
     for (const row of rows) {
-      const m = toTaskMessage(row, content.workspaceId);
+      const m = toTaskMessage(row, content.workspaceId, this.keys);
       if (!readable(m, mine)) continue;
       const chain = chains.get(m.rootId) ?? [];
       chain.push(m);

@@ -5,11 +5,13 @@ import { PorticoError } from "../core/errors";
 import { downloadDisposition } from "../core/file-store";
 
 /**
- * /files/:id, for a Portico that keeps files in the data folder: the upload and download addresses Portico signs. The
+ * /files/:id: the upload and download addresses Portico signs, for a Portico that keeps files in the data folder, and
+ * for every Portico that stores files encrypted: the bytes are encrypted on their way in and opened on their way out
+ * here, so with a bucket too they go through this route and never straight to storage. The
  * signature is the whole permission, as with a bucket's addresses: each names one file and one use, and works for a few
  * minutes. A download address also names the workspace whose copy is read (`w`), under the same signature, so the route
  * opens that one workspace's content and never looks through others; an address with no `w` is an upload no message
- * carries yet. With a bucket these routes answer 404, since no address points here.
+ * carries yet. With a bucket whose files are stored as they are, these routes answer 404, since no address points here.
  */
 export function fileRoutes(core: Core): Hono {
   const route = new Hono();
@@ -21,7 +23,7 @@ export function fileRoutes(core: Core): Hono {
     }
   };
 
-  // The bytes go from the request straight to disk: nothing is held in memory, and nothing is parsed.
+  // The bytes go from the request straight to storage, a piece at a time: nothing is held whole, and nothing is parsed.
   route.put("/:id", async (c) => {
     const id = c.req.param("id");
     requireSigned("put", null, id, c.req.query("exp"), c.req.query("sig"));
@@ -30,13 +32,13 @@ export function fileRoutes(core: Core): Hono {
   });
 
   // Always a download, never a page: no type a browser would render, no sniffing, and no scripts if it rendered anyway.
-  route.get("/:id", (c) => {
+  route.get("/:id", async (c) => {
     const id = c.req.param("id");
     const workspaceId = c.req.query("w") || null;
     requireSigned("get", workspaceId, id, c.req.query("exp"), c.req.query("sig"));
-    const stored = files.stored(workspaceId, id);
+    const stored = await files.open(workspaceId, id);
     if (!stored) throw new PorticoError("not_found", "No such file.");
-    return new Response(Bun.file(stored.path), {
+    return new Response(stored.body, {
       headers: {
         "Content-Type": "application/octet-stream",
         "Content-Length": String(stored.file.size),

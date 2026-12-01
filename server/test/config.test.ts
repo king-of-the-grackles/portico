@@ -26,6 +26,8 @@ describe("config", () => {
       signingKeySetting: null,
       secretsKey: null,
       secretsKeyOld: null,
+      contentEncryption: true,
+      fileEncryption: true,
       webhooksAllowPrivate: false,
       retiredHosts: [],
       feedbackReviewToken: null,

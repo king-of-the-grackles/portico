@@ -1,5 +1,6 @@
-import { copyFileSync, mkdirSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { copyFileSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import type { BucketConfig } from "./types";
 
 /**
@@ -16,11 +17,24 @@ export interface FileStore {
   /** An address the file downloads from for `seconds`, always as a download named `name`, or null likewise. */
   downloadUrl(key: string, name: string, seconds: number): string | null;
   write(key: string, bytes: Uint8Array): Promise<void>;
+  /**
+   * Writes what `source` gives to the key, a piece at a time. When `source` throws, nothing is left at the key, and the
+   * error comes back: an upload cut short, or of the wrong size, never looks like a file.
+   */
+  writeFrom(key: string, source: AsyncIterable<Uint8Array>): Promise<void>;
+  /** The bytes at the key, a piece at a time. The stream fails when nothing is stored there: `stat` first to know. */
+  read(key: string): AsyncIterable<Uint8Array>;
   /** Copies the bytes at one key to another: a file attached in a workspace becomes that workspace's own copy. */
   copy(fromKey: string, toKey: string): Promise<void>;
   /** The stored size, and a mark that changes when the bytes do; null when nothing is stored. */
   stat(key: string): Promise<{ size: number; etag: string } | null>;
   remove(key: string): Promise<void>;
+  /**
+   * The data folder only: removes what writes that were stopped left under `prefix` (a folder of keys), the files a
+   * write keeps beside its place until every byte has arrived. One last written to less than `staleMs` ago may be a
+   * write still under way and is left. Returns how many went, and how many are still there.
+   */
+  sweepParts?(prefix: string, staleMs: number): Promise<{ removed: number; left: number }>;
   /** The data folder only: whether the disk can take `bytes` more and still leave room for the databases. */
   hasRoom?(bytes: number): boolean;
 }
@@ -73,6 +87,30 @@ export class BucketStore implements FileStore {
 
   async write(key: string, bytes: Uint8Array): Promise<void> {
     await this.s3.write(key, bytes, { type: "application/octet-stream" });
+  }
+
+  async writeFrom(key: string, source: AsyncIterable<Uint8Array>): Promise<void> {
+    const sink = this.s3.file(key).writer({ type: "application/octet-stream" });
+    try {
+      for await (const chunk of source) {
+        sink.write(chunk);
+        // Waits for the part to go out once enough has gathered, so a large file is never held whole.
+        await sink.flush();
+      }
+      await sink.end();
+    } catch (err) {
+      try {
+        await sink.end();
+      } catch {
+        // The upload already failed: what matters is that nothing stays.
+      }
+      await this.s3.delete(key).catch(() => {});
+      throw err;
+    }
+  }
+
+  read(key: string): AsyncIterable<Uint8Array> {
+    return this.s3.file(key).stream() as unknown as AsyncIterable<Uint8Array>;
   }
 
   /** Bun's client has no copy of its own, so the bytes are read from one key and written to the other. */
@@ -143,6 +181,31 @@ export class FolderStore implements FileStore {
     await Bun.write(this.path(key), bytes);
   }
 
+  /**
+   * Written beside the place first, under a name of this write's own, and moved there in one step once every byte has
+   * arrived: two writes to one key never share a file, and the last to finish is the whole of what is kept.
+   */
+  async writeFrom(key: string, source: AsyncIterable<Uint8Array>): Promise<void> {
+    mkdirSync(dirname(this.path(key)), { recursive: true });
+    const part = `${this.path(key)}.${randomUUID()}.part`;
+    const sink = Bun.file(part).writer();
+    try {
+      try {
+        for await (const chunk of source) await sink.write(chunk);
+      } finally {
+        await sink.end();
+      }
+      renameSync(part, this.path(key));
+    } catch (err) {
+      rmSync(part, { force: true });
+      throw err;
+    }
+  }
+
+  read(key: string): AsyncIterable<Uint8Array> {
+    return Bun.file(this.path(key)).stream() as unknown as AsyncIterable<Uint8Array>;
+  }
+
   /** Written beside the new place first, so a copy cut short never looks like the whole file. */
   async copy(fromKey: string, toKey: string): Promise<void> {
     const part = this.partPath(toKey);
@@ -158,9 +221,46 @@ export class FolderStore implements FileStore {
     }
   }
 
+  async sweepParts(prefix: string, staleMs: number): Promise<{ removed: number; left: number }> {
+    const dir = this.path(prefix);
+    const counts = { removed: 0, left: 0 };
+    let names: string[] = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      // No folder, nothing left in it.
+    }
+    for (const name of names) {
+      if (!name.endsWith(".part")) continue;
+      try {
+        if (Date.now() - statSync(join(dir, name)).mtimeMs < staleMs) {
+          counts.left++;
+          continue;
+        }
+        rmSync(join(dir, name));
+        counts.removed++;
+      } catch (err) {
+        // Gone meanwhile (the write finished): nothing is left of it. Anything else: it is still there.
+        if ((err as { code?: string }).code !== "ENOENT") counts.left++;
+      }
+    }
+    return counts;
+  }
+
   async remove(key: string): Promise<void> {
     rmSync(this.path(key), { force: true });
     this.discardPart(key);
+    // And what a write that was stopped left beside it.
+    const dir = dirname(this.path(key));
+    const start = `${basename(key)}.`;
+    const own = /^[0-9a-f-]{36}\.part$/;
+    let names: string[] = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      // No folder, nothing left in it.
+    }
+    for (const name of names) if (name.startsWith(start) && own.test(name.slice(start.length))) rmSync(join(dir, name), { force: true });
   }
 }
 

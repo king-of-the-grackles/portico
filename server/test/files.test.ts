@@ -8,7 +8,7 @@ interface Slot {
   upload?: { method: string; url: string; expires_at: string };
 }
 
-async function setup(opts: { fileStore?: FileStore } = {}) {
+async function setup(opts: { fileStore?: FileStore; config?: { fileEncryption: boolean } } = {}) {
   const p = makePortico(opts);
   const chris = await addOwner(p);
   const grok = addAppAgent(p, chris, "grok", { kind: "grok-bot" });
@@ -282,10 +282,14 @@ function down(bucket: ReturnType<typeof fakeBucket>): FileStore["copy"] {
   return copy;
 }
 
-describe("files in a bucket", () => {
+// With PORTICO_FILE_ENCRYPTION=off a bucket hands out its own addresses, as before files were stored encrypted. With it
+// on (encryption.test.ts), every byte goes through Portico's own route instead.
+const STORED_AS_SENT = { fileEncryption: false };
+
+describe("files in a bucket, stored as they are sent", () => {
   test("upload and download addresses go straight to the bucket, and the size is checked at send", async () => {
     const bucket = fakeBucket();
-    const { p, chris, grok, muse, upload, send, task } = await setup({ fileStore: bucket.store });
+    const { p, chris, grok, muse, upload, send, task } = await setup({ fileStore: bucket.store, config: STORED_AS_SENT });
     const started = await upload(grok, { name: "big.bin", size: 4 });
     const id = started.body.file.id;
     expect(started.body.upload!.url).toBe(`https://bucket.example/uploads/${id}?upload=900`);
@@ -309,7 +313,7 @@ describe("files in a bucket", () => {
 
   test("an upload of the wrong size is dropped", async () => {
     const bucket = fakeBucket();
-    const { p, grok, upload, send } = await setup({ fileStore: bucket.store });
+    const { p, grok, upload, send } = await setup({ fileStore: bucket.store, config: STORED_AS_SENT });
     const started = await upload(grok, { name: "big.bin", size: 4 });
     bucket.put(uploadKey(started.body.file.id), "abcdefgh");
     expect((await send(grok, { to: "muse", attachments: [started.body.file.id] })).status).toBe(400);
@@ -319,7 +323,7 @@ describe("files in a bucket", () => {
 
   test("bytes swapped after the send are never handed out", async () => {
     const bucket = fakeBucket();
-    const { p, chris, grok, muse, upload, send, task } = await setup({ fileStore: bucket.store });
+    const { p, chris, grok, muse, upload, send, task } = await setup({ fileStore: bucket.store, config: STORED_AS_SENT });
     const started = await upload(grok, { name: "big.bin", size: 4 });
     const id = started.body.file.id;
     bucket.put(uploadKey(id), "abcd");
@@ -336,7 +340,7 @@ describe("files in a bucket", () => {
 
   test("bytes swapped before the copy into the workspace went through are never handed out, nor copied", async () => {
     const bucket = fakeBucket();
-    const { p, chris, grok, muse, upload, send, task } = await setup({ fileStore: bucket.store });
+    const { p, chris, grok, muse, upload, send, task } = await setup({ fileStore: bucket.store, config: STORED_AS_SENT });
     const copy = down(bucket);
     const started = await upload(grok, { name: "big.bin", size: 4 });
     const id = started.body.file.id;
@@ -357,7 +361,7 @@ describe("files in a bucket", () => {
 
   test("a copy that didn't go through is finished by the sweep, and the file reads from the upload until then", async () => {
     const bucket = fakeBucket();
-    const { p, chris, grok, muse, upload, send } = await setup({ fileStore: bucket.store });
+    const { p, chris, grok, muse, upload, send } = await setup({ fileStore: bucket.store, config: STORED_AS_SENT });
     const copy = down(bucket);
     const started = await upload(grok, { name: "big.bin", size: 4 });
     const id = started.body.file.id;
@@ -381,7 +385,7 @@ describe("files in a bucket", () => {
 
   test("bytes swapped just before the upload address stops working are caught after it has", async () => {
     const bucket = fakeBucket();
-    const { p, grok, muse, upload, send } = await setup({ fileStore: bucket.store });
+    const { p, grok, muse, upload, send } = await setup({ fileStore: bucket.store, config: STORED_AS_SENT });
     down(bucket);
     const started = await upload(grok, { name: "big.bin", size: 4 });
     bucket.put(uploadKey(started.body.file.id), "abcd");
@@ -394,7 +398,7 @@ describe("files in a bucket", () => {
 
   test("an untouched upload is checked one last time after the upload address stops working, then never again", async () => {
     const bucket = fakeBucket();
-    const { p, grok, muse, upload, send } = await setup({ fileStore: bucket.store });
+    const { p, grok, muse, upload, send } = await setup({ fileStore: bucket.store, config: STORED_AS_SENT });
     down(bucket);
     const started = await upload(grok, { name: "big.bin", size: 4 });
     bucket.put(uploadKey(started.body.file.id), "abcd");
@@ -414,7 +418,7 @@ describe("files in a bucket", () => {
 
   test("storage that can't be reached marks the file unavailable, and the task still reads", async () => {
     const bucket = fakeBucket();
-    const { grok, muse, upload, send, task } = await setup({ fileStore: bucket.store });
+    const { grok, muse, upload, send, task } = await setup({ fileStore: bucket.store, config: STORED_AS_SENT });
     down(bucket);
     const started = await upload(grok, { name: "big.bin", size: 4 });
     bucket.put(uploadKey(started.body.file.id), "abcd");

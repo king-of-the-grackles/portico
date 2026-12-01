@@ -29,7 +29,7 @@ if (!secretsKey) {
 
 const p = createPortico(
   // The data folder is the database's own folder: each workspace's content goes in `porticos` beside the database.
-  { port, dbPath, dataDir: dirname(dbPath), pluginSource: null, publicUrl, signingKey: "0".repeat(64), secretsKey, secretsKeyOld: null, webhooksAllowPrivate: false, files: null, mail: null, descopeProjectId: null },
+  { port, dbPath, dataDir: dirname(dbPath), pluginSource: null, publicUrl, signingKey: "0".repeat(64), secretsKey, secretsKeyOld: null, contentEncryption: true, fileEncryption: true, webhooksAllowPrivate: false, files: null, mail: null, descopeProjectId: null },
   { db: openDb(dbPath) },
 );
 p.settings.set("public_url", publicUrl);

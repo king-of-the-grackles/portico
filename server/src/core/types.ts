@@ -287,6 +287,17 @@ export interface PorticoConfig {
   /** PORTICO_SECRETS_KEY_OLD: the key before a change of key. A start moves every value under it to the new one. */
   secretsKeyOld: string | null;
   /**
+   * PORTICO_CONTENT_ENCRYPTION, on unless set to off: message subjects, text and summaries, questions and answers, and
+   * Portico's notices to agents are stored encrypted under each Portico's own key. Off writes plain text, and a start
+   * turns what is stored back into plain text: the way back from encryption that loses nothing.
+   */
+  contentEncryption: boolean;
+  /**
+   * PORTICO_FILE_ENCRYPTION, the same as contentEncryption unless set: files' bytes are stored encrypted. With a
+   * bucket that means every upload and download goes through Portico's own /files route, never straight to the bucket.
+   */
+  fileEncryption: boolean;
+  /**
    * PORTICO_WEBHOOKS_ALLOW_PRIVATE=1: wake URLs and event callbacks may use http:// and private addresses. For local
    * development only; otherwise Portico posts only to public https:// addresses.
    */

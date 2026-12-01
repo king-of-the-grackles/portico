@@ -39,10 +39,11 @@ export function scrubIfNeeded(db: Database, log: Log): boolean {
       db.query("INSERT INTO settings (key, value) VALUES ($key, $at) ON CONFLICT (key) DO UPDATE SET value = $at").run({ key: SCRUBBED, at: new Date().toISOString() });
     // Zeroing freed bytes is per connection: make sure of it here, whoever opened the database.
     db.run("PRAGMA secure_delete = ON");
-    db.query("DELETE FROM settings WHERE key = $key").run({ key: SCRUB_PENDING });
-    // The mark first, so the rewritten file holds it and the write-ahead log ends empty.
-    done();
+    // The rewrite first, and only then the note's removal and the mark: a stop during the rewrite leaves the note, and
+    // the next start rewrites again. The checkpoint after takes those two small writes out of the log as well.
     db.run("VACUUM");
+    db.query("DELETE FROM settings WHERE key = $key").run({ key: SCRUB_PENDING });
+    done();
     db.run("PRAGMA wal_checkpoint(TRUNCATE)");
     log("database_scrubbed", { reason: pending ? "stored_secrets_replaced" : "first_start_with_scrubbing" });
     return true;

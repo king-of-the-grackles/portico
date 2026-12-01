@@ -35,11 +35,23 @@ export function secretsKeyId(key: Uint8Array): string {
   return createHash("sha256").update(key).digest("hex").slice(0, 8);
 }
 
-/** Where a value lives: its table, column and row. An encrypted value opens only there. */
+/**
+ * Where a value lives: its table, column and row, and for a value in one Portico's content, that Portico. An encrypted
+ * value opens only there.
+ */
 export interface SecretPlace {
   table: string;
   column: string;
   row: string;
+  /** The Portico (workspace ID) whose key encrypted the value: set for content, never for the directory's own secrets. */
+  portico?: string;
+}
+
+/** What is authenticated with a value: its place. The same bytes for text (here) and for a file's bytes (file-cipher.ts). */
+export function placeBytes(place: SecretPlace): Uint8Array {
+  const parts = ["portico", place.table, place.column, place.row];
+  if (place.portico !== undefined) parts.push(place.portico);
+  return new TextEncoder().encode(JSON.stringify(parts));
 }
 
 /**
@@ -101,7 +113,7 @@ export class Secrets {
   }
 
   private aad(place: SecretPlace): BufferSource {
-    return new TextEncoder().encode(JSON.stringify(["portico", place.table, place.column, place.row])) as BufferSource;
+    return placeBytes(place) as BufferSource;
   }
 
   /** Which key a stored value names, or why none: the first step of opening one, either way. */

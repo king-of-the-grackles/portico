@@ -13,6 +13,27 @@ export type Migration = ((db: Database) => void) & {
 // Both baselines are new, and nothing has shipped on them: until this version ships, a schema change edits the baseline
 // in db.ts. After that, each change is a migration here, oldest first, and a shipped one is never edited.
 
+/** The directory's migration to encryption at rest: described where DIRECTORY_MIGRATIONS lists it. A copy of a database from before it holds content in plain text. */
+export const DIRECTORY_ENCRYPTION: Migration = (db) => {
+  db.run(`CREATE TABLE workspace_keys (
+    workspace_id TEXT PRIMARY KEY REFERENCES workspaces (id) ON DELETE CASCADE,
+    wrapper TEXT NOT NULL,
+    wrapped TEXT NOT NULL,
+    key_id TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`);
+  db.run("ALTER TABLE questions ADD COLUMN enc_workspace_id TEXT");
+  db.run("ALTER TABLE agent_notices ADD COLUMN enc_workspace_id TEXT");
+  db.run("ALTER TABLE uploads ADD COLUMN enc_workspace_id TEXT");
+};
+
+/** A content database's migration to encryption at rest: described where CONTENT_MIGRATIONS lists it. */
+export const CONTENT_ENCRYPTION: Migration = (db) => {
+  db.run("ALTER TABLE messages ADD COLUMN enc INTEGER NOT NULL DEFAULT 0");
+  db.run("ALTER TABLE files ADD COLUMN enc INTEGER NOT NULL DEFAULT 0");
+  db.run("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+};
+
 /** Every change to the directory since its baseline (version 200): the first is version 201. */
 export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
   // 201: every person starts with a shared Portico (stored name "Shared", see STARTER_NAME in core/workspaces.ts).
@@ -113,6 +134,15 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
       until: new Date(Date.now() + LIMITS.appKeyIdleDays * DAY_MS).toISOString(),
     });
   },
+  // 207: encryption of content at rest.
+  // `workspace_keys` holds one data key per Portico, wrapped (core/content-keys.ts): `wrapper` names what wrapped it
+  // (`local`: PORTICO_SECRETS_KEY), `key_id` is the key's short name as each value it encrypted carries it. The row
+  // goes with the Portico's own row, and with it the only copy of the key.
+  // What belongs to a person and to no conversation is encrypted under the key of that person's personal Portico, and
+  // each such row says which Portico's key in `enc_workspace_id` (null: the row is still plain text): a question with
+  // its detail, choices and answer, one of Portico's notices to an agent (a notice repeats a question and its answer),
+  // and the bytes of an upload no message carries yet, which are then stored at `uploads/<id>.e1`.
+  DIRECTORY_ENCRYPTION,
 ];
 
 /**
@@ -135,4 +165,10 @@ export const CONTENT_MIGRATIONS: readonly Migration[] = [
       newest_at TEXT NOT NULL
     )`);
   },
+  // 3: encryption at rest, under the Portico's own data key (core/content-keys.ts). `messages.enc` is 1 when the row's
+  // subject, text and summary are stored encrypted, 0 while they are plain text; every other column stays as it was,
+  // so nothing that SQL filters or sorts by changes. `files.enc` is 1 when the Portico's own copy of the file's bytes
+  // is stored encrypted, at `porticos/<workspace ID>/files/<id>.e1`. `meta` is a few notes this database keeps about
+  // itself: today, that its file must be rewritten because rows changed form (core/content-encryption.ts).
+  CONTENT_ENCRYPTION,
 ];

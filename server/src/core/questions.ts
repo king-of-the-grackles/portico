@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { Activity } from "./activity";
 import type { Agents } from "./agents";
 import type { Changes } from "./changes";
+import type { ContentKeys } from "./content-keys";
 import { PorticoError } from "./errors";
 import { defangLine, quote } from "./framing";
 import { checkLength } from "./lengths";
@@ -81,9 +82,24 @@ interface QuestionRow {
   ended_at: string | null;
   created_at: string;
   expires_at: string;
+  /** The Portico whose key the question, detail, choices and answer are stored encrypted under; null while they are plain text. */
+  enc_workspace_id: string | null;
 }
 
-function toQuestion(row: QuestionRow): Question {
+/** The columns of a question that are stored encrypted. */
+export const QUESTION_SEALED = ["question", "detail", "options", "answer_text"] as const;
+
+function toQuestion(stored: QuestionRow, keys: ContentKeys): Question {
+  const portico = stored.enc_workspace_id;
+  const open = <T extends string | null>(column: (typeof QUESTION_SEALED)[number], value: T): T =>
+    portico === null || value === null ? value : (keys.open({ portico, table: "questions", column, row: stored.id }, value) as T);
+  const row = {
+    ...stored,
+    question: open("question", stored.question),
+    detail: open("detail", stored.detail),
+    options: open("options", stored.options),
+    answer_text: open("answer_text", stored.answer_text),
+  };
   let options: string[] | null = null;
   if (row.options !== null) {
     try {
@@ -126,6 +142,12 @@ const NOTICE_KIND: Record<Exclude<QuestionStatus, "waiting">, QuestionNoticeKind
 
 export interface QuestionsDeps {
   db: Database;
+  keys: ContentKeys;
+  /**
+   * The Portico whose key a person's questions are stored under: the person's personal one, the only Portico that is
+   * that person's alone. A question belongs to an agent and its own person, and to no conversation.
+   */
+  keyWorkspace: (personId: string) => string;
   agents: Agents;
   people: People;
   activity: Activity;
@@ -170,6 +192,8 @@ export function waitWords(ms: number): string {
  */
 export class Questions {
   private readonly db: Database;
+  private readonly keys: ContentKeys;
+  private readonly keyWorkspace: (personId: string) => string;
   private readonly agents: Agents;
   private readonly people: People;
   private readonly activity: Activity;
@@ -185,6 +209,8 @@ export class Questions {
 
   constructor(deps: QuestionsDeps) {
     this.db = deps.db;
+    this.keys = deps.keys;
+    this.keyWorkspace = deps.keyWorkspace;
     this.agents = deps.agents;
     this.people = deps.people;
     this.activity = deps.activity;
@@ -206,7 +232,7 @@ export class Questions {
 
   get(id: string): Question | null {
     const row = this.db.query("SELECT * FROM questions WHERE id = $id").get({ id }) as QuestionRow | null;
-    return row ? toQuestion(row) : null;
+    return row ? toQuestion(row, this.keys) : null;
   }
 
   /** The question, for the person it was asked: anyone else gets null, as for a question that isn't there. */
@@ -220,7 +246,7 @@ export class Questions {
     const rows = this.db
       .query("SELECT * FROM questions WHERE person_id = $personId AND status = 'waiting' AND expires_at > $now ORDER BY created_at, rowid")
       .all({ personId, now: this.now().toISOString() }) as QuestionRow[];
-    return rows.map(toQuestion);
+    return rows.map((row) => toQuestion(row, this.keys));
   }
 
   /** The agent's own questions that still wait, oldest first. */
@@ -228,7 +254,7 @@ export class Questions {
     const rows = this.db
       .query("SELECT * FROM questions WHERE agent_id = $agentId AND status = 'waiting' AND expires_at > $now ORDER BY created_at, rowid")
       .all({ agentId, now: this.now().toISOString() }) as QuestionRow[];
-    return rows.map(toQuestion);
+    return rows.map((row) => toQuestion(row, this.keys));
   }
 
   /** Every question about one task, oldest first, for the person who was asked them. */
@@ -236,7 +262,7 @@ export class Questions {
     const rows = this.db
       .query("SELECT * FROM questions WHERE task_id = $taskId AND person_id = $personId ORDER BY created_at, rowid")
       .all({ taskId, personId }) as QuestionRow[];
-    return rows.map(toQuestion);
+    return rows.map((row) => toQuestion(row, this.keys));
   }
 
   /** One task's questions as the task's steps need them: no text. */
@@ -307,21 +333,25 @@ export class Questions {
       if (count("SELECT COUNT(*) AS n FROM questions WHERE agent_id = $id AND created_at > $since", { id: agent.id, since: new Date(at.getTime() - HOUR_MS).toISOString() }) >= LIMITS.questionsPerAgentHour) {
         throw new PorticoError("rate_limited", `An agent can ask ${LIMITS.questionsPerAgentHour} questions an hour. Nothing was asked: try again later.`);
       }
+      const portico = this.keys.on ? this.keyWorkspace(agent.ownerId) : null;
+      const seal = <T extends string | null>(column: (typeof QUESTION_SEALED)[number], value: T): T =>
+        portico === null || value === null ? value : (this.keys.seal({ portico, table: "questions", column, row: id }, value) as T);
       this.db
         .query(
-          `INSERT INTO questions (id, agent_id, person_id, task_id, question, detail, options, status, created_at, expires_at)
-           VALUES ($id, $agentId, $personId, $taskId, $question, $detail, $options, 'waiting', $at, $expiresAt)`,
+          `INSERT INTO questions (id, agent_id, person_id, task_id, question, detail, options, status, created_at, expires_at, enc_workspace_id)
+           VALUES ($id, $agentId, $personId, $taskId, $question, $detail, $options, 'waiting', $at, $expiresAt, $portico)`,
         )
         .run({
           id,
           agentId: agent.id,
           personId: agent.ownerId,
           taskId: input.taskId ?? null,
-          question,
-          detail: detail === "" ? null : detail,
-          options: options ? JSON.stringify(options) : null,
+          question: seal("question", question),
+          detail: seal("detail", detail === "" ? null : detail),
+          options: seal("options", options ? JSON.stringify(options) : null),
           at: iso,
           expiresAt: new Date(at.getTime() + expiresMs).toISOString(),
+          portico,
         });
       // The record says who asked whom, never what. In the same transaction: a question is never saved without it.
       this.activity.record("input_asked", { agentId: agent.id, subjectId: agent.ownerId, detail: { question: id, ...(input.taskId ? { task: input.taskId } : {}) } });
@@ -423,6 +453,10 @@ export class Questions {
   ): Question {
     const at = status === "expired" ? question.expiresAt : this.now().toISOString();
     const { ended, noticeId } = this.db.transaction(() => {
+      // The answer is stored the way the row's question is: read here, inside the transaction, so a row the pass
+      // (content-encryption.ts) changed a moment ago gets an answer in its new form.
+      const portico = (this.db.query("SELECT enc_workspace_id AS id FROM questions WHERE id = $id").get({ id: question.id }) as { id: string | null } | null)?.id ?? null;
+      const answerText = answer?.text ?? null;
       const changed = this.db
         .query(
           `UPDATE questions SET status = $status, ended_at = $at, answer_option = $option, answer_text = $text, answered_by = $by,
@@ -434,7 +468,7 @@ export class Questions {
           status,
           at,
           option: answer?.option ?? null,
-          text: answer?.text ?? null,
+          text: portico === null || answerText === null ? answerText : this.keys.seal({ portico, table: "questions", column: "answer_text", row: question.id }, answerText),
           by: answer?.by ?? null,
           answeredAt: status === "answered" ? at : null,
           via: answer?.via ?? null,
@@ -519,7 +553,7 @@ export class Questions {
     let expired = 0;
     for (const row of rows) {
       try {
-        this.end(toQuestion(row), "expired", null);
+        this.end(toQuestion(row, this.keys), "expired", null);
         expired++;
       } catch (err) {
         if (!(err instanceof PorticoError)) throw err;
@@ -535,7 +569,7 @@ export class Questions {
       const rows = this.db.query("SELECT * FROM questions WHERE agent_id = $agentId AND status = 'waiting'").all({ agentId }) as QuestionRow[];
       for (const row of rows) {
         try {
-          this.end(toQuestion(row), "withdrawn", null);
+          this.end(toQuestion(row, this.keys), "withdrawn", null);
           withdrawn++;
         } catch (err) {
           if (!(err instanceof PorticoError)) throw err;
