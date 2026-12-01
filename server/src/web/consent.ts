@@ -437,7 +437,15 @@ ${files.length > 0 ? html`<p class="quiet">Files</p><ul>${files.map((file) => ht
 </ul></details>`;
     if (message.status !== "held" || core.approvals.decider(message) !== me.id) {
       // What happened, in one line, under a heading that says the same: allowed or not, and delivered or not.
-      // "Delivered" only once the receiving agent picked the message up; until then it is on its way.
+      // "Delivered" only once the receiving agent picked the message up; until then it is on its way. An allowed
+      // message can still lapse, or be withdrawn, before the agent picks it up (`expireDue` and `withdraw` take pending
+      // ones too, and keep the decision): the page says it was allowed, and then what stopped it.
+      const allowed = message.decision === "allow_once" || message.decision === "always_allow";
+      const allowedByMe = allowed && message.decidedBy === me.id && message.decidedAt !== null;
+      const at = (iso: string) => html`<time datetime="${iso}" data-local-time>${utcClock(iso, core.now())}</time>`;
+      const allowedWords = allowedByMe && message.decidedAt ? html`You allowed this message at ${at(message.decidedAt)}` : html`This message was allowed`;
+      // What withdraws a message (portico.ts): its Portico paused or deleted, or a person or agent taken out of it.
+      const stopped = "the Portico it came through was paused or deleted, or one of the two agents left it";
       const result =
         message.status === "delivered"
           ? { title: "Allowed", line: html`Delivered: ${quote(to)} has the message.` }
@@ -454,13 +462,17 @@ ${files.length > 0 ? html`<p class="quiet">Files</p><ul>${files.map((file) => ht
                     title: "Not delivered",
                     line:
                       message.status === "expired"
-                        ? html`Nobody decided within ${LIMITS.messageExpiryHours / 24} days, so the message lapsed.`
-                        : html`The message was withdrawn before anyone decided.`,
+                        ? allowed
+                          ? html`${allowedWords}, but it expired before ${quote(to)} picked it up.`
+                          : html`Nobody decided within ${LIMITS.messageExpiryHours / 24} days, so the message lapsed.`
+                        : allowed
+                          ? html`${allowedWords}, but it was withdrawn before ${quote(to)} picked it up: ${stopped}.`
+                          : html`The message was withdrawn before anyone decided: ${stopped}.`,
                   };
-      // Opened again later: when the person decided.
+      // Opened again later: when the person decided, unless the line above already says it.
       const when =
-        message.decision && message.decidedBy === me.id && message.decidedAt
-          ? html`<p class="quiet">You ${message.decision === "deny" ? "chose Don't allow" : "allowed this message"} at <time datetime="${message.decidedAt}" data-local-time>${utcClock(message.decidedAt, core.now())}</time>.</p>`
+        message.decision && message.decidedBy === me.id && message.decidedAt && !(allowed && (message.status === "expired" || message.status === "withdrawn"))
+          ? html`<p class="quiet">You ${message.decision === "deny" ? "chose Don't allow" : "allowed this message"} at ${at(message.decidedAt)}.</p>`
           : "";
       return narrowPage(c, {
         title: result.title,

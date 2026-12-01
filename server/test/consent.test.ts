@@ -17,6 +17,7 @@ import {
   fakeWebhooks,
   flush,
   makePortico,
+  HOUR,
   MINUTE,
   pollJoin,
   PUBLIC_URL,
@@ -888,6 +889,55 @@ describe("a held message's page", () => {
     // "Delivered" only once muse has the message.
     p.messages.inbox(p.agents.get(message.toId)!);
     expect(visibleCopy((await page(p, `/held/${message.id}`, cookies.chris)).html)).toContain("Delivered: “muse” has the message.");
+  });
+
+  test("a message that lapsed or was withdrawn says whether it had been allowed: nobody decided, or allowed and then stopped before pickup", async () => {
+    const days = LIMITS.messageExpiryHours / 24;
+    const copyOf = async (p: TestPortico, id: string, cookie: string) => visibleCopy((await page(p, `/held/${id}`, cookie)).html).replace(/\s+/g, " ");
+    // Nobody decided, and it lapsed.
+    {
+      const { p, message, cookies } = await held();
+      p.clock.advance(LIMITS.messageExpiryHours * HOUR + MINUTE);
+      expect(p.messages.expireDue().map((m) => m.id)).toEqual([message.id]);
+      const copy = await copyOf(p, message.id, cookies.chris);
+      expect(copy).toContain("Not delivered");
+      expect(copy).toContain(`Nobody decided within ${days} days, so the message lapsed.`);
+      expect(copy).not.toContain("You allowed");
+    }
+    // Allowed, then it lapsed before muse picked it up: the approval is on the page, not "nobody decided".
+    {
+      const { p, message, chris, cookies } = await held();
+      p.approvals.decide(chris.id, message.id, "allow_once");
+      p.clock.advance(LIMITS.messageExpiryHours * HOUR + MINUTE);
+      expect(p.messages.expireDue().map((m) => m.id)).toEqual([message.id]);
+      const copy = await copyOf(p, message.id, cookies.chris);
+      expect(copy).toContain("Not delivered");
+      expect(copy).toMatch(/You allowed this message at .+?, but it expired before “muse” picked it up\./);
+      expect(copy).not.toContain("Nobody decided");
+      expect(copy.match(/You allowed this message/g)).toHaveLength(1);
+      expect(copyProblems(copy.replace(/Subject[\s\S]*?Details/, ""))).toEqual([]);
+    }
+    // Allowed, then the Portico was paused before muse picked it up.
+    {
+      const { p, message, chris, launch, cookies } = await held();
+      p.approvals.decide(chris.id, message.id, "allow_once");
+      p.workspaces.pause(chris.id, launch.id);
+      expect(p.messages.get({ person: chris.id }, message.id)!.status).toBe("withdrawn");
+      const copy = await copyOf(p, message.id, cookies.chris);
+      expect(copy).toContain("Not delivered");
+      expect(copy).toMatch(
+        /You allowed this message at .+?, but it was withdrawn before “muse” picked it up: the Portico it came through was paused or deleted, or one of the two agents left it\./,
+      );
+      expect(copy).not.toContain("before anyone decided");
+    }
+    // Paused while it still waited for Chris: nobody decided.
+    {
+      const { p, message, chris, launch, cookies } = await held();
+      p.workspaces.pause(chris.id, launch.id);
+      const copy = await copyOf(p, message.id, cookies.chris);
+      expect(copy).toContain("The message was withdrawn before anyone decided: the Portico it came through was paused or deleted, or one of the two agents left it.");
+      expect(copy).not.toContain("You allowed");
+    }
   });
 
   test("Don't allow: the page says the message was not delivered, and that the sender is told", async () => {
