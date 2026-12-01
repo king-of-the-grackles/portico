@@ -1,11 +1,12 @@
 // MCP's Tasks extension (io.modelcontextprotocol/tasks, SEP-2663) in a session, passed on to Portico. A send_message
 // that starts a conversation and expects a reply can answer with a task handle, and Claude Code polls tasks/get until
-// the other agent's final answer arrives. Portico's /mcp holds the tasks: this server sends the message as before,
-// then asks Portico for the task, and passes tasks/get, tasks/update and tasks/cancel on to Portico unchanged. One
-// implementation, on the server, so the plugin and every other client see the same task; and a Portico server without
-// the extension answers as before, so the send keeps its usual answer there. Only a request that declares the extension
-// in its own _meta gets a handle or may call tasks/*: every other request is answered exactly as before. A message
-// pushed into the session still arrives as before, whether or not a handle waits for it.
+// the other agent's final answer arrives. A message held for a person keeps the usual answer, which says who decides.
+// Portico's /mcp holds the tasks: this server sends the message as before, then asks Portico for the task, and passes
+// tasks/get, tasks/update and tasks/cancel on to Portico unchanged. One implementation, on the server, so the plugin
+// and every other client see the same task; and a Portico server without the extension answers as before, so the send
+// keeps its usual answer there. Only a request that declares the extension in its own _meta gets a handle or may call
+// tasks/*: every other request is answered exactly as before. A message pushed into the session still arrives as
+// before, whether or not a handle waits for it.
 import type { JSONRPCRequest } from "@modelcontextprotocol/sdk/types.js";
 import type { DeliveryTier, MessageView, PorticoClient } from "./portico-client";
 
@@ -33,23 +34,24 @@ export function rpcError(code: number, message: string, data?: unknown): Error {
 
 /**
  * After a send: the handle for the conversation the message started, or null when the send keeps its usual answer (a
- * reply, a message that needs no reply, a task that ended already, or a Portico server without the extension).
- * Portico's note about the send, such as why the message was held, goes in the handle's status message. The look at
- * the task is a peek: when the other agent answered already, the answer stays for the inbox, since no handle carries it.
+ * held message, a reply, a message that needs no reply, a task that ended already, or a Portico server without the
+ * extension). A held message keeps the usual answer, as on Portico's /mcp: Portico's note there says who decides, with
+ * the page when this session's own person does, and Claude Code shows a handle's status message to the person only,
+ * never to Claude. Portico's note about any other send, such as a subject trimmed to fit, goes in the handle's status
+ * message. The look at the task is a peek: when the other agent answered already, the answer stays for the inbox,
+ * since no handle carries it.
  */
 export async function taskHandle(
   client: Pick<PorticoClient, "mcpTask">,
   sent: { message: MessageView; delivery: DeliveryTier; note: string | null },
   signal?: AbortSignal,
 ): Promise<Record<string, unknown> | null> {
-  if (sent.message.reply_to !== null || sent.message.no_reply_needed === true) return null;
+  if (sent.delivery === "held" || sent.message.reply_to !== null || sent.message.no_reply_needed === true) return null;
   const answer = await client.mcpTask("tasks/get", { taskId: sent.message.id, _meta: { [PEEK_META]: true } }, signal);
   if (!("result" in answer)) return null;
   const { resultType: _type, _meta: _info, ...task } = answer.result;
   if (task.status !== "working" || task.taskId !== sent.message.id) return null;
-  // A held send's note says who decides, with the link: said once, as Portico's /mcp does.
-  const said = sent.delivery === "held" && sent.note ? [sent.note] : [task.statusMessage, sent.note];
-  const statusMessage = said.filter((text): text is string => typeof text === "string" && text !== "").join(" ");
+  const statusMessage = [task.statusMessage, sent.note].filter((text): text is string => typeof text === "string" && text !== "").join(" ");
   return { resultType: "task", ...task, statusMessage };
 }
 

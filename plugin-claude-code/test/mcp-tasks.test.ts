@@ -117,19 +117,48 @@ describe("MCP Tasks in a session", () => {
     expect(done.result.content[0].text).toContain("If this answer reached this agent through its inbox too, it is the same message");
   });
 
-  test("a held message's handle carries Portico's note; cancel goes to Portico, and the conversation goes on", async () => {
+  test("a held message keeps the usual answer, declared or not: Portico's note says who decides, with the page", async () => {
     appAgent(p, "muse", { approvalRequired: true });
+    appAgent(p, "scout");
+    const { host } = await registered();
+    /** The answer with its message's ID written the same way, so the answers to two sends compare. */
+    const same = (sent: Record<string, any>) => JSON.parse(JSON.stringify(sent).replaceAll(JSON.parse(sent.content[0].text).message.id, "<id>"));
+    const sendBoth = async (args: Record<string, unknown>) => {
+      const declared = await callTool(host, "send_message", args, DECLARED);
+      const undeclared = await callTool(host, "send_message", args);
+      for (const sent of [declared, undeclared]) {
+        expect(sent).not.toHaveProperty("resultType");
+        expect(sent).not.toHaveProperty("taskId");
+        expect(JSON.parse(sent.content[0].text)).toMatchObject({ delivery: "held" });
+      }
+      expect(same(declared)).toEqual(same(undeclared));
+      // Portico's note, and no word about waiting for a reply.
+      expect(declared.content).toHaveLength(2);
+      return { id: JSON.parse(declared.content[0].text).message.id as string, note: declared.content[1].text as string };
+    };
+
+    // The receiver requires approval.
+    const approval = await sendBoth(ask);
+    expect(approval.note).toStartWith("Held: muse requires approval");
+    expect(approval.note).toContain(`/held/${approval.id}`);
+    expect(p.messages.get({ person: p.owner.id }, approval.id)!.heldFor).toBe("approval");
+
+    // A new session nobody confirmed, writing to another agent of the same person.
+    p.agents.markUnproven({ agentId: p.agents.byAddress(ADDRESS)!.id });
+    const newAgent = await sendBoth({ ...ask, to: "scout" });
+    expect(newAgent.note).toStartWith("Held: this agent is new");
+    expect(newAgent.note).toContain(`/held/${newAgent.id}`);
+    expect(p.messages.get({ person: p.owner.id }, newAgent.id)!.heldFor).toBe("new_agent");
+  });
+
+  test("cancel goes to Portico and stops the handle, never the conversation", async () => {
+    appAgent(p, "muse");
     const { host } = await registered();
     const handle = await callTool(host, "send_message", ask, DECLARED);
     expect(handle).toMatchObject({ resultType: "task", status: "working" });
-    // Portico's note about the hold, once, as on Portico's /mcp.
-    expect(handle.statusMessage).toStartWith("Held: muse requires approval");
-    expect(handle.statusMessage).toContain(`/held/${handle.taskId}`);
-    expect(handle.statusMessage.match(/Held:/g)).toHaveLength(1);
-
     expect(await taskCall(host, "tasks/cancel", { taskId: handle.taskId })).toEqual({ resultType: "complete" });
     expect(await taskCall(host, "tasks/get", { taskId: handle.taskId })).toMatchObject({ status: "cancelled" });
-    expect(p.messages.get({ person: p.owner.id }, handle.taskId)!.status).toBe("held");
+    expect(p.messages.get({ person: p.owner.id }, handle.taskId)!.status).toBe("pending");
     expect(await rpcErrorOf(taskCall(host, "tasks/get", { taskId: "no-such-task" }))).toEqual({ code: -32602, message: "Failed to retrieve task: Task not found" });
   });
 
