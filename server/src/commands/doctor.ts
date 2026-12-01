@@ -40,6 +40,10 @@ function reason(err: unknown): string {
   return typeof code === "string" && /^[A-Za-z_]+$/.test(code) ? code : errorName(err);
 }
 
+/** The versions at which the directory and a Portico's content began to be chained (migrations.ts). */
+const CHAINED_DIRECTORY_VERSION = 208;
+const CHAINED_CONTENT_VERSION = 4;
+
 /** One chain's result in a line. Numbers only. */
 function chainLine(name: string, log: LogCheck): string {
   const { chain } = log;
@@ -88,17 +92,32 @@ function recordCheck(io: CliIo): number {
     return 1;
   }
   const has = (target: typeof db, table: string) => target.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $table").get({ table }) !== null;
-  if (!has(db, "activity_chain")) {
+  const versionOf = (target: typeof db) => (target.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+  // From before the chain by its version, never by a table being absent: a chain that was taken out is a finding.
+  if (versionOf(db) < CHAINED_DIRECTORY_VERSION) {
     db.close();
     io.out("This data folder is from before the chained record, so there is nothing to check yet. The record is chained from the first start of a Portico with this version.");
     return 0;
   }
+  if (!has(db, "activity_chain") || !has(db, "log_checkpoints") || !has(db, "chain_anchors")) {
+    db.close();
+    io.out("✗ The chained record's own tables are gone from this data folder, which no Portico does.");
+    io.out("  Next: keep the data folder as it is, and compare the checkpoint codes in the record emails with a copy of the folder from before.");
+    return 2;
+  }
   const content = new Content({ directory: db, dataDir: resolve(io.cwd, config.dataDir), readOnly: true });
   try {
-    // A Portico whose content nothing has opened since the upgrade has no chain of messages yet.
+    // A Portico whose content nothing has opened since the upgrade has no chain of messages yet: told by its version.
     const links = (workspaceId: string) => {
       const found = content.find(workspaceId)?.db ?? null;
-      return found && has(found, "message_chain") ? found : null;
+      return found && has(found, "message_chain") && has(found, "chain_anchor") ? found : null;
+    };
+    /** A chain of messages that should be there and isn't: the content is at a chained version, or checkpoints of the chain exist. */
+    const chainGone = (workspaceId: string): boolean => {
+      const found = content.find(workspaceId)?.db ?? null;
+      const checkpointed = db.query("SELECT 1 FROM log_checkpoints WHERE workspace_id = $workspaceId AND log = 'messages'").get({ workspaceId }) !== null;
+      if (!found) return checkpointed;
+      return links(workspaceId) === null && (versionOf(found) >= CHAINED_CONTENT_VERSION || checkpointed);
     };
     const checkpoints = new Checkpoints({
       db,
@@ -123,7 +142,13 @@ function recordCheck(io: CliIo): number {
     };
     say("The server's own record", checkpoints.check(null));
     const porticos = db.query("SELECT id FROM workspaces ORDER BY created_at, id").all() as { id: string }[];
-    porticos.forEach(({ id }, i) => say(`Portico ${i + 1} of ${porticos.length}`, checkpoints.check(id)));
+    porticos.forEach(({ id }, i) => {
+      say(`Portico ${i + 1} of ${porticos.length}`, checkpoints.check(id));
+      if (chainGone(id)) {
+        io.out(`✗ Portico ${i + 1} of ${porticos.length}, message links: the chain of its messages is gone, which no Portico does.`);
+        ok = false;
+      }
+    });
     io.out(
       ok
         ? "Nothing was changed. A message's words are checked against its fingerprint on its Portico's page, under Record, by the owner."

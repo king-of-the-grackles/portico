@@ -455,6 +455,42 @@ describe("portico doctor --record looks and changes nothing", () => {
   });
 });
 
+describe("portico doctor --record doesn't take a missing chain for an old folder", () => {
+  const run = async (dataDir: string) => {
+    const out: string[] = [];
+    const io = { env: { PORTICO_DATA_DIR: dataDir, PORTICO_SECRETS_KEY: TEST_SECRETS_KEY }, cwd: dataDir, out: (line: string) => void out.push(line), err: (line: string) => void out.push(line) };
+    return { code: await doctorCommand(["--record"], io as never), said: out.join("\n") };
+  };
+
+  test("the chain tables dropped from an upgraded folder is a finding, for the record and for a Portico's messages", async () => {
+    const dataDir = tempDir();
+    const { p, launch } = await scene({ dataDir });
+    p.sweepDaily();
+    p.close();
+    p.db.close();
+    // A Portico's chain of messages dropped, with its content left at the chained version.
+    const content = new Database(join(dataDir, "porticos", launch.id, "content.db"), { strict: true });
+    content.run("DROP TABLE message_chain");
+    content.close();
+    const first = await run(dataDir);
+    expect(first.code).toBe(2);
+    expect(first.said).toMatch(/✗ Portico \d of \d, message links: the chain of its messages is gone/);
+    // The same with the version set back to pass for an old file: the checkpoint of that chain gives it away.
+    const again = new Database(join(dataDir, "porticos", launch.id, "content.db"), { strict: true });
+    again.run("PRAGMA user_version = 3");
+    again.close();
+    expect((await run(dataDir)).code).toBe(2);
+    // The record's own chain dropped from the directory.
+    const db = new Database(join(dataDir, "portico.db"), { strict: true });
+    db.run("DROP TABLE activity_chain");
+    db.close();
+    const second = await run(dataDir);
+    expect(second.code).toBe(2);
+    expect(second.said).toContain("✗ The chained record's own tables are gone");
+    expect(second.said).not.toContain("nothing to check yet");
+  });
+});
+
 describe("existing data", () => {
   test("a directory at version 207 opens at 208 with every row and definition as it was, and only gains tables and empty columns", () => {
     const path = join(tempDir(), "portico.db");
