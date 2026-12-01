@@ -1,6 +1,6 @@
 // An agent's page: who it is and its state, what needs a decision, its tasks, who it works with, then Details and
 // Settings folded away. Pure: state in, HTML out.
-import { agentState, agentStatusLine, atWhen, clock, date, esc, ICON, kindInfo, logo, longDate, plural, sinceDay, when } from "./common.js";
+import { agentState, agentStatusLine, atWhen, clock, date, esc, finishJoiningLine, ICON, kindInfo, logo, longDate, plural, sinceDay, when } from "./common.js";
 import { managedBy, OUTCOME_LABEL, OUTCOME_ORDER, renderHeldCard, renderTaskRow, renderWaitingCard, taskHead } from "./tasks.js";
 import type { AgentPageData, AgentView, HomeState, RunView } from "./types.js";
 
@@ -221,10 +221,13 @@ export function wakeLine(data: AgentPageData, origin: string): string {
   const a = data.agent;
   if (!a.mine || a.type === "session" || a.revokedAt !== null || data.woken) return "";
   const name = esc(a.label);
+  // A connector's app sets wake-ups up once its person asks: the one sentence to say there.
   const body =
     data.checkMinutes !== null
       ? `${name} checks for messages every ${data.checkMinutes} minutes, because the app can't be woken. A message can wait that long.`
-      : `To fix: tell ${name} <q>Finish joining Portico: set up wake-ups, as ${esc(origin)}/join#wake says.</q>`;
+      : a.type === "connector"
+        ? finishJoiningLine(a)
+        : `To fix: tell ${name} <q>Finish joining Portico: set up wake-ups, as ${esc(origin)}/join#wake says.</q>`;
   return `<p class="notice wake-line" role="status" data-key="wake-line"><strong>Not getting new messages automatically.</strong> ${body}</p>`;
 }
 

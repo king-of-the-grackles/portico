@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Topic } from "../src/core/changes";
 import { LIMITS } from "../src/core/limits";
+import { scheduleMinutesFor } from "../src/core/wake-setup";
 import {
   addComputer,
   addMember,
@@ -161,7 +162,15 @@ describe("/join", () => {
     expect(copy).not.toMatch(/join line/i);
     expect(html).toContain('href="https://chatgpt.com/plugins"');
     expect(html).toContain(`<pre><code>${PUBLIC_URL}/mcp</code></pre>`);
-    expect(html).toContain("Without waiting to be asked, watch Portico's <code>message.received</code> event");
+    // A connector asks its person once, tries the event first, and falls back to ChatGPT's hourly schedule.
+    const chatgpt = html.slice(html.indexOf("<h2>ChatGPT and dots</h2>"), html.indexOf("<h2>Muse, Grok Bot"));
+    expect(chatgpt).toContain("so ask the person one short yes/no question in this chat");
+    expect(chatgpt).toContain("unless the person already asked to finish joining");
+    expect(chatgpt).toContain("On a yes, watch Portico's <code>message.received</code> event");
+    expect(chatgpt).toContain(`A ChatGPT chat that can't watch events creates a scheduled task that checks every ${scheduleMinutesFor("dots")} minutes instead`);
+    expect(chatgpt).toContain(`<code>minutes: ${scheduleMinutesFor("dots")}</code>`);
+    expect(chatgpt).not.toContain("without waiting to be asked");
+    expect(chatgpt).not.toContain("answered right away");
     // No custom MCP server option: the dot joins over HTTP instead.
     expect(html).toContain(`"client": "dots"`);
     // A person with no account: where signing in makes one, and where an invite comes first.

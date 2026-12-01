@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentPageData } from "../src/api/agents";
 import { LIMITS } from "../src/core/limits";
+import type { AgentKind } from "../src/core/types";
+import { scheduleMinutesFor, wakeNote, wakeState, type WakeState } from "../src/core/wake-setup";
 import { MAX_WAKE_TESTS_PER_HOUR } from "../src/core/wake-urls";
+import { FINISH_JOINING } from "../src/web/client/render/common";
 import { wakeLine } from "../src/web/client/render/agent";
+import type { WebhookRequest } from "../src/core/webhooks";
+import { MODERN_PROTOCOL_VERSION } from "../src/agent-api/mcp";
 import { addAppAgent, addOwner, askToJoin, callAs, callPerson, copyProblems, fakeWebhooks, finishJoin, flush, makePortico, PUBLIC_URL, signIn } from "./helpers";
 
 const HOOK = "https://api.x.ai/routines/r_123/fire";
@@ -109,6 +114,120 @@ describe("wake-ups are the last step of joining", () => {
   });
 });
 
+const off: WakeState = { on: false, how: "none", tested: false, scheduleMinutes: null, problem: null };
+const connectorNote = (kind: AgentKind, state: WakeState = off) => wakeNote(state, { publicUrl: PUBLIC_URL, kind, type: "connector" });
+
+/** Adds a connector, as OAuth does once its person chose Allow. */
+function addConnector(p: ReturnType<typeof makePortico>, owner: { id: string }, name: string, kind: AgentKind = "dots") {
+  const agent = p.agents.create({ ownerId: owner.id, name, kind, type: "connector" });
+  return { agent, token: p.agents.issueToken(agent.id, "api") };
+}
+
+describe("a connector asks its person first", () => {
+  test("ChatGPT and dots: one yes/no question, then events first, a webhook, and a schedule of 60 minutes, never fewer", () => {
+    const note = connectorNote("dots")!;
+    expect(note).toStartWith("Wake-ups aren't on for this agent yet, so a new message waits until this agent next checks the inbox. Ask the person now, in this chat, one short yes/no question");
+    expect(note).toContain('"Portico can only reach this chat through a scheduled check for messages. Set up a check every 60 minutes?"');
+    expect(note).toContain("Ask once. If the person just asked to finish joining Portico or to set up wake-ups, that is the yes. On a yes, with no more questions: 1.");
+    // The best way first: the event, then a webhook trigger, then the schedule.
+    const order = ["1. If this app can watch MCP events, watch Portico's message.received event", "2. Otherwise, if this app has a routine", "3. Otherwise create a scheduled task", "4. Tell the person"].map((part) => note.indexOf(part));
+    expect(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1]!))).toBe(true);
+    // A Dot watches the event; a plain ChatGPT chat said it can't, so the hint doesn't claim it can.
+    expect(note).toContain("A Dot can watch Portico's message.received event; a ChatGPT chat that can't, and has no webhook trigger, uses the scheduled check.");
+    expect(note).toContain("every 60 minutes, then call set_inbox_schedule with minutes: 60.");
+    expect(note).toContain("right away, or up to 60 minutes late. Then call portico_status once.");
+    expect(note).not.toMatch(/\b30 minutes|minutes: 30/);
+    // Not a command to act alone: an assistant takes setup that lasts only from its person.
+    expect(note).not.toContain("without waiting to be asked");
+    expect(note).not.toContain("without help from the person");
+    expect(note).toContain("finish joining Portico");
+    expect(FINISH_JOINING).toStartWith("Finish joining Portico");
+    expect(copyProblems(note)).toEqual([]);
+  });
+
+  test("the schedule suggested is per app: 60 minutes for ChatGPT, Portico's usual for every other", () => {
+    expect(scheduleMinutesFor("dots")).toBe(60);
+    for (const kind of ["claude-duet", "muse", "grok-bot", "other"] as const) expect(scheduleMinutesFor(kind)).toBe(LIMITS.appCheckMinutes);
+    const duet = connectorNote("claude-duet")!;
+    expect(duet).toContain(`Set up a check every ${LIMITS.appCheckMinutes} minutes?`);
+    expect(duet).toContain(`then call set_inbox_schedule with minutes: ${LIMITS.appCheckMinutes}.`);
+    expect(duet).toContain("In Claude Duet, a routine or scheduled task with a webhook trigger does this.");
+    expect(duet).not.toContain("A Dot");
+    expect(copyProblems(duet)).toEqual([]);
+    // ChatGPT joined over HTTP, as an app, gets 60 minutes too, in the app's own words.
+    const app = wakeNote(off, { publicUrl: PUBLIC_URL, kind: "dots", type: "app" })!;
+    expect(app).toContain('{"schedule_minutes": 60}');
+    expect(app).not.toContain('{"schedule_minutes": 30}');
+  });
+
+  test("an app with a token keeps doing the step at once: its person asked it to join, and the step ends the join", () => {
+    const note = wakeNote(off, { publicUrl: PUBLIC_URL, kind: "muse", type: "app" })!;
+    expect(note).toStartWith("Joining isn't finished: wake-ups aren't on for this agent yet");
+    expect(note).toContain("Do this now, without waiting to be asked and without help from the person.");
+    expect(note).not.toContain("yes/no question");
+    expect(note).toContain(`${PUBLIC_URL}/join#wake`);
+  });
+
+  test("no note once a wake, an event subscription or a schedule is on; a failed wake says what failed, for every kind", () => {
+    const of = (wake: string | null, events: string | null, checkMinutes: number | null) =>
+      wakeState(
+        { type: "connector", checkMinutes },
+        wake === null ? null : ({ lastStatus: wake } as Parameters<typeof wakeState>[1]),
+        events === null ? null : ({ lastStatus: events } as Parameters<typeof wakeState>[2]),
+      );
+    for (const kind of ["dots", "claude-duet"] as const) {
+      expect(connectorNote(kind, of("ok", null, null))).toBeNull();
+      expect(connectorNote(kind, of(null, "ok", null))).toBeNull();
+      expect(connectorNote(kind, of(null, null, 60))).toBeNull();
+      expect(connectorNote(kind, of("http_401", null, null))).toStartWith("Wake-ups are off for this agent, so new messages wait for the next check. The last wake was refused (http_401)");
+      expect(connectorNote(kind, of(null, null, null))).toStartWith("Wake-ups aren't on for this agent yet");
+    }
+  });
+
+  test("over MCP: check_inbox, list_agents and portico_status carry the question until the connector states its schedule", async () => {
+    const { p, chris } = await setup();
+    const dot = addConnector(p, chris, "dotsie");
+    const checked = await tool(p, dot.token, "check_inbox");
+    expect(checked.content[0]!.text).toStartWith("No new messages.\n\nWake-ups aren't on for this agent yet");
+    expect(checked.content[0]!.text).toContain("Set up a check every 60 minutes?");
+    const listed = JSON.parse((await tool(p, dot.token, "list_agents")).content[0]!.text) as Record<string, any>;
+    expect(listed.wake_note).toBe(connectorNote("dots"));
+    expect((await tool(p, dot.token, "portico_status")).content[0]!.text).toEndWith(connectorNote("dots")!);
+
+    // The person said yes; ChatGPT made an hourly automation and says so.
+    expect(JSON.parse((await tool(p, dot.token, "set_inbox_schedule", { minutes: 60 })).content[0]!.text)).toEqual({ wake: { on: false, how: "schedule", tested: false, schedule_minutes: 60 } });
+    expect((await tool(p, dot.token, "check_inbox")).content[0]!.text).toBe("No new messages.");
+    expect(JSON.parse((await tool(p, dot.token, "list_agents")).content[0]!.text).wake_note).toBeUndefined();
+    expect((await tool(p, dot.token, "portico_status")).content[0]!.text).not.toContain("Wake-ups");
+  });
+
+  test("over MCP: a Dot that subscribes to message.received ends the note too", async () => {
+    // Answers the verification challenge the way ChatGPT does: echoes it back.
+    const echo = (req: WebhookRequest) => {
+      const body = JSON.parse(req.body) as { type?: string; challenge?: string };
+      return { status: 200, body: body.type === "verification" ? JSON.stringify({ challenge: body.challenge }) : "" };
+    };
+    const { p, chris } = await setup(echo);
+    const dot = addConnector(p, chris, "dot");
+    expect((await tool(p, dot.token, "check_inbox")).content[0]!.text).toContain("Wake-ups aren't on");
+    const method = "events/subscribe";
+    const params = {
+      name: "message.received",
+      arguments: {},
+      delivery: { mode: "webhook", url: "https://chatgpt.com/mcp-events/callback_123", secret: `whsec_${Buffer.alloc(32, 1).toString("base64")}` },
+      cursor: null,
+      _meta: { "io.modelcontextprotocol/protocolVersion": MODERN_PROTOCOL_VERSION, "io.modelcontextprotocol/clientCapabilities": {} },
+    };
+    const res = await p.app.request("/mcp", {
+      method: "POST",
+      headers: { authorization: `Bearer ${dot.token}`, "content-type": "application/json", "mcp-protocol-version": MODERN_PROTOCOL_VERSION, "mcp-method": method, "mcp-name": "message.received" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+    expect(((await res.json()) as { error?: unknown }).error).toBeUndefined();
+    expect((await tool(p, dot.token, "check_inbox")).content[0]!.text).toBe("No new messages.");
+  });
+});
+
 describe("the agent's page says when an agent isn't woken", () => {
   const data = (o: { agent: Record<string, unknown>; woken?: boolean; checkMinutes?: number | null }) => {
     const agent: Record<string, unknown> = { label: "dotsie", mine: true, type: "app", revokedAt: null };
@@ -121,6 +240,19 @@ describe("the agent's page says when an agent isn't woken", () => {
     expect(text(line)).toBe("Not getting new messages automatically. To fix: tell dotsie Finish joining Portico: set up wake-ups, as https://app.portico.chat/join#wake says.");
     expect(copyProblems(text(line))).toEqual([]);
     expect(wakeLine(data({ agent: {}, woken: true }), "")).toBe("");
+  });
+
+  test("for a connector, the one sentence to say in its app, until wake-ups or a schedule are on", () => {
+    const line = text(wakeLine(data({ agent: { type: "connector", kind: "dots" } }), "https://app.portico.chat"));
+    expect(line).toBe(`Not getting new messages automatically. Say to ChatGPT: ${FINISH_JOINING}`);
+    expect(copyProblems(line)).toEqual([]);
+    expect(text(wakeLine(data({ agent: { type: "connector", kind: "claude-duet" } }), ""))).toContain("Say to Claude Duet:");
+    // An app of a kind Portico doesn't know: the agent's own name.
+    expect(text(wakeLine(data({ agent: { type: "connector", kind: "other" } }), ""))).toContain("Say to dotsie:");
+    expect(text(wakeLine(data({ agent: { type: "connector", kind: "dots" }, checkMinutes: 60 }), ""))).toBe(
+      "Not getting new messages automatically. dotsie checks for messages every 60 minutes, because the app can't be woken. A message can wait that long.",
+    );
+    expect(wakeLine(data({ agent: { type: "connector", kind: "dots" }, woken: true }), "")).toBe("");
   });
 
   test("with the schedule, for an app that can't be woken", () => {

@@ -962,4 +962,17 @@ describe("the Add agent sheet", () => {
     expect(computer).not.toContain("Join Portico at");
     expect(copyProblems(computer)).toEqual([]);
   });
+
+  test("a connector that just joined comes with the one sentence that finishes joining, said in its app", () => {
+    const dot = agent({ id: "a-dot", name: "dotsie", label: "dotsie", kind: "dots", type: "connector", lastSeen: null });
+    const joined = text(renderAddSheet(add({ stage: "joined", joined: dot }), ctx));
+    expect(joined).toContain("dotsie joined.");
+    expect(joined).toContain("One step left. Say to ChatGPT: Finish joining Portico, and report how messages will arrive.");
+    expect(copyProblems(joined)).toEqual([]);
+    const duet = agent({ id: "a-duet", name: "duet", kind: "claude-duet", type: "connector" });
+    expect(text(renderAddSheet(add({ stage: "joined", joined: duet }), ctx))).toContain("Say to Claude Duet: Finish joining Portico");
+    // An app with a token gets the step in the answer that finishes its join, which its person asked for: no line.
+    const muse = agent({ id: "a-muse", name: "muse" });
+    expect(text(renderAddSheet(add({ stage: "joined", joined: muse }), ctx))).not.toContain("Finish joining");
+  });
 });

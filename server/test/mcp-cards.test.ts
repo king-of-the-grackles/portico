@@ -5,7 +5,7 @@ import { appTools, mcpTools, MODERN_PROTOCOL_VERSION, UI_EXTENSION } from "../sr
 import { TASKS_EXTENSION } from "../src/agent-api/mcp-tasks";
 import { porticoTools } from "../src/agent-api/portico-tools";
 import { SKILLS_EXTENSION } from "../src/skills";
-import { wakeSteps } from "../src/core/wake-setup";
+import { wakeNote, wakeStateOf, wakeSteps } from "../src/core/wake-setup";
 import type { Person } from "../src/core/types";
 import { addAppAgent, addComputer, addMember, addOwner, addSession, answerConsent, askToJoin, callAs, copyProblems, DAY, HOUR, joinCodeOn, makePortico, PUBLIC_URL, signIn, submitJoinCode, type TestPortico, wordProblems } from "./helpers";
 
@@ -196,10 +196,13 @@ describe("the page", () => {
 });
 
 describe("joined", () => {
-  test("a fresh connector: complete text first, and the same card as data", async () => {
+  test("a fresh connector: complete text first, then what joining still needs, and the same card as data", async () => {
     const { p, dot } = await world();
     const answer = await status(p, dot);
     expect(answer.isError).toBe(false);
+    // A person who asks the agent to finish joining often gets portico_status called: the answer carries the note.
+    const note = wakeNote(wakeStateOf(p, dot.agent), { publicUrl: PUBLIC_URL, kind: "dots", type: "connector" })!;
+    expect(note).toStartWith("Wake-ups aren't on for this agent yet");
     expect(answer.content[0]!.text).toBe(
       [
         "Portico: dot is on Portico",
@@ -209,6 +212,8 @@ describe("joined", () => {
         "- Nothing waits for a decision by “Chris”",
         `Open Portico: ${PUBLIC_URL}/`,
         "Opens portico.example.com.",
+        "",
+        note,
       ].join("\n"),
     );
     expect(answer.structuredContent).toEqual({
@@ -224,8 +229,12 @@ describe("joined", () => {
       ],
       link: { label: "Open Portico", url: `${PUBLIC_URL}/`, primary: false, help: "Opens portico.example.com." },
     });
-    expect(answer.content[0]!.text).toBe(cardText(answer.structuredContent!));
+    expect(answer.content[0]!.text).toBe(`${cardText(answer.structuredContent!)}\n\n${note}`);
     expect(copyProblems(answer.content[0]!.text)).toEqual([]);
+    // Once a schedule is stated, the text is the card alone.
+    await tool(p, dot, "set_inbox_schedule", { minutes: 60 });
+    const after = await status(p, dot);
+    expect(after.content[0]!.text).toBe(cardText(after.structuredContent!));
   });
 
   test("a stated schedule, and messages that wait for the person, show on the card", async () => {
@@ -622,8 +631,10 @@ describe("what the card itself shows", () => {
     for (const args of [{}, { message: held }]) {
       const answer = await status(p, dot, args);
       expect(wordProblems(JSON.stringify(answer.structuredContent!.display))).toEqual([]);
-      expect(answer.content[0]!.text).toBe(cardText(answer.structuredContent!));
-      expect(cardText({ ...answer.structuredContent!, display: { header: "x" } })).toBe(answer.content[0]!.text);
+      // The card's text, and after it, for this agent's own standing, only the wake note.
+      const text = answer.content[0]!.text.split("\n\n")[0]!;
+      expect(text).toBe(cardText(answer.structuredContent!));
+      expect(cardText({ ...answer.structuredContent!, display: { header: "x" } })).toBe(text);
     }
   });
 });

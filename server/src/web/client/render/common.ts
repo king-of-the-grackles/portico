@@ -31,6 +31,23 @@ export const KINDS: Record<AgentKind, KindInfo> = {
   other: { label: "Other" },
 };
 
+/**
+ * What a person says to a connector's app, such as ChatGPT, to finish joining: the app sets up wake-ups, which need
+ * persistent setup, only when its person asks. Portico's note to the agent takes this as the yes.
+ */
+export const FINISH_JOINING = "Finish joining Portico, and report how messages will arrive.";
+
+/** The app a person talks to for this agent: ChatGPT for a Dot or a ChatGPT chat, and the agent's own name for any other app. */
+export function appName(a: Pick<AgentView, "kind" | "label">): string {
+  if (a.kind === "dots") return "ChatGPT";
+  return a.kind === "other" ? a.label : kindInfo(a.kind).label;
+}
+
+/** For a connector that just joined, and on its page until wake-ups or a schedule are on: the one sentence to say. */
+export function finishJoiningLine(a: Pick<AgentView, "kind" | "label">): string {
+  return `Say to ${esc(appName(a))}: <q>${FINISH_JOINING}</q>`;
+}
+
 /** The order agent kinds show in, where every kind's logo is listed. */
 export const PICK_ORDER: AgentKind[] = ["claude-code", "codex", "muse", "grok-bot", "dots", "claude-duet", "other"];
 
@@ -388,7 +405,7 @@ export function renderAddSheet(add: AddState | null, ctx: { publicUrl: string; n
     const head = a
       ? `${logo(a.kind, "logo-lg")}<div class="grow"><strong class="joined-title">${esc(a.display)} joined.</strong><span class="joined-sub">${
           a.computer ? `From ${esc(a.computer.name)}. Other ${esc(kindInfo(a.kind).label)} sessions started there join automatically.` : `${esc(agentState(a, ctx.now).label)}.`
-        }</span></div>`
+        }</span>${when(a.type === "connector", () => `<span class="joined-say">One step left. ${finishJoiningLine(a)}</span>`)}</div>`
       : `<div class="grow"><strong class="joined-title">The computer ${esc(add.joinedComputer ?? "")} joined.</strong><span class="joined-sub">Sessions started there show up as agents.</span></div>`;
     joined = `<div role="status" class="joined-card enter" data-key="add-joined">
       <div class="req-head">${head}</div>
