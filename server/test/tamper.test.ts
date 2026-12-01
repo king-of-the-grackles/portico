@@ -351,6 +351,25 @@ describe("a stored signed message, with each thing its verification rests on edi
     expect(p.messages.signatureOf(p.messages.get({ workspace: launch.id }, held.id)!).state).toBe("failed");
   });
 
+  test("the daily job makes no checkpoint of a chain that reads but doesn't check clean, and goes on to the others", async () => {
+    const w = await world();
+    const { p, chris, maya, launch } = w;
+    const muse = addAppAgent(p, chris, "muse");
+    const scout = addAppAgent(p, maya, "scout");
+    const well = together(p, muse.agent, scout.agent);
+    p.messages.send(muse.agent, { to: "maya/scout", subject: "Elsewhere", text: "Untouched." });
+    // Words changed in the database, and a new message so the chain has moved since its last checkpoint.
+    one(w.content(), "UPDATE messages SET text = $v WHERE id = $id", { id: w.plain.id, v: w.seal("messages", "text", w.plain.id, "Other words.") });
+    p.messages.send(w.dots.agent, { to: p.agents.nameFor(w.session.agent, maya.id), subject: "Later", text: "x" });
+    const before = p.checkpoints.list(launch.id).filter((c) => c.log === "messages").length;
+    p.clock.advance(DAY);
+    p.sweepDaily();
+    expect(p.checkpoints.list(launch.id).filter((c) => c.log === "messages")).toHaveLength(before);
+    expect(p.checkpoints.list(well.id).filter((c) => c.log === "messages")).toHaveLength(1);
+    // The record of the same Portico, which nothing touched, still gets its own.
+    expect(p.checkpoints.check(launch.id).logs.find((log) => log.log === "activity")!.ok).toBe(true);
+  });
+
   test("the limits: what nothing inside the data folder can show", async () => {
     // 1. The newest messages removed with their links AND the checkpoint that covered them: the chain reads as one
     //    that simply ended earlier. The copy of the checkpoint code in the record email is what shows it.
@@ -413,7 +432,10 @@ describe("the same damage, through everything a person or a job touches", () => 
       // The daily job passes over what it can't read and goes on: the untouched Portico gets its checkpoint.
       p.clock.advance(DAY);
       expect(() => p.sweepDaily()).not.toThrow();
-      if (name !== "the table of checkpoints dropped") expect(p.checkpoints.list(well.id).some((c) => c.log === "messages")).toBe(true);
+      // (With the server's own key or its checkpoints gone, nothing anywhere checks clean, and nothing is checkpointed.)
+      const local = name === "the table of a Portico's message links dropped" || name === "a Portico's content database gone";
+      if (local) expect(p.checkpoints.list(well.id).some((c) => c.log === "messages")).toBe(true);
+      else if (name === "the server's checkpoint key unreadable") expect(p.checkpoints.list(well.id)).toEqual([]);
       // The record email goes out, and says it carries no checkpoint.
       const pilot = addAppAgent(p, maya, "pilot");
       p.workspaces.addAgent(maya.id, launch.id, pilot.agent.id);

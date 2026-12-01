@@ -243,11 +243,25 @@ export class Checkpoints {
   make(): number {
     let made = 0;
     // Each chain on its own: one that can't be read is passed over and logged, and the rest get their checkpoints.
-    if (this.makeOne(null, "activity")) made++;
+    // And only of a chain that checks clean, as when its owner asks: nothing here signs a checkpoint over a record
+    // that was changed, so a code that goes out by email never vouches for one.
+    const clean = (workspaceId: string | null): Set<ChainLog> => {
+      try {
+        const found = this.check(workspaceId, { quiet: true });
+        for (const log of found.logs) if (!log.ok) this.log("checkpoint_skipped", { workspace_id: workspaceId, log: log.log, error: "not_clean" });
+        return new Set(found.logs.filter((log) => log.ok).map((log) => log.log));
+      } catch (err) {
+        this.log("checkpoint_skipped", { workspace_id: workspaceId, log: "all", error: err instanceof Error ? err.name : typeof err });
+        return new Set();
+      }
+    };
+    if (clean(null).has("activity") && this.makeOne(null, "activity")) made++;
     const workspaces = this.db.query("SELECT id FROM workspaces").all() as { id: string }[];
     for (const { id } of workspaces) {
-      if (this.makeOne(id, "activity")) made++;
-      if (this.makeOne(id, "messages")) made++;
+      const ok = clean(id);
+      if (ok.has("activity") && this.makeOne(id, "activity")) made++;
+      // A Portico with no messages yet has no message chain to check, and none to checkpoint.
+      if (ok.has("messages") && this.makeOne(id, "messages")) made++;
     }
     const cutoff = new Date(this.now().getTime() - LIMITS.historyDays * DAY_MS).toISOString();
     try {
@@ -349,7 +363,7 @@ export class Checkpoints {
    * Checks a Portico's chains (or, with null, the server's own) against what is stored now, and every checkpoint
    * against its chain. Reads everything the chains cover, so it is asked for, never run on a page load.
    */
-  check(workspaceId: string | null): RecordCheck {
+  check(workspaceId: string | null, opts: { quiet?: boolean } = {}): RecordCheck {
     const logs: LogCheck[] = [];
     let all: Checkpoint[] = [];
     let checkpointsGone = false;
@@ -393,7 +407,7 @@ export class Checkpoints {
     }
     const ok = logs.every((log) => log.ok) && !checkpointsGone;
     if (checkpointsGone) for (const log of logs) log.ok = false;
-    this.log("record_checked", { workspace_id: workspaceId, ok });
+    if (!opts.quiet) this.log("record_checked", { workspace_id: workspaceId, ok });
     return { checkedAt: this.now().toISOString(), logs, ok };
   }
 }
