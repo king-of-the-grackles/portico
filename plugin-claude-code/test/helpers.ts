@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -167,16 +167,9 @@ export async function waitFor(check: () => boolean, timeoutMs = 2000): Promise<v
   }
 }
 
-const tempDirs: string[] = [];
-process.on("exit", () => {
-  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
-});
-
-/** A new empty folder under the system temp folder, removed when the test run exits. Short, so socket paths fit. */
+/** A new empty folder under the run's temp folder, which test/preload.ts removes when the run ends. Short, so socket paths fit. */
 export function tempDir(prefix = "po-"): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  tempDirs.push(dir);
-  return dir;
+  return mkdtempSync(join(tmpdir(), prefix));
 }
 
 /** Writes `<dir>/<pid>.json` the way Claude Code's session registry does. */
