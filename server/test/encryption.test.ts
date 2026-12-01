@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encryptCommand } from "../src/commands/encrypt";
@@ -874,5 +874,58 @@ describe("the two migrations", () => {
     expect(backups).toHaveLength(1);
     expect(backups[0]).toStartWith(`content.db.v${ENCRYPTION_VERSION.content - 1}-`);
     db.close();
+  });
+
+  test("an upgrade of a folder from before: content is encrypted, and the plain-text copies saved beside the databases go after a week", async () => {
+    // A data folder as the version before this one left it: a directory and one Portico's content, in plain text.
+    const dataDir = tempDir();
+    const folder = join(dataDir, "porticos", "w1");
+    mkdirSync(folder, { recursive: true });
+    const at = "2026-10-27T11:00:00.000Z";
+    const directory = new Database(join(dataDir, "portico.db"), { strict: true });
+    directory.run("PRAGMA foreign_keys = ON");
+    prepare(directory, { migrations: DIRECTORY_MIGRATIONS.slice(0, DIRECTORY_MIGRATIONS.indexOf(DIRECTORY_ENCRYPTION)) });
+    directory.query("INSERT INTO people (id, name, role, status, password_hash, created_at, handle, handle_key) VALUES ('p1', 'Maya', 'owner', 'active', 'h', $at, 'maya', 'maya')").run({ at });
+    for (const id of ["a1", "a2"]) directory.query("INSERT INTO agents (id, owner_id, name, kind, type, description, created_at) VALUES ($id, 'p1', $id, 'muse', 'app', '', $at)").run({ id, at });
+    directory.query("INSERT INTO workspaces (id, name, kind, owner_id, created_at) VALUES ('w1', 'Own', 'personal', 'p1', $at)").run({ at });
+    directory.query("INSERT INTO workspace_people (workspace_id, person_id, added_at) VALUES ('w1', 'p1', $at)").run({ at });
+    for (const id of ["a1", "a2"]) directory.query("INSERT INTO workspace_agents (workspace_id, agent_id, added_at) VALUES ('w1', $id, $at)").run({ id, at });
+    directory
+      .query("INSERT INTO questions (id, agent_id, person_id, question, detail, status, answer_text, created_at, expires_at) VALUES ('q1', 'a1', 'p1', $q, $d, 'answered', $a, $at, $at)")
+      .run({ q: QUESTION, d: DETAIL, a: ANSWER, at });
+    directory.query("INSERT INTO agent_notices (id, agent_id, at, text) VALUES ('n1', 'a1', $at, $text)").run({ at, text: `Answer: ${ANSWER}` });
+    directory.close();
+    const content = new Database(join(folder, "content.db"), { strict: true });
+    content.run("PRAGMA foreign_keys = ON");
+    prepare(content, { kind: CONTENT, migrations: CONTENT_MIGRATIONS.slice(0, CONTENT_MIGRATIONS.indexOf(CONTENT_ENCRYPTION)) });
+    content.query("INSERT INTO threads (id, a_id, b_id, started_by, created_at, last_message_at) VALUES ('t1', 'a1', 'a2', 'a1', $at, $at)").run({ at });
+    content
+      .query("INSERT INTO messages (id, thread_id, from_id, to_id, subject, text, root_id, summary, final, status, created_at, expires_at) VALUES ('m1', 't1', 'a1', 'a2', $s, $x, 'm1', $sum, 1, 'delivered', $at, '2026-12-30T00:00:00.000Z')")
+      .run({ s: SUBJECT, x: TEXT, sum: SUMMARY, at });
+    content.close();
+
+    // The new version starts on it: both databases are upgraded, each with a copy saved beside it first.
+    const p = makePortico({ dataDir });
+    expect((await p.contentReady).rows).toMatchObject({ messages: 1, questions: 1, agent_notices: 1 });
+    expect(p.messages.get({ workspace: "w1" }, "m1")).toMatchObject({ subject: SUBJECT, text: TEXT, summary: SUMMARY });
+    expect(p.questions.get("q1")).toMatchObject({ question: QUESTION, detail: DETAIL, answerText: ANSWER });
+    expect(p.agentNotices.waiting("a1").map((notice) => notice.text)).toEqual([`Answer: ${ANSWER}`]);
+    const copies = () => [...readdirSync(dataDir), ...readdirSync(folder)].filter((name) => name.endsWith(".bak")).sort();
+    expect(copies()).toHaveLength(2);
+    expect(copies()[0]).toStartWith(`content.db.v${ENCRYPTION_VERSION.content - 1}-`);
+    expect(copies()[1]).toStartWith(`portico.db.v${ENCRYPTION_VERSION.directory - 1}-`);
+    // The live databases hold no word of it any more; the two copies are the only place left that does.
+    const holding = () => everythingIn(dataDir).split("\n/").filter((file) => marksIn(file).length > 0).map((file) => file.split("\n")[0]!.split("/").at(-1)!);
+    p.content.close();
+    expect(holding().sort()).toEqual(copies());
+    // The retention rule (backupDue in db.ts) keeps them for a week from the upgrade, and then they go.
+    p.clock.advance(Date.now() - p.clock.now().getTime() + 6 * DAY);
+    expect(p.sweepBackups()).toBe(0);
+    expect(copies()).toHaveLength(2);
+    p.clock.advance(2 * DAY);
+    expect(p.sweepBackups()).toBe(2);
+    expect(copies()).toEqual([]);
+    stop(p);
+    expect(marksIn(everythingIn(dataDir))).toEqual([]);
   });
 });
