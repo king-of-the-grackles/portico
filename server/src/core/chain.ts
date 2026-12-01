@@ -10,6 +10,16 @@ import { createHash, randomBytes } from "node:crypto";
 // Fingerprints are over what was written, as plain text, never over stored bytes: turning content encryption on or
 // off, or changing a key, rewrites stored bytes and must not break a chain.
 
+/**
+ * Signs and checks the marks Portico leaves when it removes something itself: a link whose message went with a
+ * removed agent, and the files of a declined or withdrawn message. Made with the server's own key (checkpoints.ts),
+ * which nobody holding only the database has, so a mark written in by hand is no mark.
+ */
+export interface Marks {
+  sign(kind: "removed" | "released", workspaceId: string, messageId: string, at: string): string;
+  verify(kind: "removed" | "released", workspaceId: string, messageId: string, at: string, signature: string | null): boolean;
+}
+
 /** What the first entry of a chain names as the one before it. */
 export const GENESIS = "0".repeat(64);
 
@@ -106,6 +116,10 @@ export interface ChainCheck {
   changed: number[];
   /** Places where the entry or message is gone though Portico never removed it. */
   missing: number[];
+  /** Entries or messages written since the chain began that have no link in it: a link was taken out. */
+  unlinked: number;
+  /** The chain's own note of where it starts is ahead of links it still has: the note was changed. */
+  anchorAhead: boolean;
   /** True when nothing is broken, changed or missing. */
   ok: boolean;
 }
@@ -114,7 +128,13 @@ const MAX_REPORTED = 20;
 
 function finish(check: Omit<ChainCheck, "ok">): ChainCheck {
   const cut = (places: number[]) => places.slice(0, MAX_REPORTED);
-  return { ...check, broken: cut(check.broken), changed: cut(check.changed), missing: cut(check.missing), ok: check.broken.length + check.changed.length + check.missing.length === 0 };
+  const findings = check.broken.length + check.changed.length + check.missing.length + check.unlinked + (check.anchorAhead ? 1 : 0);
+  return { ...check, broken: cut(check.broken), changed: cut(check.changed), missing: cut(check.missing), ok: findings === 0 };
+}
+
+/** What a chain that can't be read at all answers: its tables are gone or damaged, which is itself the finding. */
+export function unreadableChain(): ChainCheck {
+  return { entries: 0, head: null, removed: 0, broken: [0], changed: [], missing: [], unlinked: 0, anchorAhead: false, ok: false };
 }
 
 /**
@@ -124,8 +144,19 @@ function finish(check: Omit<ChainCheck, "ok">): ChainCheck {
  */
 export function checkActivityChain(db: Database, workspaceId: string | null): ChainCheck {
   const links = db.query(`SELECT seq, prev, hash, refs FROM activity_chain WHERE ${chainWhere(workspaceId)} ORDER BY seq`).all(chainBind(workspaceId)) as { seq: number; prev: string; hash: string; refs: string }[];
-  const anchor = db.query(`SELECT hash FROM chain_anchors WHERE ${chainWhere(workspaceId)}`).get(chainBind(workspaceId)) as { hash: string } | null;
-  const check = { entries: links.length, head: null as ChainCheck["head"], removed: 0, broken: [] as number[], changed: [] as number[], missing: [] as number[] };
+  const anchor = db.query(`SELECT seq, hash FROM chain_anchors WHERE ${chainWhere(workspaceId)}`).get(chainBind(workspaceId)) as { seq: number; hash: string } | null;
+  const check = { entries: links.length, head: null as ChainCheck["head"], removed: 0, broken: [] as number[], changed: [] as number[], missing: [] as number[], unlinked: 0, anchorAhead: false };
+  // Where the chain begins now: after what was pruned, or at its first link. Every entry of this chain written after
+  // that has a link; one without had its link taken out.
+  const start = anchor?.seq ?? (links[0] ? links[0].seq - 1 : null);
+  if (anchor && links[0] && anchor.seq >= links[0].seq) check.anchorAhead = true;
+  if (start !== null) {
+    check.unlinked = (
+      db
+        .query(`SELECT COUNT(*) AS n FROM activity a WHERE a.${chainWhere(workspaceId)} AND a.seq > $start AND NOT EXISTS (SELECT 1 FROM activity_chain c WHERE c.seq = a.seq)`)
+        .get({ ...chainBind(workspaceId), start }) as { n: number }
+    ).n;
+  }
   let prev = anchor?.hash ?? GENESIS;
   const entry = db.query("SELECT seq, id, at, kind, agent_id, other_id, person_id, workspace_id, subject_id, detail FROM activity WHERE seq = $seq");
   for (const link of links) {
@@ -187,8 +218,14 @@ export interface ChainedMessage {
  * Portico itself let the message's files go (the record is marked then), any of the ones sent. A message with no
  * record was sent with none.
  */
-export function sentFiles(db: Database, messageId: string, now: string[]): { files: string[]; fit: boolean } {
-  const row = db.query("SELECT files, released_at FROM message_sent_files WHERE message_id = $id").get({ id: messageId }) as { files: string; released_at: string | null } | null;
+export function sentFiles(
+  db: Database,
+  messageId: string,
+  now: string[],
+  status?: string,
+  released?: (at: string, signature: string | null) => boolean,
+): { files: string[]; fit: boolean } {
+  const row = db.query("SELECT files, released_at, released_sig FROM message_sent_files WHERE message_id = $id").get({ id: messageId }) as { files: string; released_at: string | null; released_sig: string | null } | null;
   if (!row) return { files: [], fit: now.length === 0 };
   let files: string[];
   try {
@@ -198,7 +235,10 @@ export function sentFiles(db: Database, messageId: string, now: string[]): { fil
   } catch {
     return { files: [], fit: false };
   }
-  const fit = row.released_at !== null ? now.every((id) => files.includes(id)) : now.length === files.length && now.every((id, i) => id === files[i]);
+  // Portico lets files go only for a message that was declined or withdrawn: a mark on any other message isn't Portico's.
+  // And the mark has to be Portico's own, by its signature, wherever the caller can check one.
+  const let_go = row.released_at !== null && (status === undefined || status === "declined" || status === "withdrawn") && (released ? released(row.released_at, row.released_sig) : true);
+  const fit = let_go ? now.every((id) => files.includes(id)) : now.length === files.length && now.every((id, i) => id === files[i]);
   return { files, fit };
 }
 
@@ -209,8 +249,8 @@ export function recordSentFiles(db: Database, messageId: string, files: string[]
 }
 
 /** Portico itself is letting a message's files go: said on the record of what it was sent with, before the links go. */
-export function markFilesReleased(db: Database, messageId: string, at: string): void {
-  db.query("UPDATE message_sent_files SET released_at = $at WHERE message_id = $id AND released_at IS NULL").run({ id: messageId, at });
+export function markFilesReleased(db: Database, messageId: string, at: string, signature: string | null): void {
+  db.query("UPDATE message_sent_files SET released_at = $at, released_sig = $signature WHERE message_id = $id AND released_at IS NULL").run({ id: messageId, at, signature });
 }
 
 export function newChainSalt(): string {
@@ -255,8 +295,10 @@ export function chainMessage(db: Database, m: ChainedMessage, seal: (salt: strin
  * Marks the links of messages Portico itself is about to remove, so the stubs they leave read as removed and not as
  * missing. `where` is SQL over `messages` (alias `m`) naming the messages. Call just before the delete, in its transaction.
  */
-export function markRemoved(db: Database, where: string, bindings: Record<string, string | number>, at: string): void {
-  db.query(`UPDATE message_chain SET removed_at = $chainRemovedAt WHERE removed_at IS NULL AND message_id IN (SELECT m.id FROM messages m WHERE ${where})`).run({ ...bindings, chainRemovedAt: at });
+export function markRemoved(db: Database, where: string, bindings: Record<string, string | number>, at: string, sign: ((messageId: string) => string) | null = null): void {
+  const ids = db.query(`SELECT c.message_id AS id FROM message_chain c WHERE c.removed_at IS NULL AND c.message_id IN (SELECT m.id FROM messages m WHERE ${where})`).all(bindings) as { id: string }[];
+  const mark = db.query("UPDATE message_chain SET removed_at = $at, removed_sig = $signature WHERE message_id = $id");
+  for (const { id } of ids) mark.run({ id, at, signature: sign ? sign(id) : null });
 }
 
 /** Drops the links older than the cutoff, oldest first and with no gap, and notes where the chain now starts. */
@@ -276,8 +318,9 @@ export function checkMessageChain(
   db: Database,
   read: (messageId: string) => ChainedMessage | null,
   openSalt: (messageId: string, stored: string, enc: boolean) => string | null,
+  removed: ((messageId: string, at: string, signature: string | null) => boolean) | null = null,
 ): ChainCheck {
-  const links = db.query("SELECT seq, message_id, prev, hash, salt, enc, removed_at FROM message_chain ORDER BY seq").all() as {
+  const links = db.query("SELECT seq, message_id, prev, hash, salt, enc, removed_at, removed_sig FROM message_chain ORDER BY seq").all() as {
     seq: number;
     message_id: string;
     prev: string;
@@ -285,16 +328,29 @@ export function checkMessageChain(
     salt: string;
     enc: number;
     removed_at: string | null;
+    removed_sig: string | null;
   }[];
-  const anchor = db.query("SELECT hash FROM chain_anchor WHERE one = 1").get() as { hash: string } | null;
-  const check = { entries: links.length, head: null as ChainCheck["head"], removed: 0, broken: [] as number[], changed: [] as number[], missing: [] as number[] };
+  const anchor = db.query("SELECT seq, hash FROM chain_anchor WHERE one = 1").get() as { seq: number; hash: string } | null;
+  const check = { entries: links.length, head: null as ChainCheck["head"], removed: 0, broken: [] as number[], changed: [] as number[], missing: [] as number[], unlinked: 0, anchorAhead: false };
+  if (anchor && links[0] && anchor.seq >= links[0].seq) check.anchorAhead = true;
+  // Links are written in the order messages are, and pruned from the old end only: so every message stored after the
+  // oldest message that still has a link has a link too. One without had its link taken out.
+  check.unlinked = (
+    db
+      .query(
+        `SELECT COUNT(*) AS n FROM messages m WHERE m.rowid > (SELECT MIN(x.rowid) FROM messages x JOIN message_chain c ON c.message_id = x.id)
+           AND NOT EXISTS (SELECT 1 FROM message_chain c WHERE c.message_id = m.id)`,
+      )
+      .get() as { n: number }
+  ).n;
   let prev = anchor?.hash ?? GENESIS;
   for (const link of links) {
     if (link.prev !== prev) check.broken.push(link.seq);
     prev = link.hash;
     const message = read(link.message_id);
     if (!message) {
-      if (link.removed_at !== null) check.removed++;
+      // Removed by Portico only when the mark is Portico's own, by its signature, wherever one can be checked.
+      if (link.removed_at !== null && (removed ? removed(link.message_id, link.removed_at, link.removed_sig) : true)) check.removed++;
       else check.missing.push(link.seq);
       continue;
     }
@@ -312,13 +368,14 @@ export function checkMessageChain(
  * Checks only that a Portico's message links follow one another, without reading a message: for a check that has no
  * key to the words (`portico doctor --record`). A link whose message is gone is still told apart from one Portico removed.
  */
-export function checkMessageLinks(db: Database): ChainCheck {
+export function checkMessageLinks(db: Database, removed: ((messageId: string, at: string, signature: string | null) => boolean) | null = null): ChainCheck {
   const present = db.query("SELECT 1 FROM messages WHERE id = $id");
   const none = { id: "", threadId: "", fromId: "", toId: "", createdAt: "", replyTo: null, rootId: "", final: true, noReplyNeeded: false, subject: "", text: "", summary: null, files: [], keyId: null };
   const check = checkMessageChain(
     db,
     (id) => (present.get({ id }) ? none : null),
     () => null,
+    removed,
   );
   // Every message that is there reads as "changed" to a check with no words to hold it against: that is not a finding.
   return finish({ ...check, changed: [] });

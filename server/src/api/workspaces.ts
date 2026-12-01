@@ -167,9 +167,10 @@ export function recordCheckView(check: RecordCheck): RecordCheckView {
       log: log.log,
       entries: log.chain.entries,
       removed: log.chain.removed,
-      broken: log.chain.broken.length,
+      broken: log.chain.broken.length + (log.chain.anchorAhead ? 1 : 0),
       changed: log.chain.changed.length,
-      missing: log.chain.missing.length,
+      // Gone where Portico removed nothing: an entry or message whose link is there, or a link whose entry or message is.
+      missing: log.chain.missing.length + log.chain.unlinked,
       checkpoints: log.checkpoints.length,
       checkpointsDiffer: log.checkpoints.filter((c) => c.state === "differs" || c.state === "unsigned").length,
       ok: log.ok,

@@ -153,6 +153,16 @@ export class SigningKeys {
     return row ? toKey(row) : null;
   }
 
+  /** Portico took in a message this agent signed under this address (its own, checked then): noted, once. */
+  signedAs(agentId: string, address: string): void {
+    this.db.query("INSERT INTO agent_addresses (agent_id, address, first_at) VALUES ($agentId, $address, $at) ON CONFLICT DO NOTHING").run({ agentId, address, at: this.now().toISOString() });
+  }
+
+  /** Whether the agent ever signed a message as this address, as Portico noted when it took one in. */
+  hasSignedAs(agentId: string, address: string): boolean {
+    return this.db.query("SELECT 1 FROM agent_addresses WHERE agent_id = $agentId AND address = $address").get({ agentId, address }) !== null;
+  }
+
   /** Every key the computer or agent has had, newest first. */
   history(owner: KeyOwner): SigningKey[] {
     const rows =

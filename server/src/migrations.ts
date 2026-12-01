@@ -157,7 +157,11 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
   // `refs` holds a fingerprint of each ID the entry named, since removing an agent or a person blanks those in
   // `activity`. `chain_anchors` says where a chain now starts, once its oldest entries were pruned.
   // `log_checkpoints`: a chain's newest fingerprint at a moment, signed by this server. `log` is `activity` or
-  // `messages` (a Portico's messages are chained in its own content database).
+  // `messages` (a Portico's messages are chained in its own content database). `head_at` is when that newest link
+  // was written: a checkpoint's place can only have been pruned once that is older than the history kept.
+  // `agent_addresses`: each address an agent has signed a message as, noted by Portico when it took the message in.
+  // One key signs for every session on its computer, so a stored signed message is held to its own sender by the
+  // address inside the signature, and an agent renamed since still matches what it signed before.
   // Nothing existing is rewritten: every computer, agent, token and client keeps working with the new columns empty,
   // and entries from before this version are simply not part of a chain.
   (db) => {
@@ -209,10 +213,17 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
       entries INTEGER NOT NULL,
       head TEXT NOT NULL,
       at TEXT NOT NULL,
+      head_at TEXT NOT NULL,
       key_id TEXT NOT NULL,
       signature TEXT NOT NULL
     )`);
     db.run("CREATE INDEX log_checkpoints_chain ON log_checkpoints (workspace_id, log, seq)");
+    db.run(`CREATE TABLE agent_addresses (
+      agent_id TEXT NOT NULL REFERENCES agents (id) ON DELETE CASCADE,
+      address TEXT NOT NULL,
+      first_at TEXT NOT NULL,
+      PRIMARY KEY (agent_id, address)
+    )`);
   },
 ];
 
@@ -259,7 +270,10 @@ export const CONTENT_MIGRATIONS: readonly Migration[] = [
   // `message_sent_files`: for a message sent with files, their IDs in order, as sent. The row lives exactly as long as
   // its message. A signature and a fingerprint are always held against this list, never against the files the message
   // still has: Portico itself lets a message's files go (a declined message's, a withdrawn one's), and marks the row
-  // when it does (`released_at`). Files that differ from the list with no such mark are a change.
+  // when it does (`released_at`). Files that differ from the list with no such mark are a change. Both marks Portico
+  // leaves when it removes something itself (`removed_at` on a link, `released_at` here) carry the server's own
+  // signature beside them (`removed_sig`, `released_sig`), made with the key its checkpoints are signed with: a mark
+  // written into the database by anyone else doesn't count.
   // `messages` and `files` are not altered, and messages from before this version are not part of the chain.
   (db) => {
     db.run(`CREATE TABLE message_signatures (
@@ -279,12 +293,14 @@ export const CONTENT_MIGRATIONS: readonly Migration[] = [
       hash TEXT NOT NULL,
       salt TEXT NOT NULL,
       enc INTEGER NOT NULL DEFAULT 0,
-      removed_at TEXT
+      removed_at TEXT,
+      removed_sig TEXT
     )`);
     db.run(`CREATE TABLE message_sent_files (
       message_id TEXT PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE,
       files TEXT NOT NULL,
-      released_at TEXT
+      released_at TEXT,
+      released_sig TEXT
     )`);
     db.run("CREATE INDEX message_chain_at ON message_chain (at)");
     db.run(`CREATE TABLE chain_anchor (

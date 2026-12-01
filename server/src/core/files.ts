@@ -693,7 +693,8 @@ export class Files {
     const ids = this.of(message).map((file) => file.id);
     // In one step: the record of what the message was sent with says Portico let its files go, and the links go.
     content.db.transaction(() => {
-      markFilesReleased(content.db, message.id, this.now().toISOString());
+      const at = this.now().toISOString();
+      markFilesReleased(content.db, message.id, at, this.content.marks?.sign("released", message.workspaceId, message.id, at) ?? null);
       content.db.query("DELETE FROM message_files WHERE message_id = $messageId").run({ messageId: message.id });
     })();
     const gone = ids.filter((id) => this.dropRecord(content.db, id));

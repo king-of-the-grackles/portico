@@ -732,6 +732,7 @@ describe("existing data", () => {
     expect(added).toEqual([
       "activity_chain",
       "activity_chain_workspace",
+      "agent_addresses",
       "chain_anchors",
       "chain_anchors_chain",
       "log_checkpoints",

@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { type KeyPair, newKeyPair, publicKeyOf, signJws, thumbprint, validPair, verifyJws } from "../../../plugin-claude-code/src/signing";
-import { type ChainCheck, checkActivityChain } from "./chain";
+import { type ChainCheck, checkActivityChain, type Marks, unreadableChain } from "./chain";
 import { DAY_MS, LIMITS } from "./limits";
 import type { Messages } from "./messages";
 import type { Secrets, SecretPlace } from "./secrets";
@@ -21,8 +21,9 @@ export interface Checkpoint {
   /** The place of the chain's newest link when the checkpoint was made, and how many links the chain had. */
   seq: number;
   entries: number;
-  /** That link's fingerprint. */
+  /** That link's fingerprint, and when the link was written. */
   head: string;
+  headAt: string;
   at: string;
   keyId: string;
   signature: string;
@@ -35,12 +36,13 @@ interface Row {
   seq: number;
   entries: number;
   head: string;
+  head_at: string;
   at: string;
   key_id: string;
   signature: string;
 }
 
-const toCheckpoint = (row: Row): Checkpoint => ({ id: row.id, workspaceId: row.workspace_id, log: row.log, seq: row.seq, entries: row.entries, head: row.head, at: row.at, keyId: row.key_id, signature: row.signature });
+const toCheckpoint = (row: Row): Checkpoint => ({ id: row.id, workspaceId: row.workspace_id, log: row.log, seq: row.seq, entries: row.entries, head: row.head, headAt: row.head_at, at: row.at, keyId: row.key_id, signature: row.signature });
 
 /** How a stored checkpoint stands against the chain now. */
 export type CheckpointState =
@@ -78,6 +80,7 @@ export function checkpointCode(head: string): string {
 
 const KEY_PLACE: SecretPlace = { table: "settings", column: "value", row: "checkpoint_key" };
 const TYPE = "portico-checkpoint+jws";
+const MARK_TYPE = "portico-mark+jws";
 const where = (workspaceId: string | null) => (workspaceId === null ? "workspace_id IS NULL" : "workspace_id = $workspaceId");
 const bind = (workspaceId: string | null): Record<string, string> => (workspaceId === null ? {} : { workspaceId });
 
@@ -105,7 +108,6 @@ export class Checkpoints {
   private readonly now: () => Date;
   private readonly newId: () => string;
   private readonly log: (msg: string, fields: Record<string, unknown>) => void;
-  private pair: KeyPair | null = null;
 
   constructor(deps: CheckpointsDeps) {
     this.db = deps.db;
@@ -123,14 +125,15 @@ export class Checkpoints {
    */
   /** The key as stored, when there is one this server can read. Makes nothing. */
   private storedKey(): KeyPair | null {
-    if (this.pair) return this.pair;
+    // Read from where it is stored every time, never from a copy kept in memory: a key taken out of the database or
+    // replaced there has to show at the next check, not at the next restart.
     const row = this.db.query("SELECT value FROM settings WHERE key = 'checkpoint_key'").get() as { value: string } | null;
     if (!row) return null;
     const opened = this.secrets.openSync(KEY_PLACE, row.value);
     if (opened.ok) {
       try {
         const pair = JSON.parse(opened.value) as KeyPair;
-        if (validPair(pair)) return (this.pair = pair);
+        if (validPair(pair)) return pair;
       } catch {
         // Not a key.
       }
@@ -162,17 +165,35 @@ export class Checkpoints {
     this.db
       .query("INSERT INTO settings (key, value) VALUES ('checkpoint_key', $value) ON CONFLICT (key) DO UPDATE SET value = $value")
       .run({ value: this.secrets.sealSync(KEY_PLACE, JSON.stringify(pair)) });
-    return (this.pair = pair);
+    return pair;
   }
+
+  /**
+   * The marks Portico leaves when it removes a message or lets its files go, signed with the same key: so a mark
+   * someone wrote into the database, with no key, is told from Portico's own.
+   */
+  readonly marks: Marks = {
+    sign: (kind, workspaceId, messageId, at) => {
+      const pair = this.key();
+      return signJws(pair, { typ: MARK_TYPE, kid: thumbprint(pair.x) }, { kind, chain: workspaceId, message: messageId, at });
+    },
+    verify: (kind, workspaceId, messageId, at, signature) => {
+      const pair = this.storedKey();
+      const key = pair ? publicKeyOf(pair.x) : null;
+      const verified = key && signature ? verifyJws(signature, key) : null;
+      const p = verified?.payload;
+      return !!p && verified!.header.typ === MARK_TYPE && p.kind === kind && p.chain === workspaceId && p.message === messageId && p.at === at;
+    },
+  };
 
   /** The public half of the server's checkpoint key, for anyone who wants to check a signature elsewhere. */
   publicKey(): string {
     return this.key().x;
   }
 
-  private headOf(workspaceId: string | null, log: ChainLog): { seq: number; hash: string; entries: number } | null {
+  private headOf(workspaceId: string | null, log: ChainLog): { seq: number; hash: string; at: string; entries: number } | null {
     if (log === "messages") return workspaceId === null ? null : this.messages.chainHead(workspaceId);
-    const head = this.db.query(`SELECT seq, hash FROM activity_chain WHERE ${where(workspaceId)} ORDER BY seq DESC LIMIT 1`).get(bind(workspaceId)) as { seq: number; hash: string } | null;
+    const head = this.db.query(`SELECT seq, hash, at FROM activity_chain WHERE ${where(workspaceId)} ORDER BY seq DESC LIMIT 1`).get(bind(workspaceId)) as { seq: number; hash: string; at: string } | null;
     if (!head) return null;
     return { ...head, entries: (this.db.query(`SELECT COUNT(*) AS n FROM activity_chain WHERE ${where(workspaceId)}`).get(bind(workspaceId)) as { n: number }).n };
   }
@@ -182,8 +203,8 @@ export class Checkpoints {
     return row ? toCheckpoint(row) : null;
   }
 
-  private signed(c: Pick<Checkpoint, "workspaceId" | "log" | "seq" | "entries" | "head" | "at">, pair: KeyPair): string {
-    return signJws(pair, { typ: TYPE, kid: thumbprint(pair.x) }, { server: this.publicUrl(), chain: c.workspaceId ?? "server", log: c.log, seq: c.seq, entries: c.entries, head: c.head, at: c.at });
+  private signed(c: Pick<Checkpoint, "workspaceId" | "log" | "seq" | "entries" | "head" | "headAt" | "at">, pair: KeyPair): string {
+    return signJws(pair, { typ: TYPE, kid: thumbprint(pair.x) }, { server: this.publicUrl(), chain: c.workspaceId ?? "server", log: c.log, seq: c.seq, entries: c.entries, head: c.head, head_at: c.headAt, at: c.at });
   }
 
   /** A checkpoint of one chain as it stands now. Nothing is made for an empty chain, or one that hasn't moved since its last. */
@@ -193,10 +214,10 @@ export class Checkpoints {
     const last = this.newest(workspaceId, log);
     if (last && last.seq === head.seq && last.head === head.hash) return null;
     const pair = this.key();
-    const made = { id: this.newId(), workspaceId, log, seq: head.seq, entries: head.entries, head: head.hash, at: this.now().toISOString(), keyId: thumbprint(pair.x) };
+    const made = { id: this.newId(), workspaceId, log, seq: head.seq, entries: head.entries, head: head.hash, headAt: head.at, at: this.now().toISOString(), keyId: thumbprint(pair.x) };
     const checkpoint: Checkpoint = { ...made, signature: this.signed(made, pair) };
     this.db
-      .query("INSERT INTO log_checkpoints (id, workspace_id, log, seq, entries, head, at, key_id, signature) VALUES ($id, $workspaceId, $log, $seq, $entries, $head, $at, $keyId, $signature)")
+      .query("INSERT INTO log_checkpoints (id, workspace_id, log, seq, entries, head, head_at, at, key_id, signature) VALUES ($id, $workspaceId, $log, $seq, $entries, $head, $headAt, $at, $keyId, $signature)")
       .run({ ...checkpoint });
     return checkpoint;
   }
@@ -256,11 +277,15 @@ export class Checkpoints {
     const key = pair ? publicKeyOf(pair.x) : null;
     const verified = pair && c.keyId === thumbprint(pair.x) && key ? verifyJws(c.signature, key) : null;
     const p = verified?.payload;
-    if (!p || verified.header.typ !== TYPE || p.chain !== (c.workspaceId ?? "server") || p.log !== c.log || p.seq !== c.seq || p.head !== c.head || p.entries !== c.entries) return "unsigned";
+    if (!p || verified.header.typ !== TYPE || p.chain !== (c.workspaceId ?? "server") || p.log !== c.log || p.seq !== c.seq || p.head !== c.head || p.head_at !== c.headAt || p.entries !== c.entries || p.at !== c.at) return "unsigned";
     const now = hashAt(c.seq);
     // A link that isn't there was pruned only if the sweep that prunes says it got that far. Otherwise the record was
     // cut short after the checkpoint was taken: the newest entries removed along with their links.
-    if (now === null) return c.seq <= prunedThrough ? "pruned" : "differs";
+    // And the sweep takes only links older than the history kept: a place whose link was written more recently than
+    // that (the checkpoint itself says when, under the server's signature) can't have been pruned, whatever the
+    // chain's note of where it starts says now.
+    const prunable = Date.parse(c.headAt) < this.now().getTime() - LIMITS.historyDays * DAY_MS;
+    if (now === null) return c.seq <= prunedThrough && prunable ? "pruned" : "differs";
     return now === c.head ? "matches" : "differs";
   }
 
@@ -270,20 +295,48 @@ export class Checkpoints {
    */
   check(workspaceId: string | null): RecordCheck {
     const logs: LogCheck[] = [];
-    const all = this.list(workspaceId, 500);
+    let all: Checkpoint[] = [];
+    let checkpointsGone = false;
+    try {
+      all = this.list(workspaceId, 500);
+    } catch {
+      // The table checkpoints are kept in can't be read: a finding of its own, below.
+      checkpointsGone = true;
+    }
     const one = (log: ChainLog, chain: ChainCheck, hashAt: (seq: number) => string | null, prunedThrough: number) => {
       const checkpoints = all.filter((c) => c.log === log).map((c) => ({ seq: c.seq, at: c.at, code: checkpointCode(c.head), state: this.stateOf(c, hashAt, prunedThrough) }));
       logs.push({ log, chain, checkpoints, ok: chain.ok && checkpoints.every((c) => c.state === "matches" || c.state === "pruned") });
     };
-    one("activity", checkActivityChain(this.db, workspaceId), (seq) => {
+    const safely = (run: () => ChainCheck | null): ChainCheck | null => {
+      try {
+        return run();
+      } catch {
+        // A chain whose tables can't be read is a finding, never a reason to skip it.
+        return unreadableChain();
+      }
+    };
+    const none: ChainCheck = { entries: 0, head: null, removed: 0, broken: [], changed: [], missing: [], unlinked: 0, anchorAhead: false, ok: true };
+    const lookup = <T,>(run: () => T, otherwise: T): T => {
+      try {
+        return run();
+      } catch {
+        return otherwise;
+      }
+    };
+    one("activity", safely(() => checkActivityChain(this.db, workspaceId))!, (seq) => lookup(() => {
       const row = this.db.query(`SELECT hash FROM activity_chain WHERE ${where(workspaceId)} AND seq = $seq`).get({ ...bind(workspaceId), seq }) as { hash: string } | null;
       return row?.hash ?? null;
-    }, (this.db.query(`SELECT seq FROM chain_anchors WHERE ${where(workspaceId)}`).get(bind(workspaceId)) as { seq: number } | null)?.seq ?? 0);
+    }, null), lookup(() => (this.db.query(`SELECT seq FROM chain_anchors WHERE ${where(workspaceId)}`).get(bind(workspaceId)) as { seq: number } | null)?.seq ?? 0, 0));
     if (workspaceId !== null) {
-      const chain = this.messages.checkChain(workspaceId);
-      if (chain) one("messages", chain, (seq) => this.messages.chainAt(workspaceId, seq), this.messages.chainAnchor(workspaceId));
+      // A Portico's messages. A checkpoint of them is held against the chain whether or not there is still a chain,
+      // or a content database at all: with a checkpoint saved and nothing to hold it against, that is the finding.
+      const chain = safely(() => this.messages.checkChain(workspaceId));
+      if (chain || all.some((c) => c.log === "messages")) {
+        one("messages", chain ?? none, (seq) => lookup(() => this.messages.chainAt(workspaceId, seq), null), lookup(() => this.messages.chainAnchor(workspaceId), 0));
+      }
     }
-    const ok = logs.every((log) => log.ok);
+    const ok = logs.every((log) => log.ok) && !checkpointsGone;
+    if (checkpointsGone) for (const log of logs) log.ok = false;
     this.log("record_checked", { workspace_id: workspaceId, ok });
     return { checkedAt: this.now().toISOString(), logs, ok };
   }

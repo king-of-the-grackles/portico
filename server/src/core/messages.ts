@@ -1109,12 +1109,20 @@ export class Messages {
       throw new PorticoError("bad_request", "The message was signed more than 10 minutes from Portico's clock. Check this computer's clock, and sign the message again.");
     }
     if (checked.jti === null) throw new PorticoError("bad_request", "signed isn't a signed message: it carries no one-time ID (jti).");
+    // Noted for good: this agent signed as this address. A stored message is later held to its own sender by it.
+    this.signingKeys!.signedAs(caller.id, checked.from);
     // The same signed note twice within its window, whichever Portico each try would go through.
     const once = `${key.thumbprint}:${checked.jti}`;
     const at = this.now().getTime();
     if (this.signedSeen.size > 10_000) for (const [id, until] of this.signedSeen) if (until < at) this.signedSeen.delete(id);
     if ((this.signedSeen.get(once) ?? 0) >= at) throw new PorticoError("conflict", SIGNED_TWICE);
     return { keyId: key.thumbprint, envelope: input.signed as string, jti: checked.jti };
+  }
+
+  /** Whether a "Portico let this message's files go" mark is Portico's own. Without a signer, any mark is taken. */
+  private released(message: Pick<Message, "id" | "workspaceId">): ((at: string, signature: string | null) => boolean) | undefined {
+    const marks = this.content.marks;
+    return marks ? (at, signature) => marks.verify("released", message.workspaceId, message.id, at, signature) : undefined;
   }
 
   private chained(m: Message, files: string[], keyId: string | null): ChainedMessage {
@@ -1143,9 +1151,9 @@ export class Messages {
     return opened.ok ? opened.value : null;
   }
 
-  private signatureRow(message: Pick<Message, "id" | "workspaceId">): { key_id: string; envelope: string; enc: number; moved: number } | null {
+  private signatureRow(message: Pick<Message, "id" | "workspaceId">): { key_id: string; envelope: string; enc: number; moved: number; jti: string } | null {
     const content = this.content.find(message.workspaceId);
-    return content ? (content.db.query("SELECT key_id, envelope, enc, moved FROM message_signatures WHERE message_id = $id").get({ id: message.id }) as { key_id: string; envelope: string; enc: number; moved: number } | null) : null;
+    return content ? (content.db.query("SELECT key_id, envelope, enc, moved, jti FROM message_signatures WHERE message_id = $id").get({ id: message.id }) as { key_id: string; envelope: string; enc: number; moved: number; jti: string } | null) : null;
   }
 
   /**
@@ -1153,8 +1161,27 @@ export class Messages {
    * database after it was sent no longer matches. A failed check is logged once, never with the message's words.
    */
   signatureOf(message: Message): MessageSignature {
-    const row = this.signatureRow(message);
+    let row: ReturnType<Messages["signatureRow"]>;
+    try {
+      row = this.signatureRow(message);
+    } catch {
+      // The table signatures are kept in can't be read: nothing about this message's signature can be said to hold.
+      return { state: "failed", keyId: "" };
+    }
     if (!row) return { state: "unsigned" };
+    try {
+      return this.checkStored(message, row);
+    } catch {
+      return { state: "failed", keyId: row.key_id };
+    }
+  }
+
+  /**
+   * The check of a stored signed message. Everything the signature covers is held against what is stored: the words,
+   * the files it was sent with, the sender (by the address it signed as, which Portico noted when it took the
+   * message in), the sender's own key for the message, the time, and the note's own one-time ID.
+   */
+  private checkStored(message: Message, row: NonNullable<ReturnType<Messages["signatureRow"]>>): MessageSignature {
     const failed = (): MessageSignature => {
       if (!this.failedReported.has(message.id)) {
         this.failedReported.add(message.id);
@@ -1172,12 +1199,20 @@ export class Messages {
     if (sender.computerId !== null ? key.computerId !== sender.computerId : key.agentId !== sender.id) return failed();
     // Held against the files it was sent with, as recorded beside it at the send: never the ones it has now.
     const content = this.content.find(message.workspaceId);
-    const sent = content ? sentFiles(content.db, message.id, (this.files?.of(message) ?? []).map((file) => file.id)) : { files: [], fit: false };
+    const sent = content ? sentFiles(content.db, message.id, (this.files?.of(message) ?? []).map((file) => file.id), message.status, this.released(message)) : { files: [], fit: false };
     if (!sent.fit) return failed();
     const files = sent.files;
     // The server the message was signed for was checked when it was sent; the address may have changed since.
     const checked = checkMessage(envelope, key.publicKey, { subject: message.subject, text: message.text, summary: message.summary, replyTo: message.replyTo, done: message.final, noReplyNeeded: message.noReplyNeeded, files }, null, { moved: row.moved === 1 });
     if (!checked.ok) return failed();
+    // The sender: one key signs for every session on its computer, so the address inside the signature has to be one
+    // this very agent signed as. An agent renamed since still has the address it signed under then.
+    if (checked.from === null || !this.signingKeys!.hasSignedAs(message.fromId, checked.from)) return failed();
+    // The sender's own key for the message, the note's one-time ID, and the time it was signed against the time stored.
+    if (checked.key !== message.sendKey || checked.jti !== row.jti) return failed();
+    // "Portico moved this reply" is said only of a signed reply stored with no reply_to, and of every such one.
+    if ((row.moved === 1) !== (checked.replyTo !== null && message.replyTo === null)) return failed();
+    if (Math.abs(Date.parse(message.createdAt) - checked.iat * 1000) > SIGNED_WINDOW_MS + 1000) return failed();
     return { state: "verified", keyId: row.key_id, publicKey: key.publicKey, envelope, holder: key.computerId ? "computer" : "agent", moved: row.moved === 1 };
   }
 
@@ -1195,18 +1230,19 @@ export class Messages {
       (id) => {
         const message = this.getIn(content, id);
         if (!message) return null;
-        const sent = sentFiles(content.db, id, (this.files?.of(message) ?? []).map((file) => file.id));
+        const sent = sentFiles(content.db, id, (this.files?.of(message) ?? []).map((file) => file.id), message.status, this.released(message));
         return { ...this.chained(message, sent.files, this.signatureRow(message)?.key_id ?? null), filesFit: sent.fit };
       },
       (id, stored, enc) => this.opened(workspaceId, "message_chain", "salt", id, stored, enc),
+      this.content.marks ? (id, at, signature) => this.content.marks!.verify("removed", workspaceId, id, at, signature) : null,
     );
   }
 
   /** The newest link of a Portico's message chain and how many links it has, for a checkpoint. Null with none. */
-  chainHead(workspaceId: string): { seq: number; hash: string; entries: number } | null {
+  chainHead(workspaceId: string): { seq: number; hash: string; at: string; entries: number } | null {
     const content = this.content.find(workspaceId);
     if (!content) return null;
-    const head = content.db.query("SELECT seq, hash FROM message_chain ORDER BY seq DESC LIMIT 1").get() as { seq: number; hash: string } | null;
+    const head = content.db.query("SELECT seq, hash, at FROM message_chain ORDER BY seq DESC LIMIT 1").get() as { seq: number; hash: string; at: string } | null;
     if (!head) return null;
     return { ...head, entries: (content.db.query("SELECT COUNT(*) AS n FROM message_chain").get() as { n: number }).n };
   }

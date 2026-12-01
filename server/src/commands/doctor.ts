@@ -50,6 +50,8 @@ function chainLine(name: string, log: LogCheck): string {
   const differ = log.checkpoints.filter((c) => c.state === "differs" || c.state === "unsigned").length;
   const found = [
     chain.broken.length > 0 ? `${chain.broken.length} out of order (first at entry ${chain.broken[0]})` : "",
+    chain.unlinked > 0 ? `${chain.unlinked} written since the chain began with no link in it` : "",
+    chain.anchorAhead ? "the note of where the chain starts is ahead of links the chain still has" : "",
     chain.changed.length > 0 ? `${chain.changed.length} changed after being written (first at entry ${chain.changed[0]})` : "",
     chain.missing.length > 0 ? `${chain.missing.length} gone that Portico did not remove (first at entry ${chain.missing[0]})` : "",
     differ > 0 ? `${differ} of ${log.checkpoints.length} checkpoints no longer match` : "",
@@ -139,7 +141,7 @@ function recordCheck(io: CliIo): number {
         chainAnchor: (workspaceId) => (links(workspaceId)?.query("SELECT seq FROM chain_anchor WHERE one = 1").get() as { seq: number } | null)?.seq ?? 0,
         checkChain: (workspaceId) => {
           const found = links(workspaceId);
-          return found ? checkMessageLinks(found) : null;
+          return found ? checkMessageLinks(found, (id, at, signature) => checkpoints.marks.verify("removed", workspaceId, id, at, signature)) : null;
         },
       },
     });
