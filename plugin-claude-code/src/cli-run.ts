@@ -9,7 +9,7 @@ import { CommandError } from "./computer-api";
 import { notJoined, switchFolder } from "./folders";
 import { type JoinDeps, joinComputer, JoinWaiting } from "./join";
 import { storageWords } from "./keystore";
-import { findOnPath, leaveComputer, type LeaveDeps } from "./leave";
+import { findOnPath, LEFT, leaveComputer, type LeaveDeps } from "./leave";
 
 /** What a command needs from the outside world, so tests can run commands without a real process. */
 export interface CliIo {
@@ -218,7 +218,8 @@ async function leave(args: string[], io: CliIo, deps: CliDeps): Promise<number> 
     uninstall: deps.uninstall,
   });
   for (const line of lines) io.out(line);
-  return 0;
+  // Refused by Portico with nothing removed here: the computer hasn't left, and the command says so by its exit too.
+  return lines.at(-1) === LEFT ? 0 : 1;
 }
 
 function status(args: string[], io: CliIo): number {

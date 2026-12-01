@@ -30,6 +30,7 @@ import { Messages } from "./core/messages";
 import { People } from "./core/people";
 import { Presence } from "./core/presence";
 import { firstMessageKey, Settings } from "./core/settings";
+import { signDirectoryStart } from "./core/chain";
 import { Checkpoints } from "./core/checkpoints";
 import { SigningKeys } from "./core/signing-keys";
 import { Shares } from "./core/shares";
@@ -45,7 +46,7 @@ import { ConfigError } from "./config";
 import { SECRETS_KEY_MISSING, Secrets } from "./core/secrets";
 import { encryptStoredLinkSecrets, encryptStoredSecrets, hashStoredSessionKeys } from "./core/stored-secrets";
 import { errorName, log } from "./log";
-import { DIRECTORY, pruneBackups } from "./db";
+import { DIRECTORY, pruneBackups, openedFrom } from "./db";
 import { oldKeyStillHeld } from "./core/old-signing-key";
 import { endRefreshGrace } from "./oauth/store";
 
@@ -514,6 +515,10 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   checkpoints.reseal();
   // The marks Portico leaves when it removes a message or lets its files go are signed with the same key.
   content.marks = checkpoints.marks;
+  activity.marks = checkpoints.marks;
+  // A directory this process just made or upgraded: where its chains begin is signed now, by the one process that
+  // knows the start is the migration's own. Found unsigned at any later start, it is a finding.
+  if (openedFrom(db) !== undefined) signDirectoryStart(db, checkpoints.marks);
   const tasks = new Tasks({ content, keys, now, questions: { ofTask: (id) => questions.ofTask(id), byTask: () => questions.byTask() } });
   const mail = new ShareMail({
     db,

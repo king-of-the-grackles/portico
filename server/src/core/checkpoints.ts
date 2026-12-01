@@ -87,7 +87,8 @@ const bind = (workspaceId: string | null): Record<string, string> => (workspaceI
 export interface CheckpointsDeps {
   db: Database;
   secrets: Secrets;
-  messages: Pick<Messages, "chainHead" | "chainAt" | "checkChain" | "chainAnchor">;
+  /** A Portico's message chain. Absent where only the server's own key is wanted (a command that signs and checks nothing else). */
+  messages?: Pick<Messages, "chainHead" | "chainAt" | "checkChain" | "chainAnchor">;
   /** The server's address, named in each checkpoint so one server's is no use as another's. */
   publicUrl: () => string;
   now?: () => Date;
@@ -103,7 +104,7 @@ export interface CheckpointsDeps {
 export class Checkpoints {
   private readonly db: Database;
   private readonly secrets: Secrets;
-  private readonly messages: CheckpointsDeps["messages"];
+  private readonly messages: NonNullable<CheckpointsDeps["messages"]>;
   private readonly publicUrl: () => string;
   private readonly now: () => Date;
   private readonly newId: () => string;
@@ -112,7 +113,7 @@ export class Checkpoints {
   constructor(deps: CheckpointsDeps) {
     this.db = deps.db;
     this.secrets = deps.secrets;
-    this.messages = deps.messages;
+    this.messages = deps.messages ?? { chainHead: () => null, chainAt: () => null, checkChain: () => null, chainAnchor: () => 0 };
     this.publicUrl = deps.publicUrl;
     this.now = deps.now ?? (() => new Date());
     this.newId = deps.newId ?? (() => crypto.randomUUID());
@@ -323,7 +324,7 @@ export class Checkpoints {
         return otherwise;
       }
     };
-    one("activity", safely(() => checkActivityChain(this.db, workspaceId))!, (seq) => lookup(() => {
+    one("activity", safely(() => checkActivityChain(this.db, workspaceId, this.marks))!, (seq) => lookup(() => {
       const row = this.db.query(`SELECT hash FROM activity_chain WHERE ${where(workspaceId)} AND seq = $seq`).get({ ...bind(workspaceId), seq }) as { hash: string } | null;
       return row?.hash ?? null;
     }, null), lookup(() => (this.db.query(`SELECT seq FROM chain_anchors WHERE ${where(workspaceId)}`).get(bind(workspaceId)) as { seq: number } | null)?.seq ?? 0, 0));

@@ -10,6 +10,8 @@ import { FolderStore } from "../src/core/file-store";
 import { CONTENT, CONTENT_VERSION, DIRECTORY, openContentDb, openDb, prepare, SCHEMA_VERSION } from "../src/db";
 import { CONTENT_MIGRATIONS, DIRECTORY_MIGRATIONS } from "../src/migrations";
 import { doctorCommand } from "../src/commands/doctor";
+import { encryptCommand } from "../src/commands/encrypt";
+import { setupCommand } from "../src/commands/setup";
 import { addAppAgent, addComputer, addMember, addOwner, addSession, callAs, callPerson, DAY, fakeWebhooks, flush, makePortico, PUBLIC_URL, signIn, TEST_SECRETS_KEY, together, type TestPortico } from "./helpers";
 
 type Json = Record<string, any>;
@@ -647,7 +649,7 @@ describe("portico doctor --record looks and changes nothing", () => {
     p.db.close();
     const file = join(dataDir, "porticos", launch.id, "content.db");
     const old = new Database(file, { strict: true });
-    for (const table of ["message_signatures", "message_chain", "chain_anchor", "message_sent_files"]) old.run(`DROP TABLE ${table}`);
+    for (const table of ["message_signatures", "message_chain", "chain_anchor", "message_sent_files", "chain_start"]) old.run(`DROP TABLE ${table}`);
     old.run("PRAGMA user_version = 3");
     old.close();
     const out: string[] = [];
@@ -704,6 +706,77 @@ describe("portico doctor --record doesn't take a missing chain for an old folder
   });
 });
 
+describe("who signs where the chain begins", () => {
+  const io = (dataDir: string) => {
+    const out: string[] = [];
+    return { out, io: { env: { PORTICO_DATA_DIR: dataDir, PORTICO_SECRETS_KEY: TEST_SECRETS_KEY }, cwd: dataDir, out: (line: string) => void out.push(line), err: (line: string) => void out.push(line) } };
+  };
+  /** A data folder as the version before left it: a directory at 207 with a person and an entry in the record. */
+  function olderFolder(): string {
+    const dataDir = tempDir();
+    const before = new Database(join(dataDir, "portico.db"), { strict: true });
+    before.run("PRAGMA foreign_keys = ON");
+    prepare(before, { migrations: DIRECTORY_MIGRATIONS.slice(0, 7) });
+    const at = "2026-10-27T12:00:00.000Z";
+    before.query("INSERT INTO people (id, name, role, status, password_hash, created_at) VALUES ('p1', 'Maya', 'owner', 'active', 'h', $at)").run({ at });
+    before.query("INSERT INTO activity (id, at, kind, person_id, detail) VALUES ('e1', $at, 'computer_joined', 'p1', '{}')").run({ at });
+    before.query("INSERT INTO settings (key, value) VALUES ('setup_done_at', $at)").run({ at });
+    before.close();
+    return dataDir;
+  }
+
+  test("the server that upgrades a folder signs the start; the entry from before needs no link, and the next one does", async () => {
+    const dataDir = olderFolder();
+    const p = makePortico({ dataDir });
+    expect(p.db.query("SELECT seq, sig IS NOT NULL AS signed FROM chain_start").get()).toEqual({ seq: 1, signed: 1 });
+    expect(p.checkpoints.check(null)).toMatchObject({ ok: true });
+    p.activity.record("computer_joined", { personId: "p1", detail: { computer: "studio" } });
+    expect(p.checkpoints.check(null).logs[0]!.chain).toMatchObject({ ok: true, entries: 1, unlinked: 0 });
+    p.db.run("DELETE FROM activity_chain");
+    expect(p.checkpoints.check(null).logs[0]!.chain).toMatchObject({ ok: false, unlinked: 1 });
+    p.close();
+    p.db.close();
+  });
+
+  test("portico encrypt, run before any start of the server, signs the start as the server would", async () => {
+    const dataDir = olderFolder();
+    const run = io(dataDir);
+    // Whatever the command has to say about what is left to encrypt: here it is the one that upgrades the folder.
+    await encryptCommand([], run.io as never);
+    const upgraded = new Database(join(dataDir, "portico.db"), { readonly: true });
+    expect(upgraded.query("SELECT sig IS NOT NULL AS signed FROM chain_start").get()).toEqual({ signed: 1 });
+    upgraded.close();
+    const p = makePortico({ dataDir });
+    expect(p.db.query("SELECT sig IS NOT NULL AS signed FROM chain_start").get()).toEqual({ signed: 1 });
+    expect(p.checkpoints.check(null).ok).toBe(true);
+    p.close();
+    p.db.close();
+  });
+
+  test("portico setup upgrades nothing: a folder from before is left for portico serve, and told so", async () => {
+    const dataDir = olderFolder();
+    const run = io(dataDir);
+    expect(await setupCommand(["--reset"], run.io as never)).toBe(1);
+    expect(run.out.join(" ")).toContain("Start Portico with portico serve once, which upgrades the folder");
+    const after = new Database(join(dataDir, "portico.db"), { readonly: true });
+    expect(after.query("PRAGMA user_version").get()).toEqual({ user_version: 207 });
+    after.close();
+  });
+
+  test("a start found unsigned in a folder that was already current is never signed for: it is a finding at every later start", async () => {
+    const dataDir = tempDir();
+    const { p, launch } = await scene({ dataDir });
+    p.db.run("UPDATE chain_start SET sig = NULL, seq = 999999");
+    p.close();
+    p.db.close();
+    const again = makePortico({ dataDir });
+    expect(again.db.query("SELECT sig FROM chain_start").get()).toEqual({ sig: null });
+    expect(again.checkpoints.check(launch.id).ok).toBe(false);
+    again.close();
+    again.db.close();
+  });
+});
+
 describe("existing data", () => {
   test("a directory at version 207 opens at 208 with every row and definition as it was, and only gains tables and empty columns", () => {
     const path = join(tempDir(), "portico.db");
@@ -735,6 +808,7 @@ describe("existing data", () => {
       "agent_addresses",
       "chain_anchors",
       "chain_anchors_chain",
+      "chain_start",
       "log_checkpoints",
       "log_checkpoints_chain",
       "signing_keys",
@@ -763,7 +837,7 @@ describe("existing data", () => {
     first.p.db.close();
     // Put the file back to what version 3 held: the two new tables and the anchor gone, the version set back.
     const old = new Database(path, { strict: true });
-    for (const table of ["message_signatures", "message_chain", "chain_anchor", "message_sent_files"]) old.run(`DROP TABLE ${table}`);
+    for (const table of ["message_signatures", "message_chain", "chain_anchor", "message_sent_files", "chain_start"]) old.run(`DROP TABLE ${table}`);
     old.run("PRAGMA user_version = 3");
     const rowsBefore = old.query("SELECT * FROM messages ORDER BY id").all();
     old.close();

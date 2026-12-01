@@ -1,5 +1,7 @@
 export type ErrorCode =
   | "unauthorized"
+  /** The token is good and bound to a signing key, and the request didn't prove the key. Answered 401, like no token at all, under its own name so a client can tell "refused for the key" from "this token is gone". */
+  | "key_required"
   | "not_allowed"
   | "not_found"
   | "unknown_agent"
@@ -13,6 +15,7 @@ export type ErrorCode =
 
 export const HTTP_STATUS: Record<ErrorCode, number> = {
   unauthorized: 401,
+  key_required: 401,
   not_allowed: 403,
   not_found: 404,
   unknown_agent: 400,

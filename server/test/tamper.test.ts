@@ -21,7 +21,7 @@ afterEach(() => {
  * messages in a row: one before the target, the target with a file, one from the sibling session, one after. All
  * delivered, and the day's checkpoints made.
  */
-async function world(opts: { dataDir?: string } = {}) {
+async function world(opts: { dataDir?: string; checkpoints?: boolean } = {}) {
   const p = makePortico(opts.dataDir ? { dataDir: opts.dataDir } : {});
   const chris = await addOwner(p);
   const maya = await addMember(p);
@@ -44,7 +44,9 @@ async function world(opts: { dataDir?: string } = {}) {
   const other = await signed(sibling, "Sibling", true);
   const last = await signed(session, "Last");
   p.messages.inbox(dots.agent);
-  p.sweepDaily();
+  // One message nobody signed, from an agent with no key: only the chain stands for its words.
+  const plain = p.messages.send(dots.agent, { to: p.agents.nameFor(session.agent, maya.id), subject: "Plain", text: "Words nobody signed." }).message;
+  if (opts.checkpoints !== false) p.sweepDaily();
   const content = () => p.content.find(launch.id)!.db;
   const seal = (table: string, column: string, row: string, value: string) => (p.keys.on ? p.keys.seal({ portico: launch.id, table, column, row }, value) : value);
   const open = (table: string, column: string, row: string, stored: string) => (p.keys.on ? p.keys.open({ portico: launch.id, table, column, row }, stored) : stored);
@@ -53,7 +55,7 @@ async function world(opts: { dataDir?: string } = {}) {
     const now = p.messages.get({ workspace: launch.id }, target.id);
     return { signature: now ? p.messages.signatureOf(now).state : "gone", record: p.checkpoints.check(launch.id).ok };
   };
-  return { p, chris, maya, pair, studio, session, sibling, dots, launch, first, target, other, last, content, seal, open, told };
+  return { p, chris, maya, pair, studio, session, sibling, dots, launch, first, target, other, last, plain, content, seal, open, told };
 }
 
 type World = Awaited<ReturnType<typeof world>>;
@@ -149,6 +151,13 @@ const CHANGES: Record<string, (w: World) => void | Promise<void>> = {
     one(db, "INSERT INTO chain_anchor (one, seq, hash, at) VALUES (1, $seq, $hash, $at)", { ...head, at: new Date(w.p.clock.now().getTime() - 40 * DAY).toISOString() });
   },
 
+  // ---- where the chain says it begins ----
+  "start: moved past every message": (w) => void w.content().run("UPDATE chain_start SET at = '9999', place = 999999"),
+  "start: removed": (w) => void w.content().run("DELETE FROM chain_start"),
+  "start: its signature taken off": (w) => void w.content().run("UPDATE chain_start SET sig = NULL"),
+  "start: the record's own moved past every entry": (w) => void w.p.db.run("UPDATE chain_start SET seq = 999999"),
+  "start: the record's own removed": (w) => void w.p.db.run("DELETE FROM chain_start"),
+
   // ---- the checkpoint, and the key that signs it ----
   "checkpoint: fingerprint edited": (w) => void one(w.p.db, "UPDATE log_checkpoints SET head = $v WHERE workspace_id = $id AND log = 'messages'", { id: w.launch.id, v: "f".repeat(64) }),
   "checkpoint: place edited": (w) => void one(w.p.db, "UPDATE log_checkpoints SET seq = seq - 1 WHERE workspace_id = $id AND log = 'messages'", { id: w.launch.id }),
@@ -231,6 +240,73 @@ describe("a stored signed message, with each thing its verification rests on edi
     expect(onlyTheRecord).toEqual(ONLY_THE_RECORD);
   }, 120_000);
 
+  test("before any checkpoint was made: a chain emptied of its links still knows which messages and entries should have one", async () => {
+    const unsignedText = (w: World, text: string) => void one(w.content(), "UPDATE messages SET text = $v WHERE id = $id", { id: w.plain.id, v: w.seal("messages", "text", w.plain.id, text) });
+    const cases: Record<string, (w: World) => void> = {
+      "every message link removed": (w) => void w.content().run("DELETE FROM message_chain"),
+      "every message link removed, and an unsigned message's words changed": (w) => {
+        w.content().run("DELETE FROM message_chain");
+        unsignedText(w, "Other words nobody signed.");
+      },
+      "every message link removed, and the start moved past every message": (w) => {
+        w.content().run("DELETE FROM message_chain");
+        w.content().run("UPDATE chain_start SET at = '9999', place = 999999");
+        unsignedText(w, "Other words.");
+      },
+      "every message link removed, and the start removed": (w) => {
+        w.content().run("DELETE FROM message_chain");
+        w.content().run("DELETE FROM chain_start");
+        unsignedText(w, "Other words.");
+      },
+      "every message link removed, and an anchor written to say all of it was pruned": (w) => {
+        const head = w.content().query("SELECT seq, hash FROM message_chain ORDER BY seq DESC LIMIT 1").get() as { seq: number; hash: string };
+        w.content().run("DELETE FROM message_chain");
+        one(w.content(), "INSERT INTO chain_anchor (one, seq, hash, at) VALUES (1, $seq, $hash, $at)", { ...head, at: "9999" });
+        unsignedText(w, "Other words.");
+      },
+      "every link of the Portico's record removed": (w) => void one(w.p.db, "DELETE FROM activity_chain WHERE workspace_id = $id", { id: w.launch.id }),
+      "every link of the Portico's record removed, and an entry changed": (w) => {
+        one(w.p.db, "DELETE FROM activity_chain WHERE workspace_id = $id", { id: w.launch.id });
+        one(w.p.db, "UPDATE activity SET detail = '{}' WHERE workspace_id = $id", { id: w.launch.id });
+      },
+      "every link of the record removed, and the record's start moved past every entry": (w) => {
+        one(w.p.db, "DELETE FROM activity_chain WHERE workspace_id = $id", { id: w.launch.id });
+        w.p.db.run("UPDATE chain_start SET seq = 999999");
+      },
+      "every link of the record removed, and an anchor written to say all of it was pruned": (w) => {
+        const head = w.p.db.query("SELECT seq, hash FROM activity_chain WHERE workspace_id = $id ORDER BY seq DESC LIMIT 1").get({ id: w.launch.id }) as { seq: number; hash: string };
+        one(w.p.db, "DELETE FROM activity_chain WHERE workspace_id = $id", { id: w.launch.id });
+        one(w.p.db, "INSERT INTO chain_anchors (workspace_id, seq, hash, at) VALUES ($id, $seq, $hash, '9999')", { id: w.launch.id, ...head });
+      },
+    };
+    const before = await world({ checkpoints: false });
+    expect(before.p.checkpoints.list(before.launch.id)).toEqual([]);
+    expect(before.p.checkpoints.check(before.launch.id).ok).toBe(true);
+    const clean: string[] = [];
+    for (const [name, change] of Object.entries(cases)) {
+      const w = await world({ checkpoints: false });
+      change(w);
+      if (w.p.checkpoints.check(w.launch.id).ok) clean.push(name);
+    }
+    expect(clean).toEqual([]);
+  }, 60_000);
+
+  test("a prune by Portico itself leaves a signed note of where the chain now starts, and what it kept for a task isn't missing a link", async () => {
+    const w = await world();
+    w.p.clock.advance(31 * DAY);
+    w.p.messages.send(w.dots.agent, { to: w.p.agents.nameFor(w.session.agent, w.maya.id), subject: "A new month", text: "x" });
+    w.p.workspaces.removeAgent(w.chris.id, w.launch.id, w.sibling.agent.id);
+    w.p.sweepDaily();
+    expect(w.content().query("SELECT sig IS NOT NULL AS signed FROM chain_anchor").get()).toEqual({ signed: 1 });
+    expect(w.p.db.query("SELECT sig IS NOT NULL AS signed FROM chain_anchors WHERE workspace_id = $id").get({ id: w.launch.id })).toEqual({ signed: 1 });
+    expect(w.p.checkpoints.check(w.launch.id).ok).toBe(true);
+    // The same notes with their signatures taken off are no longer Portico's word.
+    w.content().run("UPDATE chain_anchor SET sig = NULL");
+    expect(w.p.checkpoints.check(w.launch.id).logs.find((log) => log.log === "messages")!.ok).toBe(false);
+    w.p.db.run("UPDATE chain_anchors SET sig = NULL");
+    expect(w.p.checkpoints.check(w.launch.id).logs.find((log) => log.log === "activity")!.ok).toBe(false);
+  });
+
   test("the Portico's whole content database removed while the server was stopped: its saved checkpoints say so", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "po-tamper-"));
     cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
@@ -296,7 +372,7 @@ describe("a stored signed message, with each thing its verification rests on edi
 /**
  * Changes the Verified mark alone doesn't notice and the record check does. Each is about where the message is filed
  * (to whom, in which task), about the chain and its checkpoints, or about the record: not about the words its sender
- * signed, the files, or who signed them. The last but three is the one that reaches for the sender: someone who can
+ * signed, the files, or who signed them. One of them reaches for the sender: someone who can
  * write to both databases changes the sender to the sibling session and writes the note that would vouch for it. The
  * mark alone can't tell, and the message's fingerprint, which covers the sender, does.
  */
@@ -311,6 +387,11 @@ const ONLY_THE_RECORD = [
   "link: the newest one removed, its message left",
   "link: swapped with another message's",
   "anchor: one written in ahead of the links",
+  "start: moved past every message",
+  "start: removed",
+  "start: its signature taken off",
+  "start: the record's own moved past every entry",
+  "start: the record's own removed",
   "checkpoint: fingerprint edited",
   "checkpoint: place edited",
   "checkpoint: its time edited to before the history kept",

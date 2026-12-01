@@ -55,6 +55,10 @@ someone holding only a copied token would send: allow it only when the join was 
 
 Messages the old key signed still show as verified.
 
+While the key can't be read, nothing this computer sends reaches Portico, and `leave` removes nothing: Portico still
+has the computer and can't be told to remove it without the key. `leave` says so and keeps everything in place.
+Remove the computer under Settings › Computers, or unlock the keychain, and run `leave` again.
+
 ### Going back to an older plugin
 
 A plugin older than 0.16.0 can't make the proof a key needs, so on a computer that registered a key it is refused.

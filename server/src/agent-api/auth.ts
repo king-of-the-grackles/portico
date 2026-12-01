@@ -95,8 +95,8 @@ export const NOT_REGISTERED =
  * The 401 every agent route answers, with where a connector finds how to sign in. Built from the public URL: behind a
  * proxy that ends TLS, the request's own URL would say http.
  */
-export function unauthorized(c: Context, resolver: Pick<Resolver, "publicUrl">, message = "Missing or invalid bearer token."): Response {
-  return c.json({ error: "unauthorized", message }, 401, {
+export function unauthorized(c: Context, resolver: Pick<Resolver, "publicUrl">, message = "Missing or invalid bearer token.", code: "unauthorized" | "key_required" = "unauthorized"): Response {
+  return c.json({ error: code, message }, 401, {
     "WWW-Authenticate": `Bearer resource_metadata="${resolver.publicUrl()}/.well-known/oauth-protected-resource"`,
   });
 }
@@ -108,7 +108,7 @@ export function requireAgent(resolver: Resolver): MiddlewareHandler<AgentEnv> {
     try {
       found = resolver.authenticate(c);
     } catch (err) {
-      if (err instanceof PorticoError && err.code === "unauthorized") return unauthorized(c, resolver, err.message);
+      if (err instanceof PorticoError && (err.code === "unauthorized" || err.code === "key_required")) return unauthorized(c, resolver, err.message, err.code);
       throw err;
     }
     if (found?.type !== "agent") {

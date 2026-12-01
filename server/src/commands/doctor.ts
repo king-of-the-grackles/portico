@@ -141,7 +141,12 @@ function recordCheck(io: CliIo): number {
         chainAnchor: (workspaceId) => (links(workspaceId)?.query("SELECT seq FROM chain_anchor WHERE one = 1").get() as { seq: number } | null)?.seq ?? 0,
         checkChain: (workspaceId) => {
           const found = links(workspaceId);
-          return found ? checkMessageLinks(found, (id, at, signature) => checkpoints.marks.verify("removed", workspaceId, id, at, signature)) : null;
+          return found ? checkMessageLinks(
+                found,
+                (id, at, signature) => checkpoints.marks.verify("removed", workspaceId, id, at, signature),
+                (kind, subject, at, signature) => checkpoints.marks.verify(kind, workspaceId, subject, at, signature),
+              )
+            : null;
         },
       },
     });

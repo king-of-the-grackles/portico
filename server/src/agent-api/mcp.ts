@@ -965,7 +965,7 @@ export function mcpRoutes(deps: McpDeps): Hono {
       const found = deps.resolver.authenticate(c);
       agent = found?.type === "agent" ? found.agent : null;
     } catch (err) {
-      if (err instanceof PorticoError && err.code === "unauthorized") return unauthorized(c, deps.resolver, err.message);
+      if (err instanceof PorticoError && (err.code === "unauthorized" || err.code === "key_required")) return unauthorized(c, deps.resolver, err.message, err.code);
       throw err;
     }
     if (!agent) return unauthorized(c, deps.resolver);

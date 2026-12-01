@@ -553,6 +553,7 @@ describe("on disk: a real data folder", () => {
       // Nothing in it points into the directory, and nothing names another workspace.
       expect((db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((r) => r.name)).toEqual([
         "chain_anchor",
+        "chain_start",
         "files",
         "mcp_task_ends",
         "message_chain",

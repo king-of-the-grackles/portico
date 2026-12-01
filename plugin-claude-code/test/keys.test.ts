@@ -245,6 +245,78 @@ describe("a computer that joins with plugin 0.16", () => {
   });
 });
 
+describe("when this computer's key can't be read (a locked keychain) and Portico still has the computer", () => {
+  /** A joined computer whose key was then lost from where it was kept: every proof is now impossible to make. */
+  async function locked() {
+    const k = await keyed();
+    removeKey(k.path, k.file.key!);
+    const out: string[] = [];
+    const io = { env: { PORTICO_COMPUTER_CONFIG: k.path, PORTICO_CLAUDE_HOME: join(dirname(k.path), ".claude"), CODEX_HOME: join(dirname(k.path), ".codex"), PATH: "" }, cwd: dirname(k.path), out: (line: string) => out.push(line), err: (line: string) => out.push(line) };
+    return { ...k, out, io };
+  }
+
+  test("leave doesn't take a refusal for 'already gone': it keeps everything here, says the computer is still on Portico and how to remove it, and fails", async () => {
+    const { path, computer, out, io, now } = await locked();
+    const { runCli } = await import("../src/cli-run");
+    const before = readFileSync(path, "utf8");
+    expect(await runCli(["leave"], io, { findClaude: () => null, now })).toBe(1);
+    expect(out[0]).toContain("Portico still has this computer and refused the request");
+    expect(out[0]).toContain('Computer "studio" is still on Portico. Remove computer "studio" in Settings › Computers.');
+    expect(out[1]).toContain("Nothing was removed on this computer");
+    expect(out.join(" ")).not.toContain("This computer has left Portico.");
+    expect(out.join(" ")).not.toContain("already gone");
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(p!.computers.get(computer.id)).not.toBeNull();
+    // The person removes the computer in Settings; leave then finds it gone and cleans up here.
+    p!.agents.forget(p!.computers.remove(computer.id));
+    out.length = 0;
+    expect(await runCli(["leave"], io, { findClaude: () => null, now })).toBe(0);
+    expect(out[0]).toBe('Computer "studio" was already gone from Portico.');
+    expect(out.at(-1)).toBe("This computer has left Portico.");
+    expect(existsSync(path)).toBe(false);
+  });
+
+  test("the Codex bridge's leave does the same", async () => {
+    const { path, computer, out, io, now } = await locked();
+    const { runCodexCli } = await import("../src/codex/cli");
+    const before = readFileSync(path, "utf8");
+    expect(await runCodexCli(["leave"], io, { now })).toBe(1);
+    expect(out[0]).toContain('Computer "studio" is still on Portico.');
+    expect(out[1]).toContain("Nothing was removed on this computer");
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(p!.computers.get(computer.id)).not.toBeNull();
+  });
+
+  test("off and on change nothing and say why; a session's calls are refused with Portico's words, never answered as if they worked", async () => {
+    const { path, file, session, out, io, now } = await locked();
+    const { runCli } = await import("../src/cli-run");
+    const code = await runCli(["off"], io, { now }).catch((err: Error) => (out.push(err.message), 1));
+    expect(code).toBe(1);
+    expect(out.join(" ")).toContain("Portico still has this computer and refused the request");
+    expect(out.join(" ")).toContain("Nothing changed.");
+    expect(readComputerFile(path)!.off).toEqual([]);
+    // A session started now has no key to read: every call fails with the reason, and nothing goes out unsigned.
+    const logged: unknown[] = [];
+    const signer = sessionSigner(path, file, (level, msg) => logged.push([level, msg]));
+    expect([signer, logged]).toEqual([undefined, [["error", "signing_key_unreadable"]]]);
+    const client = new PorticoClient({ url: p!.url, token: file.token, sessionKey: session.key, signer, now });
+    for (const call of [() => client.listAgents(), () => client.sendMessage({ to: "muse", subject: "x", text: "x" }), () => client.checkInbox(), () => client.pendingDeliveries(), () => client.createUpload({ name: "a.txt", text: "a" })]) {
+      const err = (await call().catch((caught: unknown) => caught)) as ApiError;
+      expect([err.status, err.code]).toEqual([401, "key_required"]);
+      expect(err.message).toContain("signing key");
+    }
+    const stream = await client.openStream(new AbortController().signal);
+    expect([stream.status, ((await stream.json()) as { error: string }).error]).toEqual([401, "key_required"]);
+    expect(await keyNotice(path, file, signer)).toContain("can't be read from");
+    // The way back is the join, which asks a person: it starts a request for a new key and registers nothing itself.
+    const lines: string[] = [];
+    const waiting = await joinComputer({ address: p!.url, waitSeconds: 0 }, { configPath: path, out: (line) => lines.push(line), readCode: undefined, now, pollMs: 1 }).catch((err: unknown) => err);
+    expect((waiting as Error).name).toBe("JoinWaiting");
+    expect(lines[0]).toBe('This computer is on Portico already as "studio". It asks for a signing key: nothing new joins.');
+    expect(p!.signingKeys.history({ computerId: p!.computers.list(p!.owner.id)[0]!.id })).toHaveLength(1);
+  });
+});
+
 describe("the person takes the key off in Settings while sessions hold it", () => {
   test("the next send goes through unsigned and says why, the session then stops signing, and no new key is made or registered", async () => {
     const { path, file, computer, client, session, signer, now } = await keyed();

@@ -50,6 +50,19 @@ export async function callPortico(
   return { status: res.status, ok: res.ok, body };
 }
 
+/**
+ * Whether Portico refused a request for the signing key and not for the token: the computer is still there, and this
+ * call didn't prove the key registered for it (the key couldn't be read here, or isn't the one Portico has). A plain
+ * 401 means the token itself is no longer accepted: the computer is gone from Portico.
+ */
+export function refusedForKey(answer: PorticoAnswer): boolean {
+  return answer.status === 401 && answer.body?.error === "key_required";
+}
+
+/** What to do when a command was refused for the key. */
+export const KEY_REFUSED =
+  "Portico still has this computer and refused the request, because the request didn't prove this computer's signing key: the key can't be read here (a locked keychain, say), or isn't the one registered.";
+
 /** The most of a server's own message that is passed on. */
 const MAX_REFUSAL_CHARS = 300;
 

@@ -205,7 +205,7 @@ export function streamRoutes(deps: StreamRouteDeps): Hono {
     try {
       principal = deps.resolver.authenticate(c, { session: false });
     } catch (err) {
-      if (err instanceof PorticoError && err.code === "unauthorized") return unauthorized(c, deps.resolver, err.message);
+      if (err instanceof PorticoError && (err.code === "unauthorized" || err.code === "key_required")) return unauthorized(c, deps.resolver, err.message, err.code);
       throw err;
     }
     if (!principal) return unauthorized(c, deps.resolver);

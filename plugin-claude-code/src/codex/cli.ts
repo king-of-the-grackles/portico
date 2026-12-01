@@ -243,7 +243,13 @@ async function leave(args: string[], io: CodexCliIo, deps: CodexCliDeps): Promis
     io.out(`${err.message} Portico wasn't told; remove the computer in Settings › Computers.`);
   }
   if (file) {
-    io.out(await tellPortico(file, deps.fetch, proofHeaders(configPath, file, "DELETE", "/api/computer", { now: deps.now })));
+    const told = await tellPortico(file, deps.fetch, proofHeaders(configPath, file, "DELETE", "/api/computer", { now: deps.now }));
+    io.out(told.text);
+    // Still on Portico and refused: nothing is removed here either, so there is still something to leave with.
+    if (told.outcome === "refused" && file.key) {
+      io.out(`Nothing was removed on this computer: ${configPath} and Portico's entries in Codex's files are as they were. Once the computer is removed in Settings, or the keychain is unlocked, run leave again.`);
+      return 1;
+    }
     // The signing key goes with the computer: from the keychain or the file, wherever it was kept.
     if (file.key) {
       removeKey(configPath, file.key);

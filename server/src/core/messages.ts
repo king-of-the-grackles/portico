@@ -1043,7 +1043,7 @@ export class Messages {
   prune(): { messages: number; threads: number } {
     const cutoff = this.iso(-LIMITS.historyDays * DAY_MS);
     const removed = { messages: 0, threads: 0 };
-    this.content.each(({ db }) => {
+    this.content.each(({ db, workspaceId }) => {
       db.transaction(() => {
         removed.messages += db
           .query(
@@ -1054,7 +1054,8 @@ export class Messages {
           .run({ cutoff }).changes;
         removed.threads += db.query("DELETE FROM threads WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = threads.id)").run().changes;
         // The chain's links leave by the same age, oldest first, and the chain notes where it now starts.
-        pruneMessageChain(db, cutoff);
+        const marks = this.content.marks;
+        pruneMessageChain(db, cutoff, marks ? (subject, at) => marks.sign("anchor", workspaceId, subject, at) : null);
       })();
     });
     removed.threads += this.content.sweepLeftovers();
@@ -1235,6 +1236,7 @@ export class Messages {
       },
       (id, stored, enc) => this.opened(workspaceId, "message_chain", "salt", id, stored, enc),
       this.content.marks ? (id, at, signature) => this.content.marks!.verify("removed", workspaceId, id, at, signature) : null,
+      this.content.marks ? (kind, subject, at, signature) => this.content.marks!.verify(kind, workspaceId, subject, at, signature) : null,
     );
   }
 

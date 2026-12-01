@@ -1,8 +1,8 @@
-import { type Marks, markRemoved } from "./chain";
+import { type Marks, markRemoved, signContentStart } from "./chain";
 import type { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { CONTENT, openContentDb, openReadOnly, pruneBackups } from "../db";
+import { CONTENT, openedFrom, openContentDb, openReadOnly, pruneBackups } from "../db";
 import { MINUTE_MS } from "./limits";
 
 /** One workspace's content database, open. Never kept across an `await`: ask Content again instead. */
@@ -87,7 +87,19 @@ export class Content {
    * Set by portico.ts: signs the marks Portico leaves when it removes a message or lets its files go, and checks
    * them. Null where nothing signs (a bare Content in a test, a command that only looks).
    */
-  marks: Marks | null = null;
+  get marks(): Marks | null {
+    return this.signer;
+  }
+
+  set marks(marks: Marks | null) {
+    this.signer = marks;
+    // Databases this process made or upgraded before it had a signer: their chains' starts are signed now.
+    if (marks) for (const id of this.unsigned.splice(0)) this.entries.get(id) && signContentStart(this.entries.get(id)!.db, id, marks);
+  }
+
+  private signer: Marks | null = null;
+  /** Content databases this process made or upgraded whose chain start still waits for a signer. */
+  private readonly unsigned: string[] = [];
 
   /** The workspace's content database, made on first use. Throws for a workspace the directory doesn't have. */
   for(workspaceId: string): ContentDb {
@@ -310,6 +322,12 @@ export class Content {
       : openContentDb(this.memory ? ":memory:" : this.path(workspaceId), (msg, fields) => this.log(msg, { ...fields, workspace_id: workspaceId }));
     const entry: Entry = { workspaceId, db, lastUsed: this.now().getTime(), pins: 0, transient: false };
     this.entries.set(workspaceId, entry);
+    // Made or upgraded by this very opening: where its chain begins is the migration's own word, signed here and now.
+    // A database that was already current is never signed for: an unsigned start found there is a finding.
+    if (!this.readOnly && openedFrom(db) !== undefined) {
+      if (this.signer) signContentStart(db, workspaceId, this.signer);
+      else this.unsigned.push(workspaceId);
+    }
     return entry;
   }
 

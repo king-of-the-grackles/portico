@@ -103,7 +103,11 @@ describe("a token bound to a key", () => {
     expect(ok.status).toBe(200);
     const copied = await callAs(p, { token, key: session.key }, "GET", "/api/agent/agents");
     expect(copied.status).toBe(401);
-    const said = ((await copied.json()) as Json).message as string;
+    const refused = (await copied.json()) as Json;
+    // Under a name of its own, so a client tells "refused for the key" from "this token is gone".
+    expect(refused.error).toBe("key_required");
+    expect(((await (await callAs(p, { token: "pc_gone", key: session.key }, "GET", "/api/agent/agents")).json()) as Json).error).toBe("unauthorized");
+    const said = refused.message as string;
     expect(said).toContain("signing key");
     expect(said).not.toContain(token);
     // The computer's own routes, the live stream and /mcp ask the same.

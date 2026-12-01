@@ -134,7 +134,7 @@ describe("Claude Code after Codex", () => {
     expect(await runCli(["join", p.url], io, { findClaude: () => null, now: () => p!.clock.now().getTime() })).toBe(0);
     expect(out[0]).toBe(`This computer is already on Portico at ${p.url} as computer "chris-macbook". Nothing to allow.`);
     expect(p.computers.list(p.owner.id)).toHaveLength(1);
-    expect(await runCli(["leave"], io, { findClaude: () => null })).toBe(0);
+    expect(await runCli(["leave"], io, { findClaude: () => null, now: () => p!.clock.now().getTime() })).toBe(0);
     expect(readFileSync(join(h.codex, "config.toml"), "utf8")).not.toContain("portico");
     expect(out).toContain(`Removed Portico's MCP server in ${join(h.codex, "config.toml")}.`);
   });

@@ -2,7 +2,7 @@
 // the files beside it.
 import { basename } from "node:path";
 import { type ComputerFile, folderId, readComputerFile, realFolder, setFolderOff } from "./computer";
-import { callPortico, CommandError, type PorticoAnswer, refusal } from "./computer-api";
+import { callPortico, CommandError, type PorticoAnswer, refusal, KEY_REFUSED, refusedForKey } from "./computer-api";
 import { proofHeaders } from "./keystore";
 
 /** Portico answered 401 to the computer token: the computer is gone there. */
@@ -44,6 +44,7 @@ export async function switchFolder(opts: FolderSwitch): Promise<{ folder: string
     if (err instanceof CommandError) throw new CommandError(`${err.message} Nothing changed.`);
     throw err;
   }
+  if (refusedForKey(answer)) throw new CommandError(`${KEY_REFUSED} Nothing changed. Unlock the keychain and try again, or run the join again to register a new key.`);
   if (answer.status === 401) throw new CommandError(TOKEN_GONE);
   if (!answer.ok) throw new CommandError(`${refusal(current.url, answer)} Nothing changed.`);
   const { file } = setFolderOff(opts.configPath, folder, !opts.joins);

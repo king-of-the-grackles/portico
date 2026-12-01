@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { chainActivity, pruneActivityChain } from "./chain";
+import { chainActivity, type Marks, pruneActivityChain } from "./chain";
 import type { Changes } from "./changes";
 import { DAY_MS, LIMITS } from "./limits";
 
@@ -116,6 +116,8 @@ export class Activity {
   private readonly changes: Changes;
   private readonly now: () => Date;
   private readonly newId: () => string;
+  /** Set by portico.ts: signs the note of where a chain starts once its oldest links are pruned. */
+  marks: Marks | null = null;
 
   constructor(deps: ActivityDeps) {
     this.db = deps.db;
@@ -238,7 +240,7 @@ export class Activity {
     const cutoff = new Date(this.now().getTime() - LIMITS.historyDays * DAY_MS).toISOString();
     return this.db.transaction(() => {
       // The links go with their entries, and each chain notes where it now starts.
-      pruneActivityChain(this.db, cutoff);
+      pruneActivityChain(this.db, cutoff, this.marks);
       return this.db.query("DELETE FROM activity WHERE at < $cutoff").run({ cutoff }).changes;
     })();
   }

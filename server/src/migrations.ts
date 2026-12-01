@@ -155,7 +155,10 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
   // `activity_chain`: one row per activity entry written from now on, with the fingerprint of the entry before it in
   // the same chain. A Portico's record is a chain of its own (`workspace_id`); everything else is the server's (null).
   // `refs` holds a fingerprint of each ID the entry named, since removing an agent or a person blanks those in
-  // `activity`. `chain_anchors` says where a chain now starts, once its oldest entries were pruned.
+  // `activity`. `chain_anchors` says where a chain now starts, once its oldest entries were pruned. `chain_start` says
+  // from which entry on every entry has a link: the last one written before this version. Both carry the server's
+  // signature (`sig`): the start is signed by the process that runs this migration, straight after it, and an anchor
+  // by the sweep that prunes. With every link of a chain gone, the start still says which entries should have one.
   // `log_checkpoints`: a chain's newest fingerprint at a moment, signed by this server. `log` is `activity` or
   // `messages` (a Portico's messages are chained in its own content database). `head_at` is when that newest link
   // was written: a checkpoint's place can only have been pruned once that is older than the history kept.
@@ -205,6 +208,9 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
       at TEXT NOT NULL
     )`);
     db.run("CREATE UNIQUE INDEX chain_anchors_chain ON chain_anchors (COALESCE(workspace_id, ''))");
+    db.run("ALTER TABLE chain_anchors ADD COLUMN sig TEXT");
+    db.run("CREATE TABLE chain_start (one INTEGER PRIMARY KEY CHECK (one = 1), seq INTEGER NOT NULL, sig TEXT)");
+    db.run("INSERT INTO chain_start (one, seq) SELECT 1, COALESCE(MAX(seq), 0) FROM activity");
     db.run(`CREATE TABLE log_checkpoints (
       id TEXT PRIMARY KEY,
       workspace_id TEXT REFERENCES workspaces (id) ON DELETE CASCADE,
@@ -307,7 +313,12 @@ export const CONTENT_MIGRATIONS: readonly Migration[] = [
       one INTEGER PRIMARY KEY CHECK (one = 1),
       seq INTEGER NOT NULL,
       hash TEXT NOT NULL,
-      at TEXT NOT NULL
+      at TEXT NOT NULL,
+      sig TEXT
     )`);
+    // From which message on every message has a link: the newest one stored before this version, by its time and,
+    // among messages of the same instant, its place. Signed by the server straight after this migration (`sig`).
+    db.run("CREATE TABLE chain_start (one INTEGER PRIMARY KEY CHECK (one = 1), at TEXT NOT NULL, place INTEGER NOT NULL, sig TEXT)");
+    db.run("INSERT INTO chain_start (one, at, place) SELECT 1, COALESCE(MAX(created_at), ''), COALESCE(MAX(rowid), 0) FROM messages");
   },
 ];

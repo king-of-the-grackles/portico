@@ -544,6 +544,18 @@ export class SchemaMismatchError extends Error {
 
 const pragma = (db: Database, name: string) => Object.values(db.query(`PRAGMA ${name}`).get() as Record<string, number>)[0]!;
 
+/** Databases this process made or upgraded when it opened them, with the version each was at before (0: made new). */
+const OPENED_FROM = new WeakMap<Database, number>();
+
+/**
+ * The version a database was at before this process opened it, when opening it made or upgraded it; undefined for a
+ * database that was already current. Only the process that upgrades a database knows that it did: what an upgrade
+ * leaves to be signed (where the chained record begins, chain.ts) is signed by that process and by no later one.
+ */
+export function openedFrom(db: Database): number | undefined {
+  return OPENED_FROM.get(db);
+}
+
 /** Where the copy made before upgrading a database file goes: beside it, named for the old version and the time. */
 export function backupPath(path: string, version: number, at: Date): string {
   return `${path}.v${version}-${at.toISOString().replace(/[:.]/g, "-")}.bak`;
@@ -627,12 +639,14 @@ export function prepare(
       db.run(`PRAGMA user_version = ${kind.baseVersion}`);
     })();
     version = kind.baseVersion;
+    OPENED_FROM.set(db, 0);
   } else {
     // An earlier Portico never set an application ID; the other kind has its own.
     if (applicationId !== kind.applicationId) throw new SchemaMismatchError(version, applicationId === 0 ? "older" : "wrong_kind", kind.name);
     if (version < kind.baseVersion) throw new SchemaMismatchError(version, "older", kind.name);
     if (version > latest) throw new SchemaMismatchError(version, "newer", kind.name);
     if (version === latest) return;
+    OPENED_FROM.set(db, version);
     if (opts.path && opts.path !== ":memory:") {
       const to = backupPath(opts.path, version, opts.now?.() ?? new Date());
       db.query("VACUUM INTO $to").run({ to });

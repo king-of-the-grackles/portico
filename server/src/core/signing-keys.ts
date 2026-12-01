@@ -245,11 +245,11 @@ export class SigningKeys {
 
   /** The proof check itself, against the thumbprint a token or a join is bound to. Throws `unauthorized`. */
   prove(expected: string, input: ProofInput): void {
-    if (!input.proof) throw new PorticoError("unauthorized", PROOF_WORDS.missing);
+    if (!input.proof) throw new PorticoError("key_required", PROOF_WORDS.missing);
     const now = this.now().getTime();
     const checked = checkProof(input.proof, { method: input.method, urls: input.urls, token: input.token, now });
-    if (!checked.ok) throw new PorticoError("unauthorized", PROOF_WORDS[checked.problem]);
-    if (checked.thumbprint !== expected) throw new PorticoError("unauthorized", PROOF_WORDS.wrong_key);
+    if (!checked.ok) throw new PorticoError("key_required", PROOF_WORDS[checked.problem]);
+    if (checked.thumbprint !== expected) throw new PorticoError("key_required", PROOF_WORDS.wrong_key);
     this.once(`${checked.thumbprint}:${checked.jti}`, now);
   }
 
@@ -258,14 +258,14 @@ export class SigningKeys {
     if (!input.proof) throw new PorticoError("unauthorized", "This request needs a DPoP proof made with the key it names.");
     const now = this.now().getTime();
     const checked = checkProof(input.proof, { method: input.method, urls: input.urls, token: input.token, now });
-    if (!checked.ok) throw new PorticoError("unauthorized", PROOF_WORDS[checked.problem]);
+    if (!checked.ok) throw new PorticoError("key_required", PROOF_WORDS[checked.problem]);
     this.once(`${checked.thumbprint}:${checked.jti}`, now);
     return { publicKey: checked.x, thumbprint: checked.thumbprint };
   }
 
   private once(id: string, now: number): void {
     if (this.seen.size > 10_000) for (const [seenId, until] of this.seen) if (until < now) this.seen.delete(seenId);
-    if ((this.seen.get(id) ?? 0) >= now) throw new PorticoError("unauthorized", PROOF_WORDS.replayed);
+    if ((this.seen.get(id) ?? 0) >= now) throw new PorticoError("key_required", PROOF_WORDS.replayed);
     // Kept for twice the window: a proof this old is refused for its time anyway.
     this.seen.set(id, now + 2 * PROOF_WINDOW_SECONDS * 1000);
   }
