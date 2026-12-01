@@ -29,7 +29,7 @@ or is interrupted. Each run gets:
 - no Resend key, so no email is sent, and no bucket, so files live in the data folder;
 - an otherwise empty environment: none of the shell's `PORTICO_*`, `AWS_*` or platform variables reach the server.
 
-All 16 scenarios run locally and none is skipped. One check inside `06-files` is left out: with a bucket each
+Every scenario runs locally and none is skipped. One check inside `06-files` is left out: with a bucket each
 Portico's copy of a file has its own download address, and without one Portico serves every file at `/files/<id>`.
 The join limit and the loop guard below start from zero on every run, because the server is new each time, so local
 runs can follow each other straight away. `E2E_KEEP` does nothing here: the server the people lived on is gone.

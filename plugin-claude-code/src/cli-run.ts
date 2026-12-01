@@ -8,7 +8,8 @@ import { ComputerFileError, computerConfigPath, readComputerFile, realFolder } f
 import { CommandError } from "./computer-api";
 import { notJoined, switchFolder } from "./folders";
 import { type JoinDeps, joinComputer, JoinWaiting } from "./join";
-import { findOnPath, leaveComputer, type LeaveDeps } from "./leave";
+import { storageWords } from "./keystore";
+import { findOnPath, LEFT, leaveComputer, type LeaveDeps } from "./leave";
 
 /** What a command needs from the outside world, so tests can run commands without a real process. */
 export interface CliIo {
@@ -161,9 +162,17 @@ async function join(args: string[], io: CliIo, deps: CliDeps): Promise<number> {
   }
   if (joined.already) {
     io.out(`This computer is already on Portico at ${joined.url} as computer "${joined.computer}". Nothing to allow.`);
+  } else if (joined.rekeyed) {
+    io.out(`Computer "${joined.computer}" on Portico at ${joined.url} has a new signing key. Its name, its agents and its token stay unchanged.`);
   } else {
     io.out(`Joined Portico at ${joined.url} as computer "${joined.computer}".`);
     io.out(`Wrote ${joined.path} (mode 600).`);
+  }
+  if (joined.key && !joined.already) {
+    io.out(
+      `This computer's signing key is kept in ${storageWords(joined.key.storage, joined.path)}. Portico takes this computer's token only together with the key, and messages sent from here are signed with it. ` +
+        "Sessions already open pick the key up after a restart.",
+    );
   }
   io.out("New Claude Code sessions on this computer join Portico automatically. Sessions already open join within a few seconds, or after a restart when the plugin was installed after the session started.");
   io.out("To keep a folder off Portico, run /portico:off in a Claude Code session in that folder.");
@@ -187,6 +196,7 @@ async function folderSwitch(args: string[], io: CliIo, deps: CliDeps, joins: boo
     folder: realFolder(resolve(io.cwd, args[0] ?? ".")),
     joins,
     fetch: deps.fetch,
+    now: deps.now,
   });
   io.out(
     joins
@@ -203,11 +213,13 @@ async function leave(args: string[], io: CliIo, deps: CliDeps): Promise<number> 
     settingsPath: claudeSettingsPath(io.env),
     codexHome: codexHome(io.env),
     fetch: deps.fetch,
+    now: deps.now,
     findClaude: deps.findClaude ?? (() => findOnPath("claude", io.env.PATH)),
     uninstall: deps.uninstall,
   });
   for (const line of lines) io.out(line);
-  return 0;
+  // Refused by Portico with nothing removed here: the computer hasn't left, and the command says so by its exit too.
+  return lines.at(-1) === LEFT ? 0 : 1;
 }
 
 function status(args: string[], io: CliIo): number {

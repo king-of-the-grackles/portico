@@ -18,6 +18,8 @@ import { errorName, stderrLog as log } from "./log";
 import { createPorticoPlugin, createWaitingServer, type PorticoPlugin } from "./plugin";
 import { PorticoClient, type StreamRegistration } from "./portico-client";
 import { SessionLocator } from "./registry";
+import { keyNotice, keyTrouble, sessionSigner } from "./session-key";
+import { checkAndFrame } from "./checks";
 import { InboxSocket, socketTarget } from "./socket";
 import { PorticoSkills } from "./skills";
 import { gitInfo, SessionWatcher } from "./status";
@@ -46,7 +48,10 @@ function joinedPlugin(config: PluginConfig, file: ComputerFile, opts: { server?:
 
   // Stable for this process: a reconnect is the same session, a restart a new one.
   const sessionKey = crypto.randomUUID();
-  const client = new PorticoClient({ url: config.url, token: config.token, sessionKey });
+  // The computer's signing key, when it registered one: every request proves it, and every message is signed with it.
+  const signer = sessionSigner(configPath, file, log);
+  // Each verified message is checked again here, against the key this computer remembers for its sender.
+  const client = new PorticoClient({ url: config.url, token: config.token, sessionKey, signer, check: (m, self) => checkAndFrame(m, { configPath, server: config.url, self }), keyTrouble: () => keyTrouble(configPath, file) });
   const watcher = new SessionWatcher({
     locate: () => locator.current(),
     cwd,
@@ -57,7 +62,7 @@ function joinedPlugin(config: PluginConfig, file: ComputerFile, opts: { server?:
   });
   const token = config.token;
   let registration: Promise<StreamRegistration> | null = null;
-  return createPorticoPlugin({
+  const plugin = createPorticoPlugin({
     client,
     log,
     watcher,
@@ -80,6 +85,13 @@ function joinedPlugin(config: PluginConfig, file: ComputerFile, opts: { server?:
     registration: () =>
       (registration ??= gitInfo(cwd).then(({ repo }) => ({ repo: repo ?? basename(cwd), folderId: folderId(token, cwd) }))),
   });
+  // A folder that is off Portico hears nothing, this included.
+  if (!startsOff) {
+    void keyNotice(configPath, file, signer).then((text) => {
+      if (text) plugin.notice(text);
+    });
+  }
+  return plugin;
 }
 
 /**

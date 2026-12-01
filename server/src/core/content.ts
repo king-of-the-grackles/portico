@@ -1,7 +1,8 @@
+import { type Marks, markRemoved, signContentStart } from "./chain";
 import type { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { CONTENT, openContentDb, openReadOnly, pruneBackups } from "../db";
+import { CONTENT, openedFrom, openContentDb, openReadOnly, pruneBackups } from "../db";
 import { MINUTE_MS } from "./limits";
 
 /** One workspace's content database, open. Never kept across an `await`: ask Content again instead. */
@@ -81,6 +82,24 @@ export class Content {
   }
 
   // ---- the databases for a caller ----
+
+  /**
+   * Set by portico.ts: signs the marks Portico leaves when it removes a message or lets its files go, and checks
+   * them. Null where nothing signs (a bare Content in a test, a command that only looks).
+   */
+  get marks(): Marks | null {
+    return this.signer;
+  }
+
+  set marks(marks: Marks | null) {
+    this.signer = marks;
+    // Databases this process made or upgraded before it had a signer: their chains' starts are signed now.
+    if (marks) for (const id of this.unsigned.splice(0)) this.entries.get(id) && signContentStart(this.entries.get(id)!.db, id, marks, this.directory);
+  }
+
+  private signer: Marks | null = null;
+  /** Content databases this process made or upgraded whose chain start still waits for a signer. */
+  private readonly unsigned: string[] = [];
 
   /** The workspace's content database, made on first use. Throws for a workspace the directory doesn't have. */
   for(workspaceId: string): ContentDb {
@@ -192,7 +211,7 @@ export class Content {
       let removed = 0;
       for (const id of workspaces) {
         const content = this.stored(id);
-        if (content) removed += removeAgents(content.db, agentIds);
+        if (content) removed += removeAgents(content.db, agentIds, id, this.marks);
       }
       if (removed > 0) this.log("content_cleared", { agents: agentIds.length, threads: removed });
       return removed;
@@ -203,10 +222,10 @@ export class Content {
   sweepLeftovers(): number {
     const exists = this.directory.query("SELECT 1 FROM agents WHERE id = $id");
     let removed = 0;
-    this.each(({ db }) => {
+    this.each(({ db, workspaceId }) => {
       const ids = (db.query("SELECT a_id AS id FROM threads UNION SELECT b_id FROM threads").all() as { id: string }[]).map((row) => row.id);
       const gone = ids.filter((id) => exists.get({ id }) === null);
-      if (gone.length > 0) removed += removeAgents(db, gone);
+      if (gone.length > 0) removed += removeAgents(db, gone, workspaceId, this.marks);
     });
     return removed;
   }
@@ -303,6 +322,12 @@ export class Content {
       : openContentDb(this.memory ? ":memory:" : this.path(workspaceId), (msg, fields) => this.log(msg, { ...fields, workspace_id: workspaceId }));
     const entry: Entry = { workspaceId, db, lastUsed: this.now().getTime(), pins: 0, transient: false };
     this.entries.set(workspaceId, entry);
+    // Made or upgraded by this very opening: where its chain begins is the migration's own word, signed here and now.
+    // A database that was already current is never signed for: an unsigned start found there is a finding.
+    if (!this.readOnly && openedFrom(db) !== undefined) {
+      if (this.signer) signContentStart(db, workspaceId, this.signer, this.directory);
+      else this.unsigned.push(workspaceId);
+    }
     return entry;
   }
 
@@ -334,7 +359,7 @@ function safeName(name: string): boolean {
 }
 
 /** Deletes the agents' threads with their messages, and forgets the agents as uploaders. Returns how many threads went. */
-function removeAgents(db: Database, agentIds: string[]): number {
+function removeAgents(db: Database, agentIds: string[], workspaceId: string, marks: Marks | null): number {
   if (agentIds.length === 0) return 0;
   const bindings: Record<string, string> = {};
   const names = agentIds.map((id, i) => {
@@ -344,6 +369,9 @@ function removeAgents(db: Database, agentIds: string[]): number {
   const list = names.join(", ");
   return db.transaction(() => {
     db.query(`UPDATE files SET uploader_id = NULL WHERE uploader_id IN (${list})`).run(bindings);
+    // Portico's own removal: the links these messages leave in the chain say so.
+    const at = new Date().toISOString();
+    markRemoved(db, `m.thread_id IN (SELECT id FROM threads WHERE a_id IN (${list}) OR b_id IN (${list}))`, bindings, at, marks ? (id) => marks.sign("removed", workspaceId, id, at) : null);
     return db.query(`DELETE FROM threads WHERE a_id IN (${list}) OR b_id IN (${list})`).run(bindings).changes;
   })();
 }

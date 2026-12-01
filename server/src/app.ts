@@ -14,6 +14,8 @@ import { feedbackReviewRoutes } from "./feedback-api";
 import { fileRoutes } from "./file-api";
 import type { Core } from "./core/core";
 import { oauthRoutes } from "./oauth";
+import { ClientDocuments } from "./oauth/client-documents";
+import type { SafeGet } from "./core/webhooks";
 import { joinApi } from "./join-api";
 import { webRoutes } from "./web";
 import { ANALYTICS_ON, narrowPage } from "./web/layout";
@@ -42,7 +44,7 @@ export function servedOverHttps(publicUrl: string | null, requestUrl: string, fo
  * Every surface over the core. Order matters: the agent, computer and join routes answer before the person
  * API's catch-all middleware under /api, and pages come last.
  */
-export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?: string[]; commit?: string } = {}): Hono {
+export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?: string[]; commit?: string; documentGet?: SafeGet } = {}): Hono {
   const app = new Hono();
 
   // First, so every answer gets it, the retired hosts' and the errors' too.
@@ -79,8 +81,8 @@ export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?
       return next();
     });
   }
-  const resolver = makeResolver(core.agents, core.computers, () => core.settings.publicUrl());
-  const views = agentViews(core.agents, core.people, core.files, core.workspaces, () => core.settings.publicUrl(), (personId) => core.approvals.heldFor(personId).length, (agent) => wakeStateOf(core, agent), core.questions);
+  const resolver = makeResolver(core.agents, core.computers, () => core.settings.publicUrl(), core.signingKeys);
+  const views = agentViews(core.agents, core.people, core.files, core.workspaces, () => core.settings.publicUrl(), (personId) => core.approvals.heldFor(personId).length, (agent) => wakeStateOf(core, agent), core.questions, (message) => core.messages.signatureOf(message));
   const { agents, messages, files } = core;
   const toolDeps = { agents, people: core.people, workspaces: core.workspaces, shares: core.shares, consents: core.consents, publicUrl: () => core.settings.publicUrl() };
   const notices = core.agentNotices;
@@ -117,7 +119,13 @@ export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?
     return ok ? c.json({ ok: true }) : c.json({ error: "unauthorized", message: "The signature doesn't check out." }, 401);
   });
   app.route("/", discoveryRoutes(core));
-  app.route("/", oauthRoutes(core));
+  app.route(
+    "/",
+    oauthRoutes(
+      core,
+      opts.documentGet ? { documents: new ClientDocuments({ db: core.db, get: opts.documentGet, issuer: () => core.settings.publicUrl(), now: core.now, newId: core.newId }) } : {},
+    ),
+  );
   app.route("/api", personApi(core, opts));
   app.route("/", webRoutes(core));
 

@@ -18,8 +18,8 @@ import { type AppServer, AppServerError } from "../src/codex/app-server";
 /**
  * A real Portico (in-memory database, fake clock, 50 ms heartbeats) on a random local port, set up, with its owner.
  */
-export async function startPortico() {
-  const p = makePortico();
+export async function startPortico(opts: Parameters<typeof makePortico>[0] = {}) {
+  const p = makePortico(opts);
   const owner: Person = await addOwner(p);
   const server = Bun.serve({ port: 0, fetch: p.app.fetch, idleTimeout: 60 });
   return Object.assign(p, { owner, url: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) });

@@ -15,6 +15,9 @@ import { slugify } from "../core/words";
 import { log } from "../log";
 import { notSetUpPage } from "../web/layout";
 import { type AuthorizeRequest, badRequestPage, CONNECTOR_CHOICES, consentPage, waitingPage } from "./consent";
+import { readJws } from "../../../plugin-claude-code/src/signing";
+import { safeGet } from "../core/webhooks";
+import { ASSERTION_ALGS, ClientDocuments, isDocumentClientId } from "./client-documents";
 import { OAuthProblem, type OAuthClient, OAuthStore, validChallenge } from "./store";
 
 /**
@@ -28,6 +31,8 @@ const MAX_UNUSED_CLIENTS = 1000;
 /** How long a new, unused client is safe from making room for others: time for its person to reach Allow. */
 const SPARE_NEW_CLIENT_MS = 10 * 60_000;
 const MAX_STATE = 1000;
+/** How many apps one person can have Portico look up by a document it hasn't read before, an hour. */
+const NEW_DOCUMENTS_PER_HOUR = 20;
 
 type Fields = Record<string, unknown>;
 
@@ -63,6 +68,8 @@ export function guessKind(clientName: string): AgentKind {
 
 export interface OAuthRoutesOptions {
   store?: OAuthStore;
+  /** Reads the identity documents of clients that have one: tests hand in one that reads from a fake. */
+  documents?: ClientDocuments;
 }
 
 /**
@@ -76,12 +83,34 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
   const store = opts.store ?? new OAuthStore({ db: core.db, agents: core.agents, now: core.now, newId: core.newId });
   const registrations = new WindowLimiter(core.now, REGISTRATIONS_PER_HOUR, HOUR_MS);
   const base = () => core.settings.publicUrl();
+  const documents =
+    opts.documents ?? new ClientDocuments({ db: core.db, get: safeGet({ allowPrivate: core.config.webhooksAllowPrivate }), issuer: base, now: core.now, newId: core.newId });
+  const takesDocuments = core.config.clientDocuments;
+  /**
+   * A client ID that is a document's address is read (or read again, once its stored copy is an hour old) before
+   * anything looks the client up. Answers what was wrong with the document, or null.
+   */
+  const newDocuments = new WindowLimiter(core.now, NEW_DOCUMENTS_PER_HOUR, HOUR_MS);
+  const readDocument = async (clientId: unknown, personId: string | null): Promise<string | null> => {
+    if (!takesDocuments || !isDocumentClientId(clientId)) return null;
+    if (!documents.known(clientId)) {
+      // An address Portico has no client for yet is read only for a signed-in person, a limited number of times an
+      // hour each, and the client it makes counts against the same cap on unused clients as a registration.
+      if (personId === null) return "no such client";
+      if (newDocuments.blocked(personId)) return "too many new apps were looked up for this account in the last hour";
+      newDocuments.record(personId);
+      store.evictUnused(MAX_UNUSED_CLIENTS - 1, SPARE_NEW_CLIENT_MS);
+      if (store.unusedClients() >= MAX_UNUSED_CLIENTS) store.evictUnused(MAX_UNUSED_CLIENTS - 1, 0);
+    }
+    const found = await documents.resolve(clientId, { storedOnly: personId === null });
+    return found.client ? null : found.why;
+  };
 
   // Discovery, registration and tokens carry no cookies, so browser-based MCP clients may call them from anywhere.
   const openCors = cors({
     origin: "*",
     allowMethods: ["GET", "POST", "OPTIONS"],
-    allowHeaders: ["authorization", "content-type", "mcp-protocol-version"],
+    allowHeaders: ["authorization", "content-type", "mcp-protocol-version", "dpop"],
     maxAge: 600,
   });
   for (const path of [
@@ -115,7 +144,11 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
       response_types_supported: ["code"],
       grant_types_supported: ["authorization_code", "refresh_token"],
       code_challenge_methods_supported: ["S256"],
-      token_endpoint_auth_methods_supported: ["none"],
+      // Bearer clients that registered here stay as they are. A client known by a document at its own address may
+      // also sign its token requests, and any client may bind its tokens to a key of its own (DPoP): both optional.
+      token_endpoint_auth_methods_supported: takesDocuments ? ["none", "private_key_jwt"] : ["none"],
+      ...(takesDocuments ? { client_id_metadata_document_supported: true, token_endpoint_auth_signing_alg_values_supported: [...ASSERTION_ALGS] } : {}),
+      dpop_signing_alg_values_supported: ["EdDSA"],
       // RFC 9207: both redirects back to the client name the issuer, so a client can tell which server answered.
       authorization_response_iss_parameter_supported: true,
     }),
@@ -194,13 +227,20 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     if (!core.settings.setupDone()) return notSetUpPage(c);
     const fields = c.req.query() as Fields;
     if (fields.response_type === undefined) fields.response_type = "code";
+    const person = c.get("person");
+    // A client named by a document at its own address that Portico hasn't read yet: nothing is fetched for someone who
+    // isn't signed in. The browser comes back here after sign-in, and the document is read then.
+    if (!person && takesDocuments && isDocumentClientId(fields.client_id) && !documents.known(fields.client_id)) {
+      return c.redirect(`/sign-in?next=${encodeURIComponent(authorizeReturnPath(c.req.url))}`, 303);
+    }
+    const unread = await readDocument(fields.client_id, person?.id ?? null);
+    if (unread) return badRequestPage(c, `The app names itself by a document at its own address, and Portico couldn't take that document: ${unread}.`);
     const checked = checkClient(fields);
     if ("problem" in checked) return badRequestPage(c, checked.problem);
     const { client, redirectUri } = checked;
     const state = text(fields, "state");
     const rest = checkRequest(fields);
     if ("problem" in rest) return badRequestPage(c, rest.problem);
-    const person = c.get("person");
     // After signing in the browser comes back to this same page, which asks a new person for the handle itself.
     if (!person) return c.redirect(`/sign-in?next=${encodeURIComponent(authorizeReturnPath(c.req.url))}`, 303);
     if (person.status !== "active") return waitingPage(c);
@@ -225,6 +265,8 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     const json = (c.req.header("content-type") ?? "").includes("application/json");
     const fields = (json ? await readJson(c) : await c.req.parseBody()) as Fields | null;
     if (!fields || typeof fields !== "object") throw new PorticoError("bad_request", "The form is empty.");
+    const unread = await readDocument(fields.client_id, person.id);
+    if (unread) throw new PorticoError("bad_request", `Portico couldn't take the app's document: ${unread}.`);
     const checked = checkClient(fields);
     if ("problem" in checked) throw new PorticoError("bad_request", checked.problem);
     const rest = checkRequest(fields);
@@ -268,8 +310,28 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     } catch {
       throw new OAuthProblem("invalid_request", "The token request must be form-encoded.");
     }
-    const clientId = text(fields, "client_id") ?? basicClientId(c.req.header("authorization"));
     const grant = fields.grant_type;
+    // Who asks: the client ID as sent, or the one a signed request is made out by.
+    const sent = text(fields, "client_id") ?? basicClientId(c.req.header("authorization")) ?? assertionIssuer(fields.client_assertion);
+    // Whose grant it is: the client the code or the refresh token was issued to. That client's rule decides whether
+    // the request must be signed, whatever client the request names: naming another one gets around nothing.
+    const owner = grant === "authorization_code" ? store.codeClientId(fields.code) : grant === "refresh_token" ? store.refreshClientId(fields.refresh_token) : null;
+    const clientId = sent ?? owner ?? undefined;
+    // A client whose document names keys signs every token request: without the vendor's key, a copied code or
+    // refresh token gets nothing. A client with no such document is asked for nothing here. No new address is read:
+    // this endpoint is open to anyone. A client already stored has its keys read again once the copy is an hour old.
+    // Whatever PORTICO_CLIENT_DOCUMENTS says now: switching it off stops Portico taking new such clients and offering
+    // the feature, and loosens nothing for a client already stored as one that signs.
+    for (const id of new Set([owner, sent].filter((item): item is string => typeof item === "string"))) await documents.authenticate(id, fields);
+    // A client that sends a DPoP proof gets tokens that work only with that key's proof, here and on every request.
+    let keyThumbprint: string | null = null;
+    if (c.req.header("dpop") !== undefined) {
+      try {
+        keyThumbprint = core.signingKeys.proofOf({ proof: c.req.header("dpop"), method: c.req.method, urls: [`${base()}/oauth/token`, c.req.url] }).thumbprint;
+      } catch (err) {
+        throw new OAuthProblem("invalid_dpop_proof", err instanceof Error ? err.message : "The DPoP proof isn't valid.");
+      }
+    }
     const tokens =
       grant === "authorization_code"
         ? store.exchangeCode({
@@ -277,9 +339,10 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
             clientId,
             redirectUri: text(fields, "redirect_uri"),
             verifier: fields.code_verifier,
+            keyThumbprint,
           })
         : grant === "refresh_token"
-          ? store.refresh({ refreshToken: fields.refresh_token, clientId })
+          ? store.refresh({ refreshToken: fields.refresh_token, clientId, keyThumbprint })
           : null;
     if (!tokens) throw new OAuthProblem("unsupported_grant_type", "grant_type must be authorization_code or refresh_token.");
     return c.json(tokens, 200, { "Cache-Control": "no-store", Pragma: "no-cache" });
@@ -294,6 +357,12 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     return handleError(err, c);
   });
   return route;
+}
+
+/** The client a signed token request says it is from, read before the signature is checked: only to find whose keys to check it with. */
+function assertionIssuer(assertion: unknown): string | undefined {
+  const iss = readJws(assertion)?.payload.iss;
+  return typeof iss === "string" && iss !== "" ? iss : undefined;
 }
 
 function setupRequired(): PorticoError {

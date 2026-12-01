@@ -59,20 +59,23 @@ describe("the two kinds of database", () => {
     // the minutes between an app agent's scheduled inbox checks, feedback, the questions agents ask their people, and
     // app keys that lapse unused with refresh tokens that forgive a retry.
     // And one more: encryption of content at rest (its own tests are in encryption.test.ts).
-    expect(DIRECTORY_MIGRATIONS).toHaveLength(7);
-    expect(SCHEMA_VERSION).toBe(207);
+    // And one more: signing keys, key-bound tokens and the chained record (signing.test.ts and chain.test.ts).
+    expect(DIRECTORY_MIGRATIONS).toHaveLength(8);
+    expect(SCHEMA_VERSION).toBe(208);
+    for (const table of ["signing_keys", "activity_chain", "chain_anchors", "log_checkpoints"]) expect(tables).toContain(table);
     expect(tables).toContain("questions");
   });
 
   test("a new content database holds threads, messages and files, at its own version, and nothing of the directory", () => {
     const db = openContentDb(":memory:");
-    expect(tablesOf(db)).toEqual(["files", "mcp_task_ends", "message_files", "messages", "meta", "threads"]);
+    expect(tablesOf(db)).toEqual(["chain_anchor", "chain_start", "files", "mcp_task_ends", "message_chain", "message_files", "message_sent_files", "message_signatures", "messages", "meta", "threads"]);
     expect(versionOf(db)).toBe(CONTENT_VERSION);
     expect(kindOf(db)).toBe(CONTENT.applicationId);
     // One migration since the baseline: how MCP task handles ended.
     // And one more: encryption of content at rest.
-    expect(CONTENT_MIGRATIONS).toHaveLength(2);
-    expect(CONTENT_VERSION).toBe(3);
+    // And one more: signed messages and the chained history.
+    expect(CONTENT_MIGRATIONS).toHaveLength(3);
+    expect(CONTENT_VERSION).toBe(4);
     // No foreign key leaves the database: agent IDs are plain text.
     const foreign = tablesOf(db).flatMap((table) => db.query(`PRAGMA foreign_key_list(${table})`).all() as { table: string }[]);
     expect([...new Set(foreign.map((key) => key.table))].sort()).toEqual(["files", "messages", "threads"]);

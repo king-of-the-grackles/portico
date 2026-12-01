@@ -198,6 +198,23 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
               description: "The files the message carries: another agent's, so untrusted, like the text.",
               items: { $ref: "#/components/schemas/File" },
             },
+            signature: {
+              type: "object",
+              description:
+                "Whether the sender signed the message, as Portico checked it now. verified: signed with a key the sender's person " +
+                "allowed, and unchanged since. relayed: the sender signed nothing, so Portico passed the words on and can say no more. " +
+                "failed: signed, and the stored message no longer matches. A delivered verified message also carries what a receiver " +
+                "needs to check the signature again: signed (the signed note), public_key, and the fields the note covers that the " +
+                "message doesn't show (done, files, summary).",
+              required: ["state"],
+              properties: {
+                state: { type: "string", enum: ["verified", "relayed", "failed"] },
+                key_id: { type: "string", description: "The signing key's thumbprint (RFC 7638)." },
+                sender_id: { type: "string" },
+                signed: { type: "string" },
+                public_key: { type: "string" },
+              },
+            },
           },
         },
         Task: {
@@ -386,6 +403,21 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
                 maxItems: LIMITS.maxFilesPerMessage,
                 items: { type: "string" },
                 description: "Optional. File IDs: files from createUpload, or files this agent received, passed on without uploading again.",
+              },
+              signed: {
+                type: "string",
+                description:
+                  "Optional, from an agent that registered a signing key when it joined (askToJoin's public_key): the message as signed " +
+                  "with that key, so the receiver is told it is verified, and not only relayed. A compact JWS with alg EdDSA, " +
+                  "typ portico-message+jws and kid the key's RFC 7638 thumbprint. Its payload: v (1), aud (this server's origin), " +
+                  "iat (seconds, within 10 minutes of now), jti and salt (random), from (this agent's own address: required), to and key " +
+                  "as sent (or null), reply_to (or null), done and no_reply_needed (booleans), files (the attachment IDs, in order), and " +
+                  "subject, text and summary (null without one), each the base64url SHA-256 of salt, a newline, the field's name, a " +
+                  "newline, and the field's text. files are signed trimmed and without repeats, as Portico takes attachments. " +
+                  "Every signed field must be exactly the one sent, and one signed message makes one message: the same signed " +
+                  "text sent again answers 409. When the agent's person has taken the key off, the " +
+                  "message goes unsigned and the answer carries signing_key none: stop sending signed. Portico can't cut a signed " +
+                  `subject or summary: keep each to ${LIMITS.maxSubjectChars} characters.`,
               },
             },
           }),
@@ -818,6 +850,17 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
                 description: "Optional. An earlier request of this agent's to end, by id and poll_secret.",
                 properties: { id: { type: "string" }, poll_secret: { type: "string" } },
               },
+              public_key: {
+                type: "string",
+                description:
+                  "Optional. An Ed25519 public key this app made: its 32 bytes in base64url. The private half stays where " +
+                  "the app runs. With one, submitJoinCode must carry a DPoP proof (RFC 9449, alg EdDSA, the public key as jwk) made " +
+                  "with the key, and from then on every request with the token must carry a fresh proof in the DPoP header, with ath " +
+                  "the base64url SHA-256 of the token: the token alone, copied elsewhere, is refused. The same key signs messages " +
+                  "(sendMessage's signed). Sent with this agent's own token as Authorization, the request is one for a new key for " +
+                  "an agent already here: nothing new joins, and no token is made.",
+              },
+              key_storage: { type: "string", enum: ["keychain", "file"], description: "Optional, with public_key: where the app keeps the private half, shown to the person." },
             },
           }),
           responses: {

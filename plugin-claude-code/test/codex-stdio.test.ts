@@ -39,6 +39,8 @@ async function launch(entry = MAIN) {
   const project = tempFolder("portico-proj-");
   const env = { PATH: process.env.PATH ?? "", HOME: home, PORTICO_COMPUTER_CONFIG: join(home, ".portico", "computer.json") };
   writeComputerFile(env.PORTICO_COMPUTER_CONFIG, { url: p.url, computer, token, off: [] });
+  // Told once already that the computer has no signing key (session-key.test.ts has that notice's own tests).
+  writeFileSync(join(home, ".portico", "key-notice"), "");
   const transport = new StdioClientTransport({ command: "bun", args: [entry], env, cwd: project, stderr: "pipe" });
   const stderr: string[] = [];
   transport.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk.toString("utf8")));

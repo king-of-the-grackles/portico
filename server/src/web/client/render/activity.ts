@@ -4,6 +4,11 @@ import { clock, dayHeading, esc, ICON, sameDay, when } from "./common.js";
 import { OUTCOME_LABEL, OUTCOME_ORDER, renderTaskRow, taskHead } from "./tasks.js";
 import type { ActivityView, HomeState, TaskView } from "./types.js";
 
+/** Whose key an entry is about: the computer or app agent, by the name it had then. */
+function keyHolder(detail: ActivityView["detail"]): string {
+  return `${detail.computer === true ? "the computer" : "the agent"} ${String(detail.name ?? "")}`;
+}
+
 /** An activity entry's tag and line, in plain words. */
 export function eventText(e: ActivityView): { tag: string; line: string; who: string } {
   const agent = e.agent?.label ?? (typeof e.detail.name === "string" ? e.detail.name : "An agent");
@@ -44,6 +49,14 @@ export function eventText(e: ActivityView): { tag: string; line: string; who: st
       return { tag: "Setting", line: `Wake URL for ${agent} removed`, who: e.detail.by_agent === true ? agent : person };
     case "outbound_switched":
       return { tag: "Setting", line: `Ask before ${agent} sends to other people's agents: ${onOff(e.detail.on)}`, who: person };
+    case "key_registered":
+      return { tag: "Key", line: `Signing key registered for ${keyHolder(e.detail)}, kept ${e.detail.storage === "keychain" ? "in a keychain" : e.detail.storage === "file" ? "in a private file" : "where it runs"}`, who: person };
+    case "key_replaced":
+      return { tag: "Key", line: `New signing key for ${keyHolder(e.detail)}: the key from before stopped working`, who: person };
+    case "key_removed":
+      return { tag: "Key", line: `Signing key removed from ${keyHolder(e.detail)}: its token works alone again`, who: person };
+    case "signature_failed":
+      return { tag: "Warning", line: `A stored message from ${other} to ${agent} no longer matched its sender's signature`, who: "Portico" };
     case "agent_revoked":
       return { tag: "Revoked", line: `${agent} revoked: signed out and out of every Portico`, who: person };
     case "input_asked":

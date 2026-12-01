@@ -30,6 +30,9 @@ import { Messages } from "./core/messages";
 import { People } from "./core/people";
 import { Presence } from "./core/presence";
 import { firstMessageKey, Settings } from "./core/settings";
+import { signDirectoryStart } from "./core/chain";
+import { Checkpoints } from "./core/checkpoints";
+import { SigningKeys } from "./core/signing-keys";
 import { Shares } from "./core/shares";
 import { neverSent, Tasks } from "./core/tasks";
 import type { AccountSignIn, Agent, Message, Notice, Person, PorticoConfig, Workspace } from "./core/types";
@@ -38,11 +41,12 @@ import { Feedback } from "./core/feedback";
 import { type Question, Questions, waitWords } from "./core/questions";
 import { type WorkspaceEvent, Workspaces } from "./core/workspaces";
 import { safePost, type WebhookPost } from "./core/webhooks";
+import type { SafeGet } from "./core/webhooks";
 import { ConfigError } from "./config";
 import { SECRETS_KEY_MISSING, Secrets } from "./core/secrets";
 import { encryptStoredLinkSecrets, encryptStoredSecrets, hashStoredSessionKeys } from "./core/stored-secrets";
 import { errorName, log } from "./log";
-import { DIRECTORY, pruneBackups } from "./db";
+import { DIRECTORY, pruneBackups, openedFrom } from "./db";
 import { oldKeyStillHeld } from "./core/old-signing-key";
 import { endRefreshGrace } from "./oauth/store";
 
@@ -61,6 +65,8 @@ export interface PorticoOptions {
   webhookPost?: WebhookPost;
   /** Where share emails are posted; tests pass a fake. */
   mailPost?: WebhookPost;
+  /** How a connector's identity document and keys are read from its own address; tests pass a fake. */
+  documentGet?: SafeGet;
   /** Where analytics events are posted; tests pass a fake. */
   analyticsPost?: WebhookPost;
   /** Where files' bytes live; by default the configured bucket, or the data folder. */
@@ -212,6 +218,8 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   };
   const workspaces = new Workspaces({ db, changes, now, newId, log: workspaceLog });
   const computers = new Computers({ db, changes, activity, content, now, newId, log: logInfo });
+  // The signing keys computers and app agents registered: a token bound to one works only with the key's proof.
+  const signingKeys = new SigningKeys({ db, changes, activity, now, newId, log: logInfo });
   const agents: Agents = new Agents({
     db,
     computers,
@@ -488,12 +496,29 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     changes,
     waits: inboxWaits,
     files,
+    signingKeys,
+    servers: () => [settings.publicUrl(), `http://localhost:${config.port}`, `http://127.0.0.1:${config.port}`],
     now,
     newId,
     notify,
     log: logInfo,
   });
+  // A stored message that stopped matching its sender's signature goes in the record, for the person it was sent to.
+  messages.onSignatureFailed = (m) => {
+    const receiver = agents.get(m.toId);
+    activity.record("signature_failed", { agentId: m.toId, otherId: m.fromId, workspaceId: m.workspaceId, subjectId: receiver?.ownerId ?? null, detail: { message: m.id } });
+  };
   messages.extraUnread = (agentId) => agentNotices.count(agentId);
+  // The chained record's checkpoints: signed by a key of this server's own, kept encrypted like its other secrets.
+  const checkpoints = new Checkpoints({ db, secrets, messages, publicUrl: () => settings.publicUrl(), now, newId, log: logInfo });
+  // After a change of PORTICO_SECRETS_KEY, the checkpoint key moves under the new one at this start, with the rest.
+  checkpoints.reseal();
+  // The marks Portico leaves when it removes a message or lets its files go are signed with the same key.
+  content.marks = checkpoints.marks;
+  activity.marks = checkpoints.marks;
+  // A directory this process just made or upgraded: where its chains begin is signed now, by the one process that
+  // knows the start is the migration's own. Found unsigned at any later start, it is a finding.
+  if (openedFrom(db) !== undefined) signDirectoryStart(db, checkpoints.marks);
   const tasks = new Tasks({ content, keys, now, questions: { ofTask: (id) => questions.ofTask(id), byTask: () => questions.byTask() } });
   const mail = new ShareMail({
     db,
@@ -518,6 +543,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     agents,
     people,
     computers,
+    signingKeys,
     changes,
     activity,
     now,
@@ -971,7 +997,8 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
           subject: "Who came into or left a Portico",
           lines: [`In ${placeWords(workspace)}:`, ...shown, ...(lines.length > shown.length ? [`And ${lines.length - shown.length} more.`] : []), "The Portico's page shows the whole record:"],
           link: porticoPage(workspace.id),
-          after: [],
+          // Where the record stood when this was sent: a copy off the server, to hold against the page later.
+          after: [checkpoints.line(workspace.id, placeWords(workspace))].filter((line): line is string => line !== null),
           stop: {
             line: owner
               ? "On that page the owner pauses the Portico, or takes a person or an agent out, in one step:"
@@ -1013,6 +1040,8 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     consents,
     mail,
     computers,
+    signingKeys,
+    checkpoints,
     agents,
     messages,
     files,
@@ -1033,7 +1062,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     now,
     newId,
   };
-  const app = buildApp(core, { heartbeatMs: opts.heartbeatMs, retiredHosts: config.retiredHosts, commit: config.commit });
+  const app = buildApp(core, { heartbeatMs: opts.heartbeatMs, retiredHosts: config.retiredHosts, commit: config.commit, documentGet: opts.documentGet });
 
   const sweep = (name: string, fn: () => unknown) => {
     try {
@@ -1131,6 +1160,8 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
       void sweepArchived();
       sweep("runs", () => agents.pruneRuns());
       sweep("activity", () => activity.prune());
+      // After both prunes: a checkpoint of every chain that moved since its last.
+      sweep("checkpoints", () => checkpoints.make());
       sweep("agent_notices", () => agentNotices.prune());
       sweep("questions", () => questions.prune());
       sweep("web_sessions", () => accounts.sweep());

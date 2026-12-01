@@ -3,13 +3,13 @@ import type { Core } from "../core/core";
 import { PorticoError } from "../core/errors";
 import type { Computer, Person } from "../core/types";
 import { type PersonEnv, currentPerson } from "./context";
-import { type ComputerView, personViews } from "./views";
+import { type ComputerView, keyView, personViews } from "./views";
 
 /** A computer with every session on it, by name, as Settings › Computers shows them. */
 export function computerView(core: Core, me: Person, computer: Computer): ComputerView {
   const views = personViews(core, me);
   const sessions = core.agents.all().filter((agent) => agent.computerId === computer.id);
-  return { id: computer.id, name: computer.name, lastSeen: computer.lastSeenAt, sessions: sessions.map(views.agent), alwaysAllowed: !computer.unproven };
+  return { id: computer.id, name: computer.name, lastSeen: computer.lastSeenAt, sessions: sessions.map(views.agent), alwaysAllowed: !computer.unproven, signingKey: keyView(core.signingKeys.active({ computerId: computer.id })) };
 }
 
 /** /api/computers: the signed-in person's computers, and removing one, which signs out every session there. */
@@ -47,6 +47,16 @@ export function computerRoutes(core: Core): Hono<PersonEnv> {
     if (!computer || computer.ownerId !== me.id) throw new PorticoError("not_found", "No such computer.");
     core.agents.computerProven(computer.id, false);
     return c.json({ computer: computerView(core, me, core.computers.get(computer.id)!) });
+  });
+
+  // Takes the computer's signing key off: the computer goes back to its token alone, and what its sessions send is no
+  // longer signed. For a computer put back on a plugin from before keys, which can't make the proof each request needs.
+  route.delete("/:id/key", (c) => {
+    const me = currentPerson(c);
+    const computer = core.computers.get(c.req.param("id"));
+    if (!computer || computer.ownerId !== me.id) throw new PorticoError("not_found", "No such computer.");
+    core.signingKeys.remove({ computerId: computer.id }, { personId: me.id, name: computer.name });
+    return c.json({ computer: computerView(core, me, computer) });
   });
 
   return route;

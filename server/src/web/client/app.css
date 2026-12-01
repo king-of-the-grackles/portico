@@ -474,6 +474,10 @@ button.trow-main:hover { background: #f5f7f3; }
 /* Settings: a computer's Always allow line and the agents on it. */
 .comp-allow { padding-top: 12px; border-top: 1px solid var(--hairline); }
 .comp-allow .actions { margin-left: auto; }
+.record-check { margin-top: 16px; }
+.record-check .record-result { display: block; margin: 12px 0; font-weight: 400; }
+.record-check .record-result p { margin: 0 0 4px; }
+.record-check .h-sub { margin: 16px 0 8px; }
 .sagents { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 6px; }
 .sagent { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border-radius: 10px; background: #ffffff; }
 .sagent .actions { margin-left: auto; }

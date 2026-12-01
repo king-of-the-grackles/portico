@@ -38,6 +38,10 @@ const PERSONAL = "SELECT w.id FROM workspaces w WHERE w.kind = 'personal' AND w.
 /** Every table with columns stored encrypted. Add an entry here for a new one; the passes need nothing else. */
 export const SEALED_TABLES: SealedTable[] = [
   { db: "content", table: "messages", id: "id", columns: ["subject", "text", "summary"], mark: "enc" },
+  // A signed message's signed note, and the salt of a message's fingerprint in the chain: each could be used to test
+  // a guess at a message's words, so each is stored the way the words are.
+  { db: "content", table: "message_signatures", id: "message_id", columns: ["envelope"], mark: "enc" },
+  { db: "content", table: "message_chain", id: "message_id", columns: ["salt"], mark: "enc" },
   // What an agent asks its own person, and the answer: under the key of that person's personal Portico.
   { db: "directory", table: "questions", id: "id", columns: ["question", "detail", "options", "answer_text"], mark: "enc_workspace_id", portico: `(${PERSONAL} t.person_id)` },
   // Portico's notices to an agent, which can repeat a question and its answer: the same key, by the agent's person.

@@ -143,6 +143,97 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
   // its detail, choices and answer, one of Portico's notices to an agent (a notice repeats a question and its answer),
   // and the bytes of an upload no message carries yet, which are then stored at `uploads/<id>.e1`.
   DIRECTORY_ENCRYPTION,
+  // 208: signing keys, key-bound tokens, connectors that prove who they are, and the chained record.
+  // `signing_keys`: the public half of the key a computer (shared by its sessions) or an app agent holds. One is
+  // registered when a person presses Allow on a join that brought one; `storage` is where the client says it keeps the
+  // private half (`keychain` or `file`). While a computer or agent has a key that isn't retired, its token works only
+  // with that key's proof. A retired key stays, so what it signed before still checks.
+  // `agent_tokens.key_thumbprint`: a connector's token that was issued to a client proving a key works only with it.
+  // `oauth_clients`: a client known by its identity document carries the document's address (`metadata_url`, the same
+  // as its client ID), how it proves itself at the token endpoint (`auth_method`: `none` or `private_key_jwt`), where
+  // its keys are (`jwks_uri`) or the keys themselves (`jwks`), and when the document was last read.
+  // `activity_chain`: one row per activity entry written from now on, with the fingerprint of the entry before it in
+  // the same chain. A Portico's record is a chain of its own (`workspace_id`); everything else is the server's (null).
+  // `refs` holds a fingerprint of each ID the entry named, since removing an agent or a person blanks those in
+  // `activity`. `chain_anchors` says where a chain now starts, once its oldest entries were pruned. `chain_start` says
+  // from which entry on every entry has a link: the last one written before this version. Both carry the server's
+  // signature (`sig`): the start is signed by the process that runs this migration, straight after it, and an anchor
+  // by the sweep that prunes. With every link of a chain gone, the start still says which entries should have one.
+  // `content_chain_starts` has a line for each Portico whose content database had its own start signed: one that
+  // turns up needing a start again was put back to before the chain, and is not signed for a second time.
+  // `log_checkpoints`: a chain's newest fingerprint at a moment, signed by this server. `log` is `activity` or
+  // `messages` (a Portico's messages are chained in its own content database). `head_at` is when that newest link
+  // was written: a checkpoint's place can only have been pruned once that is older than the history kept.
+  // `agent_addresses`: each address an agent has signed a message as, noted by Portico when it took the message in.
+  // One key signs for every session on its computer, so a stored signed message is held to its own sender by the
+  // address inside the signature, and an agent renamed since still matches what it signed before.
+  // Nothing existing is rewritten: every computer, agent, token and client keeps working with the new columns empty,
+  // and entries from before this version are simply not part of a chain.
+  (db) => {
+    db.run(`CREATE TABLE signing_keys (
+      id TEXT PRIMARY KEY,
+      computer_id TEXT REFERENCES computers (id) ON DELETE CASCADE,
+      agent_id TEXT REFERENCES agents (id) ON DELETE CASCADE,
+      public_key TEXT NOT NULL,
+      thumbprint TEXT NOT NULL UNIQUE,
+      storage TEXT NOT NULL,
+      allowed_by TEXT,
+      created_at TEXT NOT NULL,
+      last_used_at TEXT,
+      retired_at TEXT,
+      retired_reason TEXT,
+      CHECK ((computer_id IS NULL) <> (agent_id IS NULL))
+    )`);
+    db.run("CREATE UNIQUE INDEX signing_keys_computer ON signing_keys (computer_id) WHERE computer_id IS NOT NULL AND retired_at IS NULL");
+    db.run("CREATE UNIQUE INDEX signing_keys_agent ON signing_keys (agent_id) WHERE agent_id IS NOT NULL AND retired_at IS NULL");
+    db.run("CREATE INDEX signing_keys_computer_all ON signing_keys (computer_id)");
+    db.run("CREATE INDEX signing_keys_agent_all ON signing_keys (agent_id)");
+    db.run("ALTER TABLE agent_tokens ADD COLUMN key_thumbprint TEXT");
+    db.run("ALTER TABLE oauth_clients ADD COLUMN metadata_url TEXT");
+    db.run("ALTER TABLE oauth_clients ADD COLUMN auth_method TEXT NOT NULL DEFAULT 'none'");
+    db.run("ALTER TABLE oauth_clients ADD COLUMN jwks_uri TEXT");
+    db.run("ALTER TABLE oauth_clients ADD COLUMN jwks TEXT");
+    db.run("ALTER TABLE oauth_clients ADD COLUMN fetched_at TEXT");
+    db.run(`CREATE TABLE activity_chain (
+      seq INTEGER PRIMARY KEY,
+      workspace_id TEXT REFERENCES workspaces (id) ON DELETE CASCADE,
+      at TEXT NOT NULL,
+      prev TEXT NOT NULL,
+      hash TEXT NOT NULL,
+      refs TEXT NOT NULL
+    )`);
+    db.run("CREATE INDEX activity_chain_workspace ON activity_chain (workspace_id, seq)");
+    db.run(`CREATE TABLE chain_anchors (
+      workspace_id TEXT REFERENCES workspaces (id) ON DELETE CASCADE,
+      seq INTEGER NOT NULL,
+      hash TEXT NOT NULL,
+      at TEXT NOT NULL
+    )`);
+    db.run("CREATE UNIQUE INDEX chain_anchors_chain ON chain_anchors (COALESCE(workspace_id, ''))");
+    db.run("ALTER TABLE chain_anchors ADD COLUMN sig TEXT");
+    db.run("CREATE TABLE chain_start (one INTEGER PRIMARY KEY CHECK (one = 1), seq INTEGER NOT NULL, sig TEXT)");
+    db.run("INSERT INTO chain_start (one, seq) SELECT 1, COALESCE(MAX(seq), 0) FROM activity");
+    db.run("CREATE TABLE content_chain_starts (workspace_id TEXT PRIMARY KEY REFERENCES workspaces (id) ON DELETE CASCADE, at TEXT NOT NULL)");
+    db.run(`CREATE TABLE log_checkpoints (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT REFERENCES workspaces (id) ON DELETE CASCADE,
+      log TEXT NOT NULL CHECK (log IN ('activity', 'messages')),
+      seq INTEGER NOT NULL,
+      entries INTEGER NOT NULL,
+      head TEXT NOT NULL,
+      at TEXT NOT NULL,
+      head_at TEXT NOT NULL,
+      key_id TEXT NOT NULL,
+      signature TEXT NOT NULL
+    )`);
+    db.run("CREATE INDEX log_checkpoints_chain ON log_checkpoints (workspace_id, log, seq)");
+    db.run(`CREATE TABLE agent_addresses (
+      agent_id TEXT NOT NULL REFERENCES agents (id) ON DELETE CASCADE,
+      address TEXT NOT NULL,
+      first_at TEXT NOT NULL,
+      PRIMARY KEY (agent_id, address)
+    )`);
+  },
 ];
 
 /**
@@ -171,4 +262,66 @@ export const CONTENT_MIGRATIONS: readonly Migration[] = [
   // is stored encrypted, at `porticos/<workspace ID>/files/<id>.e1`. `meta` is a few notes this database keeps about
   // itself: today, that its file must be rewritten because rows changed form (core/content-encryption.ts).
   CONTENT_ENCRYPTION,
+  // 4: signed messages and the chained history.
+  // `message_signatures`: for a message its sender signed, the key that signed (`key_id`, the key's thumbprint in the
+  // directory's signing_keys) and the signed note itself (`envelope`). The note holds salted fingerprints of the
+  // subject, text and summary and the salt, so it is stored encrypted like the text (`enc`, as on messages): nothing
+  // left readable can be used to test a guess at what a message said. The row goes with its message. `jti` is the
+  // signed note's own one-time ID: one signed note makes one message, so the same note handed in again makes none.
+  // `moved` is 1 when Portico itself stored a signed reply as the start of a new conversation, because the Portico
+  // of the conversation it answered no longer joined the two agents: only then may the stored message have no
+  // reply_to where the signed note names one.
+  // `message_chain`: one row per message sent from now on, in order, each with the fingerprint of the one before
+  // (`prev`) and its own (`hash`), which covers who sent what to whom and a salted fingerprint of the words. `salt` is
+  // stored encrypted for the same reason. A row outlives its message (no foreign key): when Portico itself removes a
+  // message, the row is marked (`removed_at`) and stays as a stub until the history window prunes it, so the chain
+  // still links and a row whose message is simply gone stands out. `chain_anchor` says where the chain now starts.
+  // `message_sent_files`: for a message sent with files, their IDs in order, as sent. The row lives exactly as long as
+  // its message. A signature and a fingerprint are always held against this list, never against the files the message
+  // still has: Portico itself lets a message's files go (a declined message's, a withdrawn one's), and marks the row
+  // when it does (`released_at`). Files that differ from the list with no such mark are a change. Both marks Portico
+  // leaves when it removes something itself (`removed_at` on a link, `released_at` here) carry the server's own
+  // signature beside them (`removed_sig`, `released_sig`), made with the key its checkpoints are signed with: a mark
+  // written into the database by anyone else doesn't count.
+  // `messages` and `files` are not altered, and messages from before this version are not part of the chain.
+  (db) => {
+    db.run(`CREATE TABLE message_signatures (
+      message_id TEXT PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE,
+      key_id TEXT NOT NULL,
+      envelope TEXT NOT NULL,
+      enc INTEGER NOT NULL DEFAULT 0,
+      jti TEXT NOT NULL,
+      moved INTEGER NOT NULL DEFAULT 0
+    )`);
+    db.run("CREATE UNIQUE INDEX message_signatures_once ON message_signatures (key_id, jti)");
+    db.run(`CREATE TABLE message_chain (
+      seq INTEGER PRIMARY KEY,
+      message_id TEXT NOT NULL UNIQUE,
+      at TEXT NOT NULL,
+      prev TEXT NOT NULL,
+      hash TEXT NOT NULL,
+      salt TEXT NOT NULL,
+      enc INTEGER NOT NULL DEFAULT 0,
+      removed_at TEXT,
+      removed_sig TEXT
+    )`);
+    db.run(`CREATE TABLE message_sent_files (
+      message_id TEXT PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE,
+      files TEXT NOT NULL,
+      released_at TEXT,
+      released_sig TEXT
+    )`);
+    db.run("CREATE INDEX message_chain_at ON message_chain (at)");
+    db.run(`CREATE TABLE chain_anchor (
+      one INTEGER PRIMARY KEY CHECK (one = 1),
+      seq INTEGER NOT NULL,
+      hash TEXT NOT NULL,
+      at TEXT NOT NULL,
+      sig TEXT
+    )`);
+    // From which message on every message has a link: the newest one stored before this version, by its time and,
+    // among messages of the same instant, its place. Signed by the server straight after this migration (`sig`).
+    db.run("CREATE TABLE chain_start (one INTEGER PRIMARY KEY CHECK (one = 1), at TEXT NOT NULL, place INTEGER NOT NULL, sig TEXT)");
+    db.run("INSERT INTO chain_start (one, at, place) SELECT 1, COALESCE(MAX(created_at), ''), COALESCE(MAX(rowid), 0) FROM messages");
+  },
 ];

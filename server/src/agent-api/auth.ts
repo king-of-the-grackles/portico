@@ -2,6 +2,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import type { Agents } from "../core/agents";
 import type { Computers } from "../core/computers";
 import { PorticoError } from "../core/errors";
+import type { ProofInput, SigningKeys } from "../core/signing-keys";
 import type { Agent, Computer } from "../core/types";
 
 /** Who a bearer token (plus, for a computer token, a session key) speaks for. */
@@ -11,21 +12,38 @@ export type Principal = { type: "agent"; agent: Agent; runId: string | null } | 
 export interface Resolver {
   /** Portico's public URL, for the 401's pointer to the OAuth metadata. */
   publicUrl(): string;
-  /** A computer token without a session key stays a computer, so it can register a new session. */
+  /**
+   * Who the token is, and nothing about a signing key: for a stream asking whether its token still works. A request
+   * coming in is checked with `authenticate`. A computer token without a session key stays a computer, so it can
+   * register a new session.
+   */
   principal(authorization: string | undefined, sessionKey?: string): Principal | null;
   agent(authorization: string | undefined, sessionKey?: string): Agent | null;
+  /**
+   * Who a request speaks for. When the computer, the agent or the token itself is bound to a signing key, the request
+   * must also carry that key's proof (the DPoP header): throws `unauthorized`, saying what is wrong, when it doesn't.
+   * With no key bound, the token alone works, as it always did. `session: false` leaves a computer a computer.
+   */
+  authenticate(c: Context, opts?: { session?: boolean }): Principal | null;
 }
 
+/** The token of an Authorization header. `DPoP` is the scheme a key-bound token may come under; it reads the same. */
 export function bearer(authorization: string | undefined): string | null {
-  const match = /^Bearer\s+(\S+)\s*$/i.exec(authorization?.trim() ?? "");
+  const match = /^(?:Bearer|DPoP)\s+(\S+)\s*$/i.exec(authorization?.trim() ?? "");
   return match ? match[1]! : null;
+}
+
+/** What a request's proof must be for: its method, the addresses it may be known by, and its token. */
+export function proofInput(c: Context, publicUrl: string, token: string): ProofInput {
+  const path = new URL(c.req.url).pathname;
+  return { proof: c.req.header("dpop"), method: c.req.method, urls: [`${publicUrl}${path}`, c.req.url], token };
 }
 
 /**
  * Tokens are looked up by hash on every request, so a removed agent's or computer's token fails at once. An app's
  * token and a connector's access token name an agent; a computer token plus a registered session key names a session.
  */
-export function makeResolver(agents: Agents, computers: Computers, publicUrl: () => string): Resolver {
+export function makeResolver(agents: Agents, computers: Computers, publicUrl: () => string, keys?: SigningKeys): Resolver {
   const principal: Resolver["principal"] = (authorization, sessionKey) => {
     const token = bearer(authorization);
     if (!token) return null;
@@ -46,6 +64,24 @@ export function makeResolver(agents: Agents, computers: Computers, publicUrl: ()
       const found = principal(authorization, sessionKey);
       return found?.type === "agent" ? found.agent : null;
     },
+    authenticate: (c, opts = {}) => {
+      const authorization = c.req.header("authorization");
+      const token = bearer(authorization);
+      if (!token || !keys) return principal(authorization, opts.session === false ? undefined : c.req.header("x-portico-session"));
+      // The key first, by the token alone: a computer token whose session isn't registered yet still has to prove it.
+      const holder = principal(authorization);
+      if (!holder) return null;
+      const input = proofInput(c, publicUrl(), token);
+      if (holder.type === "computer") keys.require({ computerId: holder.computer.id }, input);
+      else {
+        // A connector's token issued to a client that proved a key works only with that key; an app agent's own key
+        // covers every token the agent holds.
+        const bound = agents.tokenKey(token);
+        if (bound) keys.prove(bound, input);
+        else keys.require({ agentId: holder.agent.id }, input);
+      }
+      return opts.session === false ? holder : principal(authorization, c.req.header("x-portico-session"));
+    },
   };
 }
 
@@ -59,19 +95,24 @@ export const NOT_REGISTERED =
  * The 401 every agent route answers, with where a connector finds how to sign in. Built from the public URL: behind a
  * proxy that ends TLS, the request's own URL would say http.
  */
-export function unauthorized(c: Context, resolver: Pick<Resolver, "publicUrl">, message = "Missing or invalid bearer token."): Response {
-  return c.json({ error: "unauthorized", message }, 401, {
+export function unauthorized(c: Context, resolver: Pick<Resolver, "publicUrl">, message = "Missing or invalid bearer token.", code: "unauthorized" | "key_required" = "unauthorized"): Response {
+  return c.json({ error: code, message }, 401, {
     "WWW-Authenticate": `Bearer resource_metadata="${resolver.publicUrl()}/.well-known/oauth-protected-resource"`,
   });
 }
 
-/** Answers 401 without a valid bearer token; otherwise sets c.var.agent. */
+/** Answers 401 without a valid bearer token, or without the proof a key-bound one needs; otherwise sets c.var.agent. */
 export function requireAgent(resolver: Resolver): MiddlewareHandler<AgentEnv> {
   return async (c, next) => {
-    const authorization = c.req.header("authorization");
-    const found = resolver.principal(authorization, c.req.header("x-portico-session"));
+    let found: Principal | null;
+    try {
+      found = resolver.authenticate(c);
+    } catch (err) {
+      if (err instanceof PorticoError && (err.code === "unauthorized" || err.code === "key_required")) return unauthorized(c, resolver, err.message, err.code);
+      throw err;
+    }
     if (found?.type !== "agent") {
-      const computerToken = resolver.principal(authorization)?.type === "computer";
+      const computerToken = resolver.principal(c.req.header("authorization"))?.type === "computer";
       return unauthorized(c, resolver, computerToken ? NOT_REGISTERED : undefined);
     }
     c.set("agent", found.agent);

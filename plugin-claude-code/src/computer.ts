@@ -17,6 +17,12 @@ export interface ComputerFile {
    * resolved. Portico holds the switch; this copy lets a session start quietly before Portico answers.
    */
   off: string[];
+  /**
+   * The signing key this computer registered with Portico, when it has one: which key (its thumbprint) and where the
+   * private half is kept (`keychain`, or `file`: key.json beside this file). Never the key itself. With one, the token
+   * above works only together with the key.
+   */
+  key?: { thumbprint: string; storage: "keychain" | "file" };
 }
 
 /** computer.json exists but can't be read or isn't valid. The message names the path, so it's for CLI output only. */
@@ -72,7 +78,12 @@ export function readComputerFile(path: string): ComputerFile | null {
       `${path} is not a computer file: "url", "computer" and "token" strings and an "off" list are required.`,
     );
   }
-  return { url: record.url.trim(), computer: record.computer.trim(), token: record.token.trim(), off: off as string[] };
+  const key = record.key as { thumbprint?: unknown; storage?: unknown } | undefined;
+  const keyRef =
+    key && typeof key === "object" && typeof key.thumbprint === "string" && /^[A-Za-z0-9_-]{43}$/.test(key.thumbprint) && (key.storage === "keychain" || key.storage === "file")
+      ? { key: { thumbprint: key.thumbprint, storage: key.storage as "keychain" | "file" } }
+      : {};
+  return { url: record.url.trim(), computer: record.computer.trim(), token: record.token.trim(), off: off as string[], ...keyRef };
 }
 
 /** Writes the file with mode 600 through a temp file and a rename, creating its folder with mode 700. */

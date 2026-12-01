@@ -1,6 +1,7 @@
 import type { Agents } from "../core/agents";
 import type { Files, StoredFile } from "../core/files";
 import { frameAnswer, frameMessage, frameNotice, frameUpdate, quote } from "../core/framing";
+import type { MessageSignature } from "../core/messages";
 import type { Question, Questions } from "../core/questions";
 import type { AgentNotice } from "../core/notices";
 import type { People } from "../core/people";
@@ -68,6 +69,31 @@ export interface MessageOutView {
   created_at: string;
   expires_at: string;
   attachments: FileOutView[];
+  /**
+   * Whether the sender signed the message, as Portico checked it now: `verified` (signed with a key the sender's
+   * person allowed, and unchanged since), `relayed` (the sender signed nothing: a connector, an older plugin, an app
+   * with no key) or `failed` (signed, and the stored message no longer matches). `key_id` names the key.
+   */
+  signature: SignatureView;
+}
+
+export interface SignatureView {
+  state: "verified" | "relayed" | "failed";
+  key_id?: string;
+}
+
+/**
+ * A delivered message. A verified one also carries what a receiver needs to check the signature for itself: the
+ * signed note, the key, and the fields the note covers that the message's own fields don't show.
+ */
+export type DeliveredView = Omit<MessageOutView, "signature"> & {
+  framed_message: string;
+  signature: SignatureView & { signed?: string; public_key?: string; sender_id?: string; done?: boolean; files?: string[]; summary?: string | null; moved?: boolean; frame?: { portico: string; holder: "computer" | "agent"; computer: string | null } };
+};
+
+function signatureView(signature: MessageSignature): SignatureView {
+  if (signature.state === "unsigned") return { state: "relayed" };
+  return { state: signature.state, key_id: signature.keyId };
 }
 
 /** Something Portico itself tells the agent: who came into or left a Portico the agent is in. Never from another agent. */
@@ -131,7 +157,7 @@ export const UNTRUSTED_PROFILES =
  * View builders for the agent API, which name agents by address and people by name. Every name is the one the viewing
  * agent addresses the other by: `<handle>/<name>` for another person's agent.
  */
-export function agentViews(agents: Agents, people: People, files: Files, workspaces: Workspaces, publicUrl: () => string, heldCount: (personId: string) => number = () => 0, wakeOf: (agent: Agent) => WakeState | null = () => null, questions: Questions | null = null) {
+export function agentViews(agents: Agents, people: People, files: Files, workspaces: Workspaces, publicUrl: () => string, heldCount: (personId: string) => number = () => 0, wakeOf: (agent: Agent) => WakeState | null = () => null, questions: Questions | null = null, signatureOf: (message: Message) => MessageSignature = () => ({ state: "unsigned" })) {
   // Read on every call: these builders live as long as the server, and people rename themselves.
   const ownerName = (id: string) => people.get(id)?.name ?? "";
   /** An agent ID as its display name; a removed agent's ID stays as it is. */
@@ -185,10 +211,13 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
     created_at: m.createdAt,
     expires_at: m.expiresAt,
     attachments: files.of(m).map(file),
+    signature: signatureView(signatureOf(m)),
   });
 
-  const delivery = (m: Message, viewer: Agent): MessageOutView & { framed_message: string } => {
-    const view = message(m, viewer);
+  const delivery = (m: Message, viewer: Agent): DeliveredView => {
+    const signature = signatureOf(m);
+    const view = { ...message(m, viewer), signature: signatureView(signature) };
+    const sender = agents.get(m.fromId);
     const framed = frameMessage({
       id: m.id,
       from: view.from,
@@ -198,9 +227,31 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
       final: m.final,
       noReplyNeeded: m.noReplyNeeded,
       files: view.attachments,
-      origin: { owner: view.from_owner, ownPerson: view.from_own_person, portico: porticoOf(m.workspaceId)?.phrase ?? "a Portico that is gone now" },
+      origin: {
+        owner: view.from_owner,
+        ownPerson: view.from_own_person,
+        portico: porticoOf(m.workspaceId)?.phrase ?? "a Portico that is gone now",
+        signature: signature.state === "verified" ? { state: "verified", holder: signature.holder, computer: sender?.computer ?? null } : { state: signature.state },
+      },
     });
-    return { ...view, framed_message: framed };
+    // With the signed note and the key, a receiver that holds its own copy of the sender's key checks for itself.
+    const check =
+      signature.state === "verified"
+        ? {
+            signed: signature.envelope,
+            public_key: signature.publicKey,
+            done: m.final,
+            files: view.attachments.map((f) => f.id),
+            summary: m.summary,
+            ...(signature.moved ? { moved: true } : {}),
+            // Portico's own words in the frame that the message's fields don't carry, so a receiver that checked the
+            // signature can frame the checked words itself.
+            frame: { portico: porticoOf(m.workspaceId)?.phrase ?? "a Portico that is gone now", holder: signature.holder, computer: sender?.computer ?? null },
+          }
+        : null;
+    // The sender's ID goes with every delivery: a receiver that remembers a sender's key knows the sender by it, and
+    // can tell when one that always signed sends something unsigned.
+    return { ...view, framed_message: framed, signature: { ...view.signature, sender_id: m.fromId, ...check } };
   };
 
   const update = (m: Message, viewer: Agent): UpdateView => {

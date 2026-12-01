@@ -1,13 +1,15 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { ConfigError, parseEnv } from "../config";
+import { signDirectoryStart } from "../core/chain";
+import { Checkpoints } from "../core/checkpoints";
 import { Content, CONTENT_FOLDER } from "../core/content";
 import { passWords, runContentEncryptionPass } from "../core/content-encryption";
 import { ContentKeys, LocalKeyWrapper } from "../core/content-keys";
 import { fileStoreFor } from "../core/file-store";
 import { SECRETS_KEY_MISSING, Secrets } from "../core/secrets";
 import type { PorticoConfig } from "../core/types";
-import { backupOf, DIRECTORY, openDb, openReadOnly } from "../db";
+import { backupOf, DIRECTORY, openDb, openReadOnly, openedFrom } from "../db";
 import { log } from "../log";
 import type { CliIo } from "./io";
 import { startupProblem } from "./serve";
@@ -71,6 +73,13 @@ export async function encryptCommand(args: string[], io: CliIo): Promise<number>
   const dataDir = resolve(io.cwd, config.dataDir);
   const logInfo = (msg: string, fields: Record<string, unknown>) => log("info", msg, fields);
   const content = new Content({ directory: db, dataDir, readOnly: dryRun, log: logInfo });
+  // This command may be what upgrades the data folder, before any start of the server does: then it signs where the
+  // chained record begins (core/chain.ts), as the server would, with the server's own key.
+  if (!dryRun) {
+    const marks = new Checkpoints({ db, secrets: Secrets.from(config.secretsKey!, config.secretsKeyOld), publicUrl: () => config.publicUrl ?? "" }).marks;
+    if (openedFrom(db) !== undefined) signDirectoryStart(db, marks);
+    content.marks = marks;
+  }
   try {
     const keys = new ContentKeys({ db, wrapper: new LocalKeyWrapper(Secrets.from(config.secretsKey!, config.secretsKeyOld)), on: config.contentEncryption, log: logInfo });
     if (!dryRun) keys.rewrap();

@@ -169,7 +169,7 @@ describe("an agent-started join, where signing in creates the account", () => {
     expect(done.html).not.toContain(code);
     expect(copyProblems(visibleCopy(done.html))).toEqual([]);
     const who = await callAs(p, { token: first.token }, "GET", "/api/computer");
-    expect(await who.json()).toEqual({ computer: first.computer });
+    expect(await who.json()).toEqual({ computer: first.computer, signing_key: "none" });
     expect(p.computers.byToken(first.token)!.ownerId).toBe(dana.id);
   });
 

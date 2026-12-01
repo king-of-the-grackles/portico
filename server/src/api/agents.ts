@@ -141,6 +141,15 @@ export function agentRoutes(core: Core): Hono<PersonEnv> {
     return c.json({ agent: personViews(core, me).agent(agents.get(c.req.param("id"))!) });
   });
 
+  // Takes an app agent's signing key off: the agent goes back to its token alone, and what it sends is no longer signed.
+  route.delete("/:id/key", (c) => {
+    const me = currentPerson(c);
+    const agent = agents.get(c.req.param("id"));
+    if (!agent || agent.ownerId !== me.id) throw new PorticoError("not_found", "No such agent.");
+    core.signingKeys.remove({ agentId: agent.id }, { personId: me.id, name: agent.name });
+    return c.json({ agent: personViews(core, me).agent(agent) });
+  });
+
   // The one-step stop for an agent: its tokens die, it leaves every Portico, and what it had on its way is withdrawn.
   route.post("/:id/revoke", (c) => {
     const me = currentPerson(c);

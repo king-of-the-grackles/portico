@@ -7,6 +7,7 @@ import { CommandError, withoutControls } from "../computer-api";
 import { notJoined, switchFolder } from "../folders";
 import { JOIN_USAGE, parseJoinArgs, stillWaiting } from "../cli-run";
 import { type JoinDeps, joinComputer, JoinWaiting } from "../join";
+import { proofHeaders, removeKey, storageWords } from "../keystore";
 import { findOnPath, removeFromCodex, tellPortico } from "../leave";
 import { codexHome, type Outcome, setServer, setStopHook } from "../codex-config";
 
@@ -133,9 +134,17 @@ async function join(args: string[], io: CodexCliIo, deps: CodexCliDeps): Promise
   }
   if (joined.already) {
     io.out(`This computer is already on Portico at ${joined.url} as computer "${withoutControls(joined.computer)}". Nothing to allow.`);
+  } else if (joined.rekeyed) {
+    io.out(`Computer "${withoutControls(joined.computer)}" on Portico at ${joined.url} has a new signing key. Its name, its agents and its token stay unchanged.`);
   } else {
     io.out(`Joined Portico at ${joined.url} as computer "${joined.computer}".`);
     io.out(`Wrote ${joined.path} (mode 600).`);
+  }
+  if (joined.key && !joined.already) {
+    io.out(
+      `This computer's signing key is kept in ${storageWords(joined.key.storage, joined.path)}. Portico takes this computer's token only together with the key, and messages sent from here are signed with it. ` +
+        "Conversations already open pick the key up after a restart.",
+    );
   }
   for (const folder of joined.unsynced) {
     io.out(`${folder} was off before, but Portico couldn't be told to keep the folder off. Run off there again.`);
@@ -199,6 +208,7 @@ async function folderSwitch(args: string[], io: CodexCliIo, deps: CodexCliDeps, 
     folder: realFolder(resolve(io.cwd, args[0] ?? ".")),
     joins,
     fetch: deps.fetch,
+    now: deps.now,
   });
   io.out(
     joins
@@ -232,8 +242,22 @@ async function leave(args: string[], io: CodexCliIo, deps: CodexCliDeps): Promis
     if (!(err instanceof ComputerFileError)) throw err;
     io.out(`${err.message} Portico wasn't told; remove the computer in Settings › Computers.`);
   }
-  if (file) io.out(await tellPortico(file, deps.fetch));
+  if (file) {
+    const told = await tellPortico(file, deps.fetch, proofHeaders(configPath, file, "DELETE", "/api/computer", { now: deps.now }));
+    io.out(told.text);
+    // Still on Portico and refused: nothing is removed here either, so there is still something to leave with.
+    if (told.outcome === "refused" && file.key) {
+      io.out(`Nothing was removed on this computer: ${configPath} and Portico's entries in Codex's files are as they were. Once the computer is removed in Settings, or the keychain is unlocked, run leave again.`);
+      return 1;
+    }
+  }
+  // The computer file first, the key it names after: should the file not go, it still names a key that is kept.
   if (removeComputerFile(configPath)) io.out(`Removed ${configPath}.`);
+  // The signing key goes with the computer: from the keychain or the file, wherever it was kept.
+  if (file?.key) {
+    removeKey(configPath, file.key);
+    io.out("Removed this computer's signing key.");
+  }
   for (const line of removeFromCodex(codexHome(io.env))) io.out(line);
   io.out(`This computer has left Portico. To remove the bridge too, delete ${bridgeFile(deps)} (in ${dirname(bridgeFile(deps))}).`);
   return 0;

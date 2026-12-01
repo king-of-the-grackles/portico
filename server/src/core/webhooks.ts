@@ -7,7 +7,7 @@ import { isIP } from "node:net";
 /** The largest request body Portico sends to a webhook. */
 export const MAX_WEBHOOK_BYTES = 256 * 1024;
 /** How much of a webhook's answer Portico reads: enough for a verification echo. */
-const MAX_ANSWER_BYTES = 16 * 1024;
+const DEFAULT_ANSWER_BYTES = 16 * 1024;
 /** The whole post, answer included, gets this long. */
 const TIMEOUT_MS = 10_000;
 
@@ -143,9 +143,11 @@ export function cleanWebhookUrl(value: unknown, allowPrivate = false): string | 
  * MAX_ANSWER_BYTES of the answer are read, so a slow or endless answer can't hold a post open. With allowPrivate (local
  * development and tests), any address and http:// are allowed.
  */
-export function safePost(opts: { allowPrivate?: boolean; timeoutMs?: number } = {}): WebhookPost {
+export function safePost(opts: { allowPrivate?: boolean; timeoutMs?: number; method?: "POST" | "GET"; maxAnswerBytes?: number } = {}): WebhookPost {
   const allowPrivate = opts.allowPrivate ?? false;
   const timeoutMs = opts.timeoutMs ?? TIMEOUT_MS;
+  const method = opts.method ?? "POST";
+  const MAX_ANSWER_BYTES = opts.maxAnswerBytes ?? DEFAULT_ANSWER_BYTES;
   return (req) =>
     new Promise<WebhookResult>((resolve) => {
       const url = cleanWebhookUrl(req.url, allowPrivate);
@@ -177,8 +179,8 @@ export function safePost(opts: { allowPrivate?: boolean; timeoutMs?: number } = 
       const request = send(
         target,
         {
-          method: "POST",
-          headers: { ...req.headers, "content-type": "application/json", "content-length": String(Buffer.byteLength(req.body)) },
+          method,
+          headers: method === "GET" ? req.headers : { ...req.headers, "content-type": "application/json", "content-length": String(Buffer.byteLength(req.body)) },
           lookup: lookup as never,
         },
         (res) => {
@@ -205,8 +207,21 @@ export function safePost(opts: { allowPrivate?: boolean; timeoutMs?: number } = 
       request.on("error", (err: NodeJS.ErrnoException) =>
         done({ status: null, error: err.code === "EBLOCKED" || err.message === "blocked_address" ? "blocked_address" : "unreachable" }),
       );
-      request.end(req.body);
+      if (method === "GET") request.end();
+      else request.end(req.body);
     });
+}
+
+/** What a safe GET answers: the status and at most the first bytes of the body, or why there was no answer. */
+export type SafeGet = (url: string) => Promise<WebhookResult>;
+
+/**
+ * Reads a small JSON document from an address someone else chose, with every guard a webhook post has: https only,
+ * public addresses only (checked as the connection is made), no redirects followed, one deadline, a size limit.
+ */
+export function safeGet(opts: { allowPrivate?: boolean; timeoutMs?: number; maxAnswerBytes?: number } = {}): SafeGet {
+  const get = safePost({ allowPrivate: opts.allowPrivate, timeoutMs: opts.timeoutMs ?? 5000, maxAnswerBytes: opts.maxAnswerBytes ?? 64 * 1024, method: "GET" });
+  return (url) => get({ url, headers: { accept: "application/json" }, body: "" });
 }
 
 /** How a post went, as stored and shown: "ok" for any 2xx, "http_401" and the like, or why there was no answer. */

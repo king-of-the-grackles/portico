@@ -102,7 +102,7 @@ describe("join", () => {
     const run = await cli(["join", "Join", "Portico", "at", `${server.url}/join`, "--name", "studio"], { path, cwd: dir });
     expect(run.code).toBe(0);
     expect(run.out[4]).toBe(`Joined Portico at ${server.url} as computer "studio".`);
-    expect(server.requests[0]!.body).toEqual({ kind: "computer", name: "studio", client: "claude-code" });
+    expect(server.requests[0]!.body).toEqual({ kind: "computer", name: "studio", client: "claude-code", public_key: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), key_storage: "file" });
     const missing = await cli(["join", server.url, "--name", "--replace"], { path, cwd: dir });
     expect(missing.code).toBe(1);
     expect(missing.err).toEqual(["--name needs a value. Usage: join <address> [--name <computer>] [--replace] [--no-allow] [--wait <seconds>] | join --code <4 digits> [--no-allow]"]);

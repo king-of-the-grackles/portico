@@ -6,7 +6,7 @@ import { Changes } from "../core/changes";
 import { People } from "../core/people";
 import { Settings } from "../core/settings";
 import type { PorticoConfig } from "../core/types";
-import { openDb } from "../db";
+import { openDb, DIRECTORY, openReadOnly, SCHEMA_VERSION } from "../db";
 import type { CliIo } from "./io";
 import { SETUP_LINK_LINE, startupProblem } from "./serve";
 
@@ -44,6 +44,22 @@ export async function setupCommand(args: string[], io: CliIo): Promise<number> {
     io.err(
       `No Portico database at ${config.dbPath}. Start Portico with portico serve first, or set PORTICO_DATA_DIR to the data folder Portico uses.`,
     );
+    return 1;
+  }
+  // This command makes a link and nothing else: a data folder from before this version is upgraded by portico serve,
+  // which also signs where the chained record begins (core/chain.ts). So the folder is looked at first, and left alone.
+  try {
+    const look = openReadOnly(DIRECTORY, resolve(io.cwd, config.dbPath));
+    const version = (look.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+    look.close();
+    if (version < SCHEMA_VERSION) {
+      io.err("This data folder is from an earlier Portico. Start Portico with portico serve once, which upgrades the folder, then run portico setup again.");
+      return 1;
+    }
+  } catch (err) {
+    const problem = startupProblem(err, config);
+    if (!problem) throw err;
+    io.err(problem);
     return 1;
   }
   let db: ReturnType<typeof openDb>;

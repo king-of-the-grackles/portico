@@ -141,9 +141,19 @@ describe("metadata", () => {
       response_types_supported: ["code"],
       grant_types_supported: ["authorization_code", "refresh_token"],
       code_challenge_methods_supported: ["S256"],
-      token_endpoint_auth_methods_supported: ["none"],
+      // Bearer clients that register here stay as they are; a document at the client's own address, signed token
+      // requests and key-bound tokens are offered beside them (oauth-documents.test.ts).
+      token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+      client_id_metadata_document_supported: true,
+      token_endpoint_auth_signing_alg_values_supported: ["RS256", "ES256", "EdDSA"],
+      dpop_signing_alg_values_supported: ["EdDSA"],
       authorization_response_iss_parameter_supported: true,
     });
+    // Switched off, Portico offers none of it and every connector registers itself, as before.
+    const off = makePortico({ config: { clientDocuments: false } });
+    const meta = await json<Record<string, unknown>>(off.app.request("/.well-known/oauth-authorization-server"));
+    expect(meta.token_endpoint_auth_methods_supported).toEqual(["none"]);
+    expect(meta.client_id_metadata_document_supported).toBeUndefined();
   });
 
   test("/mcp without a token points the client at the metadata", async () => {

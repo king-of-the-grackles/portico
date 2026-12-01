@@ -21,6 +21,8 @@ import { type PluginConfig, PluginConfigError, parsePluginConfig } from "../conf
 import { errorName, stderrLog as log } from "../log";
 import { createPorticoPlugin, createWaitingServer, type Host, porticoPrompt, type PorticoPlugin, SERVER_VERSION } from "../plugin";
 import { MAX_INBOX_WAIT_SECONDS as MAX_WAIT, PorticoClient, type StreamRegistration } from "../portico-client";
+import { keyNotice, keyTrouble, sessionSigner } from "../session-key";
+import { checkAndFrame } from "../checks";
 import { gitInfo } from "../status";
 import { connectAppServer, controlSocketPath } from "./app-server";
 import { BRIDGE_PATH } from "./cli";
@@ -91,7 +93,10 @@ function joinedBridge(env: Env, config: PluginConfig, file: ComputerFile, opts: 
 
   // Stable for this process: a reconnect is the same conversation, a new process a new one.
   const sessionKey = crypto.randomUUID();
-  const client = new PorticoClient({ url: config.url, token: config.token, sessionKey });
+  // The computer's signing key, when it registered one: every request proves it, and every message is signed with it.
+  const signer = sessionSigner(configPath, file, log);
+  // Each verified message is checked again here, against the key this computer remembers for its sender.
+  const client = new PorticoClient({ url: config.url, token: config.token, sessionKey, signer, check: (m, self) => checkAndFrame(m, { configPath, server: config.url, self }), keyTrouble: () => keyTrouble(configPath, file, { command: `bun ${Bun.main} join` }) });
   let registration: Promise<StreamRegistration> | null = null;
   const plugin = createPorticoPlugin({
     client,
@@ -131,6 +136,11 @@ function joinedBridge(env: Env, config: PluginConfig, file: ComputerFile, opts: 
   void updateNotice(config, Bun.main).then((text) => {
     if (text) plugin.notice(text);
   });
+  if (!isOff(file, cwd)) {
+    void keyNotice(configPath, file, signer, { command: `bun ${Bun.main} join` }).then((text) => {
+      if (text) plugin.notice(text);
+    });
+  }
   return plugin;
 }
 

@@ -162,6 +162,14 @@ export function stopNotice(stop: StreamStop): string {
       "delivery back. The Portico tools still work."
     );
   }
+  if (stop.status === 401 && stop.code === "key_required") {
+    // Not the token: Portico still has this computer and refused the stream for the key alone.
+    return (
+      "Portico delivery is off: Portico still has this computer, and refused this session because it didn't prove the " +
+      "computer's signing key (the key can't be read on this computer, or isn't the one registered). The computer was not " +
+      "removed and there is no need to join again as a new one: see Portico's notice about the key, fix the key, then restart this session."
+    );
+  }
   if (stop.status === 401) {
     return (
       "Portico delivery is off: Portico no longer accepts this computer's token (the computer may have been removed in " +

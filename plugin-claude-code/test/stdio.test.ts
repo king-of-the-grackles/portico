@@ -1,15 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { sessionBaseName } from "../../server/src/core/agents";
+import { T0 } from "../../server/test/helpers";
+import { joinComputer } from "../src/join";
 import { folderId, readComputerFile, writeComputerFile } from "../src/computer";
 import {
   agentAt,
   appAgent,
   ChannelNotification,
+  codeFromPage,
   ToolListChanged,
   connected,
   fakeInboxSocket,
@@ -47,6 +50,10 @@ function tempFolder(prefix: string): string {
  */
 function childEnv(extra: Record<string, string> = {}): Record<string, string> {
   const home = tempFolder("portico-home-");
+  // These computers joined without a signing key, and were told so once already: what the plugin says about a missing
+  // key has tests of its own (session-key.test.ts), and would otherwise be the first thing posted in every run here.
+  mkdirSync(join(home, ".portico"), { recursive: true });
+  writeFileSync(join(home, ".portico", "key-notice"), "");
   return {
     PATH: process.env.PATH ?? "",
     HOME: home,
@@ -98,6 +105,51 @@ async function joinedComputer(extra: Record<string, string> = {}) {
   const address = `${sessionBaseName(basename(project))}@macbook`;
   return { p, token, project, env, address };
 }
+
+describe("the plugin over stdio, on a computer that holds a signing key", () => {
+  test("the stream and every call prove the key, what the session sends is signed as itself, and the token alone gets nothing", async () => {
+    sock = await fakeInboxSocket();
+    // The plugin runs as a process of its own, on the real clock: so does this Portico.
+    p = await startPortico({ later: Date.now() - T0.getTime() });
+    const env = childEnv({ CLAUDE_CODE_MESSAGING_SOCKET: sock.path, CLAUDE_CODE_MESSAGING_TOKEN: "stdio-inbox-token" });
+    const config = env.PORTICO_COMPUTER_CONFIG!;
+    const joined = await joinComputer({ address: p.url, name: "macbook", client: "claude-code" }, { configPath: config, out: () => {}, readCode: codeFromPage(p), pollMs: 1 });
+    expect(joined.key).toEqual({ storage: "file", thumbprint: expect.any(String) });
+    p.agents.computerProven(computerNamed(p, "macbook")!.id, true);
+    const project = tempFolder("portico-proj-");
+    const address = `${sessionBaseName(basename(project))}@macbook`;
+    registerSession(env, { sessionId: "s-keyed", cwd: project, status: "busy" });
+    const { host, errors, stderr } = await launch(env);
+    try {
+      // The live stream opened: its request carried the key's proof, or Portico would have refused it.
+      await waitFor(() => connected(p!, address), 5000);
+      const { agent, token: grokToken } = appAgent(p, "grok", { kind: "grok-bot" });
+      // An app with no key writes to the session: Portico's frame says the words were only relayed.
+      p.messages.send(agent, { to: sessionBaseName(basename(project)), subject: "Stdio", text: "Over stdio" });
+      await waitFor(() => sock!.posts.length === 1, 5000);
+      expect(sock.posts[0]!.content).toContain("Relayed by Portico: the sender did not sign this message.");
+      // The session answers with its tool: the message is signed, as the session Portico said it is.
+      const sent = await host.callTool({ name: "send_message", arguments: { to: "grok", subject: "From the session", text: "Signed on this computer." } });
+      expect(sent.isError).toBeFalsy();
+      const inbox = (await (await fetch(`${p.url}/api/agent/inbox`, { headers: { authorization: `Bearer ${grokToken}` } })).json()) as { messages: { subject: string; framed_message: string; signature: { state: string } }[] };
+      const got = inbox.messages.find((m) => m.subject === "From the session")!;
+      expect(got.signature.state).toBe("verified");
+      expect(got.framed_message).toContain("Verified: signed with the key of the computer “macbook” that its person allowed.");
+      // The computer's token, read out of computer.json and used from elsewhere with no key: refused.
+      const file = readComputerFile(config)!;
+      const copied = await fetch(`${p.url}/api/computer`, { headers: { authorization: `Bearer ${file.token}` } });
+      expect(copied.status).toBe(401);
+      // Nothing the plugin logged names the key or the token.
+      const log = stderr();
+      const pair = JSON.parse(readFileSync(join(config, "..", "key.json"), "utf8")) as { keys: Record<string, { x: string; d: string }> };
+      for (const secret of [file.token, ...Object.values(pair.keys).flatMap((k) => [k.d, k.x])]) expect(log.includes(secret)).toBe(false);
+      expect(logged(log, "signing_key_unreadable")).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await host.close();
+    }
+  }, 20_000);
+});
 
 describe("the plugin over stdio", () => {
   test("registers the session, serves the tools and posts messages into the inbox socket, with nothing but MCP on stdout", async () => {

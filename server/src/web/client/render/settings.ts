@@ -117,7 +117,13 @@ function agentLine(s: SettingsState, a: AgentView): string {
   const href = `/a/${encodeURIComponent(a.id)}`;
   const where = a.type === "session" ? `Folder ${a.repo ?? a.folder ?? "unknown"}. ` : "";
   const seen = a.status && a.status !== "offline" ? "Online." : a.lastSeen ? `Last seen ${ago(a.lastSeen, s.now)}.` : "Not seen yet.";
-  return `<li class="sagent" data-key="sa-${esc(a.id)}">${logo(a.kind, "logo-sm", kindInfo(a.kind).label)}<span class="row-text"><a class="row-link" href="${href}"><strong>${esc(a.label)}</strong></a><span class="row-help tnum">${esc(where)}${esc(seen)}</span></span>${confirmPair(
+  // An app agent's own key: its token works only with it. A session signs with its computer's key, shown above.
+  const key = a.signingKey ? ` Signing key since ${date(a.signingKey.since, s.now)}, kept ${keyPlace(a.signingKey.storage, "where the agent runs")}.` : "";
+  const removeKey = when(
+    a.signingKey,
+    `<button type="button" class="btn btn-text" data-action="sagent-key-remove" data-id="${esc(a.id)}"${when(s.busy === `key:${a.id}`, " disabled")}>Remove key</button>`,
+  );
+  return `<li class="sagent" data-key="sa-${esc(a.id)}">${logo(a.kind, "logo-sm", kindInfo(a.kind).label)}<span class="row-text"><a class="row-link" href="${href}"><strong>${esc(a.label)}</strong></a><span class="row-help tnum">${esc(where)}${esc(seen)}${esc(key)}</span></span>${removeKey}${confirmPair(
     s.confirmAgent === a.id,
     a.label,
     "sagent-remove",
@@ -143,8 +149,21 @@ function computerRow(s: SettingsState, c: ComputerView): string {
         ? `<button type="button" class="btn btn-secondary" data-action="computer-unallow" data-id="${esc(c.id)}"${when(busy, " disabled")}>Stop</button>`
         : `<button type="button" class="btn btn-primary" data-action="computer-allow" data-id="${esc(c.id)}"${when(busy, " disabled")}>Always allow</button>`
     }</span></div>
+    <div class="srow-line comp-allow comp-key"><span class="row-text"><span class="row-title">Signing key</span><span class="row-help">${
+      c.signingKey
+        ? `On since ${date(c.signingKey.since, s.now)}, kept ${keyPlace(c.signingKey.storage, "on this computer")}. The computer's token works only together with the key, and messages from here are signed.`
+        : "None. Messages from here show as relayed, not verified. A plugin from 0.16 on registers a key when the computer joins again."
+    }</span></span>${when(
+      c.signingKey,
+      `<span class="actions"><button type="button" class="btn btn-secondary" data-action="computer-key-remove" data-id="${esc(c.id)}"${when(s.busy === `key:${c.id}`, " disabled")}>Remove key</button></span>`,
+    )}</div>
     ${when(c.sessions.length > 0, `<ul class="sagents" aria-label="Agents on ${esc(c.name)}">${c.sessions.map((a) => agentLine(s, a)).join("")}</ul>`)}
   </li>`;
+}
+
+/** Where a key's holder says the private half is kept. Its own word: Portico can't look. */
+function keyPlace(storage: "keychain" | "file" | "unknown", where: string): string {
+  return storage === "keychain" ? `in the keychain ${where}` : storage === "file" ? `in a private file ${where}` : where;
 }
 
 export function renderComputers(s: SettingsState): string {

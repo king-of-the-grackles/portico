@@ -23,6 +23,10 @@ const homedir = () => home;
 
 mock.module("node:os", () => ({ ...os, homedir, tmpdir, default: { ...os, homedir, tmpdir } }));
 
+// Nor a real keychain: every signing key a test makes is kept in a file in the test's own folder. A test of the
+// keychain's commands hands in a fake runner and says so in the env it passes.
+process.env.PORTICO_KEY_STORAGE = "file";
+
 afterAll(() => {
   rmSync(runDir, { recursive: true, force: true });
 });

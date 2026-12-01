@@ -1,3 +1,4 @@
+import { checkpointCode, type RecordCheck } from "../core/checkpoints";
 import { type Context, Hono } from "hono";
 import type { Core } from "../core/core";
 import { PorticoError } from "../core/errors";
@@ -136,6 +137,49 @@ export interface WorkspacePageData {
   record: RecordView[];
   /** What the people here asked the owner: agents waiting to come in. Only for the owner. */
   asks: { id: string; link: string; text: string; expiresAt: string }[];
+  /**
+   * Checkpoints of the Portico's chained record, newest first, for its owner: where the record and the messages stood
+   * at a moment, as a short code to hold against the one a record email carried.
+   */
+  checkpoints: CheckpointView[];
+  /** The checkpoints can't be read at all (the table they are kept in is gone): the page says so, and Check the record reports it. */
+  checkpointsUnreadable?: boolean;
+}
+
+/** A checkpoint as the page lists it: which chain, how far it had got, when, and the code. Never a name or a word of content. */
+export interface CheckpointView {
+  log: "activity" | "messages";
+  seq: number;
+  at: string;
+  code: string;
+}
+
+/** What "Check the record" answers: for each chain, how many entries it has and what was found. Numbers only. */
+export interface RecordCheckView {
+  checkedAt: string;
+  ok: boolean;
+  /** Whether a checkpoint of the record as it stands was made with this check: never of a record that didn't check clean. */
+  checkpointed?: boolean;
+  logs: { log: "activity" | "messages"; entries: number; removed: number; broken: number; changed: number; missing: number; checkpoints: number; checkpointsDiffer: number; ok: boolean }[];
+}
+
+export function recordCheckView(check: RecordCheck): RecordCheckView {
+  return {
+    checkedAt: check.checkedAt,
+    ok: check.ok,
+    logs: check.logs.map((log) => ({
+      log: log.log,
+      entries: log.chain.entries,
+      removed: log.chain.removed,
+      broken: log.chain.broken.length + (log.chain.anchorAhead ? 1 : 0),
+      changed: log.chain.changed.length,
+      // Gone where Portico removed nothing: an entry or message whose link is there, or a link whose entry or message is.
+      missing: log.chain.missing.length + log.chain.unlinked,
+      checkpoints: log.checkpoints.length,
+      checkpointsDiffer: log.checkpoints.filter((c) => c.state === "differs" || c.state === "unsigned").length,
+      ok: log.ok,
+    })),
+  };
 }
 
 /** A Portico's record as one person in it reads it. */
@@ -174,11 +218,14 @@ export function workspacePageData(core: Core, me: Person, id: string): Workspace
         expiresAt: request.expiresAt,
       };
     });
+  const shown = workspace.ownerId === me.id ? core.checkpoints.shown(workspace.id, 10) : { checkpoints: [], unreadable: false };
   return {
     workspace: views.workspace(workspace),
     shares: core.shares.openFor(me.id, workspace.id).map((s) => views.share(s)),
     record: recordFor(core, me, workspace),
     asks,
+    checkpoints: workspace.ownerId === me.id ? shown.checkpoints.map((c) => ({ log: c.log, seq: c.seq, at: c.at, code: checkpointCode(c.head) })) : [],
+    ...(workspace.ownerId === me.id && shown.unreadable ? { checkpointsUnreadable: true } : {}),
   };
 }
 
@@ -190,6 +237,7 @@ export function workspacePageData(core: Core, me: Person, id: string): Workspace
  *   POST   /api/porticos { name?, agentIds? }    → { workspace }: a new one with the person's agents, named or not
  *   GET    /api/porticos/:id                     → { workspace, shares }
  *   PATCH  /api/porticos/:id { name }            → { workspace }
+ *   POST   /api/porticos/:id/record/check        → { check }: the owner checks the chained record
  *   DELETE /api/porticos/:id
  *   PUT    /api/porticos/:id/agents/:agentId     DELETE the same: the person's own agents in and out, the person's
  *                                                own Portico included (taking an agent out of it, and putting it back).
@@ -223,6 +271,17 @@ export function workspaceRoutes(core: Core): Hono<PersonEnv> {
   });
 
   route.get("/porticos/:id", (c) => c.json(workspacePageData(core, currentPerson(c), c.req.param("id"))));
+
+  // "Check the record": the Portico's chains are read whole and held against their fingerprints and checkpoints. For
+  // the owner, and asked for, since it reads everything the chains cover. The check comes first; a checkpoint is made
+  // afterwards, and only of a record that checked clean, so the page has one to show and none is put over damage.
+  route.post("/porticos/:id/record/check", (c) => {
+    const me = currentPerson(c);
+    const workspace = workspaces.requireFor(me.id, c.req.param("id"));
+    if (workspace.ownerId !== me.id) throw new PorticoError("not_allowed", "Only the owner of a Portico checks its record.");
+    const found = core.checkpoints.checkAndMark(workspace.id);
+    return c.json({ check: { ...recordCheckView(found), checkpointed: found.checkpointed } });
+  });
 
   route.patch("/porticos/:id", async (c) => {
     const me = currentPerson(c);
