@@ -78,7 +78,8 @@ export interface ContentKeysDeps {
 /**
  * One data key per Portico, for that Portico's content: message subjects, text and summaries, the files its messages
  * carry, and, under a person's personal Portico, what that person's agents ask and are told. The key is 32 random
- * bytes, made at the first write, stored wrapped in the directory (`workspace_keys`) and kept open in memory. The row
+ * bytes, made at the first write, stored wrapped in the directory (`workspace_keys`) and kept open in memory once the
+ * row is committed. The row
  * goes with the Portico's own row, and with it the only copy of the key.
  *
  * Text is sealed in the form core/secrets.ts writes, `enc:v1:<key id>:<nonce>:<ciphertext>`, with the value's table,
@@ -125,7 +126,10 @@ export class ContentKeys {
     const unwrapped = this.wrapper.unwrap(workspaceId, row.wrapped);
     if (!unwrapped.ok) throw new ContentKeyError(workspaceId, unwrapped.reason);
     const held: Held = { secrets: new Secrets(unwrapped.key), bytes: unwrapped.key, id: secretsKeyId(unwrapped.key) };
-    this.held.set(workspaceId, held);
+    // Kept open in memory only once its row is sure to stay. Inside a caller's transaction on the directory the row
+    // may be this transaction's own, made a moment ago: if the transaction is rolled back the row goes, and a key
+    // still held here would seal later writes under a key stored nowhere. So in a transaction the row is read each time.
+    if (!this.db.inTransaction) this.held.set(workspaceId, held);
     return held;
   }
 

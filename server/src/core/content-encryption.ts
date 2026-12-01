@@ -116,8 +116,12 @@ export interface PassDeps {
 const SCRUB = "scrub_pending";
 /** A write into the data folder that hasn't added a byte for this long was stopped: what it left is removed. */
 const PART_STALE_MS = 15 * 60_000;
-/** A note in a content database: this file's row was marked, and its bytes in the old form are still to be removed. */
-const OLD_BYTES = "file_old:";
+/**
+ * A note in a content database: bytes of this file may be stored in a form its row doesn't name, and are to be removed.
+ * Written before a second form is written, so a stop at any point after leaves the note, and whoever reads it removes
+ * whichever form the row doesn't name by then.
+ */
+export const OLD_BYTES = "file_old:";
 
 // ---- one pass at a time over a data folder ----
 
@@ -431,11 +435,15 @@ async function convertFiles(deps: PassDeps, result: PassResult, contentDb: Datab
   const bare = (id: string) => workspaceFileKey(workspaceId, id);
   const sealed = (id: string) => `${bare(id)}${ENCRYPTED_SUFFIX}`;
   const now = (id: string) => contentDb.query("SELECT enc, source FROM files WHERE id = $id").get({ id }) as { enc: number; source: string | null } | null;
-  /** Removes the bytes in the form the row no longer names, and the note that they were still there. */
+  /** Removes the bytes in the form the row doesn't name, and the note that there may be some. */
   const finish = async (id: string) => {
     const row = now(id);
-    // A row that is gone took both forms with it. One whose copy is still on its way in has no bytes of its own yet.
-    if (row && row.source === null) await store.remove(row.enc ? bare(id) : sealed(id));
+    if (!row) {
+      // The row went meanwhile, and what removed it may have looked before the second form was written: both go.
+      await store.remove(bare(id));
+      await store.remove(sealed(id));
+    } else if (row.source === null) await store.remove(row.enc ? bare(id) : sealed(id));
+    // (A row whose copy is still on its way in has no bytes of its own yet: the copy tidies up when it lands.)
     contentDb.query("DELETE FROM meta WHERE key = $key").run({ key: `${OLD_BYTES}${id}` });
   };
   // First what an earlier run marked and then didn't get to remove.
@@ -476,23 +484,20 @@ async function convertFiles(deps: PassDeps, result: PassResult, contentDb: Datab
         result.unreadable++;
         continue;
       }
+      // The note first: from the moment the second form is in storage, a stop at any point leaves word of it. Without
+      // it, a decryption stopped before the row is marked would leave the plain file beside a row that says
+      // "encrypted", which no later pass would look at.
+      contentDb.query("INSERT INTO meta (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING").run({ key: `${OLD_BYTES}${id}` });
       await store.writeFrom(to, encrypt ? encryptStream(key, place, store.read(from)) : decryptStream(key, place, store.read(from)));
-      // The database is the caller's, pinned for this Portico's whole step. The row is marked only while it is as it
-      // was read, and the note that the old bytes are still there is written in the same step.
-      const marked = contentDb.transaction(() => {
-        const changed = contentDb.query("UPDATE files SET enc = $next WHERE id = $id AND source IS NULL AND enc = $old").run({ id, next: encrypt ? 1 : 0, old: encrypt ? 0 : 1 }).changes;
-        if (changed === 1) contentDb.query("INSERT INTO meta (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING").run({ key: `${OLD_BYTES}${id}` });
-        return changed === 1;
-      })();
-      if (marked) {
-        await finish(id);
-        result.files++;
-        continue;
-      }
-      // Not this pass's to mark. What was just written is removed only when it is nobody's: the row is gone. A row
-      // that now names the new form was converted by someone else, and these bytes are the ones it reads.
-      if (now(id) === null) await store.remove(to);
+      // The database is the caller's, pinned for this Portico's whole step. The row is marked only while it is as it was read.
+      const marked = contentDb.query("UPDATE files SET enc = $next WHERE id = $id AND source IS NULL AND enc = $old").run({ id, next: encrypt ? 1 : 0, old: encrypt ? 0 : 1 }).changes === 1;
+      // Whatever the row says now, the form it doesn't name goes: the old bytes when this pass marked it or another
+      // did, what was just written when the row stayed as it was, both when the row is gone.
+      await finish(id);
+      if (marked) result.files++;
     } catch (err) {
+      // What was written so far is removed now when it can be; when not, the note stays and the next pass does it.
+      await finish(id).catch(() => {});
       result.unreadable++;
       log("file_convert_failed", { file_id: id, workspace_id: workspaceId, error: err instanceof Error ? err.name : typeof err });
     }
@@ -510,15 +515,15 @@ function scrubContent(contentDb: Database, workspaceId: string, log: Log): void 
   try {
     if (contentDb.query("SELECT 1 FROM meta WHERE key = $key").get({ key: SCRUB }) === null) return;
     contentDb.run("PRAGMA secure_delete = ON");
+    // The note goes only once the file is rewritten: a stop during the rewrite leaves the note, and the next pass
+    // rewrites again. Then the log is emptied, which also takes the note's own removal out of it.
+    contentDb.run("VACUUM");
     contentDb.query("DELETE FROM meta WHERE key = $key").run({ key: SCRUB });
-    try {
-      contentDb.run("VACUUM");
-      if (!logEmptied(contentDb)) throw new Error("log_busy");
-      log("database_scrubbed", { workspace_id: workspaceId, reason: "content_changed_form" });
-    } catch (err) {
+    if (!logEmptied(contentDb)) {
       contentDb.query("INSERT INTO meta (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING").run({ key: SCRUB });
-      throw err;
+      throw new Error("log_busy");
     }
+    log("database_scrubbed", { workspace_id: workspaceId, reason: "content_changed_form" });
   } catch (err) {
     log("database_scrub_failed", { workspace_id: workspaceId, error: err instanceof Error ? err.name : typeof err });
   }

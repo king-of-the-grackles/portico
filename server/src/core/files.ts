@@ -4,6 +4,7 @@ import { type OldSigningKey, oldKeyStillHeld } from "./old-signing-key";
 import type { Agents } from "./agents";
 import type { Content, ContentDb } from "./content";
 import type { ContentKeys } from "./content-keys";
+import { OLD_BYTES } from "./content-encryption";
 import { decryptStream, ENCRYPTED_SUFFIX, encryptStream, streamOf } from "./file-cipher";
 import type { SecretPlace } from "./secrets";
 import { PorticoError } from "./errors";
@@ -529,6 +530,8 @@ export class Files {
         await this.store.remove(to);
         return false;
       }
+      // A copy that was stopped earlier, under the other setting, may have left the bytes in the other form.
+      await this.removeOtherForm(workspaceFileKey(workspaceId, row.id), enc, row.id, workspaceId);
       this.log("file_copied", { file_id: row.id, workspace_id: workspaceId });
       return true;
     } catch (err) {
@@ -762,6 +765,24 @@ export class Files {
     return true;
   }
 
+  /**
+   * Removes the bytes in the form the record doesn't name. When storage won't, a workspace's content database gets
+   * the note the pass in content-encryption.ts reads, and the next pass removes them; an upload's go with the upload.
+   */
+  private async removeOtherForm(bareKey: string, encrypted: boolean, id: string, workspaceId: string | null): Promise<void> {
+    try {
+      await this.store.remove(encrypted ? bareKey : `${bareKey}${ENCRYPTED_SUFFIX}`);
+    } catch (err) {
+      this.log("file_bytes_left", { file_id: id, error: err instanceof Error ? err.name : "unknown" });
+      if (workspaceId === null) return;
+      try {
+        this.content.stored(workspaceId)?.db.query("INSERT INTO meta (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING").run({ key: `${OLD_BYTES}${id}` });
+      } catch {
+        // The workspace went meanwhile, and its bytes with it.
+      }
+    }
+  }
+
   /** Removes the bytes at the key in both forms: whichever is there, and one a stopped pass left beside the other. */
   private async removeBytes(key: string, id: string): Promise<void> {
     try {
@@ -838,6 +859,8 @@ export class Files {
       this.db
         .query("UPDATE uploads SET status = 'ready', checksum = $checksum, enc_workspace_id = $enc WHERE id = $id")
         .run({ id, checksum: hash.digest("hex"), enc: to.place?.portico ?? null });
+      // An earlier try at this upload, stopped under the other setting, may have left the bytes in the other form.
+      await this.removeOtherForm(uploadKey(id), to.place !== null, id, null);
       this.log("file_ready", { file_id: id });
       return { ...file, status: "ready", enc: to.place?.portico ?? null };
     } finally {

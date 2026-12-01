@@ -202,6 +202,42 @@ describe("one key per Portico", () => {
     }
   });
 
+  test("a key first made inside a transaction that is rolled back is not kept: the next write makes one that is stored, and a later start reads it", async () => {
+    const dataDir = tempDir();
+    const w = await world({ dataDir });
+    const { p, muse, personal } = w;
+    const stored = () => p.db.query("SELECT COUNT(*) AS n FROM workspace_keys WHERE workspace_id = $id").get({ id: personal.id }) as { n: number };
+    // A person whose personal Portico has no key yet: nothing was ever stored under one. (Here the notices that
+    // came with the new agents were, so they and the key are taken away first.)
+    p.db.run("DELETE FROM agent_notices");
+    p.keys.destroy(personal.id);
+    expect(stored()).toEqual({ n: 0 });
+    // The person's first question makes the personal Portico's key inside the directory's transaction, and then
+    // something later in that transaction fails: the question and the key's row are both undone.
+    expect(() =>
+      p.db.transaction(() => {
+        p.questions.ask(muse.agent, { question: QUESTION, options: OPTIONS });
+        expect(stored()).toEqual({ n: 1 });
+        throw new Error("a later write failed");
+      })(),
+    ).toThrow("a later write failed");
+    expect(stored()).toEqual({ n: 0 });
+    expect(p.db.query("SELECT COUNT(*) AS n FROM questions").get()).toEqual({ n: 0 });
+    // Asked again, it is saved, under a key whose row is there.
+    const asked = p.questions.ask(muse.agent, { question: QUESTION, detail: DETAIL, options: OPTIONS });
+    expect(stored()).toEqual({ n: 1 });
+    expect(isSealed((p.db.query("SELECT question FROM questions WHERE id = $id").get({ id: asked.id }) as { question: string }).question)).toBe(true);
+    // The same when the transaction only reads a key that was made and undone before: nothing stale is used.
+    p.messages.send(muse.agent, { to: "grok", subject: SUBJECT, text: TEXT });
+    stop(p);
+    // A fresh process has only what is stored, and reads the question.
+    const again = makePortico({ dataDir });
+    await again.contentReady;
+    expect(again.questions.get(asked.id)).toMatchObject({ question: QUESTION, detail: DETAIL });
+    expect(again.db.query("SELECT COUNT(*) AS n FROM workspace_keys WHERE workspace_id = $id").get({ id: personal.id })).toEqual({ n: 1 });
+    stop(again);
+  });
+
   test("a value opens only in its own Portico, table, column and row", async () => {
     const w = await world();
     const { p, shared, personal } = w;
@@ -705,6 +741,64 @@ describe("existing data: the pass that encrypts it, and the way back", () => {
     await again.contentReady;
     expect(await reads({ ...w, p: again }, t)).toEqual(AS_SENT);
     stop(again);
+  });
+
+  for (const direction of ["decrypt", "encrypt"] as const) {
+    test(`a ${direction === "decrypt" ? "decryption" : "encryption"} of a file stopped dead after the new form is written and before the row is marked: the next pass removes the form the row doesn't name`, async () => {
+      const bucket = fakeBucket();
+      const dataDir = tempDir();
+      const decrypt = direction === "decrypt";
+      const w = await world({ dataDir, fileStore: bucket.store, config: decrypt ? {} : OFF });
+      const t = await traffic(w);
+      const { p, shared } = w;
+      const bare = workspaceFileKey(shared.id, t.file.id);
+      const db = p.content.for(shared.id).db;
+      // (Read through Portico itself: with files stored plain in a bucket, an agent's address goes to the bucket.)
+      const fileReads = async () => new Response((await p.files.open(shared.id, t.file.id))!.body).text();
+      const forms = () => [bucket.objects.has(bare), bucket.objects.has(`${bare}.e1`)];
+      const pass = (encrypt: boolean, unlocked = false) => runContentEncryptionPass({ db: p.db, content: p.content, keys: p.keys, store: bucket.store, encryptText: encrypt, encryptFiles: encrypt, unlocked });
+      // The process dies the moment the new form is whole in storage: nothing after the write ever runs.
+      const { writeFrom } = bucket.store;
+      let written!: () => void;
+      const reached = new Promise<void>((done) => (written = done));
+      bucket.store.writeFrom = async (key, source) => {
+        await writeFrom(key, source);
+        written();
+        await new Promise(() => {});
+      };
+      void pass(!decrypt, true);
+      await reached;
+      bucket.store.writeFrom = writeFrom;
+      // Both forms are in storage, the row still names the old one, and the database already says so.
+      expect(forms()).toEqual([true, true]);
+      expect(db.query("SELECT enc FROM files WHERE id = $id").get({ id: t.file.id })).toEqual({ enc: decrypt ? 1 : 0 });
+      expect(db.query("SELECT key FROM meta WHERE key LIKE 'file_old:%'").all()).toEqual([{ key: `file_old:${t.file.id}` }]);
+      expect(await fileReads()).toBe(FILE);
+      // The setting goes back to what it was. The row is already in that form, so no conversion would look at the
+      // file: the note is what gets the stray form removed. After a stopped decryption that is the plain file.
+      const next = await pass(decrypt);
+      expect(next).toMatchObject({ files: 0, failed: 0, unreadable: 0, left: 0, pending: 0 });
+      expect(forms()).toEqual(decrypt ? [false, true] : [true, false]);
+      expect(db.query("SELECT COUNT(*) AS n FROM meta WHERE key LIKE 'file_old:%'").get()).toEqual({ n: 0 });
+      if (decrypt) for (const [key, bytes] of bucket.objects) if (!key.startsWith("uploads/")) expect(Buffer.from(bytes).toString("latin1")).not.toContain("FILEMARK");
+      expect(await fileReads()).toBe(FILE);
+    });
+  }
+
+  test("a copy into a Portico removes what a stopped copy under the other setting left in the other form", async () => {
+    for (const config of [OFF, {}]) {
+      const bucket = fakeBucket();
+      const w = await world({ dataDir: tempDir(), fileStore: bucket.store, config });
+      const { p, muse, shared } = w;
+      const { file } = await p.files.createUpload(muse.agent, { name: "figures.csv", text: FILE });
+      const bare = workspaceFileKey(shared.id, file.id);
+      const stray = config === OFF ? `${bare}.e1` : bare;
+      bucket.put(stray, FILE);
+      p.messages.send(muse.agent, { to: "bob/scout", subject: SUBJECT, text: TEXT, attachments: [file.id] });
+      await flush();
+      expect([bucket.objects.has(bare), bucket.objects.has(`${bare}.e1`)]).toEqual(config === OFF ? [true, false] : [false, true]);
+      stop(p);
+    }
   });
 
   test("`portico encrypt` does the same from the command line, and says what it did in numbers", async () => {
