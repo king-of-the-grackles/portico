@@ -13,7 +13,8 @@ on:
 permissions:
   contents: read
 
-# One deploy at a time. A run in progress is never cancelled; of the runs waiting behind it, GitHub keeps the newest.
+# One deploy at a time, and deploy-dev-branch.yml (a branch on dev) is in the same group, so the two never touch dev
+# together. A run in progress is never cancelled; of the runs waiting behind it, GitHub keeps the newest.
 concurrency:
   group: deploy
   cancel-in-progress: false
@@ -269,6 +270,11 @@ jobs:
           # The whole history: the plan asks whether the live commit is an ancestor and what changed since.
           fetch-depth: 0
           persist-credentials: false
+
+      # Nothing else deploys to dev while this run holds the group 'deploy' (deploy-dev-branch.yml shares it), so this
+      # is a second lock on the same door: what is approved below is the commit the suite just tested, on dev now.
+      - name: Dev still runs this commit
+        run: scripts/deploy/wait-healthz.sh "$DEV_URL" "$DEPLOY_SHA" 60
 
       - name: Compare with the commit live now
         id: plan

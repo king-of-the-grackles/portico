@@ -1,0 +1,318 @@
+name: Deploy a branch to dev
+
+# Puts an unmerged branch of this repository on dev (dev.portico.chat), to test it there and fix forward. Dev only:
+# this file names one app and one environment, both dev's, and no input can name another. The live app is reached
+# only by the Deploy workflow, from main. See "A branch on dev" in CONTRIBUTING.md.
+#
+#   gh workflow run deploy-dev-branch.yml --ref main -f branch=<branch>
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: The branch of this repository to put on dev (its name, like agent/my-fix)
+        required: true
+        type: string
+      allow_migration:
+        description: Deploy even though the branch changes the database code. Until that change is in main, Deploy runs of main may stop at dev.
+        required: false
+        type: boolean
+        default: false
+      run_e2e:
+        description: Run the browser suite against dev afterwards
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# bash with -e and pipefail, so a failed flyctl in front of a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The same flyctl as deploy.yml; bump both together.
+  FLYCTL_VERSION: 0.5.12
+  DEV_APP: portico-dev
+  DEV_URL: https://dev.portico.chat
+  BRANCH: ${{ inputs.branch }}
+
+jobs:
+  # Holds no secret and no environment. Says no early, so a run is not left queued behind another deploy.
+  check:
+    name: Check the branch name and that dev is free
+    # The same kill switch as the Deploy workflow.
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      # Started on main, so the steps and scripts that run are main's, never the branch's own copies. (The dev
+      # environment only lets main in too: a run started on another branch is refused by GitHub.)
+      - name: Only from main, and only a plain branch name
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "Start this workflow on main (--ref main) and name the branch in the input 'branch'. It was started on $GITHUB_REF." >&2
+            exit 1
+          fi
+          if ! [[ "$BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$ ]] || [[ "$BRANCH" == *..* ]] || [[ "$BRANCH" == refs/* ]]; then
+            echo "The input 'branch' must be the name of a branch of this repository, like agent/my-fix." >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Dev is free
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/deploy/dev-busy.sh
+
+  deploy:
+    name: Deploy the branch to dev
+    needs: check
+    runs-on: ubuntu-latest
+    # Only a backstop: the steps that can hang carry their own limits (snapshot 16 minutes, two builds 17, release
+    # 10.5, wait 5, the browser suite about 15, rollback 15.5, the rest about 3: 82 at the very worst).
+    timeout-minutes: 90
+    environment: dev
+    # The Deploy workflow's group: the two never touch dev at the same time. The browser suite runs inside this job,
+    # so dev is not redeployed under it. A run in progress is never cancelled.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    steps:
+      # main: the scripts and fly.dev.toml used below.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The branch, in its own folder. 'refs/heads/' of this repository: never a tag, a pull request or a fork.
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/heads/${{ inputs.branch }}
+          path: branch
+          # The whole history: the plan compares the branch with main.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read the branch's commit
+        id: commit
+        run: |
+          sha="$(git -C branch rev-parse HEAD)"
+          echo "Branch $BRANCH is at $sha."
+          echo "sha=$sha" >>"$GITHUB_OUTPUT"
+          # Dev's settings are main's: a branch can't point dev at another data folder or volume.
+          cp fly.dev.toml branch/fly.dev.toml
+
+      # Fails, with dev untouched, for a branch whose database code differs from main's (see the script).
+      - name: Plan
+        id: plan
+        working-directory: branch
+        env:
+          DEPLOY_SHA: ${{ steps.commit.outputs.sha }}
+          ALLOW_MIGRATION: ${{ inputs.allow_migration }}
+        run: |
+          "$GITHUB_WORKSPACE/scripts/deploy/plan-dev-branch.sh" "$DEPLOY_SHA" "$GITHUB_SHA" "$DEV_URL"
+
+      - uses: superfly/flyctl-actions/setup-flyctl@1.5
+        with:
+          version: ${{ env.FLYCTL_VERSION }}
+
+      # Read-only. When this fails the deploy goes on, but then a failed deploy can't be rolled back.
+      - name: Record the image running now
+        id: previous
+        continue-on-error: true
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          no_rollback() {
+            echo "::warning title=No rollback possible::$1 Deploying anyway; if the deploy fails, nothing can be rolled back."
+            exit 0
+          }
+          images="$(flyctl image show -a "$DEV_APP" --json)" || no_rollback "Could not read the image running in $DEV_APP."
+          count="$(jq 'length' <<<"$images")" || no_rollback "flyctl image show did not answer with JSON."
+          if [ "$count" != "1" ]; then
+            no_rollback "Expected one machine in $DEV_APP, found $count."
+          fi
+          image="$(jq -r '.[0] | select(.Registry and .Repository and .Tag) | "\(.Registry)/\(.Repository):\(.Tag)"' <<<"$images")"
+          digest="$(jq -r '.[0].Digest // "unknown"' <<<"$images")"
+          case "$image" in
+            registry.fly.io/*:?*) ;;
+            *) no_rollback "Could not read a redeployable image for $DEV_APP (got '$image')." ;;
+          esac
+          echo "Running now: $image ($digest)"
+          echo "image=$image" >>"$GITHUB_OUTPUT"
+          echo "digest=$digest" >>"$GITHUB_OUTPUT"
+
+      # Adds a snapshot and takes nothing away. It is the way back to the database as it was before the branch.
+      - name: Snapshot dev's volume before a migration
+        id: snapshot
+        if: steps.plan.outputs.migration == 'true'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          volumes="$(flyctl volumes list -a "$DEV_APP" --json)"
+          attached="$(jq '[.[] | select(.attached_machine_id != null and .attached_machine_id != "")]' <<<"$volumes")"
+          if [ "$(jq 'length' <<<"$attached")" != "1" ]; then
+            echo "Expected one attached volume in $DEV_APP, found $(jq 'length' <<<"$attached"): not deploying." >&2
+            exit 1
+          fi
+          volume="$(jq -r '.[0].id' <<<"$attached")"
+          echo "volume=$volume" >>"$GITHUB_OUTPUT"
+
+          # The new snapshot is the one that was not in the list before.
+          before="$(flyctl volumes snapshots list "$volume" -a "$DEV_APP" --json | jq -c '[.[]?.id]')"
+          flyctl volumes snapshots create "$volume" -a "$DEV_APP"
+
+          deadline=$((SECONDS + 900))
+          while :; do
+            new="$(flyctl volumes snapshots list "$volume" -a "$DEV_APP" --json \
+              | jq -c --argjson before "$before" '[.[]? | select(.id as $id | $before | index($id) | not)]')" || new="[]"
+            id="$(jq -r '[.[] | select(.status == "created")][0].id // empty' <<<"$new")"
+            if [ -n "$id" ]; then
+              echo "Snapshot $id of volume $volume is created."
+              echo "id=$id" >>"$GITHUB_OUTPUT"
+              break
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "No finished snapshot of volume $volume after 15 minutes: not deploying. Seen: $new" >&2
+              exit 1
+            fi
+            sleep 10
+          done
+
+      # Builds and pushes only: nothing on dev changes, so a build that hangs is cut off and tried once more.
+      # The script is main's; the branch's folder is only what gets built.
+      - name: Build the image
+        id: build
+        working-directory: branch
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          DEPLOY_SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          "$GITHUB_WORKSPACE/scripts/deploy/build-image.sh" fly.dev.toml "$DEV_APP" "$DEPLOY_SHA"
+
+      # The release, from the image just built. Never tried again by itself.
+      - name: Deploy
+        id: deploy
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: timeout --kill-after=30 600 flyctl deploy -c fly.dev.toml -a "$DEV_APP" --ha=false --image "$IMAGE"
+
+      - name: Wait until dev answers with this commit
+        id: healthz
+        env:
+          DEPLOY_SHA: ${{ steps.commit.outputs.sha }}
+        run: scripts/deploy/wait-healthz.sh "$DEV_URL" "$DEPLOY_SHA" 300
+
+      # As the Deploy workflow does on dev: the image that ran before is deployed again. After a migration that image
+      # may refuse to start on the changed database; the summary says how it ended.
+      - name: Roll back to the previous image
+        id: rollback
+        if: >-
+          failure() && steps.previous.outputs.image != '' &&
+          (steps.deploy.outcome == 'failure' || steps.healthz.outcome == 'failure')
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          PREVIOUS_IMAGE: ${{ steps.previous.outputs.image }}
+          PREVIOUS_DIGEST: ${{ steps.previous.outputs.digest }}
+        run: |
+          now="$(flyctl image show -a "$DEV_APP" --json \
+            | jq -r 'if length == 1 then .[0] | "\(.Registry)/\(.Repository):\(.Tag)@\(.Digest // "unknown")" else empty end')" \
+            || now=""
+          if [ -n "$now" ] && [ "$now" = "$PREVIOUS_IMAGE@$PREVIOUS_DIGEST" ]; then
+            echo "The previous image is still the one running: nothing to roll back."
+            echo "action=none" >>"$GITHUB_OUTPUT"
+          else
+            echo "Running now: ${now:-unknown}. Deploying $PREVIOUS_IMAGE again."
+            timeout --kill-after=30 600 flyctl deploy -c fly.dev.toml -a "$DEV_APP" --ha=false --image "$PREVIOUS_IMAGE"
+            echo "action=redeployed" >>"$GITHUB_OUTPUT"
+          fi
+          scripts/deploy/wait-healthz.sh "$DEV_URL" "" 300
+
+      # Optional. The suite is the branch's own, against dev; a failure fails the run and leaves the branch on dev.
+      - uses: oven-sh/setup-bun@v2
+        if: inputs.run_e2e
+        with:
+          # The same Bun as ci.yml and deploy.yml.
+          bun-version: 1.4.4
+
+      - name: Install the suite and Chromium
+        id: install
+        if: inputs.run_e2e
+        working-directory: branch/e2e
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+
+      - name: Run the browser suite
+        id: e2e
+        if: inputs.run_e2e
+        working-directory: branch/e2e
+        env:
+          E2E_BASE_URL: ${{ env.DEV_URL }}
+          DESCOPE_PROJECT_ID: ${{ secrets.DESCOPE_PROJECT_ID }}
+          DESCOPE_MANAGEMENT_KEY: ${{ secrets.DESCOPE_MANAGEMENT_KEY }}
+        run: ./run.sh
+
+      - name: Clean up test people and agents
+        if: always() && inputs.run_e2e && steps.install.outcome == 'success'
+        working-directory: branch/e2e
+        env:
+          E2E_BASE_URL: ${{ env.DEV_URL }}
+          DESCOPE_PROJECT_ID: ${{ secrets.DESCOPE_PROJECT_ID }}
+          DESCOPE_MANAGEMENT_KEY: ${{ secrets.DESCOPE_MANAGEMENT_KEY }}
+        run: ./run.sh --cleanup || echo "::warning::The e2e cleanup failed. Run e2e/run.sh --cleanup by hand."
+
+      - name: Upload test results
+        if: always() && inputs.run_e2e
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-test-results
+          path: branch/e2e/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Summary
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+          DEPLOY_SHA: ${{ steps.commit.outputs.sha }}
+          MIGRATION: ${{ steps.plan.outputs.migration }}
+          DEV_BEFORE: ${{ steps.plan.outputs.dev_commit }}
+          PREVIOUS_IMAGE: ${{ steps.previous.outputs.image }}
+          SNAPSHOT_ID: ${{ steps.snapshot.outputs.id }}
+          SNAPSHOT_VOLUME: ${{ steps.snapshot.outputs.volume }}
+          PLAN_OUTCOME: ${{ steps.plan.outcome }}
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+          HEALTHZ_OUTCOME: ${{ steps.healthz.outcome }}
+          ROLLBACK_OUTCOME: ${{ steps.rollback.outcome }}
+          E2E_OUTCOME: ${{ steps.e2e.outcome }}
+        run: |
+          # What dev answers right now, whatever happened above. Shown only when it looks like a commit ID.
+          now="$(curl -fsS --max-time 10 --retry 2 "$DEV_URL/healthz" 2>/dev/null | jq -r '.commit // empty' 2>/dev/null || true)"
+          [[ "$now" =~ ^[0-9a-f]{7,40}$ ]] || now="unknown (dev did not answer)"
+          # The branch name passed the check job's pattern; backticks are taken out all the same.
+          branch="${BRANCH//\`/}"
+          {
+            echo "### Branch on dev: $RESULT"
+            echo "- **Commit on dev now: \`$now\`** ($DEV_URL)"
+            echo "- Branch: \`$branch\` at \`${DEPLOY_SHA:-not read}\`"
+            if [ -n "$DEPLOY_SHA" ] && [ "$now" = "$DEPLOY_SHA" ]; then
+              echo "- Dev runs the branch. It is **not main**: the next Deploy run of main replaces it before anything is tested for the live app. To put main back sooner, start this workflow with branch \`main\`."
+            else
+              echo "- Dev does **not** run this branch's commit."
+            fi
+            echo "- Commit on dev before: \`${DEV_BEFORE:-not read}\`. Image before: \`${PREVIOUS_IMAGE:-not recorded}\`"
+            echo "- Plan: ${PLAN_OUTCOME:-not run}. Build: ${BUILD_OUTCOME:-not run}. Deploy: ${DEPLOY_OUTCOME:-not run}. Wait for this commit on /healthz: ${HEALTHZ_OUTCOME:-not run}. Rollback: ${ROLLBACK_OUTCOME:-not run}. Browser suite: ${E2E_OUTCOME:-not run}."
+            if [ "$MIGRATION" = "true" ]; then
+              echo "- **The branch changes the database code.** Snapshot of dev's volume taken first: \`${SNAPSHOT_ID:-none}\` of volume \`${SNAPSHOT_VOLUME:-unknown}\`. Until the change is in main, a Deploy run of main may fail at dev, and then nothing reaches the live app."
+            fi
+          } >>"$GITHUB_STEP_SUMMARY"
