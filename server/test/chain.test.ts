@@ -763,6 +763,39 @@ describe("who signs where the chain begins", () => {
     after.close();
   });
 
+  test("one Portico's content database put back to before the chain, with the directory as it was, is not signed for a second time", async () => {
+    const dataDir = tempDir();
+    const { p, launch } = await scene({ dataDir });
+    expect(p.checkpoints.check(launch.id).ok).toBe(true);
+    p.close();
+    p.db.close();
+    // The content file as the version before left it: no chain, the version set back. No checkpoint was made yet.
+    const old = new Database(join(dataDir, "porticos", launch.id, "content.db"), { strict: true });
+    for (const table of ["message_signatures", "message_chain", "chain_anchor", "message_sent_files", "chain_start"]) old.run(`DROP TABLE ${table}`);
+    old.run("PRAGMA user_version = 3");
+    old.close();
+    const again = makePortico({ dataDir });
+    const db = again.content.find(launch.id)!.db;
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 4 });
+    expect(db.query("SELECT sig FROM chain_start").get()).toEqual({ sig: null });
+    expect(again.checkpoints.check(launch.id).ok).toBe(false);
+    again.close();
+    again.db.close();
+  });
+
+  test("a note of where a Portico's record starts is no use as a note of where its messages start", async () => {
+    const { p, chris, muse, launch, content } = await scene();
+    p.clock.advance(31 * DAY);
+    p.workspaces.removeAgent(chris.id, launch.id, muse.agent.id);
+    p.sweepDaily();
+    const note = p.db.query("SELECT seq, hash, at, sig FROM chain_anchors WHERE workspace_id = $id").get({ id: launch.id }) as { seq: number; hash: string; at: string; sig: string };
+    expect(note.sig).not.toBeNull();
+    expect(p.checkpoints.check(launch.id).ok).toBe(true);
+    // The record's signed note, copied in as the messages' own.
+    content().query("INSERT INTO chain_anchor (one, seq, hash, at, sig) VALUES (1, $seq, $hash, $at, $sig) ON CONFLICT (one) DO UPDATE SET seq = $seq, hash = $hash, at = $at, sig = $sig").run(note);
+    expect(p.checkpoints.check(launch.id).logs.find((l) => l.log === "messages")!.ok).toBe(false);
+  });
+
   test("a start found unsigned in a folder that was already current is never signed for: it is a finding at every later start", async () => {
     const dataDir = tempDir();
     const { p, launch } = await scene({ dataDir });
@@ -809,6 +842,7 @@ describe("existing data", () => {
       "chain_anchors",
       "chain_anchors_chain",
       "chain_start",
+      "content_chain_starts",
       "log_checkpoints",
       "log_checkpoints_chain",
       "signing_keys",
@@ -841,6 +875,10 @@ describe("existing data", () => {
     old.run("PRAGMA user_version = 3");
     const rowsBefore = old.query("SELECT * FROM messages ORDER BY id").all();
     old.close();
+    // And the directory as the version before left it too: with no line saying this Portico's chain was ever begun.
+    const directory = new Database(join(dataDir, "portico.db"), { strict: true });
+    directory.run("DELETE FROM content_chain_starts");
+    directory.close();
     expect(CONTENT_MIGRATIONS).toHaveLength(CONTENT_VERSION - CONTENT.baseVersion);
 
     const p = makePortico({ dataDir });

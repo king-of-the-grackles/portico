@@ -226,12 +226,13 @@ function recordCheckLine(log: RecordCheckView["logs"][number]): string {
  * The owner's check of the chained record: a button, what the last check found, and the newest checkpoints, each with
  * the code a record email carried at the time.
  */
-function recordCheckBlock(s: HomeState, checkpoints: CheckpointView[]): string {
+function recordCheckBlock(s: HomeState, checkpoints: CheckpointView[], unreadable = false): string {
   const check = s.recordCheck;
   return `<div class="record-check" data-key="record-check">
       <p class="sec-help">Each entry and each message carries a fingerprint of the one before it, so a change or a removal after the fact shows. Checkpoints mark where the record stood; the newest goes out with the record emails, as a copy to compare.</p>
       <p><button type="button" class="btn btn-secondary" data-action="ws-record-check"${when(s.busy === "ws-record-check", " disabled")}>Check the record</button></p>
-      ${when(check, () => `<div class="record-result ${check!.ok ? "notice-strip" : "notice-strip notice-error-strip"}" role="status"><p><strong>${check!.ok ? "Nothing was changed." : "Something does not match."}</strong> Checked ${date(check!.checkedAt, s.now)}.</p>${check!.logs.map((log) => `<p>${esc(recordCheckLine(log))}</p>`).join("")}</div>`)}
+      ${when(check, () => `<div class="record-result ${check!.ok ? "notice-strip" : "notice-strip notice-error-strip"}" role="status"><p><strong>${check!.ok ? "Nothing was changed." : "Something does not match."}</strong> Checked ${date(check!.checkedAt, s.now)}.</p>${check!.logs.map((log) => `<p>${esc(recordCheckLine(log))}</p>`).join("")}${when(check!.checkpointed === false, `<p>No new checkpoint was made, since a checkpoint is only made of a record that checked clean.</p>`)}</div>`)}
+      ${when(unreadable, `<div class="record-result notice-strip notice-error-strip" role="status"><p><strong>The checkpoints can't be read.</strong> Press Check the record to see what else is affected.</p></div>`)}
       ${when(
         checkpoints.length > 0,
         () => `<h3 class="h-sub">Checkpoints</h3><ul class="rows card-list">${checkpoints
@@ -330,7 +331,7 @@ export function renderWorkspace(s: HomeState, id: string): string {
       <h2 id="h-ws-record" class="h-section">Record</h2>
       <p class="sec-help">Joins, shares and held messages. Never what a message says.</p>
       ${record.length === 0 ? `<p class="empty">Nothing recorded yet.</p>` : `<ul class="rows card-list">${record.map((r) => `<li class="srow" data-key="wr-${esc(r.id)}"><span class="row-text"><span class="row-help">${esc(r.text)}</span></span><span class="tnum row-help">${date(r.at, s.now)}</span></li>`).join("")}</ul>`}
-      ${when(w.isOwner, () => recordCheckBlock(s, data?.checkpoints ?? []))}
+      ${when(w.isOwner, () => recordCheckBlock(s, data?.checkpoints ?? [], data?.checkpointsUnreadable === true))}
     </section>
     ${when(
       !shared && w.isOwner,

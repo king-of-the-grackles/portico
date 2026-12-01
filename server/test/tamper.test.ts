@@ -4,7 +4,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { newKeyPair, signMessage } from "../../plugin-claude-code/src/signing";
-import { addAppAgent, addComputer, addMember, addOwner, addSession, DAY, flush, makePortico, PUBLIC_URL, type TestPortico, together } from "./helpers";
+import { type RecordCheckView, workspacePageData } from "../src/api/workspaces";
+import { doctorCommand } from "../src/commands/doctor";
+import { homeState, renderHome } from "../src/web/client/render/home";
+import type { HomeState } from "../src/web/client/render/types";
+import { addAppAgent, addComputer, addMember, addOwner, addSession, callPerson, DAY, fakeWebhooks, flush, makePortico, PUBLIC_URL, signIn, TEST_SECRETS_KEY, type TestPortico, together } from "./helpers";
 
 // The stored side of the same question the intake test asks: a signed message that was stored, chained and
 // checkpointed, and then each stored thing its verification depends on edited, removed, or swapped for another's
@@ -21,8 +25,8 @@ afterEach(() => {
  * messages in a row: one before the target, the target with a file, one from the sibling session, one after. All
  * delivered, and the day's checkpoints made.
  */
-async function world(opts: { dataDir?: string; checkpoints?: boolean } = {}) {
-  const p = makePortico(opts.dataDir ? { dataDir: opts.dataDir } : {});
+async function world(opts: { dataDir?: string; checkpoints?: boolean; portico?: Parameters<typeof makePortico>[0] } = {}) {
+  const p = makePortico({ ...(opts.dataDir ? { dataDir: opts.dataDir } : {}), ...opts.portico });
   const chris = await addOwner(p);
   const maya = await addMember(p);
   const pair = newKeyPair();
@@ -368,6 +372,95 @@ describe("a stored signed message, with each thing its verification rests on edi
     expect(status.told()).toEqual({ signature: "verified", record: true });
   });
 });
+
+describe("the same damage, through everything a person or a job touches", () => {
+  const MAIL = { apiKey: "re_test", from: "Portico <notices@mail.portico.example>", webhookSecret: null };
+  const DAMAGE: Record<string, (w: World, dataDir: string) => void> = {
+    "the table of a Portico's message links dropped": (w) => void w.content().run("DROP TABLE message_chain"),
+    "a Portico's content database gone": (w, dataDir) => {
+      w.p.content.remove(w.launch.id);
+      rmSync(join(dataDir, "porticos", w.launch.id), { recursive: true, force: true });
+    },
+    "the server's checkpoint key unreadable": (w) => void w.p.db.run("UPDATE settings SET value = 'enc:v1:nope:nope:nope' WHERE key = 'checkpoint_key'"),
+    "the table of checkpoints dropped": (w) => void w.p.db.run("DROP TABLE log_checkpoints"),
+  };
+
+  for (const [name, damage] of Object.entries(DAMAGE)) {
+    test(`${name}: the owner's check, the page, the daily job, the record email and portico doctor all answer, and none says all is well`, async () => {
+      const dataDir = mkdtempSync(join(tmpdir(), "po-surface-"));
+      cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
+      const hooks = fakeWebhooks();
+      const w = await world({ dataDir, portico: { config: { mail: MAIL }, mailPost: hooks.post } });
+      const { p, chris, maya, launch } = w;
+      p.db.query("UPDATE people SET email = 'chris@example.com' WHERE id = $id").run({ id: chris.id });
+      // A second Portico with a chain of its own, which nothing here touches.
+      const muse = addAppAgent(p, chris, "muse");
+      const scout = addAppAgent(p, maya, "scout");
+      const well = together(p, muse.agent, scout.agent);
+      p.messages.send(muse.agent, { to: "maya/scout", subject: "Elsewhere", text: "Untouched." });
+      const cookie = signIn(p, chris);
+      damage(w, dataDir);
+
+      // The owner's check: an answer, a finding, and no checkpoint made over the damage.
+      const res = await callPerson(p, cookie, "POST", `/api/porticos/${launch.id}/record/check`);
+      expect(res.status).toBe(200);
+      const { check } = (await res.json()) as { check: { ok: boolean; checkpointed: boolean } };
+      expect([check.ok, check.checkpointed]).toEqual([false, false]);
+      // The page and its data still open.
+      expect((await callPerson(p, cookie, "GET", `/api/porticos/${launch.id}`)).status).toBe(200);
+      expect((await p.app.request(`${PUBLIC_URL}/p/${launch.id}`, { headers: { cookie, host: "portico.example.com" } })).status).toBe(200);
+      expect(text(renderHome(pageState(p, launch.id, { ...check, checkedAt: p.clock.now().toISOString(), logs: [] })))).toContain("Something does not match.");
+      // The daily job passes over what it can't read and goes on: the untouched Portico gets its checkpoint.
+      p.clock.advance(DAY);
+      expect(() => p.sweepDaily()).not.toThrow();
+      if (name !== "the table of checkpoints dropped") expect(p.checkpoints.list(well.id).some((c) => c.log === "messages")).toBe(true);
+      // The record email goes out, and says it carries no checkpoint.
+      const pilot = addAppAgent(p, maya, "pilot");
+      p.workspaces.addAgent(maya.id, launch.id, pilot.agent.id);
+      hooks.sent.length = 0;
+      expect(await p.sweepRecordMail()).toBeGreaterThan(0);
+      const mails = hooks.sent.map((sent) => JSON.parse(sent.body) as { text: string });
+      const mail = mails.find((m) => m.text.includes(`/p/${launch.id}`))!;
+      expect(mail.text).toContain("No checkpoint of the record of");
+      expect(mail.text).not.toMatch(/Checkpoint of the record of .* code/);
+      // Damage to one Portico's own chain leaves the other's email as it would be: with its checkpoint.
+      const other = mails.find((m) => m.text.includes(`/p/${well.id}`));
+      if (other && (name === "the table of a Portico's message links dropped" || name === "a Portico's content database gone")) expect(other.text).toMatch(/Checkpoint of the record of .* code/);
+      // And on the host: portico doctor --record finishes and fails.
+      p.close();
+      p.db.close();
+      const out: string[] = [];
+      const io = { env: { PORTICO_DATA_DIR: dataDir, PORTICO_SECRETS_KEY: TEST_SECRETS_KEY }, cwd: dataDir, out: (line: string) => void out.push(line), err: (line: string) => void out.push(line) };
+      expect(await doctorCommand(["--record"], io as never)).toBe(2);
+      expect(out.join("\n")).toContain("✗");
+      expect(out.join("\n")).not.toContain("Nothing was changed.");
+    });
+  }
+});
+
+/** The Portico's page as the browser draws it, with the answer to Check the record. */
+function pageState(p: TestPortico, workspaceId: string, check: RecordCheckView): HomeState {
+  const me = p.people.list().find((person) => person.role === "owner")!;
+  const data = workspacePageData(p, me, workspaceId);
+  const base = homeState({
+    me: { id: me.id, name: me.name, role: me.role, status: me.status, isMe: true, agentCount: 0 } as never,
+    publicUrl: PUBLIC_URL,
+    agents: [],
+    approvals: { held: [], consents: [] },
+    workspaces: [data.workspace],
+    workspacePage: data,
+    route: { page: "workspace", id: workspaceId },
+    today: null as never,
+    tasks: null,
+    agentPage: null,
+    now: p.clock.now().getTime(),
+  });
+  return { ...base, recordCheck: check };
+}
+
+function text(html: string): string {
+  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+}
 
 /**
  * Changes the Verified mark alone doesn't notice and the record check does. Each is about where the message is filed

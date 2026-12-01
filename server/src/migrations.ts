@@ -159,6 +159,8 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
   // from which entry on every entry has a link: the last one written before this version. Both carry the server's
   // signature (`sig`): the start is signed by the process that runs this migration, straight after it, and an anchor
   // by the sweep that prunes. With every link of a chain gone, the start still says which entries should have one.
+  // `content_chain_starts` has a line for each Portico whose content database had its own start signed: one that
+  // turns up needing a start again was put back to before the chain, and is not signed for a second time.
   // `log_checkpoints`: a chain's newest fingerprint at a moment, signed by this server. `log` is `activity` or
   // `messages` (a Portico's messages are chained in its own content database). `head_at` is when that newest link
   // was written: a checkpoint's place can only have been pruned once that is older than the history kept.
@@ -211,6 +213,7 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
     db.run("ALTER TABLE chain_anchors ADD COLUMN sig TEXT");
     db.run("CREATE TABLE chain_start (one INTEGER PRIMARY KEY CHECK (one = 1), seq INTEGER NOT NULL, sig TEXT)");
     db.run("INSERT INTO chain_start (one, seq) SELECT 1, COALESCE(MAX(seq), 0) FROM activity");
+    db.run("CREATE TABLE content_chain_starts (workspace_id TEXT PRIMARY KEY REFERENCES workspaces (id) ON DELETE CASCADE, at TEXT NOT NULL)");
     db.run(`CREATE TABLE log_checkpoints (
       id TEXT PRIMARY KEY,
       workspace_id TEXT REFERENCES workspaces (id) ON DELETE CASCADE,

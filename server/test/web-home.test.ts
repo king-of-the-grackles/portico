@@ -626,6 +626,8 @@ describe("the navigation", () => {
   });
 });
 
+const bad0 = () => ({ checkedAt: at(11, 30), ok: false, logs: [{ log: "messages" as const, entries: 0, removed: 0, broken: 1, changed: 0, missing: 0, checkpoints: 1, checkpointsDiffer: 1, ok: false }] });
+
 describe("the chained record on a Portico's page", () => {
   const launch: WorkspaceView = { ...PERSONAL, id: "w-launch", name: "Launch", kind: "shared", phrase: "the Portico “Launch”", people: [inPortico(CHRIS), inPortico(MAYA)] };
   const page = (o: Partial<HomeState> = {}, isOwner = true) =>
@@ -660,6 +662,11 @@ describe("the chained record on a Portico's page", () => {
     expect(t).toContain("Nothing was changed.");
     expect(t).toContain("The record: 12 entries in order and unchanged, and 1 checkpoint matches.");
     expect(t).toContain("Messages: 40 entries in order and unchanged, and 1 checkpoint matches. 3 messages went with an agent that was removed, which is expected.");
+    // A check that found something makes no checkpoint, and says so; checkpoints that can't be read are said on the page.
+    expect(text(render(page({ recordCheck: { ...bad0(), checkpointed: false } })))).toContain("No new checkpoint was made, since a checkpoint is only made of a record that checked clean.");
+    const unreadable = page();
+    unreadable.workspacePage = { ...unreadable.workspacePage!, checkpoints: [], checkpointsUnreadable: true };
+    expect(text(render(unreadable))).toContain("The checkpoints can't be read. Press Check the record to see what else is affected.");
     const empty = { checkedAt: at(11, 30), ok: true, logs: [{ log: "activity" as const, entries: 0, removed: 0, broken: 0, changed: 0, missing: 0, checkpoints: 0, checkpointsDiffer: 0, ok: true }] };
     expect(text(render(page({ recordCheck: empty })))).toContain("The record: nothing to check yet. Entries are chained from the first one written from now on.");
     const bad = { checkedAt: at(11, 30), ok: false, logs: [{ log: "activity" as const, entries: 12, removed: 0, broken: 1, changed: 2, missing: 1, checkpoints: 3, checkpointsDiffer: 1, ok: false }] };

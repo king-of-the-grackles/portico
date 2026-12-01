@@ -23,7 +23,9 @@ export interface Marks {
 /**
  * `removed` and `released` are about one message (the subject is its ID). `start` is where a chain begins: from which
  * entry or message on each one has a link. `anchor` is where a chain starts now, after its oldest links were pruned.
- * The last two are what is left to go by when links are gone, so they count only under the server's signature.
+ * The last two are what is left to go by when links are gone, so they count only under the server's signature. What
+ * is signed names which chain it is of (`activity:` or `messages:` in the subject), so a note of a Portico's record
+ * is no use as a note of its messages.
  */
 export type MarkKind = "removed" | "released" | "start" | "anchor";
 
@@ -36,13 +38,26 @@ const SERVER_CHAIN = "server";
  */
 export function signDirectoryStart(db: Database, marks: Marks): void {
   const row = db.query("SELECT seq FROM chain_start WHERE one = 1 AND sig IS NULL").get() as { seq: number } | null;
-  if (row) db.query("UPDATE chain_start SET sig = $sig WHERE one = 1").run({ sig: marks.sign("start", SERVER_CHAIN, String(row.seq), "") });
+  if (row) db.query("UPDATE chain_start SET sig = $sig WHERE one = 1").run({ sig: marks.sign("start", SERVER_CHAIN, `activity:${row.seq}`, "") });
 }
 
-/** The same for one Portico's content database. */
-export function signContentStart(db: Database, workspaceId: string, marks: Marks): void {
+/**
+ * The same for one Portico's content database. The directory keeps a line for each Portico whose start was signed:
+ * a content database that turns up made or upgraded anew for a Portico that has such a line was put back to before
+ * the chain, and its start is left unsigned, which every check then reports. (With the directory put back too, there
+ * is no line: that is the whole folder put back, which only a checkpoint code kept elsewhere shows.)
+ */
+export function signContentStart(db: Database, workspaceId: string, marks: Marks, directory: Database | null = null): void {
+  if (directory) {
+    try {
+      if (directory.query("SELECT 1 FROM content_chain_starts WHERE workspace_id = $workspaceId").get({ workspaceId })) return;
+      directory.query("INSERT INTO content_chain_starts (workspace_id, at) VALUES ($workspaceId, $at)").run({ workspaceId, at: new Date().toISOString() });
+    } catch {
+      // A directory with no such table (a bare one in a test), or one that can't be written: signed as before.
+    }
+  }
   const row = db.query("SELECT at, place FROM chain_start WHERE one = 1 AND sig IS NULL").get() as { at: string; place: number } | null;
-  if (row) db.query("UPDATE chain_start SET sig = $sig WHERE one = 1").run({ sig: marks.sign("start", workspaceId, String(row.place), row.at) });
+  if (row) db.query("UPDATE chain_start SET sig = $sig WHERE one = 1").run({ sig: marks.sign("start", workspaceId, `messages:${row.place}`, row.at) });
 }
 
 /** What the first entry of a chain names as the one before it. */
@@ -121,7 +136,7 @@ export function pruneActivityChain(db: Database, cutoff: string, marks: Marks | 
     const last = db.query(`SELECT seq, hash, at FROM activity_chain WHERE ${chainWhere(workspaceId)} AND at < $cutoff ORDER BY seq DESC LIMIT 1`).get(bind) as { seq: number; hash: string; at: string } | null;
     if (!last) continue;
     db.query(`DELETE FROM chain_anchors WHERE ${chainWhere(workspaceId)}`).run(chainBind(workspaceId));
-    const sig = marks ? marks.sign("anchor", workspaceId ?? SERVER_CHAIN, `${last.seq}:${last.hash}`, last.at) : null;
+    const sig = marks ? marks.sign("anchor", workspaceId ?? SERVER_CHAIN, `activity:${last.seq}:${last.hash}`, last.at) : null;
     db.query("INSERT INTO chain_anchors (workspace_id, seq, hash, at, sig) VALUES ($workspaceId, $seq, $hash, $at, $sig)").run({ workspaceId, seq: last.seq, hash: last.hash, at: last.at, sig });
     removed += db.query(`DELETE FROM activity_chain WHERE ${chainWhere(workspaceId)} AND seq <= $seq`).run({ ...chainBind(workspaceId), seq: last.seq }).changes;
   }
@@ -176,8 +191,8 @@ export function checkActivityChain(db: Database, workspaceId: string | null, mar
   // it whatever the prune took since. Both are the server's word only under its signature: with every link gone
   // they are all there is to say which entries should have had one.
   const began = db.query("SELECT seq, sig FROM chain_start WHERE one = 1").get() as { seq: number; sig: string | null } | null;
-  const startOk = began !== null && (!marks || marks.verify("start", SERVER_CHAIN, String(began.seq), "", began.sig));
-  const anchorOk = anchor === null || !marks || marks.verify("anchor", workspaceId ?? SERVER_CHAIN, `${anchor.seq}:${anchor.hash}`, anchor.at, anchor.sig);
+  const startOk = began !== null && (!marks || marks.verify("start", SERVER_CHAIN, `activity:${began.seq}`, "", began.sig));
+  const anchorOk = anchor === null || !marks || marks.verify("anchor", workspaceId ?? SERVER_CHAIN, `activity:${anchor.seq}:${anchor.hash}`, anchor.at, anchor.sig);
   if (!startOk || !anchorOk || (anchor && links[0] && anchor.seq >= links[0].seq)) check.anchorAhead = true;
   const start = Math.max(startOk ? began!.seq : 0, anchor && anchorOk ? anchor.seq : 0);
   check.unlinked = (
@@ -333,7 +348,7 @@ export function markRemoved(db: Database, where: string, bindings: Record<string
 export function pruneMessageChain(db: Database, cutoff: string, sign: ((subject: string, at: string) => string) | null = null): number {
   const last = db.query("SELECT seq, hash, at FROM message_chain WHERE at < $cutoff ORDER BY seq DESC LIMIT 1").get({ cutoff }) as { seq: number; hash: string; at: string } | null;
   if (!last) return 0;
-  const sig = sign ? sign(`${last.seq}:${last.hash}`, last.at) : null;
+  const sig = sign ? sign(`messages:${last.seq}:${last.hash}`, last.at) : null;
   db.query("INSERT INTO chain_anchor (one, seq, hash, at, sig) VALUES (1, $seq, $hash, $at, $sig) ON CONFLICT (one) DO UPDATE SET seq = $seq, hash = $hash, at = $at, sig = $sig").run({ ...last, sig });
   return db.query("DELETE FROM message_chain WHERE seq <= $seq").run({ seq: last.seq }).changes;
 }
@@ -366,8 +381,8 @@ export function checkMessageChain(
   // after it, whatever the prune took since (the anchor). Both count only under the server's signature: with every
   // link gone they are all there is to say which messages should have had one.
   const began = db.query("SELECT at, place, sig FROM chain_start WHERE one = 1").get() as { at: string; place: number; sig: string | null } | null;
-  const startOk = began !== null && (!note || note("start", String(began.place), began.at, began.sig));
-  const anchorOk = anchor === null || !note || note("anchor", `${anchor.seq}:${anchor.hash}`, anchor.at, anchor.sig);
+  const startOk = began !== null && (!note || note("start", `messages:${began.place}`, began.at, began.sig));
+  const anchorOk = anchor === null || !note || note("anchor", `messages:${anchor.seq}:${anchor.hash}`, anchor.at, anchor.sig);
   if (!startOk || !anchorOk || (anchor && links[0] && anchor.seq >= links[0].seq)) check.anchorAhead = true;
   // A message needs a link when it was stored after the start and isn't one whose link the prune took (a message kept
   // for its task after its link's time passed). With no start that can be trusted, every message needs one.

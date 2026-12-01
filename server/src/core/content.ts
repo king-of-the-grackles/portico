@@ -94,7 +94,7 @@ export class Content {
   set marks(marks: Marks | null) {
     this.signer = marks;
     // Databases this process made or upgraded before it had a signer: their chains' starts are signed now.
-    if (marks) for (const id of this.unsigned.splice(0)) this.entries.get(id) && signContentStart(this.entries.get(id)!.db, id, marks);
+    if (marks) for (const id of this.unsigned.splice(0)) this.entries.get(id) && signContentStart(this.entries.get(id)!.db, id, marks, this.directory);
   }
 
   private signer: Marks | null = null;
@@ -325,7 +325,7 @@ export class Content {
     // Made or upgraded by this very opening: where its chain begins is the migration's own word, signed here and now.
     // A database that was already current is never signed for: an unsigned start found there is a finding.
     if (!this.readOnly && openedFrom(db) !== undefined) {
-      if (this.signer) signContentStart(db, workspaceId, this.signer);
+      if (this.signer) signContentStart(db, workspaceId, this.signer, this.directory);
       else this.unsigned.push(workspaceId);
     }
     return entry;

@@ -208,8 +208,21 @@ export class Checkpoints {
     return signJws(pair, { typ: TYPE, kid: thumbprint(pair.x) }, { server: this.publicUrl(), chain: c.workspaceId ?? "server", log: c.log, seq: c.seq, entries: c.entries, head: c.head, head_at: c.headAt, at: c.at });
   }
 
-  /** A checkpoint of one chain as it stands now. Nothing is made for an empty chain, or one that hasn't moved since its last. */
+  /**
+   * A checkpoint of one chain as it stands now. Nothing is made for an empty chain, or one that hasn't moved since its
+   * last. Nor for a chain that can't be read (its table is gone, say): no checkpoint is put over damage, the log says
+   * which chain was passed over, and the check of the record is what reports it.
+   */
   private makeOne(workspaceId: string | null, log: ChainLog): Checkpoint | null {
+    try {
+      return this.makeOneOrThrow(workspaceId, log);
+    } catch (err) {
+      this.log("checkpoint_skipped", { workspace_id: workspaceId, log, error: err instanceof Error ? err.name : typeof err });
+      return null;
+    }
+  }
+
+  private makeOneOrThrow(workspaceId: string | null, log: ChainLog): Checkpoint | null {
     const head = this.headOf(workspaceId, log);
     if (!head) return null;
     const last = this.newest(workspaceId, log);
@@ -229,6 +242,7 @@ export class Checkpoints {
    */
   make(): number {
     let made = 0;
+    // Each chain on its own: one that can't be read is passed over and logged, and the rest get their checkpoints.
     if (this.makeOne(null, "activity")) made++;
     const workspaces = this.db.query("SELECT id FROM workspaces").all() as { id: string }[];
     for (const { id } of workspaces) {
@@ -236,18 +250,35 @@ export class Checkpoints {
       if (this.makeOne(id, "messages")) made++;
     }
     const cutoff = new Date(this.now().getTime() - LIMITS.historyDays * DAY_MS).toISOString();
-    this.db
-      .query(
-        `DELETE FROM log_checkpoints WHERE at < $cutoff AND id NOT IN (
-           SELECT id FROM log_checkpoints c WHERE c.seq = (SELECT MAX(seq) FROM log_checkpoints n WHERE n.log = c.log AND n.workspace_id IS c.workspace_id))`,
-      )
-      .run({ cutoff });
+    try {
+      this.db
+        .query(
+          `DELETE FROM log_checkpoints WHERE at < $cutoff AND id NOT IN (
+             SELECT id FROM log_checkpoints c WHERE c.seq = (SELECT MAX(seq) FROM log_checkpoints n WHERE n.log = c.log AND n.workspace_id IS c.workspace_id))`,
+        )
+        .run({ cutoff });
+    } catch (err) {
+      this.log("checkpoint_skipped", { workspace_id: null, log: "all", error: err instanceof Error ? err.name : typeof err });
+    }
     if (made > 0) this.log("checkpoints_made", { made });
     return made;
   }
 
   /** A chain's checkpoints, newest first. */
   list(workspaceId: string | null, limit = 30): Checkpoint[] {
+    return this.listOrThrow(workspaceId, limit);
+  }
+
+  /** The same for a page that only shows them: none, and `unreadable`, when the table they are kept in can't be read. */
+  shown(workspaceId: string | null, limit = 10): { checkpoints: Checkpoint[]; unreadable: boolean } {
+    try {
+      return { checkpoints: this.listOrThrow(workspaceId, limit), unreadable: false };
+    } catch {
+      return { checkpoints: [], unreadable: true };
+    }
+  }
+
+  private listOrThrow(workspaceId: string | null, limit: number): Checkpoint[] {
     return (this.db.query(`SELECT * FROM log_checkpoints WHERE ${where(workspaceId)} ORDER BY at DESC, seq DESC LIMIT $limit`).all({ ...bind(workspaceId), limit }) as Row[]).map(toCheckpoint);
   }
 
@@ -259,13 +290,37 @@ export class Checkpoints {
     const logs: ChainLog[] = workspaceId === null ? ["activity"] : ["activity", "messages"];
     return logs.flatMap((log) => {
       this.makeOne(workspaceId, log);
-      const newest = this.newest(workspaceId, log);
-      return newest ? [newest] : [];
+      try {
+        const newest = this.newest(workspaceId, log);
+        return newest ? [newest] : [];
+      } catch {
+        return [];
+      }
     });
+  }
+
+  /**
+   * "Check the record", as its owner asks for it: the check first, and a new checkpoint only of a record that checked
+   * clean, so none is ever put over damage. `checkpointed` says whether one could be made.
+   */
+  checkAndMark(workspaceId: string): RecordCheck & { checkpointed: boolean } {
+    const found = this.check(workspaceId);
+    if (!found.ok) return { ...found, checkpointed: false };
+    this.current(workspaceId);
+    // Once more, so the checkpoint just made is among those held against the chain.
+    return { ...this.check(workspaceId), checkpointed: true };
   }
 
   /** The sentence a record email ends with, `place` naming the Portico. Fingerprints and counts only. Null when nothing is chained yet. */
   line(workspaceId: string, place: string): string | null {
+    // Only of a record that reads whole: an email never carries a checkpoint made over damage. It says so instead.
+    let whole = false;
+    try {
+      whole = this.check(workspaceId).ok;
+    } catch {
+      whole = false;
+    }
+    if (!whole) return `No checkpoint of the record of ${place} goes with this email: the record did not check clean. Its owner sees what was found on that page, under Record.`;
     const current = this.current(workspaceId);
     if (current.length === 0) return null;
     const parts = current.map((c) => `${c.log === "activity" ? "record" : "messages"} entry ${c.seq}, code ${checkpointCode(c.head)}`);
@@ -299,7 +354,7 @@ export class Checkpoints {
     let all: Checkpoint[] = [];
     let checkpointsGone = false;
     try {
-      all = this.list(workspaceId, 500);
+      all = this.listOrThrow(workspaceId, 500);
     } catch {
       // The table checkpoints are kept in can't be read: a finding of its own, below.
       checkpointsGone = true;
