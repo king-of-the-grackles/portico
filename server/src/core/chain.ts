@@ -173,17 +173,44 @@ export interface ChainedMessage {
   files: string[];
   /** The key that signed it (its thumbprint), when its sender signed it. */
   keyId: string | null;
-  /** The message was declined, which is when Portico lets its files go. Not part of the fingerprint: for the check only. */
-  declined?: boolean;
+  /**
+   * For a check only, not part of the fingerprint: whether the files the message has now fit the ones it was sent
+   * with (`files`): the same, or fewer where Portico itself let them go. Absent when written.
+   */
+  filesFit?: boolean;
 }
 
 /**
- * Whether the files a message has now fit the ones it was sent with: the same, in the same order. Only a declined
- * message may have fewer, since declining is the one thing in ordinary use that lets a message's files go.
+ * The files a message was sent with, as recorded beside it at the send, and whether the files it has now fit them.
+ * The record lives exactly as long as the message, and is what a signature and a fingerprint are held against: the
+ * files a message still has are never part of either. They fit when they are the same in the same order, or, once
+ * Portico itself let the message's files go (the record is marked then), any of the ones sent. A message with no
+ * record was sent with none.
  */
-export function filesFit(now: string[], sent: string[], declined: boolean): boolean {
-  if (declined) return now.every((id) => sent.includes(id));
-  return now.length === sent.length && now.every((id, i) => id === sent[i]);
+export function sentFiles(db: Database, messageId: string, now: string[]): { files: string[]; fit: boolean } {
+  const row = db.query("SELECT files, released_at FROM message_sent_files WHERE message_id = $id").get({ id: messageId }) as { files: string; released_at: string | null } | null;
+  if (!row) return { files: [], fit: now.length === 0 };
+  let files: string[];
+  try {
+    const parsed = JSON.parse(row.files) as unknown;
+    if (!Array.isArray(parsed) || !parsed.every((id) => typeof id === "string")) return { files: [], fit: false };
+    files = parsed as string[];
+  } catch {
+    return { files: [], fit: false };
+  }
+  const fit = row.released_at !== null ? now.every((id) => files.includes(id)) : now.length === files.length && now.every((id, i) => id === files[i]);
+  return { files, fit };
+}
+
+/** Records the files a message is sent with, beside the message, in the message's own transaction. Nothing for none. */
+export function recordSentFiles(db: Database, messageId: string, files: string[]): void {
+  if (files.length === 0) return;
+  db.query("INSERT INTO message_sent_files (message_id, files) VALUES ($id, $files)").run({ id: messageId, files: JSON.stringify(files) });
+}
+
+/** Portico itself is letting a message's files go: said on the record of what it was sent with, before the links go. */
+export function markFilesReleased(db: Database, messageId: string, at: string): void {
+  db.query("UPDATE message_sent_files SET released_at = $at WHERE message_id = $id AND released_at IS NULL").run({ id: messageId, at });
 }
 
 export function newChainSalt(): string {
@@ -213,7 +240,7 @@ export function chainMessage(db: Database, m: ChainedMessage, seal: (salt: strin
   const seq = head.seq + 1;
   const salt = newChainSalt();
   const { stored, enc } = seal(salt);
-  db.query("INSERT INTO message_chain (seq, message_id, at, prev, hash, salt, enc, files) VALUES ($seq, $id, $at, $prev, $hash, $salt, $enc, $files)").run({
+  db.query("INSERT INTO message_chain (seq, message_id, at, prev, hash, salt, enc) VALUES ($seq, $id, $at, $prev, $hash, $salt, $enc)").run({
     seq,
     id: m.id,
     at: m.createdAt,
@@ -221,24 +248,7 @@ export function chainMessage(db: Database, m: ChainedMessage, seal: (salt: strin
     hash: messageHash(head.hash, seq, m, salt),
     salt: stored,
     enc: enc ? 1 : 0,
-    files: JSON.stringify(m.files),
   });
-}
-
-/**
- * The files a message carried when it was sent, as its link recorded them, or null for a message with no link (one
- * from before the chain, or older than the history kept). Portico lets a declined message's files go, so what a
- * fingerprint or a signature covers is read from here, never from the files the message still has.
- */
-export function filesAsSent(db: Database, messageId: string): string[] | null {
-  const row = db.query("SELECT files FROM message_chain WHERE message_id = $id").get({ id: messageId }) as { files: string } | null;
-  if (!row) return null;
-  try {
-    const files = JSON.parse(row.files) as unknown;
-    return Array.isArray(files) && files.every((id) => typeof id === "string") ? (files as string[]) : null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -267,7 +277,7 @@ export function checkMessageChain(
   read: (messageId: string) => ChainedMessage | null,
   openSalt: (messageId: string, stored: string, enc: boolean) => string | null,
 ): ChainCheck {
-  const links = db.query("SELECT seq, message_id, prev, hash, salt, enc, removed_at, files FROM message_chain ORDER BY seq").all() as {
+  const links = db.query("SELECT seq, message_id, prev, hash, salt, enc, removed_at FROM message_chain ORDER BY seq").all() as {
     seq: number;
     message_id: string;
     prev: string;
@@ -275,7 +285,6 @@ export function checkMessageChain(
     salt: string;
     enc: number;
     removed_at: string | null;
-    files: string;
   }[];
   const anchor = db.query("SELECT hash FROM chain_anchor WHERE one = 1").get() as { hash: string } | null;
   const check = { entries: links.length, head: null as ChainCheck["head"], removed: 0, broken: [] as number[], changed: [] as number[], missing: [] as number[] };
@@ -290,16 +299,9 @@ export function checkMessageChain(
       continue;
     }
     const salt = openSalt(link.message_id, link.salt, link.enc === 1);
-    // The fingerprint is over the files the message was sent with. A declined message may have fewer now; anything
-    // else that differs is a change.
-    let sent: string[] = [];
-    try {
-      sent = JSON.parse(link.files) as string[];
-    } catch {
-      sent = [];
-    }
-    const fit = Array.isArray(sent) && filesFit(message.files, sent, message.declined === true);
-    if (salt === null || !fit || messageHash(link.prev, link.seq, { ...message, files: sent }, salt) !== link.hash) check.changed.push(link.seq);
+    // `message.files` is the list recorded at the send: the fingerprint is over that. Files that no longer fit it,
+    // where Portico didn't let them go, are a change.
+    if (salt === null || message.filesFit === false || messageHash(link.prev, link.seq, message, salt) !== link.hash) check.changed.push(link.seq);
   }
   const last = links[links.length - 1];
   check.head = last ? { seq: last.seq, hash: last.hash } : null;

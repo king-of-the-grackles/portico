@@ -251,9 +251,11 @@ export const CONTENT_MIGRATIONS: readonly Migration[] = [
   // (`prev`) and its own (`hash`), which covers who sent what to whom and a salted fingerprint of the words. `salt` is
   // stored encrypted for the same reason. A row outlives its message (no foreign key): when Portico itself removes a
   // message, the row is marked (`removed_at`) and stays as a stub until the history window prunes it, so the chain
-  // still links and a row whose message is simply gone stands out. `files` is the IDs of the files the message carried
-  // when it was sent, in order: a declined message's files are let go afterwards, and its fingerprint and signature
-  // are still over the ones it was sent with. `chain_anchor` says where the chain now starts.
+  // still links and a row whose message is simply gone stands out. `chain_anchor` says where the chain now starts.
+  // `message_sent_files`: for a message sent with files, their IDs in order, as sent. The row lives exactly as long as
+  // its message. A signature and a fingerprint are always held against this list, never against the files the message
+  // still has: Portico itself lets a message's files go (a declined message's, a withdrawn one's), and marks the row
+  // when it does (`released_at`). Files that differ from the list with no such mark are a change.
   // `messages` and `files` are not altered, and messages from before this version are not part of the chain.
   (db) => {
     db.run(`CREATE TABLE message_signatures (
@@ -270,8 +272,12 @@ export const CONTENT_MIGRATIONS: readonly Migration[] = [
       hash TEXT NOT NULL,
       salt TEXT NOT NULL,
       enc INTEGER NOT NULL DEFAULT 0,
-      removed_at TEXT,
-      files TEXT NOT NULL DEFAULT '[]'
+      removed_at TEXT
+    )`);
+    db.run(`CREATE TABLE message_sent_files (
+      message_id TEXT PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE,
+      files TEXT NOT NULL,
+      released_at TEXT
     )`);
     db.run("CREATE INDEX message_chain_at ON message_chain (at)");
     db.run(`CREATE TABLE chain_anchor (

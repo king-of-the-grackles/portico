@@ -68,7 +68,7 @@ describe("the two kinds of database", () => {
 
   test("a new content database holds threads, messages and files, at its own version, and nothing of the directory", () => {
     const db = openContentDb(":memory:");
-    expect(tablesOf(db)).toEqual(["chain_anchor", "files", "mcp_task_ends", "message_chain", "message_files", "message_signatures", "messages", "meta", "threads"]);
+    expect(tablesOf(db)).toEqual(["chain_anchor", "files", "mcp_task_ends", "message_chain", "message_files", "message_sent_files", "message_signatures", "messages", "meta", "threads"]);
     expect(versionOf(db)).toBe(CONTENT_VERSION);
     expect(kindOf(db)).toBe(CONTENT.applicationId);
     // One migration since the baseline: how MCP task handles ended.

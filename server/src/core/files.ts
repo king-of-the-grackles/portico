@@ -1,3 +1,4 @@
+import { markFilesReleased } from "./chain";
 import type { Database } from "bun:sqlite";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { type OldSigningKey, oldKeyStillHeld } from "./old-signing-key";
@@ -682,7 +683,7 @@ export class Files {
   // ---- removals and sweeps ----
 
   /**
-   * A message was declined: the workspace's copies of its files go, unless another message there carries them too. The
+   * A message was declined, or withdrawn before it was picked up: the workspace's copies of its files go, unless another message there carries them too. The
    * upload a file came from goes as well, once no workspace of the agent that uploaded it holds the file any more, so
    * a declined file isn't kept around to be sent again.
    */
@@ -690,7 +691,11 @@ export class Files {
     const content = this.content.find(message.workspaceId);
     if (!content) return;
     const ids = this.of(message).map((file) => file.id);
-    content.db.query("DELETE FROM message_files WHERE message_id = $messageId").run({ messageId: message.id });
+    // In one step: the record of what the message was sent with says Portico let its files go, and the links go.
+    content.db.transaction(() => {
+      markFilesReleased(content.db, message.id, this.now().toISOString());
+      content.db.query("DELETE FROM message_files WHERE message_id = $messageId").run({ messageId: message.id });
+    })();
     const gone = ids.filter((id) => this.dropRecord(content.db, id));
     for (const id of gone) {
       await this.removeBytes(workspaceFileKey(message.workspaceId, id), id);

@@ -557,6 +557,7 @@ describe("on disk: a real data folder", () => {
         "mcp_task_ends",
         "message_chain",
         "message_files",
+        "message_sent_files",
         "message_signatures",
         "messages",
         "meta",

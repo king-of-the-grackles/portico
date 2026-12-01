@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { checkMessage, signedBy } from "../../../plugin-claude-code/src/signing";
-import { type ChainCheck, type ChainedMessage, chainMessage, checkMessageChain, filesAsSent, filesFit, pruneMessageChain } from "./chain";
+import { type ChainCheck, type ChainedMessage, chainMessage, checkMessageChain, pruneMessageChain, recordSentFiles, sentFiles } from "./chain";
 import type { SigningKeys } from "./signing-keys";
 import type { Agents } from "./agents";
 import type { Changes } from "./changes";
@@ -504,6 +504,8 @@ export class Messages {
       };
       this.insert(content.db, m);
       if (attachments.length > 0) this.files!.attach(content, id, attachments);
+      // What the message is sent with, kept beside it for as long as it is kept: the one list a check ever reads.
+      recordSentFiles(content.db, id, attachments.map((file) => file.id));
       // The signed note and the salt of the message's link are stored the way its words are.
       const enc = this.keys.on;
       const seal = (table: string, column: string, value: string) => (enc ? this.keys.seal({ portico: workspace.id, table, column, row: id }, value) : value);
@@ -1115,7 +1117,6 @@ export class Messages {
       summary: m.summary,
       files,
       keyId,
-      declined: m.status === "declined",
     };
   }
 
@@ -1153,13 +1154,11 @@ export class Messages {
     const sender = this.agents.get(message.fromId);
     if (!sender) return failed();
     if (sender.computerId !== null ? key.computerId !== sender.computerId : key.agentId !== sender.id) return failed();
-    // The files it was sent with: a declined message's files are let go afterwards, and the signature is over those
-    // it carried. Only a declined message may have fewer now; any other difference is a change.
-    const now = (this.files?.of(message) ?? []).map((file) => file.id);
+    // Held against the files it was sent with, as recorded beside it at the send: never the ones it has now.
     const content = this.content.find(message.workspaceId);
-    const sent = content ? filesAsSent(content.db, message.id) : null;
-    if (sent && !filesFit(now, sent, message.status === "declined")) return failed();
-    const files = sent ?? now;
+    const sent = content ? sentFiles(content.db, message.id, (this.files?.of(message) ?? []).map((file) => file.id)) : { files: [], fit: false };
+    if (!sent.fit) return failed();
+    const files = sent.files;
     // The server the message was signed for was checked when it was sent; the address may have changed since.
     const checked = checkMessage(envelope, key.publicKey, { subject: message.subject, text: message.text, summary: message.summary, replyTo: message.replyTo, done: message.final, noReplyNeeded: message.noReplyNeeded, files }, null);
     if (!checked.ok) return failed();
@@ -1180,8 +1179,8 @@ export class Messages {
       (id) => {
         const message = this.getIn(content, id);
         if (!message) return null;
-        const files = (this.files?.of(message) ?? []).map((file) => file.id);
-        return this.chained(message, files, this.signatureRow(message)?.key_id ?? null);
+        const sent = sentFiles(content.db, id, (this.files?.of(message) ?? []).map((file) => file.id));
+        return { ...this.chained(message, sent.files, this.signatureRow(message)?.key_id ?? null), filesFit: sent.fit };
       },
       (id, stored, enc) => this.opened(workspaceId, "message_chain", "salt", id, stored, enc),
     );

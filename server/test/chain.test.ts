@@ -239,6 +239,175 @@ describe("what ordinary use changes after a message is sent", () => {
   });
 });
 
+describe("a signed message with a file, through every way it or its files can change or go", () => {
+  /** Chris's session on a computer with a key, Maya's agent, one Portico, and a signed message with a file between them. */
+  async function world(opts: { held?: boolean; dataDir?: string } = {}) {
+    const base = await scene(opts.dataDir ? { dataDir: opts.dataDir } : {});
+    const { p, chris, maya, dots, launch } = base;
+    const pair = newKeyPair();
+    const studio = addComputer(p, chris, "studio");
+    p.signingKeys.register({ computerId: studio.computer.id }, { publicKey: pair.x, storage: "file", allowedBy: chris.id, name: "studio" });
+    const session = addSession(p, studio.computer);
+    p.workspaces.addAgent(chris.id, launch.id, session.agent.id);
+    if (opts.held) p.agents.update(maya.id, dots.agent.id, { approvalRequired: true });
+    const signed = async (subject: string, replyTo: string | null = null) => {
+      const { file } = await p.files.createUpload(session.agent, { name: `${subject}.txt`, text: subject });
+      const fields = { server: PUBLIC_URL, from: p.agents.address(session.agent), to: replyTo ? null : "maya/dots", replyTo, subject, text: "See attached.", summary: null, done: true, noReplyNeeded: false, files: [file.id], key: null };
+      const sent = p.messages.send(session.agent, { ...(replyTo ? { replyTo } : { to: "maya/dots" }), subject, text: fields.text, attachments: [file.id], signed: signMessage(pair, fields, p.clock.now().getTime()) });
+      await flush();
+      return sent.message;
+    };
+    const message = await signed("With a file");
+    const links = () => (p.content.find(launch.id)?.db.query("SELECT COUNT(*) AS n FROM message_files WHERE message_id = $id").get({ id: message.id }) as { n: number } | undefined)?.n ?? null;
+    /** The message's signature as Portico finds it now, or `gone` once the message is. */
+    const signature = (id = message.id) => {
+      const now = p.messages.get({ workspace: launch.id }, id);
+      return now ? p.messages.signatureOf(now).state : "gone";
+    };
+    /** Whether the Portico's record checks, both chains and every checkpoint. True once there is nothing left of it to check. */
+    const recordOk = () => (p.workspaces.known(launch.id) ? p.checkpoints.check(launch.id).ok : true);
+    return { ...base, session, signed, message, links, signature, recordOk, status: () => p.messages.get({ workspace: launch.id }, message.id)?.status ?? "gone" };
+  }
+
+  test("declined, expired, withdrawn, removed, deleted, purged, kept for a follow-up, pruned, re-encrypted: the signature and the record hold after each", async () => {
+    const found: Record<string, unknown[]> = {};
+    const note = (name: string, w: Awaited<ReturnType<typeof world>>) => (found[name] = [w.status(), w.links(), w.signature(), w.recordOk()]);
+
+    // Held for Maya, who turns it down: Portico lets the file go.
+    let w = await world({ held: true });
+    w.p.sweepDaily();
+    w.p.approvals.decide(w.maya.id, w.message.id, "deny");
+    await flush();
+    note("declined", w);
+    await w.p.sweepFiles();
+    note("declined, after the file sweep", w);
+
+    // Held, and nobody decides before it runs out: the file stays.
+    w = await world({ held: true });
+    w.p.clock.advance(4 * DAY);
+    w.p.sweepMinute();
+    await flush();
+    note("expired while held", w);
+
+    // Waiting to be picked up when the Portico is paused: withdrawn, and Portico lets the file go.
+    w = await world();
+    w.p.workspaces.pause(w.chris.id, w.launch.id);
+    await flush();
+    note("withdrawn on pause", w);
+    w.p.workspaces.resume(w.chris.id, w.launch.id);
+    await w.p.sweepFiles();
+    note("withdrawn, resumed, after the file sweep", w);
+
+    // The receiving agent is taken out of the Portico before it picked the message up: withdrawn too.
+    w = await world();
+    w.p.workspaces.removeAgent(w.maya.id, w.launch.id, w.dots.agent.id);
+    await flush();
+    note("receiver left the Portico", w);
+
+    // Delivered, then the sender is removed, and in another world the receiver: the conversation goes with the agent.
+    w = await world();
+    w.p.messages.inbox(w.dots.agent);
+    w.p.agents.remove(w.chris.id, w.session.agent.id);
+    await flush();
+    note("sender removed", w);
+    w = await world();
+    w.p.messages.inbox(w.dots.agent);
+    w.p.agents.remove(w.maya.id, w.dots.agent.id);
+    await flush();
+    note("receiver removed", w);
+
+    // Delivered, and the files Portico no longer needs are swept: this one is still carried.
+    w = await world();
+    w.p.messages.inbox(w.dots.agent);
+    await w.p.sweepFiles();
+    note("delivered, after the file sweep", w);
+
+    // The Portico is deleted: what waited is withdrawn, and the history stays readable until it is purged.
+    w = await world();
+    w.p.workspaces.remove(w.chris.id, w.launch.id);
+    await flush();
+    note("Portico deleted", w);
+    w.p.clock.advance(31 * DAY);
+    w.p.sweepDaily();
+    await w.p.sweepArchived();
+    note("Portico purged", w);
+
+    // Declined, then a follow-up in the same task inside the history window: at 30 days the first message is kept
+    // for the task's sake while its link in the chain is pruned.
+    w = await world({ held: true });
+    w.p.approvals.decide(w.maya.id, w.message.id, "deny");
+    await flush();
+    w.p.clock.advance(20 * DAY);
+    const follow = await w.signed("Follow-up", w.message.id);
+    w.p.approvals.decide(w.maya.id, follow.id, "deny");
+    await flush();
+    w.p.clock.advance(11 * DAY);
+    w.p.sweepDaily();
+    await w.p.sweepFiles();
+    note("kept for a follow-up, its link pruned", w);
+    expect([w.signature(follow.id), w.p.content.find(w.launch.id)!.db.query("SELECT COUNT(*) AS n FROM message_chain WHERE message_id = $id").get({ id: w.message.id })]).toEqual(["verified", { n: 0 }]);
+    // And once the whole task is past the window, it goes.
+    w.p.clock.advance(31 * DAY);
+    w.p.sweepDaily();
+    note("pruned", w);
+
+    // Content encryption switched off and on again, over a declined message and a delivered one.
+    const dataDir = tempDir();
+    w = await world({ held: true, dataDir });
+    w.p.approvals.decide(w.maya.id, w.message.id, "deny");
+    await flush();
+    await w.p.contentReady;
+    const pass = (encryptText: boolean) => runContentEncryptionPass({ db: w.p.db, content: w.p.content, keys: w.p.keys, store: new FolderStore(dataDir), encryptText, encryptFiles: encryptText });
+    await pass(false);
+    note("encryption switched off", w);
+    await pass(true);
+    note("encryption switched on again", w);
+
+    //                                            status       links  signature   record
+    expect(found).toEqual({
+      declined: ["declined", 0, "verified", true],
+      "declined, after the file sweep": ["declined", 0, "verified", true],
+      "expired while held": ["expired", 1, "verified", true],
+      "withdrawn on pause": ["withdrawn", 0, "verified", true],
+      "withdrawn, resumed, after the file sweep": ["withdrawn", 0, "verified", true],
+      "receiver left the Portico": ["withdrawn", 0, "verified", true],
+      "sender removed": ["gone", 0, "gone", true],
+      "receiver removed": ["gone", 0, "gone", true],
+      "delivered, after the file sweep": ["delivered", 1, "verified", true],
+      "Portico deleted": ["withdrawn", 0, "verified", true],
+      "Portico purged": ["gone", null, "gone", true],
+      "kept for a follow-up, its link pruned": ["declined", 0, "verified", true],
+      pruned: ["gone", 0, "gone", true],
+      "encryption switched off": ["declined", 0, "verified", true],
+      "encryption switched on again": ["declined", 0, "verified", true],
+    });
+  }, 30_000);
+
+  test("what Portico didn't do is still a change: a file taken off a delivered message, one added, and the record of what was sent edited", async () => {
+    const w = await world();
+    w.p.messages.inbox(w.dots.agent);
+    const db = w.p.content.find(w.launch.id)!.db;
+    const sent = db.query("SELECT files FROM message_sent_files WHERE message_id = $id").get({ id: w.message.id }) as { files: string };
+    // The link deleted by hand: Portico never let these files go, so nothing says it did.
+    const link = db.query("SELECT * FROM message_files WHERE message_id = $id").get({ id: w.message.id }) as { message_id: string; file_id: string; position: number };
+    db.query("DELETE FROM message_files WHERE message_id = $id").run({ id: w.message.id });
+    expect([w.signature(), w.recordOk()]).toEqual(["failed", false]);
+    db.query("INSERT INTO message_files (message_id, file_id, position) VALUES ($message_id, $file_id, $position)").run(link);
+    expect([w.signature(), w.recordOk()]).toEqual(["verified", true]);
+    // The record of what was sent emptied to match a message stripped of its file: the signature and fingerprint are over the file.
+    db.query("DELETE FROM message_files WHERE message_id = $id").run({ id: w.message.id });
+    db.query("UPDATE message_sent_files SET files = '[]' WHERE message_id = $id").run({ id: w.message.id });
+    expect([w.signature(), w.recordOk()]).toEqual(["failed", false]);
+    db.query("UPDATE message_sent_files SET files = $files WHERE message_id = $id").run({ id: w.message.id, files: sent.files });
+    db.query("INSERT INTO message_files (message_id, file_id, position) VALUES ($message_id, $file_id, $position)").run(link);
+    // A second file filed under the message afterwards.
+    const other = await w.p.files.createUpload(w.session.agent, { name: "other.txt", text: "x" });
+    db.query("INSERT INTO files (id, uploader_id, name, type, size, created_at) VALUES ($id, NULL, 'other.txt', 'text/plain', 1, $at)").run({ id: other.file.id, at: w.p.clock.now().toISOString() });
+    db.query("INSERT INTO message_files (message_id, file_id, position) VALUES ($id, $file, 1)").run({ id: w.message.id, file: other.file.id });
+    expect([w.signature(), w.recordOk()]).toEqual(["failed", false]);
+  });
+});
+
 describe("checkpoints", () => {
   test("the newest message deleted along with its link, after a checkpoint: the chain alone reads clean, and the checkpoint says the record was cut short", async () => {
     const { p, launch, sent, content } = await scene();
@@ -478,7 +647,7 @@ describe("portico doctor --record looks and changes nothing", () => {
     p.db.close();
     const file = join(dataDir, "porticos", launch.id, "content.db");
     const old = new Database(file, { strict: true });
-    for (const table of ["message_signatures", "message_chain", "chain_anchor"]) old.run(`DROP TABLE ${table}`);
+    for (const table of ["message_signatures", "message_chain", "chain_anchor", "message_sent_files"]) old.run(`DROP TABLE ${table}`);
     old.run("PRAGMA user_version = 3");
     old.close();
     const out: string[] = [];
@@ -593,7 +762,7 @@ describe("existing data", () => {
     first.p.db.close();
     // Put the file back to what version 3 held: the two new tables and the anchor gone, the version set back.
     const old = new Database(path, { strict: true });
-    for (const table of ["message_signatures", "message_chain", "chain_anchor"]) old.run(`DROP TABLE ${table}`);
+    for (const table of ["message_signatures", "message_chain", "chain_anchor", "message_sent_files"]) old.run(`DROP TABLE ${table}`);
     old.run("PRAGMA user_version = 3");
     const rowsBefore = old.query("SELECT * FROM messages ORDER BY id").all();
     old.close();
