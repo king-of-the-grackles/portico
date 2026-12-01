@@ -1090,7 +1090,7 @@ export class Messages {
     }
     // One key signs for every session on its computer: a message that names its sender names this one.
     if (checked.from === null) throw new PorticoError("bad_request", "A signed message names its sender: from, inside what is signed, must be this agent's own address.");
-    if (checked.from !== this.agents.address(caller)) throw new PorticoError("bad_request", "The message is signed as another agent than the one sending it.");
+    if (checked.from !== this.agents.address(caller)) throw new PorticoError("bad_request", `The message is signed as another agent than the one sending it, which Portico knows as \`${this.agents.address(caller)}\`. If this agent was renamed a moment ago, send the message again: nothing was sent.`);
     const to = typeof input.to === "string" && input.to.trim() !== "" ? input.to.trim() : null;
     if (checked.to !== to || checked.key !== m.sendKey) throw new PorticoError("bad_request", "The message differs from what was signed: to and key must be the ones signed.");
     if (Math.abs(this.now().getTime() - checked.iat * 1000) > SIGNED_WINDOW_MS) {

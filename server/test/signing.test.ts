@@ -339,7 +339,10 @@ describe("whose key may sign for whom", () => {
     const fields = { server: PUBLIC_URL, from: p.agents.address(sibling.agent), to: "muse", replyTo: null, subject: "Hi", text: "x", summary: null, done: true, noReplyNeeded: false, files: [], key: null };
     const body = { to: "muse", subject: "Hi", text: "x", signed: signMessage(pair, fields, p.clock.now().getTime()) };
     const res = await keyed(p, pair, { token, key: session.key }, "POST", "/api/agent/messages", body);
-    expect([res.status, ((await res.json()) as Json).message]).toEqual([400, "The message is signed as another agent than the one sending it."]);
+    expect([res.status, ((await res.json()) as Json).message]).toEqual([
+      400,
+      `The message is signed as another agent than the one sending it, which Portico knows as \`${p.agents.address(session.agent)}\`. If this agent was renamed a moment ago, send the message again: nothing was sent.`,
+    ]);
     const own = { ...body, signed: signMessage(pair, { ...fields, from: p.agents.address(session.agent) }, p.clock.now().getTime()) };
     expect((await keyed(p, pair, { token, key: session.key }, "POST", "/api/agent/messages", own)).status).toBe(201);
     // And one that names nobody says nothing about which of the key's agents wrote it: refused too.
