@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { type KeyPair, makeProof, newKeyPair, signMessage, thumbprint } from "../../plugin-claude-code/src/signing";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { frameMessage } from "../src/core/framing";
-import { addAppAgent, addComputer, addOwner, addSession, answerConsent, askToJoin, callAs, callPerson, fakeWebhooks, flush, joinCodeOn, makePortico, PUBLIC_URL, signIn, type TestPortico } from "./helpers";
+import { addAppAgent, addComputer, addOwner, addSession, answerConsent, askToJoin, callAs, callPerson, fakeWebhooks, flush, joinCodeOn, makePortico, PUBLIC_URL, signIn, type TestPortico, together } from "./helpers";
 
 type Json = Record<string, any>;
 
@@ -313,6 +316,171 @@ describe("a new key for a computer that already joined", () => {
   });
 });
 
+describe("taking a signed message in: every signed field is exactly the one submitted", () => {
+  /** Chris's keyed session and Maya's agent in one Portico, with a message from Maya for the session to answer and a file to attach. */
+  async function intake() {
+    const base = await scene();
+    const { p, chris, session, pair, token } = base;
+    const maya = await p.people.create({ name: "Maya", role: "member", status: "active", passwordHash: "x" });
+    const dots = addAppAgent(p, maya, "dots", { kind: "dots" });
+    together(p, session.agent, dots.agent);
+    const asked = p.messages.send(dots.agent, { to: p.agents.nameFor(session.agent, maya.id), subject: "Question", text: "Ready?" }).message;
+    const other = p.messages.send(dots.agent, { to: p.agents.nameFor(session.agent, maya.id), subject: "Another", text: "And this?" }).message;
+    p.messages.inbox(session.agent);
+    const upload = async (name: string) => ((await (await keyed(p, pair, { token, key: session.key }, "POST", "/api/agent/files", { name, text: name })).json()) as Json).file.id as string;
+    const from = p.agents.address(session.agent);
+    type Body = { to?: string; subject: string; text: string; reply_to?: string; summary?: string; done?: boolean; no_reply_needed?: boolean; key?: string; attachments?: string[] };
+    /** The signed note for a body, as an honest sender makes it. `over` changes what is signed, never what is submitted. */
+    const sign = (b: Body, over: Record<string, unknown> = {}, at = p.clock.now().getTime()) =>
+      signMessage(
+        pair,
+        { server: PUBLIC_URL, from, to: b.to ?? null, replyTo: b.reply_to ?? null, subject: b.subject, text: b.text, summary: b.summary ?? null, done: b.done !== false, noReplyNeeded: b.no_reply_needed === true, files: b.attachments ?? [], key: b.key ?? null, ...over } as Parameters<typeof signMessage>[1],
+        at,
+      );
+    const submit = async (body: Record<string, unknown>) => {
+      const res = await keyed(p, pair, { token, key: session.key }, "POST", "/api/agent/messages", body);
+      return { status: res.status, body: (await res.json()) as Json };
+    };
+    const count = () => p.messages.threads({ agent: session.agent.id }).reduce((n, t) => n + p.messages.inThread(t).messages.length, 0);
+    return { ...base, chris, maya, dots, asked, other, upload, sign, submit, count, from };
+  }
+
+  test("each signed field in turn, submitted changed, left out, or added where the signature has none: refused every time, and nothing is stored", async () => {
+    const w = await intake();
+    const one = await w.upload("one.txt");
+    const two = await w.upload("two.txt");
+    // A reply that uses every field, and a plain new message that uses as few as it can.
+    const full = { to: "maya/dots", reply_to: w.asked.id, subject: "Answer", text: "Yes, ready.", summary: "Ready", done: false, key: "k-1", attachments: [one] };
+    const bare = { to: "maya/dots", subject: "Hello", text: "A new conversation." };
+    const note = { to: "maya/dots", subject: "FYI", text: "No reply needed.", no_reply_needed: true };
+    const before = w.count();
+    const tries: [string, Record<string, unknown>][] = [
+      // What is submitted differs from what was signed.
+      ["recipient changed", { ...full, to: "chris/muse", signed: w.sign(full) }],
+      ["recipient left out", { ...full, to: undefined, signed: w.sign(full) }],
+      ["recipient added", { ...full, signed: w.sign({ ...full, to: undefined }) }],
+      ["subject changed", { ...full, subject: "Answer!", signed: w.sign(full) }],
+      ["text changed", { ...full, text: "No.", signed: w.sign(full) }],
+      ["summary changed", { ...full, summary: "Not ready", signed: w.sign(full) }],
+      ["summary left out", { ...full, summary: undefined, signed: w.sign(full) }],
+      ["summary added", { ...bare, summary: "Added", signed: w.sign(bare) }],
+      ["reply_to changed", { ...full, reply_to: w.other.id, signed: w.sign(full) }],
+      ["reply_to left out", { ...full, reply_to: undefined, done: undefined, signed: w.sign({ ...full, done: undefined }) }],
+      ["reply_to added", { ...bare, reply_to: w.asked.id, signed: w.sign(bare) }],
+      ["key changed", { ...full, key: "k-2", signed: w.sign(full) }],
+      ["key left out", { ...full, key: undefined, signed: w.sign(full) }],
+      ["key added", { ...bare, key: "k-9", signed: w.sign(bare) }],
+      ["done changed", { ...full, done: true, signed: w.sign(full) }],
+      ["done left out", { ...full, done: undefined, signed: w.sign(full) }],
+      ["done added", { ...full, signed: w.sign({ ...full, done: undefined }) }],
+      ["no_reply_needed changed", { ...note, no_reply_needed: false, signed: w.sign(note) }],
+      ["no_reply_needed left out", { ...note, no_reply_needed: undefined, signed: w.sign(note) }],
+      ["no_reply_needed added", { ...bare, no_reply_needed: true, signed: w.sign(bare) }],
+      ["attachments changed", { ...full, attachments: [two], signed: w.sign(full) }],
+      ["attachments left out", { ...full, attachments: undefined, signed: w.sign(full) }],
+      ["attachments added", { ...bare, attachments: [one], signed: w.sign(bare) }],
+      ["attachments reordered", { ...full, attachments: [two, one], signed: w.sign({ ...full, attachments: [one, two] }) }],
+      // What was signed is not the sender's own, or not for here and now.
+      ["sender address changed", { ...full, signed: w.sign(full, { from: "someone-else@studio" }) }],
+      ["sender address left out", { ...full, signed: w.sign(full, { from: null }) }],
+      ["signed for another server", { ...full, signed: w.sign(full, { server: "https://other.example.com" }) }],
+      ["signed too long ago", { ...full, signed: w.sign(full, {}, w.p.clock.now().getTime() - 11 * 60_000) }],
+      ["signed in the future", { ...full, signed: w.sign(full, {}, w.p.clock.now().getTime() + 11 * 60_000) }],
+      ["signed with another key", { ...full, signed: signMessage(newKeyPair(), { server: PUBLIC_URL, from: w.from, to: full.to, replyTo: full.reply_to, subject: full.subject, text: full.text, summary: full.summary, done: false, noReplyNeeded: false, files: [one], key: full.key }, w.p.clock.now().getTime()) }],
+      ["the signature cut", { ...full, signed: w.sign(full).slice(0, -4) }],
+    ];
+    for (const [what, body] of tries) {
+      const res = await w.submit(body);
+      expect([what, res.status]).toEqual([what, 400]);
+      // Refused for the signature, not for something else that happened to be wrong with the request.
+      expect([what, /sign/i.test(String(res.body.message))]).toEqual([what, true]);
+      expect([what, w.count()]).toEqual([what, before]);
+    }
+    // And each of the three, submitted as signed, goes through and is verified.
+    for (const body of [full, bare, note]) {
+      const res = await w.submit({ ...body, signed: w.sign(body) });
+      expect([body.subject, res.status, res.body.message?.signature?.state]).toEqual([body.subject, 201, "verified"]);
+    }
+    expect(w.count()).toBe(before + 3);
+  });
+
+  test("a signed reply submitted as a new message opens no new task under the signature", async () => {
+    const w = await intake();
+    const reply = { to: "maya/dots", reply_to: w.asked.id, subject: "Answer", text: "Yes, ready." };
+    const before = w.count();
+    const res = await w.submit({ to: reply.to, subject: reply.subject, text: reply.text, signed: w.sign(reply) });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toContain("differs from what was signed");
+    expect(w.count()).toBe(before);
+  });
+
+  test("the identical signed body handed in again makes no second message, with or without the sender's own key for it, and after a restart", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "po-sign-"));
+    try {
+      const p = makePortico({ dataDir });
+      const chris = await addOwner(p);
+      const pair = newKeyPair();
+      const studio = addComputer(p, chris, "studio");
+      p.signingKeys.register({ computerId: studio.computer.id }, { publicKey: pair.x, storage: "file", allowedBy: chris.id, name: "studio" });
+      const session = addSession(p, studio.computer);
+      addAppAgent(p, chris, "muse");
+      const from = p.agents.address(session.agent);
+      const body = (key: string | null) => {
+        const m = { to: "muse", subject: "Once", text: "Only once.", ...(key ? { key } : {}) };
+        return { ...m, signed: signMessage(pair, { server: PUBLIC_URL, from, to: m.to, replyTo: null, subject: m.subject, text: m.text, summary: null, done: true, noReplyNeeded: false, files: [], key }, p.clock.now().getTime()) };
+      };
+      const send = (on: TestPortico, b: Json) => keyed(on, pair, { token: studio.token, key: session.key }, "POST", "/api/agent/messages", b);
+      const count = (on: TestPortico) => on.messages.threads({ agent: session.agent.id }).reduce((n, t) => n + on.messages.inThread(t).messages.length, 0);
+      const plain = body(null);
+      expect((await send(p, plain)).status).toBe(201);
+      const again = await send(p, plain);
+      expect([again.status, ((await again.json()) as Json).message]).toEqual([409, "This signed message was sent already: one signed message makes one message. To send again, sign again."]);
+      // With the sender's own key for the message, a retry gets the first message back, as it always did.
+      const keyedBody = body("k-1");
+      const first = (await (await send(p, keyedBody)).json()) as Json;
+      const retry = await send(p, keyedBody);
+      expect([retry.status, ((await retry.json()) as Json).message.id]).toEqual([201, first.message.id]);
+      expect(count(p)).toBe(2);
+      // The server restarts, and what it remembered in memory is gone: the stored signature still says the note was used.
+      p.close();
+      p.db.close();
+      const restarted = makePortico({ dataDir });
+      const fresh = restarted.agents.registerSession(restarted.computers.get(studio.computer.id)!, { key: session.key, repo: "api", folderId: session.agent.folderId!, client: "claude-code" });
+      void fresh;
+      expect((await send(restarted, plain)).status).toBe(409);
+      expect(count(restarted)).toBe(2);
+      restarted.close();
+      restarted.db.close();
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  test("a reply Portico itself moved to a new conversation is stored as moved and stays verified; the same shape with no such record is a failure", async () => {
+    const w = await intake();
+    const { p, chris, maya, session, dots } = w;
+    // The conversation's Portico stops joining the two, and another one does.
+    const first = p.messages.get({ agent: session.agent.id }, w.asked.id)!.workspaceId;
+    together(p, session.agent, dots.agent);
+    p.workspaces.removeAgent(maya.id, first, dots.agent.id);
+    const reply = { to: "maya/dots", reply_to: w.asked.id, subject: "Answer", text: "Yes, ready." };
+    const res = await w.submit({ ...reply, signed: w.sign(reply) });
+    expect(res.status).toBe(201);
+    expect(res.body.note).toContain("started a new conversation");
+    expect([res.body.message.reply_to, res.body.message.signature.state]).toEqual([null, "verified"]);
+    const stored = p.messages.get({ agent: session.agent.id }, res.body.message.id)!;
+    const db = p.content.find(stored.workspaceId)!.db;
+    expect(db.query("SELECT moved FROM message_signatures WHERE message_id = $id").get({ id: stored.id })).toEqual({ moved: 1 });
+    // Delivered, it says so to a receiver that checks for itself.
+    const inbox = (await (await callAs(p, { token: dots.token }, "GET", "/api/agent/inbox")).json()) as Json;
+    expect(inbox.messages.find((m: Json) => m.id === stored.id).signature.moved).toBe(true);
+    // Without Portico's record that it moved the reply, a signed reply with no reply_to is not what was signed.
+    db.query("UPDATE message_signatures SET moved = 0 WHERE message_id = $id").run({ id: stored.id });
+    expect(p.messages.signatureOf(stored).state).toBe("failed");
+    void chris;
+  });
+});
+
 describe("whose key may sign for whom", () => {
   test("an app agent's key vouches only for that agent: its signature under another agent's message fails", async () => {
     const p = makePortico();
@@ -328,7 +496,7 @@ describe("whose key may sign for whom", () => {
     const envelope = signMessage(pair, fields, p.clock.now().getTime());
     const db = p.content.find(sent.workspaceId)!.db;
     const stored = p.keys.on ? p.keys.seal({ portico: sent.workspaceId, table: "message_signatures", column: "envelope", row: sent.id }, envelope) : envelope;
-    db.query("INSERT INTO message_signatures (message_id, key_id, envelope, enc) VALUES ($id, $key, $envelope, $enc)").run({ id: sent.id, key: thumbprint(pair.x), envelope: stored, enc: p.keys.on ? 1 : 0 });
+    db.query("INSERT INTO message_signatures (message_id, key_id, envelope, enc, jti) VALUES ($id, $key, $envelope, $enc, 'j1')").run({ id: sent.id, key: thumbprint(pair.x), envelope: stored, enc: p.keys.on ? 1 : 0 });
     expect(p.messages.signatureOf(p.messages.get({ agent: muse.agent.id }, sent.id)!).state).toBe("failed");
     void joined;
   });

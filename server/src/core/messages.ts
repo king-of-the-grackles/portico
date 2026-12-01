@@ -229,6 +229,9 @@ const NEVER_SENT_ELSEWHERE = "NOT (held_for IS 'outbound' AND status NOT IN ('pe
 export const KEY_REMOVED_NOTE =
   "This agent's signing key was removed on Portico, so the message was sent without a signature and shows as relayed, not verified. Send without signed from now on. To sign again, join again to register a key.";
 
+/** Said to a signed note handed in a second time. */
+const SIGNED_TWICE = "This signed message was sent already: one signed message makes one message. To send again, sign again.";
+
 /** How far a signed message's own time may be from Portico's clock when it is sent. */
 const SIGNED_WINDOW_MS = 10 * 60_000;
 
@@ -239,7 +242,7 @@ const SIGNED_WINDOW_MS = 10 * 60_000;
  * message no longer matches it, or its key is gone.
  */
 export type MessageSignature =
-  | { state: "verified"; keyId: string; publicKey: string; envelope: string; holder: "computer" | "agent" }
+  | { state: "verified"; keyId: string; publicKey: string; envelope: string; holder: "computer" | "agent"; moved: boolean }
   | { state: "unsigned" }
   | { state: "failed"; keyId: string };
 
@@ -266,6 +269,8 @@ export class Messages {
   private readonly servers: () => string[];
   /** Messages whose failed signature was reported already, so one is said once while the server runs. */
   private readonly failedReported = new Set<string>();
+  /** Signed notes that made a message, by key and one-time ID, until their window is over: a note works once. */
+  private readonly signedSeen = new Map<string, number>();
   private readonly now: () => Date;
   private readonly newId: () => string;
   private readonly notify: (notice: Notice) => void;
@@ -510,15 +515,20 @@ export class Messages {
       const enc = this.keys.on;
       const seal = (table: string, column: string, value: string) => (enc ? this.keys.seal({ portico: workspace.id, table, column, row: id }, value) : value);
       if (signature) {
+        // One signed note makes one message: the same note handed in again, after a restart too, makes none.
+        if (content.db.query("SELECT 1 FROM message_signatures WHERE key_id = $keyId AND jti = $jti").get({ keyId: signature.keyId, jti: signature.jti })) throw new PorticoError("conflict", SIGNED_TWICE);
+        // `moved`: Portico itself stored this reply as the start of a new conversation, and says so beside the
+        // signature, which still names the message it answered.
         content.db
-          .query("INSERT INTO message_signatures (message_id, key_id, envelope, enc) VALUES ($id, $keyId, $envelope, $enc)")
-          .run({ id, keyId: signature.keyId, envelope: seal("message_signatures", "envelope", signature.envelope), enc: enc ? 1 : 0 });
+          .query("INSERT INTO message_signatures (message_id, key_id, envelope, enc, jti, moved) VALUES ($id, $keyId, $envelope, $enc, $jti, $moved)")
+          .run({ id, keyId: signature.keyId, envelope: seal("message_signatures", "envelope", signature.envelope), enc: enc ? 1 : 0, jti: signature.jti, moved: moved ? 1 : 0 });
       }
       chainMessage(content.db, this.chained(m, attachments.map((file) => file.id), signature?.keyId ?? null), (salt) => ({ stored: seal("message_chain", "salt", salt), enc }));
       content.db.query("UPDATE threads SET last_message_at = $at WHERE id = $id").run({ id: thread.id, at });
       return m;
     })();
     if (attachments.length > 0) this.files!.attached(message, attachments);
+    if (signature) this.signedSeen.set(`${signature.keyId}:${signature.jti}`, this.now().getTime() + 2 * SIGNED_WINDOW_MS);
 
     const delivery: DeliveryTier = message.status === "held" ? "held" : this.agents.tier(receiver);
     this.log("message_sent", { message_id: message.id, workspace_id: workspace.id, from: caller.id, to: receiver.id, delivery, moved, signed: signature !== null });
@@ -1062,7 +1072,7 @@ export class Messages {
     caller: Agent,
     input: { to?: unknown; subject: unknown; summary?: unknown; replyTo?: unknown; signed?: unknown; origin?: string },
     m: { subject: string; text: string; summary: string | null; final: boolean; noReplyNeeded: boolean; sendKey: string | null; files: string[] },
-  ): { keyId: string; envelope: string } | "key_removed" | null {
+  ): { keyId: string; envelope: string; jti: string } | "key_removed" | null {
     if (input.signed === undefined || input.signed === null) return null;
     const key = this.signingKeys?.activeFor(caller) ?? null;
     if (!key) {
@@ -1098,7 +1108,13 @@ export class Messages {
     if (Math.abs(this.now().getTime() - checked.iat * 1000) > SIGNED_WINDOW_MS) {
       throw new PorticoError("bad_request", "The message was signed more than 10 minutes from Portico's clock. Check this computer's clock, and sign the message again.");
     }
-    return { keyId: key.thumbprint, envelope: input.signed as string };
+    if (checked.jti === null) throw new PorticoError("bad_request", "signed isn't a signed message: it carries no one-time ID (jti).");
+    // The same signed note twice within its window, whichever Portico each try would go through.
+    const once = `${key.thumbprint}:${checked.jti}`;
+    const at = this.now().getTime();
+    if (this.signedSeen.size > 10_000) for (const [id, until] of this.signedSeen) if (until < at) this.signedSeen.delete(id);
+    if ((this.signedSeen.get(once) ?? 0) >= at) throw new PorticoError("conflict", SIGNED_TWICE);
+    return { keyId: key.thumbprint, envelope: input.signed as string, jti: checked.jti };
   }
 
   private chained(m: Message, files: string[], keyId: string | null): ChainedMessage {
@@ -1127,9 +1143,9 @@ export class Messages {
     return opened.ok ? opened.value : null;
   }
 
-  private signatureRow(message: Pick<Message, "id" | "workspaceId">): { key_id: string; envelope: string; enc: number } | null {
+  private signatureRow(message: Pick<Message, "id" | "workspaceId">): { key_id: string; envelope: string; enc: number; moved: number } | null {
     const content = this.content.find(message.workspaceId);
-    return content ? (content.db.query("SELECT key_id, envelope, enc FROM message_signatures WHERE message_id = $id").get({ id: message.id }) as { key_id: string; envelope: string; enc: number } | null) : null;
+    return content ? (content.db.query("SELECT key_id, envelope, enc, moved FROM message_signatures WHERE message_id = $id").get({ id: message.id }) as { key_id: string; envelope: string; enc: number; moved: number } | null) : null;
   }
 
   /**
@@ -1160,9 +1176,9 @@ export class Messages {
     if (!sent.fit) return failed();
     const files = sent.files;
     // The server the message was signed for was checked when it was sent; the address may have changed since.
-    const checked = checkMessage(envelope, key.publicKey, { subject: message.subject, text: message.text, summary: message.summary, replyTo: message.replyTo, done: message.final, noReplyNeeded: message.noReplyNeeded, files }, null);
+    const checked = checkMessage(envelope, key.publicKey, { subject: message.subject, text: message.text, summary: message.summary, replyTo: message.replyTo, done: message.final, noReplyNeeded: message.noReplyNeeded, files }, null, { moved: row.moved === 1 });
     if (!checked.ok) return failed();
-    return { state: "verified", keyId: row.key_id, publicKey: key.publicKey, envelope, holder: key.computerId ? "computer" : "agent" };
+    return { state: "verified", keyId: row.key_id, publicKey: key.publicKey, envelope, holder: key.computerId ? "computer" : "agent", moved: row.moved === 1 };
   }
 
   /** Set by portico.ts: a stored message stopped matching its signature. For the record and the owner. Never the message. */

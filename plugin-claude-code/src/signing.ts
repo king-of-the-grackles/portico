@@ -256,16 +256,19 @@ export function signedBy(envelope: unknown): string | null {
 export type SignatureProblem = "malformed" | "wrong_key" | "bad_signature" | "wrong_server" | "changed";
 
 /**
- * Checks a signed message against the key (`x`) and the message as shown. `servers` are the addresses the server is
- * known by (null: whoever took the message in checked that already). A reply Portico moved to a new conversation is stored with no reply_to: that is Portico's routing, said in
- * its own words to the sender, so a signed reply_to with none shown still passes.
+ * Checks a signed message against the key (`x`) and the message as shown: every signed field must be exactly the one
+ * shown. `servers` are the addresses the server is known by (null: whoever took the message in checked that already).
+ * One exception, only with `moved`: a reply whose conversation's Portico stopped joining the two agents is stored by
+ * Portico as the start of a new conversation, with no reply_to, and Portico records that it did. Only then does a
+ * signed reply_to with none shown pass. Taking a message in, nothing is moved yet, and there is no exception.
  */
 export function checkMessage(
   envelope: unknown,
   x: string,
   shown: ShownFields,
   servers: string[] | null,
-): { ok: true; iat: number; from: string | null; to: string | null; key: string | null } | { ok: false; problem: SignatureProblem } {
+  opts: { moved?: boolean } = {},
+): { ok: true; iat: number; jti: string | null; from: string | null; to: string | null; key: string | null; replyTo: string | null } | { ok: false; problem: SignatureProblem } {
   const read = readJws(envelope);
   if (!read || read.header.typ !== MESSAGE_TYPE) return { ok: false, problem: "malformed" };
   if (read.header.kid !== thumbprint(x)) return { ok: false, problem: "wrong_key" };
@@ -288,11 +291,11 @@ export function checkMessage(
     p.subject === fingerprint(p.salt, "subject", shown.subject) &&
     p.text === fingerprint(p.salt, "text", shown.text) &&
     p.summary === (shown.summary === null ? null : fingerprint(p.salt, "summary", shown.summary)) &&
-    (p.reply_to === shown.replyTo || (shown.replyTo === null && typeof p.reply_to === "string")) &&
+    (p.reply_to === shown.replyTo || (opts.moved === true && shown.replyTo === null && typeof p.reply_to === "string")) &&
     p.done === shown.done &&
     p.no_reply_needed === shown.noReplyNeeded &&
     p.files.length === shown.files.length &&
     p.files.every((id, i) => id === shown.files[i]);
   if (!same) return { ok: false, problem: "changed" };
-  return { ok: true, iat: p.iat, from: typeof p.from === "string" ? p.from : null, to: typeof p.to === "string" ? p.to : null, key: typeof p.key === "string" ? p.key : null };
+  return { ok: true, iat: p.iat, jti: typeof p.jti === "string" && p.jti !== "" ? p.jti : null, replyTo: typeof p.reply_to === "string" ? p.reply_to : null, from: typeof p.from === "string" ? p.from : null, to: typeof p.to === "string" ? p.to : null, key: typeof p.key === "string" ? p.key : null };
 }

@@ -246,7 +246,11 @@ export const CONTENT_MIGRATIONS: readonly Migration[] = [
   // `message_signatures`: for a message its sender signed, the key that signed (`key_id`, the key's thumbprint in the
   // directory's signing_keys) and the signed note itself (`envelope`). The note holds salted fingerprints of the
   // subject, text and summary and the salt, so it is stored encrypted like the text (`enc`, as on messages): nothing
-  // left readable can be used to test a guess at what a message said. The row goes with its message.
+  // left readable can be used to test a guess at what a message said. The row goes with its message. `jti` is the
+  // signed note's own one-time ID: one signed note makes one message, so the same note handed in again makes none.
+  // `moved` is 1 when Portico itself stored a signed reply as the start of a new conversation, because the Portico
+  // of the conversation it answered no longer joined the two agents: only then may the stored message have no
+  // reply_to where the signed note names one.
   // `message_chain`: one row per message sent from now on, in order, each with the fingerprint of the one before
   // (`prev`) and its own (`hash`), which covers who sent what to whom and a salted fingerprint of the words. `salt` is
   // stored encrypted for the same reason. A row outlives its message (no foreign key): when Portico itself removes a
@@ -262,8 +266,11 @@ export const CONTENT_MIGRATIONS: readonly Migration[] = [
       message_id TEXT PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE,
       key_id TEXT NOT NULL,
       envelope TEXT NOT NULL,
-      enc INTEGER NOT NULL DEFAULT 0
+      enc INTEGER NOT NULL DEFAULT 0,
+      jti TEXT NOT NULL,
+      moved INTEGER NOT NULL DEFAULT 0
     )`);
+    db.run("CREATE UNIQUE INDEX message_signatures_once ON message_signatures (key_id, jti)");
     db.run(`CREATE TABLE message_chain (
       seq INTEGER PRIMARY KEY,
       message_id TEXT NOT NULL UNIQUE,

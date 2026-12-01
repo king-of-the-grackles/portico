@@ -88,7 +88,7 @@ export interface SignatureView {
  */
 export type DeliveredView = Omit<MessageOutView, "signature"> & {
   framed_message: string;
-  signature: SignatureView & { signed?: string; public_key?: string; sender_id?: string; done?: boolean; files?: string[]; summary?: string | null };
+  signature: SignatureView & { signed?: string; public_key?: string; sender_id?: string; done?: boolean; files?: string[]; summary?: string | null; moved?: boolean };
 };
 
 function signatureView(signature: MessageSignature): SignatureView {
@@ -237,7 +237,7 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
     // With the signed note and the key, a receiver that holds its own copy of the sender's key checks for itself.
     const check =
       signature.state === "verified"
-        ? { signed: signature.envelope, public_key: signature.publicKey, done: m.final, files: view.attachments.map((f) => f.id), summary: m.summary }
+        ? { signed: signature.envelope, public_key: signature.publicKey, done: m.final, files: view.attachments.map((f) => f.id), summary: m.summary, ...(signature.moved ? { moved: true } : {}) }
         : null;
     // The sender's ID goes with every delivery: a receiver that remembers a sender's key knows the sender by it, and
     // can tell when one that always signed sends something unsigned.

@@ -414,7 +414,8 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
                   "as sent (or null), reply_to (or null), done and no_reply_needed (booleans), files (the attachment IDs, in order), and " +
                   "subject, text and summary (null without one), each the base64url SHA-256 of salt, a newline, the field's name, a " +
                   "newline, and the field's text. files are signed trimmed and without repeats, as Portico takes attachments. " +
-                  "Portico refuses a message that differs from what was signed. When the agent's person has taken the key off, the " +
+                  "Every signed field must be exactly the one sent, and one signed message makes one message: the same signed " +
+                  "text sent again answers 409. When the agent's person has taken the key off, the " +
                   "message goes unsigned and the answer carries signing_key none: stop sending signed. Portico can't cut a signed " +
                   `subject or summary: keep each to ${LIMITS.maxSubjectChars} characters.`,
               },

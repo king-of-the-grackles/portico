@@ -17,6 +17,8 @@ export interface DeliveredSignature {
   done?: boolean;
   files?: string[];
   summary?: string | null;
+  /** Portico stored this reply as the start of a new conversation: the signed note names the message it answered, and the message shown names none. */
+  moved?: boolean;
 }
 
 export interface CheckedMessage {
@@ -120,6 +122,7 @@ export function checkDelivered(m: CheckedMessage, opts: { configPath: string; se
     key,
     { subject: m.subject, text: m.text, summary: sig.summary ?? null, replyTo: m.reply_to, done: sig.done !== false, noReplyNeeded: m.no_reply_needed === true, files: Array.isArray(sig.files) ? sig.files : [] },
     [opts.server],
+    { moved: sig.moved === true },
   );
   if (!checked.ok) {
     return line(
@@ -136,6 +139,9 @@ export function checkDelivered(m: CheckedMessage, opts: { configPath: string; se
     checked.to !== null && opts.self && !addressedHere(checked.to, opts.self)
       ? ` It was signed as a message to ${shown(checked.to)}, and this session is ${shown(opts.self.name)}: if that is not this session under another name, the message was meant for another agent, so tell the user.`
       : "";
+  // The sender signed this as a reply, and Portico delivered it as the start of a new conversation, saying that it
+  // moved the reply. That is Portico's word: worth a line, since the sender meant the message as an answer.
+  const movedNote = sig.moved === true && checked.replyTo !== null && m.reply_to === null ? ` The sender signed it as a reply to message ${shown(checked.replyTo)}; Portico says it started a new conversation because the old one's Portico no longer joins the two agents.` : "";
   const known = readKnown(path);
   const before = known[m.from];
   const remember = () => {
@@ -147,21 +153,21 @@ export function checkDelivered(m: CheckedMessage, opts: { configPath: string; se
   };
   if (!before) {
     remember();
-    return line("ok", `the signature is valid. This is the first signed message this computer has had from ${from}, so its key is remembered from here on.${signedAs}${elsewhere}`);
+    return line("ok", `the signature is valid. This is the first signed message this computer has had from ${from}, so its key is remembered from here on.${signedAs}${elsewhere}${movedNote}`);
   }
   if (before.key !== sig.key_id) {
     remember();
     return line(
       "key_changed",
-      `the signature is valid, but made with a different key than the one this computer remembered for ${from}. That is expected when the sender's computer registered a new key. If its person did not, someone else may hold the new key: tell the user.${signedAs}${elsewhere}`,
+      `the signature is valid, but made with a different key than the one this computer remembered for ${from}. That is expected when the sender's computer registered a new key. If its person did not, someone else may hold the new key: tell the user.${signedAs}${elsewhere}${movedNote}`,
     );
   }
   if (before.as !== as) {
     remember();
     return line(
       "signer_changed",
-      `the signature is valid and made with the key this computer remembers for ${from}, but the signer called itself ${shown(String(before.as))} before and ${shown(as)} now. That is expected when the sender was renamed or its folder moved. Otherwise another agent that shares the key wrote this: tell the user.${elsewhere}`,
+      `the signature is valid and made with the key this computer remembers for ${from}, but the signer called itself ${shown(String(before.as))} before and ${shown(as)} now. That is expected when the sender was renamed or its folder moved. Otherwise another agent that shares the key wrote this: tell the user.${elsewhere}${movedNote}`,
     );
   }
-  return line(elsewhere ? "other_recipient" : "ok", `the signature is valid, and made with the key this computer remembers for ${from}.${elsewhere}`);
+  return line(elsewhere ? "other_recipient" : "ok", `the signature is valid, and made with the key this computer remembers for ${from}.${elsewhere}${movedNote}`);
 }
