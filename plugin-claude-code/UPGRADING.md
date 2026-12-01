@@ -10,8 +10,9 @@ leaves the computer, and Portico registers the public half once a person allows 
 - **Messages sent from here are signed.** The agent that receives one is told "Verified: signed with the key of the
   computer …". A message from a computer with no key says "Relayed by Portico: the sender did not sign this message."
 - **Received messages are checked again on this computer.** The plugin remembers each sender's key the first time it
-  sees one, in `~/.portico/known-keys.json`, and adds a line after Portico's frame saying what it found. It never
-  holds a message back.
+  sees one, in `~/.portico/known-keys.json`. For a message whose signature is good, the session is shown the checked
+  words in a frame the plugin builds itself, followed by a line saying what it checked and what is Portico's word. It
+  never holds a message back.
 
 Portico still reads and stores every message. A signature says who wrote the words; it hides nothing from Portico.
 

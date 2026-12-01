@@ -19,7 +19,7 @@ import { createPorticoPlugin, createWaitingServer, type PorticoPlugin } from "./
 import { PorticoClient, type StreamRegistration } from "./portico-client";
 import { SessionLocator } from "./registry";
 import { keyNotice, sessionSigner } from "./session-key";
-import { checkDelivered } from "./checks";
+import { checkAndFrame } from "./checks";
 import { InboxSocket, socketTarget } from "./socket";
 import { PorticoSkills } from "./skills";
 import { gitInfo, SessionWatcher } from "./status";
@@ -51,7 +51,7 @@ function joinedPlugin(config: PluginConfig, file: ComputerFile, opts: { server?:
   // The computer's signing key, when it registered one: every request proves it, and every message is signed with it.
   const signer = sessionSigner(configPath, file, log);
   // Each verified message is checked again here, against the key this computer remembers for its sender.
-  const client = new PorticoClient({ url: config.url, token: config.token, sessionKey, signer, check: (m, self) => checkDelivered(m, { configPath, server: config.url, self }) });
+  const client = new PorticoClient({ url: config.url, token: config.token, sessionKey, signer, check: (m, self) => checkAndFrame(m, { configPath, server: config.url, self }) });
   const watcher = new SessionWatcher({
     locate: () => locator.current(),
     cwd,

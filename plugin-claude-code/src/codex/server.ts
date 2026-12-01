@@ -22,7 +22,7 @@ import { errorName, stderrLog as log } from "../log";
 import { createPorticoPlugin, createWaitingServer, type Host, porticoPrompt, type PorticoPlugin, SERVER_VERSION } from "../plugin";
 import { MAX_INBOX_WAIT_SECONDS as MAX_WAIT, PorticoClient, type StreamRegistration } from "../portico-client";
 import { keyNotice, sessionSigner } from "../session-key";
-import { checkDelivered } from "../checks";
+import { checkAndFrame } from "../checks";
 import { gitInfo } from "../status";
 import { connectAppServer, controlSocketPath } from "./app-server";
 import { BRIDGE_PATH } from "./cli";
@@ -96,7 +96,7 @@ function joinedBridge(env: Env, config: PluginConfig, file: ComputerFile, opts: 
   // The computer's signing key, when it registered one: every request proves it, and every message is signed with it.
   const signer = sessionSigner(configPath, file, log);
   // Each verified message is checked again here, against the key this computer remembers for its sender.
-  const client = new PorticoClient({ url: config.url, token: config.token, sessionKey, signer, check: (m, self) => checkDelivered(m, { configPath, server: config.url, self }) });
+  const client = new PorticoClient({ url: config.url, token: config.token, sessionKey, signer, check: (m, self) => checkAndFrame(m, { configPath, server: config.url, self }) });
   let registration: Promise<StreamRegistration> | null = null;
   const plugin = createPorticoPlugin({
     client,

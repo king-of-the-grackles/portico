@@ -1,4 +1,4 @@
-import type { DeliveredSignature } from "./checks";
+import type { Checked, DeliveredSignature } from "./checks";
 import { charCount, SUBJECT_LIMIT, trimToLimit } from "./lengths";
 import { type KeyPair, makeProof, signMessage } from "./signing";
 import { CLIENT_CAPABILITIES, TASKS_EXTENSION } from "./mcp-tasks";
@@ -251,7 +251,7 @@ export interface PorticoClientOptions {
    * This computer's own check of a delivered message's signature (checks.ts): what it says goes after Portico's
    * frame, wherever the frame is shown. Absent, frames are passed on as they are.
    */
-  check?: (message: MessageDelivery, self: Self | null) => string | null;
+  check?: (message: MessageDelivery, self: Self | null) => Checked | null;
   /** The clock proofs and signatures are dated by, for tests. */
   now?: () => number;
 }
@@ -409,20 +409,27 @@ export class PorticoClient {
     return this.inboxUnchecked(wait, signal).then((inbox) => this.checked(inbox));
   }
 
-  /** Each delivered message's frame, followed by what this computer's own check of its signature found. */
+  /**
+   * Each delivered message as the session reads it. For a message whose signature this computer checked and found
+   * good: the frame built here from the checked fields, then the check's own line. For any other: Portico's frame.
+   */
   private checked(inbox: Inbox): Inbox {
     const check = this.opts.check;
     if (!check || !Array.isArray(inbox.messages)) return inbox;
     return {
       ...inbox,
       messages: inbox.messages.map((m) => {
-        let said: string | null = null;
+        let said: Checked | null = null;
         try {
           said = check(m, this.self);
         } catch {
           // A check that can't run adds nothing: the frame stands as Portico sent it.
         }
-        return said ? { ...m, framed_message: `${m.framed_message}\n${said}` } : m;
+        if (!said) return m;
+        // A valid signature: the session reads the frame built here from the fields that were checked, never the
+        // frame Portico sent, which is a text of its own that nothing was checked against. Otherwise Portico's frame
+        // stands, with this computer's word that the check failed.
+        return { ...m, framed_message: `${said.valid && said.frame ? said.frame : m.framed_message}\n${said.line}` };
       }),
     };
   }

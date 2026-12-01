@@ -88,7 +88,7 @@ export interface SignatureView {
  */
 export type DeliveredView = Omit<MessageOutView, "signature"> & {
   framed_message: string;
-  signature: SignatureView & { signed?: string; public_key?: string; sender_id?: string; done?: boolean; files?: string[]; summary?: string | null; moved?: boolean };
+  signature: SignatureView & { signed?: string; public_key?: string; sender_id?: string; done?: boolean; files?: string[]; summary?: string | null; moved?: boolean; frame?: { portico: string; holder: "computer" | "agent"; computer: string | null } };
 };
 
 function signatureView(signature: MessageSignature): SignatureView {
@@ -237,7 +237,17 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
     // With the signed note and the key, a receiver that holds its own copy of the sender's key checks for itself.
     const check =
       signature.state === "verified"
-        ? { signed: signature.envelope, public_key: signature.publicKey, done: m.final, files: view.attachments.map((f) => f.id), summary: m.summary, ...(signature.moved ? { moved: true } : {}) }
+        ? {
+            signed: signature.envelope,
+            public_key: signature.publicKey,
+            done: m.final,
+            files: view.attachments.map((f) => f.id),
+            summary: m.summary,
+            ...(signature.moved ? { moved: true } : {}),
+            // Portico's own words in the frame that the message's fields don't carry, so a receiver that checked the
+            // signature can frame the checked words itself.
+            frame: { portico: porticoOf(m.workspaceId)?.phrase ?? "a Portico that is gone now", holder: signature.holder, computer: sender?.computer ?? null },
+          }
         : null;
     // The sender's ID goes with every delivery: a receiver that remembers a sender's key knows the sender by it, and
     // can tell when one that always signed sends something unsigned.
