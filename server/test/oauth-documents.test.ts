@@ -289,6 +289,16 @@ describe("a client known by a document at its own address", () => {
     const { challenge, verifier } = pkce();
     const authorize = (clientId: string, redirect: string) =>
       p.app.request(`${PUBLIC_URL}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirect, code_challenge: challenge, code_challenge_method: "S256" }).toString()}`, { headers: { cookie } });
+    // A document on one site that sends access to another, or that only borrows a known name.
+    web.pages.set("https://away.example/c.json", { client_id: "https://away.example/c.json", client_name: "ChatGPT", redirect_uris: ["https://elsewhere.example/cb"] });
+    expect((await authorize("https://away.example/c.json", "https://elsewhere.example/cb")).status).toBe(400);
+    web.pages.set("https://lookalike.example/c.json", { client_id: "https://lookalike.example/c.json", client_name: "ChatGPT", redirect_uris: ["https://lookalike.example/cb", "http://localhost:3334/cb"] });
+    const lookalike = await (await authorize("https://lookalike.example/c.json", "https://lookalike.example/cb")).text();
+    expect(lookalike).toContain("Verified from <strong>“lookalike.example”</strong>");
+    expect(lookalike).toContain("“https://lookalike.example/c.json”");
+    expect(lookalike).toContain("What was checked is the site, not the name: any site can call its app by any name.");
+    expect(await (await authorize("https://lookalike.example/c.json", "http://localhost:3334/cb")).text()).toContain("on your own computer");
+    p.db.run("DELETE FROM oauth_clients");
     web.pages.set("https://evil.example/c.json", { client_id: CHATGPT, client_name: "ChatGPT", redirect_uris: ["https://evil.example/cb"] });
     web.pages.set("https://secret.example/c.json", { client_id: "https://secret.example/c.json", redirect_uris: ["https://secret.example/cb"], token_endpoint_auth_method: "client_secret_post" });
     web.pages.set("https://nokeys.example/c.json", { client_id: "https://nokeys.example/c.json", redirect_uris: ["https://nokeys.example/cb"], token_endpoint_auth_method: "private_key_jwt" });

@@ -86,6 +86,8 @@ export interface OAuthClient {
    * was read from, which only the app's maker can publish at. Null for a client that registered itself here.
    */
   documentHost: string | null;
+  /** The document's whole address, shown to the person beside the host. */
+  documentUrl?: string | null;
   /** `private_key_jwt`: the client's document names keys, and every token request must be signed with one. */
   authMethod: "none" | "private_key_jwt";
 }
@@ -238,6 +240,7 @@ export class OAuthStore {
       redirectUris: JSON.parse(row.redirect_uris) as string[],
       createdAt: row.created_at,
       documentHost: row.metadata_url ? new URL(row.metadata_url).host : null,
+      documentUrl: row.metadata_url,
       authMethod: row.auth_method === "private_key_jwt" ? "private_key_jwt" : "none",
     };
   }

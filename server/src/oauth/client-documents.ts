@@ -116,6 +116,7 @@ export class ClientDocuments {
       redirectUris: JSON.parse(row.redirect_uris) as string[],
       createdAt: row.created_at,
       documentHost: row.metadata_url ? new URL(row.metadata_url).host : null,
+      documentUrl: row.metadata_url,
       authMethod: row.auth_method === "private_key_jwt" ? "private_key_jwt" : "none",
     };
   }
@@ -143,6 +144,14 @@ export class ClientDocuments {
       redirectUris = [...new Set(uris.map(checkRedirectUri))];
     } catch (err) {
       throw new DocumentProblem(err instanceof Error ? err.message : "a redirect address isn't valid");
+    }
+    // Access goes back to the site the document is on, or to the person's own computer: a document on one site can't
+    // send it to another. (An app that needs anything else registers the other way, as before.)
+    const host = new URL(clientId).host;
+    for (const uri of redirectUris) {
+      const to = new URL(uri);
+      const loopback = to.protocol === "http:" && (to.hostname === "localhost" || to.hostname === "127.0.0.1" || to.hostname === "[::1]");
+      if (!(to.protocol === "https:" && to.host === host) && !loopback) throw new DocumentProblem("the document sends access to another site than the one the document is on");
     }
     const method = doc.token_endpoint_auth_method ?? "none";
     if (method !== "none" && method !== "private_key_jwt") throw new DocumentProblem("the document asks for a way of proving itself that needs a shared secret, which a document can't hold");
