@@ -33,9 +33,10 @@ export const KINDS: Record<AgentKind, KindInfo> = {
 
 /**
  * What a person says to a connector's app, such as ChatGPT, to finish joining: the app sets up wake-ups, which need
- * persistent setup, only when its person asks. Portico's note to the agent takes this as the yes.
+ * persistent setup, only when its person asks. Portico's note to the agent takes this as the yes, and has the agent
+ * say how messages will arrive.
  */
-export const FINISH_JOINING = "Finish joining Portico, and report how messages will arrive.";
+export const FINISH_JOINING = "Finish joining Portico.";
 
 /** The app a person talks to for this agent: ChatGPT for a Dot or a ChatGPT chat, and the agent's own name for any other app. */
 export function appName(a: Pick<AgentView, "kind" | "label">): string {
@@ -43,9 +44,29 @@ export function appName(a: Pick<AgentView, "kind" | "label">): string {
   return a.kind === "other" ? a.label : kindInfo(a.kind).label;
 }
 
-/** For a connector that just joined, and on its page until wake-ups or a schedule are on: the one sentence to say. */
-export function finishJoiningLine(a: Pick<AgentView, "kind" | "label">): string {
-  return `Say to ${esc(appName(a))}: <q>${FINISH_JOINING}</q>`;
+/**
+ * The sentence that finishes joining, said in the agent's app. A connector's note does the rest; an app with a token
+ * gets the address of the step as well.
+ */
+export function finishSentence(a: Pick<AgentView, "type">, origin: string): string {
+  return a.type === "connector" ? FINISH_JOINING : `Finish joining Portico: set up wake-ups, as ${origin}/join#wake says.`;
+}
+
+/** The person's own app or connector that Portico neither wakes nor knows a schedule for: one step of joining is left. */
+export function stepLeft(a: Pick<AgentView, "type" | "mine" | "revokedAt" | "wake">): boolean {
+  return a.type !== "session" && a.mine && a.revokedAt === null && !!a.wake && !a.wake.on && a.wake.checkMinutes === null;
+}
+
+/** "Say this to ChatGPT:", and the sentence in its own field with a Copy button, as Add agent shows each sentence. */
+export function sayRow(o: { id: string; app: string; sentence: string; action: string; dataId: string; copied: boolean }): string {
+  return `<div class="say-row" data-key="${esc(o.id)}-row">
+      <p class="add-note">Say this to ${esc(o.app)}:</p>
+      <div class="copy-row">
+        <label for="${esc(o.id)}" class="sr">Say this to ${esc(o.app)}</label>
+        <input id="${esc(o.id)}" class="line-field" readonly value="${esc(o.sentence)}">
+        <button type="button" class="btn btn-secondary" data-action="${esc(o.action)}" data-id="${esc(o.dataId)}">${ICON.copy()}${o.copied ? "Copied" : "Copy"}</button>
+      </div>
+    </div>`;
 }
 
 /** The order agent kinds show in, where every kind's logo is listed. */
@@ -187,7 +208,7 @@ export function plural(n: number, one: string, many = `${one}s`): string {
 // ---- agents ----
 
 export interface AgentState {
-  /** Plain words: Working, Has a question, Available, Not running, Waiting to join. */
+  /** Plain words: Working, Has a question, Available, Not running, Messages reach ChatGPT right away, Joined. One step left. */
   label: string;
   dot: string;
   ink: string;
@@ -202,8 +223,9 @@ const MUTED = "#4E625C";
 const OCHRE = "#8A4F0E";
 
 /**
- * How an agent shows everywhere: sessions by their live status while a terminal is open, Not running otherwise. Apps
- * and connectors are Available once they've checked in, and Waiting to join until then.
+ * How an agent shows everywhere: sessions by their live status while a terminal is open, Not running otherwise. An app
+ * or a connector by how messages reach it: woken right away, or on its own schedule. The person's own one with neither
+ * has one step of joining left; another person's is Available once it has checked in, and Joined until then.
  */
 export function agentState(agent: AgentView, now: number): AgentState {
   const seen = agent.lastSeen ? `Seen ${ago(agent.lastSeen, now)}` : null;
@@ -220,8 +242,13 @@ export function agentState(agent: AgentView, now: number): AgentState {
     }
   }
   const joined = `Joined ${ago(agent.createdAt, now)}`;
-  if (agent.lastSeen) return { label: "Available", dot: "dot-checkin", ink: MUTED, online: true, seen };
-  return { label: "Waiting to join", dot: "dot-pending", ink: OCHRE, online: true, seen: joined };
+  const app = appName(agent);
+  if (agent.wake?.on) return { label: `Messages reach ${app} right away`, dot: "dot-checkin", ink: TEAL, online: true, seen: seen ?? joined };
+  if (agent.wake && agent.wake.checkMinutes !== null) {
+    return { label: `${app} checks for messages every ${agent.wake.checkMinutes} minutes`, dot: "dot-checkin", ink: MUTED, online: true, seen: seen ?? joined };
+  }
+  if (stepLeft(agent)) return { label: "Joined. One step left", dot: "dot-pending", ink: OCHRE, online: true, seen: seen ?? joined };
+  return { label: agent.lastSeen ? "Available" : "Joined", dot: "dot-checkin", ink: MUTED, online: true, seen: seen ?? joined };
 }
 
 /** The navigation's second line: "Working", "Has a question", "Not running", with the computer when it helps. */
@@ -376,7 +403,7 @@ export function addRows(publicUrl: string): { id: string; kinds: AgentKind[]; ti
 }
 
 /** Add agent: what to tell the agent, then "<name> joined" once the person has allowed the join on Portico's page. */
-export function renderAddSheet(add: AddState | null, ctx: { publicUrl: string; now: number }): string {
+export function renderAddSheet(add: AddState | null, ctx: { publicUrl: string; now: number; agents?: AgentView[] }): string {
   if (!add) return "";
   const rows = addRows(ctx.publicUrl)
     .map(
@@ -401,14 +428,20 @@ export function renderAddSheet(add: AddState | null, ctx: { publicUrl: string; n
   </div>`;
   let joined = "";
   if (add.stage === "joined" && (add.joined || add.joinedComputer)) {
-    const a = add.joined;
+    // The agent as the page knows it now: the card follows each change, such as wake-ups coming on.
+    const a = add.joined ? (ctx.agents?.find((x) => x.id === add.joined!.id) ?? add.joined) : null;
     const head = a
       ? `${logo(a.kind, "logo-lg")}<div class="grow"><strong class="joined-title">${esc(a.display)} joined.</strong><span class="joined-sub">${
           a.computer ? `From ${esc(a.computer.name)}. Other ${esc(kindInfo(a.kind).label)} sessions started there join automatically.` : `${esc(agentState(a, ctx.now).label)}.`
-        }</span>${when(a.type === "connector", () => `<span class="joined-say">One step left. ${finishJoiningLine(a)}</span>`)}</div>`
+        }</span></div>`
       : `<div class="grow"><strong class="joined-title">The computer ${esc(add.joinedComputer ?? "")} joined.</strong><span class="joined-sub">Sessions started there show up as agents.</span></div>`;
+    const say =
+      a && stepLeft(a)
+        ? sayRow({ id: "add-finish", app: appName(a), sentence: finishSentence(a, ctx.publicUrl), action: "add-copy", dataId: "finish", copied: add.copied === "finish" })
+        : "";
     joined = `<div role="status" class="joined-card enter" data-key="add-joined">
       <div class="req-head">${head}</div>
+      ${say}
       <span class="actions"><button type="button" class="btn btn-link" data-action="add-another">Add another agent</button><button type="button" class="btn btn-primary" data-action="add-done" data-autofocus>Done</button></span>
     </div>`;
   }

@@ -846,6 +846,16 @@ function startHome(root: HTMLElement, data: HomeData): void {
     }
   };
 
+  // The sentence that finishes joining, on the agent's page: copied, then "Copied" for a moment.
+  const copySay = async (id: string) => {
+    const field = document.getElementById(`say-${id}`);
+    if (!(field instanceof HTMLInputElement)) return;
+    if (await copyText(field.value, field.id)) {
+      page.set({ sayCopied: id });
+      setTimeout(() => page.set({ sayCopied: null }), 2000);
+    }
+  };
+
   const copyShare = async (id: string) => {
     const link = s().workspacePage?.shares.find((share) => share.id === id)?.link;
     if (!link) return;
@@ -1082,6 +1092,8 @@ function startHome(root: HTMLElement, data: HomeData): void {
           return void mailShare(id);
         case "ws-share-copy":
           return void copyShare(id);
+        case "say-copy":
+          return void copySay(id);
         case "go": {
           // A modified click opens a new tab, as any link does.
           const mouse = event as MouseEvent;

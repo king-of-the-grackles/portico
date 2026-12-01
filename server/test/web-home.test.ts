@@ -39,6 +39,7 @@ function agent(o: Partial<AgentView> & { id: string; name: string }): AgentView 
     label: o.name,
     liveRuns: 0,
     signingKey: null,
+    wake: null,
     kind: "muse",
     type: "app",
     description: "",
@@ -735,7 +736,18 @@ describe("rendering rules", () => {
     expect(agentState(asking, NOW).label).toBe("Has a question");
     expect(agentState({ ...claude, status: "idle" }, NOW).label).toBe("Available");
     expect(agentState(gone, NOW)).toMatchObject({ label: "Not running", online: false });
-    expect(agentState({ ...grok, lastSeen: null }, NOW).label).toBe("Waiting to join");
+    // An app or a connector by how messages reach it, and never "Waiting to join": an agent shown here has joined.
+    const off = { on: false, checkMinutes: null };
+    expect(agentState({ ...grok, lastSeen: null, wake: off }, NOW)).toMatchObject({ label: "Joined. One step left", dot: "dot-pending" });
+    expect(agentState({ ...grok, wake: off }, NOW).label).toBe("Joined. One step left");
+    expect(agentState({ ...grok, wake: { on: true, checkMinutes: null } }, NOW).label).toBe("Messages reach Grok Bot right away");
+    const dot = { ...grok, kind: "dots" as const, label: "dotsie" };
+    expect(agentState({ ...dot, wake: { on: true, checkMinutes: 60 } }, NOW).label).toBe("Messages reach ChatGPT right away");
+    expect(agentState({ ...dot, wake: { on: false, checkMinutes: 60 } }, NOW).label).toBe("ChatGPT checks for messages every 60 minutes");
+    // Another person's agent has no step of the person's left: Available once it has checked in, Joined until then.
+    expect(agentState({ ...grok, mine: false, lastSeen: null, wake: off }, NOW).label).toBe("Joined");
+    expect(agentState({ ...grok, mine: false, wake: off }, NOW).label).toBe("Available");
+    expect(agentState({ ...grok, revokedAt: at(9, 0), lastSeen: null, wake: off }, NOW).label).toBe("Joined");
   });
 
   test("each task's line, from the outcome, the reason and what happened", () => {
@@ -963,16 +975,35 @@ describe("the Add agent sheet", () => {
     expect(copyProblems(computer)).toEqual([]);
   });
 
-  test("a connector that just joined comes with the one sentence that finishes joining, said in its app", () => {
-    const dot = agent({ id: "a-dot", name: "dotsie", label: "dotsie", kind: "dots", type: "connector", lastSeen: null });
-    const joined = text(renderAddSheet(add({ stage: "joined", joined: dot }), ctx));
-    expect(joined).toContain("dotsie joined.");
-    expect(joined).toContain("One step left. Say to ChatGPT: Finish joining Portico, and report how messages will arrive.");
-    expect(copyProblems(joined)).toEqual([]);
-    const duet = agent({ id: "a-duet", name: "duet", kind: "claude-duet", type: "connector" });
-    expect(text(renderAddSheet(add({ stage: "joined", joined: duet }), ctx))).toContain("Say to Claude Duet: Finish joining Portico");
-    // An app with a token gets the step in the answer that finishes its join, which its person asked for: no line.
-    const muse = agent({ id: "a-muse", name: "muse" });
-    expect(text(renderAddSheet(add({ stage: "joined", joined: muse }), ctx))).not.toContain("Finish joining");
+  test("a connector that just joined: joined, one step left, and the sentence to say in its own field with Copy", () => {
+    const off = { on: false, checkMinutes: null };
+    const dot = agent({ id: "a-dot", name: "dotsie", label: "dotsie", kind: "dots", type: "connector", lastSeen: null, wake: off });
+    const html = renderAddSheet(add({ stage: "joined", joined: dot }), ctx);
+    const t = text(html);
+    expect(t).toContain("dotsie joined. Joined. One step left.");
+    expect(t).not.toContain("Waiting to join");
+    expect(t).toContain("Say this to ChatGPT:");
+    expect(html).toContain('<input id="add-finish" class="line-field" readonly value="Finish joining Portico.">');
+    expect(html).toContain('data-action="add-copy" data-id="finish"');
+    expect(html).not.toContain("<q>");
+    expect(copyProblems(visibleCopy(html))).toEqual([]);
+    expect(text(renderAddSheet(add({ stage: "joined", joined: dot, copied: "finish" }), ctx))).toContain("Copied");
+    const duet = agent({ id: "a-duet", name: "duet", kind: "claude-duet", type: "connector", wake: off });
+    expect(text(renderAddSheet(add({ stage: "joined", joined: duet }), ctx))).toContain("Say this to Claude Duet:");
+    // An app with a token: the same field, with the sentence that names the step's address.
+    const muse = agent({ id: "a-muse", name: "muse", label: "Muse", wake: off });
+    expect(renderAddSheet(add({ stage: "joined", joined: muse }), ctx)).toContain('value="Finish joining Portico: set up wake-ups, as https://portico.example.com/join#wake says."');
+  });
+
+  test("the card follows the agent as the page knows it now: once wake-ups or a schedule are on, it says how messages arrive", () => {
+    const dot = agent({ id: "a-dot", name: "dotsie", label: "dotsie", kind: "dots", type: "connector", lastSeen: null, wake: { on: false, checkMinutes: null } });
+    const sheet = add({ stage: "joined", joined: dot });
+    const woken = text(renderAddSheet(sheet, { ...ctx, agents: [{ ...dot, wake: { on: true, checkMinutes: null } }] }));
+    expect(woken).toContain("dotsie joined. Messages reach ChatGPT right away.");
+    expect(woken).not.toContain("Say this to");
+    const scheduled = text(renderAddSheet(sheet, { ...ctx, agents: [{ ...dot, wake: { on: false, checkMinutes: 60 } }] }));
+    expect(scheduled).toContain("dotsie joined. ChatGPT checks for messages every 60 minutes.");
+    expect(scheduled).not.toContain("Say this to");
+    expect(copyProblems(woken + scheduled)).toEqual([]);
   });
 });

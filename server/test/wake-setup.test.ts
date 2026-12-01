@@ -201,6 +201,22 @@ describe("a connector asks its person first", () => {
     expect((await tool(p, dot.token, "portico_status")).content[0]!.text).not.toContain("Wake-ups");
   });
 
+  test("the person's pages hear how messages reach each app and connector, and the change once one is registered", async () => {
+    const { p, chris, cookie } = await setup();
+    const dot = addConnector(p, chris, "dotsie");
+    const grok = addAppAgent(p, chris, "grok", { kind: "grok-bot" });
+    const wakeOf = async (id: string) => {
+      const { agents } = (await (await callPerson(p, cookie, "GET", "/api/agents")).json()) as { agents: { id: string; wake: unknown }[] };
+      return agents.find((a) => a.id === id)!.wake;
+    };
+    expect(await wakeOf(dot.agent.id)).toEqual({ on: false, checkMinutes: null });
+    await tool(p, dot.token, "set_inbox_schedule", { minutes: 60 });
+    expect(await wakeOf(dot.agent.id)).toEqual({ on: false, checkMinutes: 60 });
+    expect(await wakeOf(grok.agent.id)).toEqual({ on: false, checkMinutes: null });
+    await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: "k_1" });
+    expect(await wakeOf(grok.agent.id)).toEqual({ on: true, checkMinutes: null });
+  });
+
   test("over MCP: a Dot that subscribes to message.received ends the note too", async () => {
     // Answers the verification challenge the way ChatGPT does: echoes it back.
     const echo = (req: WebhookRequest) => {
@@ -235,30 +251,37 @@ describe("the agent's page says when an agent isn't woken", () => {
   };
   const text = (html: string) => html.replace(/<[^>]+>/g, "");
 
-  test("with the one line that fixes it, until wake-ups are on", () => {
-    const line = wakeLine(data({ agent: {} }), "https://app.portico.chat");
-    expect(text(line)).toBe("Not getting new messages automatically. To fix: tell dotsie Finish joining Portico: set up wake-ups, as https://app.portico.chat/join#wake says.");
+  /** What a reader sees: the text, and each field's value where it shows. */
+  const seen = (html: string) => html.replace(/<input[^>]*value="([^"]*)"[^>]*>/g, " [$1] ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+
+  test("for an app, the sentence that fixes it in its own field to copy, until wake-ups are on", () => {
+    const line = wakeLine(data({ agent: { id: "a-1", kind: "grok-bot" } }), "https://app.portico.chat");
+    expect(seen(line)).toBe("Not getting new messages automatically. Say this to Grok Bot: Say this to Grok Bot [Finish joining Portico: set up wake-ups, as https://app.portico.chat/join#wake says.] Copy");
+    expect(line).toContain('data-action="say-copy" data-id="a-1"');
+    expect(line).toContain('id="say-a-1"');
     expect(copyProblems(text(line))).toEqual([]);
+    expect(seen(wakeLine(data({ agent: { id: "a-1", kind: "grok-bot" } }), "", true))).toEndWith("Copied");
     expect(wakeLine(data({ agent: {}, woken: true }), "")).toBe("");
   });
 
-  test("for a connector, the one sentence to say in its app, until wake-ups or a schedule are on", () => {
-    const line = text(wakeLine(data({ agent: { type: "connector", kind: "dots" } }), "https://app.portico.chat"));
-    expect(line).toBe(`Not getting new messages automatically. Say to ChatGPT: ${FINISH_JOINING}`);
-    expect(copyProblems(line)).toEqual([]);
-    expect(text(wakeLine(data({ agent: { type: "connector", kind: "claude-duet" } }), ""))).toContain("Say to Claude Duet:");
+  test("for a connector, Say this to ChatGPT: Finish joining Portico. with a Copy button, until wake-ups or a schedule are on", () => {
+    const line = wakeLine(data({ agent: { id: "a-2", type: "connector", kind: "dots" } }), "https://app.portico.chat");
+    expect(seen(line)).toBe(`Not getting new messages automatically. Say this to ChatGPT: Say this to ChatGPT [${FINISH_JOINING}] Copy`);
+    expect(FINISH_JOINING).toBe("Finish joining Portico.");
+    // Never buried in a paragraph in quotation marks.
+    expect(line).not.toContain("<q>");
+    expect(copyProblems(text(line))).toEqual([]);
+    expect(seen(wakeLine(data({ agent: { type: "connector", kind: "claude-duet" } }), ""))).toContain("Say this to Claude Duet:");
     // An app of a kind Portico doesn't know: the agent's own name.
-    expect(text(wakeLine(data({ agent: { type: "connector", kind: "other" } }), ""))).toContain("Say to dotsie:");
-    expect(text(wakeLine(data({ agent: { type: "connector", kind: "dots" }, checkMinutes: 60 }), ""))).toBe(
-      "Not getting new messages automatically. dotsie checks for messages every 60 minutes, because the app can't be woken. A message can wait that long.",
-    );
+    expect(seen(wakeLine(data({ agent: { type: "connector", kind: "other" } }), ""))).toContain("Say this to dotsie:");
     expect(wakeLine(data({ agent: { type: "connector", kind: "dots" }, woken: true }), "")).toBe("");
   });
 
-  test("with the schedule, for an app that can't be woken", () => {
-    const line = text(wakeLine(data({ agent: {}, checkMinutes: 30 }), ""));
-    expect(line).toBe("Not getting new messages automatically. dotsie checks for messages every 30 minutes, because the app can't be woken. A message can wait that long.");
-    expect(copyProblems(line)).toEqual([]);
+  test("with the schedule, how long a message can wait, and nothing to copy", () => {
+    const line = wakeLine(data({ agent: { type: "connector", kind: "dots" }, checkMinutes: 60 }), "");
+    expect(text(line)).toBe("dotsie checks for messages every 60 minutes, because the app can't be woken. A message can wait that long.");
+    expect(line).not.toContain("say-copy");
+    expect(copyProblems(text(line))).toEqual([]);
   });
 
   test("never for a session, another person's agent or a revoked one", () => {

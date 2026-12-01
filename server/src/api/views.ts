@@ -9,6 +9,9 @@ import type { AnswerLevel, AnswerVia, Question, Questions, QuestionStatus } from
 import { neverSent, type Task, type TaskOutcome, type TaskReason, type Tasks, type TaskStepKind } from "../core/tasks";
 import type { Workspaces } from "../core/workspaces";
 import type { SigningKey, SigningKeys } from "../core/signing-keys";
+import type { EventsView } from "../core/events";
+import { wakeStateOf } from "../core/wake-setup";
+import type { WakeUrlView } from "../core/wake-urls";
 import type {
   Agent,
   AgentKind,
@@ -84,6 +87,11 @@ export interface AgentView {
   liveRuns: number;
   /** An app agent's own signing key, said only to the agent's own person. A session signs with its computer's. */
   signingKey: KeyView | null;
+  /**
+   * Apps and connectors: whether Portico wakes the agent the moment a message arrives, and the minutes between the
+   * agent's own scheduled checks when it said it can't be woken. Null for a session, which gets messages pushed.
+   */
+  wake: { on: boolean; checkMinutes: number | null } | null;
 }
 
 /**
@@ -317,6 +325,9 @@ export interface ViewDeps {
   questions: Questions;
   tasks: Tasks;
   signingKeys?: SigningKeys;
+  /** Where each agent's wake-ups stand. Without them, no app or connector counts as woken. */
+  wakeUrls?: { view(agentId: string): WakeUrlView | null };
+  events?: { view(agentId: string): EventsView | null };
 }
 
 /** The longest text a reply quote or a thread's last line carries; the page clips further. */
@@ -387,6 +398,7 @@ export function personViews(deps: ViewDeps, me: Person) {
       createdAt: a.createdAt,
       liveRuns: agents.liveRuns(a.id),
       signingKey: a.ownerId === me.id && a.type === "app" ? keyView(deps.signingKeys?.active({ agentId: a.id }) ?? null) : null,
+      wake: a.type === "session" ? null : { on: deps.wakeUrls && deps.events ? wakeStateOf({ wakeUrls: deps.wakeUrls, events: deps.events }, a).on : false, checkMinutes: a.checkMinutes },
     };
   };
 

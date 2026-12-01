@@ -29,6 +29,7 @@ const PEOPLE: PersonRow[] = [
 function sessionOn(id: string, computer: { id: string; name: string }, status: AgentView["status"], owner = { id: "p-chris", name: "Chris" }): AgentView {
   return {
     signingKey: null,
+    wake: null,
     id,
     name: "dialog-claude",
     address: `dialog-claude@${computer.name}`,

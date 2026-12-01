@@ -1,6 +1,6 @@
 // An agent's page: who it is and its state, what needs a decision, its tasks, who it works with, then Details and
 // Settings folded away. Pure: state in, HTML out.
-import { agentState, agentStatusLine, atWhen, clock, date, esc, finishJoiningLine, ICON, kindInfo, logo, longDate, plural, sinceDay, when } from "./common.js";
+import { agentState, agentStatusLine, appName, atWhen, clock, date, esc, finishSentence, ICON, kindInfo, logo, longDate, plural, sayRow, sinceDay, when } from "./common.js";
 import { managedBy, OUTCOME_LABEL, OUTCOME_ORDER, renderHeldCard, renderTaskRow, renderWaitingCard, taskHead } from "./tasks.js";
 import type { AgentPageData, AgentView, HomeState, RunView } from "./types.js";
 
@@ -215,20 +215,17 @@ function renderSettingsFold(s: HomeState, data: AgentPageData): string {
 
 /**
  * For the person's own app or connector that Portico doesn't wake: said at the top of the agent's page until wake-ups
- * are on, with the one line that fixes it. An app that can't be woken at all states its schedule, and the line says so.
+ * are on, with the sentence that fixes it, to copy and say in the agent's app. An app that can't be woken at all states
+ * its schedule, and the line says how long a message can wait.
  */
-export function wakeLine(data: AgentPageData, origin: string): string {
+export function wakeLine(data: AgentPageData, origin: string, copied = false): string {
   const a = data.agent;
   if (!a.mine || a.type === "session" || a.revokedAt !== null || data.woken) return "";
-  const name = esc(a.label);
-  // A connector's app sets wake-ups up once its person asks: the one sentence to say there.
-  const body =
-    data.checkMinutes !== null
-      ? `${name} checks for messages every ${data.checkMinutes} minutes, because the app can't be woken. A message can wait that long.`
-      : a.type === "connector"
-        ? finishJoiningLine(a)
-        : `To fix: tell ${name} <q>Finish joining Portico: set up wake-ups, as ${esc(origin)}/join#wake says.</q>`;
-  return `<p class="notice wake-line" role="status" data-key="wake-line"><strong>Not getting new messages automatically.</strong> ${body}</p>`;
+  if (data.checkMinutes !== null) {
+    return `<p class="notice wake-line" role="status" data-key="wake-line">${esc(a.label)} checks for messages every ${data.checkMinutes} minutes, because the app can't be woken. A message can wait that long.</p>`;
+  }
+  const say = sayRow({ id: `say-${a.id}`, app: appName(a), sentence: finishSentence(a, origin), action: "say-copy", dataId: a.id, copied });
+  return `<div class="notice wake-line" role="status" data-key="wake-line"><p class="wake-head"><strong>Not getting new messages automatically.</strong></p>${say}</div>`;
 }
 
 function jobLine(s: HomeState, a: AgentView): string {
@@ -284,7 +281,7 @@ export function renderAgent(s: HomeState, id: string): string {
         ${when(s.saved, `<span class="saved enter" data-key="saved">Saved.</span>`)}
       </div>
     </header>
-    ${when(data, () => wakeLine(data!, typeof location === "undefined" ? "" : location.origin))}
+    ${when(data, () => wakeLine(data!, typeof location === "undefined" ? "" : location.origin, s.sayCopied === a.id))}
     ${when(
       held.length > 0 || waiting,
       () => `<section aria-labelledby="g-decide" class="block">

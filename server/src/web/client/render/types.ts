@@ -171,6 +171,8 @@ export interface HomeState {
   wsConfirm: string | null;
   /** Share links copied in this page, by share ID. */
   wsCopied: Record<string, boolean>;
+  /** The agent whose sentence to say in its app was just copied, on the agent's page. */
+  sayCopied: string | null;
   /** How the last share's email went, by share ID. */
   wsMail: Record<string, string>;
   route: Route;
