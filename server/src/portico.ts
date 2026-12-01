@@ -510,6 +510,8 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   messages.extraUnread = (agentId) => agentNotices.count(agentId);
   // The chained record's checkpoints: signed by a key of this server's own, kept encrypted like its other secrets.
   const checkpoints = new Checkpoints({ db, secrets, messages, publicUrl: () => settings.publicUrl(), now, newId, log: logInfo });
+  // After a change of PORTICO_SECRETS_KEY, the checkpoint key moves under the new one at this start, with the rest.
+  checkpoints.reseal();
   const tasks = new Tasks({ content, keys, now, questions: { ofTask: (id) => questions.ofTask(id), byTask: () => questions.byTask() } });
   const mail = new ShareMail({
     db,

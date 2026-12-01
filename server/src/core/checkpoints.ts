@@ -138,6 +138,22 @@ export class Checkpoints {
     return null;
   }
 
+  /**
+   * At each start: a key still stored under the secrets key from before a change of that key is stored again under
+   * the current one, as a start does for every other stored secret. Without this, taking PORTICO_SECRETS_KEY_OLD
+   * away afterwards would leave the key unreadable and every checkpoint it signed reading as not this server's.
+   * Returns whether the key was stored again. Makes no key.
+   */
+  reseal(): boolean {
+    const row = this.db.query("SELECT value FROM settings WHERE key = 'checkpoint_key'").get() as { value: string } | null;
+    if (!row) return false;
+    const opened = this.secrets.openSync(KEY_PLACE, row.value);
+    if (!opened.ok || opened.current) return false;
+    this.db.query("UPDATE settings SET value = $value WHERE key = 'checkpoint_key'").run({ value: this.secrets.sealSync(KEY_PLACE, opened.value) });
+    this.log("checkpoint_key_resealed", {});
+    return true;
+  }
+
   private key(): KeyPair {
     const stored = this.storedKey();
     if (stored) return stored;

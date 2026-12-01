@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { generateKeyPairSync, type KeyObject, randomBytes, sign } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { makeProof, newKeyPair } from "../../plugin-claude-code/src/signing";
 import type { SafeGet } from "../src/core/webhooks";
 import { isDocumentClientId } from "../src/oauth/client-documents";
@@ -341,6 +344,32 @@ describe("a client known by a document at its own address", () => {
     expect(web.fetched.length).toBe(before);
     // A client already stored is still read and used: the limit is on new addresses only.
     expect((await p.app.request(`${PUBLIC_URL}/oauth/authorize?${query(CHATGPT, CHATGPT_REDIRECT)}`, { headers: { cookie } })).status).toBe(200);
+  });
+
+  test("switching PORTICO_CLIENT_DOCUMENTS off later loosens nothing for a client stored as one that signs: its copied refresh token still gets nothing", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "po-docs-"));
+    try {
+      const web = fakeWeb();
+      const on = makePortico({ dataDir, documentGet: web.get });
+      const cookie = signIn(on, await addOwner(on));
+      const { verifier, challenge } = pkce();
+      const code = await allow(on, cookie, CHATGPT, CHATGPT_REDIRECT, challenge);
+      const tokens = (await (await token(on, { grant_type: "authorization_code", client_id: CHATGPT, code, code_verifier: verifier, redirect_uri: CHATGPT_REDIRECT, client_assertion_type: ASSERTION, client_assertion: assertion(on, CHATGPT, web.key) })).json()) as Json;
+      on.close();
+      on.db.close();
+      // The same data, started again with the setting off.
+      const off = makePortico({ dataDir, documentGet: web.get, config: { clientDocuments: false } });
+      expect(((await (await off.app.request("/.well-known/oauth-authorization-server")).json()) as Json).client_id_metadata_document_supported).toBeUndefined();
+      for (const fields of [{}, { client_id: CHATGPT }] as Record<string, string>[]) expect((await token(off, { grant_type: "refresh_token", refresh_token: tokens.refresh_token, ...fields })).status).toBe(401);
+      // The vendor itself, signing, carries on; a new client by document is not taken.
+      expect((await token(off, { grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_assertion_type: ASSERTION, client_assertion: assertion(off, CHATGPT, web.key) })).status).toBe(200);
+      const page = await off.app.request(`${PUBLIC_URL}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: CLAUDE, redirect_uri: CLAUDE_REDIRECT, code_challenge: challenge, code_challenge_method: "S256" }).toString()}`, { headers: { cookie: signIn(off, off.people.list()[0]!) } });
+      expect(page.status).toBe(400);
+      off.close();
+      off.db.close();
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   test("with PORTICO_CLIENT_DOCUMENTS off, a document's address is just an unknown client, and nothing is fetched", async () => {

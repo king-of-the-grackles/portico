@@ -320,9 +320,9 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     // A client whose document names keys signs every token request: without the vendor's key, a copied code or
     // refresh token gets nothing. A client with no such document is asked for nothing here. No new address is read:
     // this endpoint is open to anyone. A client already stored has its keys read again once the copy is an hour old.
-    if (takesDocuments) {
-      for (const id of new Set([owner, sent].filter((item): item is string => typeof item === "string"))) await documents.authenticate(id, fields);
-    }
+    // Whatever PORTICO_CLIENT_DOCUMENTS says now: switching it off stops Portico taking new such clients and offering
+    // the feature, and loosens nothing for a client already stored as one that signs.
+    for (const id of new Set([owner, sent].filter((item): item is string => typeof item === "string"))) await documents.authenticate(id, fields);
     // A client that sends a DPoP proof gets tokens that work only with that key's proof, here and on every request.
     let keyThumbprint: string | null = null;
     if (c.req.header("dpop") !== undefined) {

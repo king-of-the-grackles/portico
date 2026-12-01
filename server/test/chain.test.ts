@@ -332,6 +332,39 @@ describe("checkpoints", () => {
     again.db.close();
   });
 
+  test("a change of PORTICO_SECRETS_KEY, done the documented way, keeps the checkpoint key: old checkpoints still match once the old key is taken away", async () => {
+    const dataDir = tempDir();
+    const NEXT = Buffer.alloc(32, 9).toString("base64");
+    const first = await scene({ dataDir });
+    first.p.sweepDaily();
+    const key = first.p.checkpoints.publicKey();
+    const made = first.p.checkpoints.list(first.launch.id).length;
+    first.p.close();
+    first.p.db.close();
+    // 1. The new key, with the one before as PORTICO_SECRETS_KEY_OLD: a start moves every stored secret under the new one.
+    const both = makePortico({ dataDir, config: { secretsKey: NEXT, secretsKeyOld: TEST_SECRETS_KEY } });
+    await both.secretsReady;
+    await both.contentReady;
+    expect(both.checkpoints.publicKey()).toBe(key);
+    both.close();
+    both.db.close();
+    // 2. The old key taken away.
+    const after = makePortico({ dataDir, config: { secretsKey: NEXT, secretsKeyOld: null } });
+    await after.contentReady;
+    expect(after.checkpoints.publicKey()).toBe(key);
+    const found = after.checkpoints.check(first.launch.id);
+    expect(found.ok).toBe(true);
+    expect(found.logs.flatMap((l) => l.checkpoints.map((c) => c.state))).toEqual(Array(made).fill("matches"));
+    // And the next checkpoint is signed with the same key, not a new one.
+    const muse = after.agents.all().find((a) => a.name === "muse")!;
+    after.messages.send(muse, { to: "maya/dots", subject: "After", text: "After the change of key." });
+    after.sweepDaily();
+    expect(new Set(after.checkpoints.list(first.launch.id).map((c) => c.keyId)).size).toBe(1);
+    expect(after.checkpoints.check(first.launch.id).ok).toBe(true);
+    after.close();
+    after.db.close();
+  });
+
   test("the owner checks the record on the Portico's page and sees the checkpoints; nobody else does", async () => {
     const { p, chris, maya, launch } = await scene();
     const owner = signIn(p, chris);
