@@ -367,6 +367,12 @@ export class OAuthStore {
     return outcome;
   }
 
+  /** The client a code was issued to, for the token endpoint to hold the request against: null for a code that isn't one. */
+  codeClientId(code: unknown): string | null {
+    if (typeof code !== "string" || code === "") return null;
+    return (this.deps.db.query("SELECT client_id FROM oauth_codes WHERE code_hash = $hash").get({ hash: hashSecret(code) }) as { client_id: string } | null)?.client_id ?? null;
+  }
+
   /** The client a refresh token was issued to, for a request that doesn't say: null for a token that isn't one. */
   refreshClientId(refreshToken: unknown): string | null {
     if (typeof refreshToken !== "string" || refreshToken === "") return null;

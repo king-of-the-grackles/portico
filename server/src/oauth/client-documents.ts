@@ -19,6 +19,8 @@ import { checkRedirectUri, clientName, OAuthProblem, type OAuthClient } from "./
 
 /** A document is read again after this long; until then the stored copy answers. */
 const FRESH_MS = HOUR_MS;
+/** A stored client whose document couldn't be read again is asked again no sooner than this. */
+const RETRY_MS = 10 * MINUTE_MS;
 /** A client's keys are read again at most this often when a token request names a key Portico doesn't have. */
 const KEYS_RETRY_MS = MINUTE_MS;
 /** How far a signed token request's times may be from Portico's clock, and the longest one may claim to last. */
@@ -96,6 +98,8 @@ export class ClientDocuments {
   /** One-time IDs of signed token requests seen while they are still good: each works once. */
   private readonly seen = new Map<string, number>();
   private readonly keysTriedAt = new Map<string, number>();
+  /** When each stored client's document was last asked for, whether or not it answered. */
+  private readonly triedAt = new Map<string, number>();
 
   constructor(private readonly deps: ClientDocumentsDeps) {}
 
@@ -178,12 +182,15 @@ export class ClientDocuments {
    */
   async resolve(clientId: string, opts: { storedOnly?: boolean } = {}): Promise<{ client: OAuthClient } | { client: null; why: string }> {
     const stored = this.row(clientId);
-    // The token endpoint is open to anyone, so it never reads an address it hasn't a client for: only a signed-in
-    // person's own request to allow an app makes Portico read a new one.
-    if (!stored && opts.storedOnly) return { client: null, why: "no such client" };
+    // The token endpoint is open to anyone, so it reads no document at all and answers from what is stored: only a
+    // signed-in person's own request to allow an app makes Portico read one.
+    if (opts.storedOnly) return stored ? { client: this.toClient(stored) } : { client: null, why: "no such client" };
     if (stored && stored.metadata_url === null) return { client: null, why: "that client ID is taken by a client registered another way" };
     const now = this.deps.now().getTime();
     if (stored?.fetched_at && now - Date.parse(stored.fetched_at) < FRESH_MS) return { client: this.toClient(stored) };
+    // A read that failed counts as a try: an address that is down is asked again after a while, not on every request.
+    if (stored && now - (this.triedAt.get(clientId) ?? 0) < RETRY_MS) return { client: this.toClient(stored) };
+    this.triedAt.set(clientId, now);
     try {
       const fresh = await this.fetch(clientId);
       const { db } = this.deps;

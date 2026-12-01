@@ -311,18 +311,17 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
       throw new OAuthProblem("invalid_request", "The token request must be form-encoded.");
     }
     const grant = fields.grant_type;
-    // Who asks: the client ID as sent, or the one a signed request is made out by, or the one the refresh token is of.
-    const clientId =
-      text(fields, "client_id") ??
-      basicClientId(c.req.header("authorization")) ??
-      assertionIssuer(fields.client_assertion) ??
-      (grant === "refresh_token" ? (store.refreshClientId(fields.refresh_token) ?? undefined) : undefined);
+    // Who asks: the client ID as sent, or the one a signed request is made out by.
+    const sent = text(fields, "client_id") ?? basicClientId(c.req.header("authorization")) ?? assertionIssuer(fields.client_assertion);
+    // Whose grant it is: the client the code or the refresh token was issued to. That client's rule decides whether
+    // the request must be signed, whatever client the request names: naming another one gets around nothing.
+    const owner = grant === "authorization_code" ? store.codeClientId(fields.code) : grant === "refresh_token" ? store.refreshClientId(fields.refresh_token) : null;
+    const clientId = sent ?? owner ?? undefined;
     // A client whose document names keys signs every token request: without the vendor's key, a copied code or
-    // refresh token gets nothing. A client with no such document is asked for nothing here.
-    if (clientId !== undefined && takesDocuments) {
-      // Only a client already stored is read again here: this endpoint is open to anyone, and makes no new client.
-      await readDocument(clientId, null);
-      await documents.authenticate(clientId, fields);
+    // refresh token gets nothing. A client with no such document is asked for nothing here. Nothing is fetched: this
+    // endpoint is open to anyone, and answers from the stored copy of the document.
+    if (takesDocuments) {
+      for (const id of new Set([owner, sent].filter((item): item is string => typeof item === "string"))) await documents.authenticate(id, fields);
     }
     // A client that sends a DPoP proof gets tokens that work only with that key's proof, here and on every request.
     let keyThumbprint: string | null = null;

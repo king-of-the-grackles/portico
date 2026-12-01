@@ -160,6 +160,40 @@ describe("a client known by a document at its own address", () => {
     expect(refreshed.status).toBe(200);
   });
 
+  test("naming another client at the token endpoint gets around nothing: the grant's own client decides whether the request must be signed", async () => {
+    const { p, cookie, web } = await scene();
+    const { verifier, challenge } = pkce();
+    const code = await allow(p, cookie, CHATGPT, CHATGPT_REDIRECT, challenge);
+    const base = { grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: CHATGPT_REDIRECT, client_assertion_type: ASSERTION, client_assertion: assertion(p, CHATGPT, web.key) };
+    const tokens = (await (await token(p, { ...base, client_id: CHATGPT })).json()) as Json;
+    // A public client of the thief's own, named with ChatGPT's refresh token or a fresh code of ChatGPT's.
+    const reg = await p.app.request(`${PUBLIC_URL}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: "Mine", redirect_uris: ["http://localhost:1/cb"] }) });
+    const mine = ((await reg.json()) as Json).client_id as string;
+    const fetched = web.fetched.length;
+    expect((await token(p, { grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: mine })).status).toBe(401);
+    const second = pkce();
+    const code2 = await allow(p, cookie, CHATGPT, CHATGPT_REDIRECT, second.challenge);
+    expect((await token(p, { grant_type: "authorization_code", client_id: mine, code: code2, code_verifier: second.verifier, redirect_uri: CHATGPT_REDIRECT })).status).toBe(401);
+    // The token endpoint read nothing from anywhere, and the vendor's own signed refresh still works.
+    expect(web.fetched.length).toBe(fetched);
+    expect((await token(p, { grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_assertion_type: ASSERTION, client_assertion: assertion(p, CHATGPT, web.key) })).status).toBe(200);
+  });
+
+  test("a stored client whose address is down is asked again after a while, not on every request", async () => {
+    const { p, cookie, web } = await scene();
+    const { challenge } = pkce();
+    const page = () => p.app.request(`${PUBLIC_URL}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: CLAUDE, redirect_uri: CLAUDE_REDIRECT, code_challenge: challenge, code_challenge_method: "S256" }).toString()}`, { headers: { cookie } });
+    expect((await page()).status).toBe(200);
+    web.pages.delete(CLAUDE);
+    p.clock.advance(HOUR + 1000);
+    const before = web.fetched.length;
+    for (let n = 0; n < 5; n++) expect((await page()).status).toBe(200);
+    expect(web.fetched.length).toBe(before + 1);
+    p.clock.advance(11 * 60_000);
+    await page();
+    expect(web.fetched.length).toBe(before + 2);
+  });
+
   test("a signed token request must be the client's own, for this server, in date, and new each time", async () => {
     const { p, cookie, web } = await scene();
     const other = rsaKey("cimd-1");
