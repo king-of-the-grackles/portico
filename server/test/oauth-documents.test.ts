@@ -126,8 +126,12 @@ describe("a client known by a document at its own address", () => {
     const page = await p.app.request(`${PUBLIC_URL}/oauth/authorize?${query(CHATGPT_REDIRECT)}`, { headers: { cookie } });
     expect(page.status).toBe(200);
     const html = await page.text();
-    expect(html).toContain("Verified from <strong>“chatgpt.com”</strong>");
-    expect(html).toContain("The app signs each of its requests for access with its own key.");
+    // Two short lines up front; how it was checked waits under Details, closed.
+    expect(html).toContain("<strong>Verified: this request comes from “chatgpt.com”.</strong><br>Only allow if you just added Portico there yourself.");
+    expect(html).toContain('<details class="stuck"><summary>Details</summary>');
+    expect(html).toContain("<li>Portico read this app's description from “https://chatgpt.com/oauth/client.json”, which only “chatgpt.com” can publish, and access goes back to “chatgpt.com”.</li>");
+    expect(html).toContain("<li>The app signs its requests for access with its own key.</li>");
+    expect(html).toContain("<li>Portico checked the site, not the name the app gave.</li>");
     expect(web.fetched).toEqual([CHATGPT, CHATGPT_KEYS]);
     // Someone else's address with the vendor's client ID: refused on a page, never redirected to.
     const evil = await p.app.request(`${PUBLIC_URL}/oauth/authorize?${query("https://evil.example/cb")}`, { headers: { cookie } });
@@ -277,8 +281,9 @@ describe("a client known by a document at its own address", () => {
     const { verifier, challenge } = pkce();
     const query = new URLSearchParams({ response_type: "code", client_id: CLAUDE, redirect_uri: CLAUDE_REDIRECT, code_challenge: challenge, code_challenge_method: "S256" }).toString();
     const html = await (await p.app.request(`${PUBLIC_URL}/oauth/authorize?${query}`, { headers: { cookie } })).text();
-    expect(html).toContain("Verified from <strong>“claude.ai”</strong>");
-    expect(html).not.toContain("signs each of its requests");
+    expect(html).toContain("<strong>Verified: this request comes from “claude.ai”.</strong>");
+    expect(html).toContain("access goes back to “claude.ai”.");
+    expect(html).not.toContain("signs its requests");
     const code = await allow(p, cookie, CLAUDE, CLAUDE_REDIRECT, challenge, "claude-duet");
     const res = await token(p, { grant_type: "authorization_code", client_id: CLAUDE, code, code_verifier: verifier, redirect_uri: CLAUDE_REDIRECT });
     expect(res.status).toBe(200);
@@ -297,10 +302,10 @@ describe("a client known by a document at its own address", () => {
     expect((await authorize("https://away.example/c.json", "https://elsewhere.example/cb")).status).toBe(400);
     web.pages.set("https://lookalike.example/c.json", { client_id: "https://lookalike.example/c.json", client_name: "ChatGPT", redirect_uris: ["https://lookalike.example/cb", "http://localhost:3334/cb"] });
     const lookalike = await (await authorize("https://lookalike.example/c.json", "https://lookalike.example/cb")).text();
-    expect(lookalike).toContain("Verified from <strong>“lookalike.example”</strong>");
-    expect(lookalike).toContain("“https://lookalike.example/c.json”");
-    expect(lookalike).toContain("What was checked is the site, not the name: any site can call its app by any name.");
-    expect(await (await authorize("https://lookalike.example/c.json", "http://localhost:3334/cb")).text()).toContain("on your own computer");
+    expect(lookalike).toContain("<strong>Verified: this request comes from “lookalike.example”.</strong>");
+    expect(lookalike).toContain("from “https://lookalike.example/c.json”, which only “lookalike.example” can publish");
+    expect(lookalike).toContain("Portico checked the site, not the name the app gave.");
+    expect(await (await authorize("https://lookalike.example/c.json", "http://localhost:3334/cb")).text()).toContain("access goes to <strong>“localhost:3334”</strong>, on your own computer.");
     p.db.run("DELETE FROM oauth_clients");
     web.pages.set("https://evil.example/c.json", { client_id: CHATGPT, client_name: "ChatGPT", redirect_uris: ["https://evil.example/cb"] });
     web.pages.set("https://secret.example/c.json", { client_id: "https://secret.example/c.json", redirect_uris: ["https://secret.example/cb"], token_endpoint_auth_method: "client_secret_post" });
