@@ -461,18 +461,123 @@ describe("existing data: the pass that encrypts it, and the way back", () => {
     expect(everythingIn(dataDir)).not.toContain("PLAINMARK");
   });
 
-  test("an answer given while its question is being encrypted is stored the way the question is, and nothing is overwritten", async () => {
+  test("an answer given between two steps of the pass is kept, and the row ends up encrypted whole", async () => {
     const dataDir = tempDir();
     const w = await world({ dataDir, config: OFF });
-    const asked = w.p.questions.ask(w.muse.agent, { question: QUESTION });
-    stop(w.p);
-    const on = makePortico({ dataDir });
-    await on.contentReady;
-    on.questions.answer(w.chris.id, asked.id, { text: ANSWER });
-    const row = on.db.query("SELECT question, answer_text, enc_workspace_id FROM questions").get() as { question: string; answer_text: string; enc_workspace_id: string };
-    expect([isSealed(row.question), isSealed(row.answer_text), row.enc_workspace_id]).toEqual([true, true, w.personal.id]);
-    expect(on.questions.get(asked.id)).toMatchObject({ question: QUESTION, answerText: ANSWER, status: "answered" });
-    stop(on);
+    const { p, chris, muse, grok } = w;
+    // Six plain questions, so the pass, one row at a time, is still under way when the answers come.
+    const asked = [muse, grok].flatMap((agent) => [0, 1, 2].map((i) => p.questions.ask(agent.agent, { question: `${QUESTION} ${agent.agent.name} ${i}`, options: OPTIONS })));
+    const form = (id: string) => p.db.query("SELECT question, answer_text, enc_workspace_id FROM questions WHERE id = $id").get({ id }) as { question: string; answer_text: string | null; enc_workspace_id: string | null };
+    const pass = runContentEncryptionPass({ db: p.db, content: p.content, keys: p.keys, store: new FolderStore(dataDir), encryptText: true, encryptFiles: true, batch: 1 });
+    // The first step has run and the pass is waiting for its next turn: the first question is encrypted, the last is not.
+    const [first, last] = [asked[0]!, asked.at(-1)!];
+    expect([form(first.id).enc_workspace_id, form(last.id).enc_workspace_id]).toEqual([w.personal.id, null]);
+    // One answer to a row the pass has done, one to a row it has yet to reach.
+    p.questions.answer(chris.id, first.id, { text: `${ANSWER} first` });
+    p.questions.answer(chris.id, last.id, { option: 1, text: `${ANSWER} last` });
+    expect(isSealed(form(first.id).answer_text!)).toBe(true);
+    expect(form(last.id)).toMatchObject({ answer_text: `${ANSWER} last`, enc_workspace_id: null });
+    const result = await pass;
+    expect(result.rows.questions).toBe(asked.length);
+    // Every row is encrypted whole, and both answers are what was typed.
+    for (const q of asked) {
+      const row = form(q.id);
+      expect([isSealed(row.question), row.answer_text === null || isSealed(row.answer_text), row.enc_workspace_id]).toEqual([true, true, w.personal.id]);
+    }
+    expect(p.questions.get(first.id)).toMatchObject({ question: first.question, answerText: `${ANSWER} first`, status: "answered" });
+    expect(p.questions.get(last.id)).toMatchObject({ question: last.question, answerOption: 1, answerText: `${ANSWER} last`, status: "answered" });
+    // The agents were told, in notices that are stored encrypted as well.
+    expect(p.agentNotices.waiting(grok.agent.id).some((notice) => notice.text.includes(`${ANSWER} last`))).toBe(true);
+    await p.contentReady;
+    stop(p);
+    expect(marksIn(everythingIn(dataDir))).toEqual([]);
+  });
+
+  test("two passes at once: the second stands back, and without the lock no file is lost either", async () => {
+    const bucket = fakeBucket();
+    const dataDir = tempDir();
+    const w = await world({ dataDir, fileStore: bucket.store, config: OFF });
+    const t = await traffic(w);
+    const { p, shared } = w;
+    const run = (unlocked = false) => runContentEncryptionPass({ db: p.db, content: p.content, keys: p.keys, store: bucket.store, encryptText: true, encryptFiles: true, unlocked });
+    const own = workspaceFileKey(shared.id, t.file.id);
+    const readable = async () => (await collect(decryptStream(p.keys.fileKey(shared.id, false)!, { table: "files", column: "bytes", row: t.file.id, portico: shared.id }, bucket.store.read(`${own}.e1`)))).toString();
+
+    // As the server's pass and `portico encrypt` beside it: one does the work, the other does nothing and says so.
+    const [one, two] = await Promise.all([run(), run()]);
+    expect([one.busy, two.busy]).toEqual([false, true]);
+    expect([one.files, two.files, two.rows]).toEqual([1, 0, {}]);
+    expect(passWords(two).join(" ")).toContain("Another pass");
+    expect(p.db.query("SELECT COUNT(*) AS n FROM settings WHERE key = 'content_encryption_pass'").get()).toEqual({ n: 0 });
+    expect(await readable()).toBe(FILE);
+
+    // Back to plain, then two passes with no lock at all, both writing the same file's new form: the row is marked
+    // once, and the pass that lost the race leaves the bytes the row now names where they are.
+    await runContentEncryptionPass({ db: p.db, content: p.content, keys: p.keys, store: bucket.store, encryptText: false, encryptFiles: false });
+    expect(Buffer.from(bucket.objects.get(own)!).toString()).toBe(FILE);
+    const both = await Promise.all([run(true), run(true)]);
+    expect(both.map((r) => r.files).sort()).toEqual([0, 1]);
+    expect(both.map((r) => r.unreadable)).toEqual([0, 0]);
+    expect(bucket.objects.has(own)).toBe(false);
+    expect(await readable()).toBe(FILE);
+    expect(p.content.for(shared.id).db.query("SELECT enc FROM files WHERE id = $id").get({ id: t.file.id })).toEqual({ enc: 1 });
+    expect(await reads(w, t)).toEqual(AS_SENT);
+    stop(p);
+  });
+
+  test("a lock left by a pass whose process is gone is taken over at once; one held by a live process is respected", async () => {
+    const dataDir = tempDir();
+    const w = await world({ dataDir, config: OFF });
+    await traffic(w);
+    const { p } = w;
+    const run = () => runContentEncryptionPass({ db: p.db, content: p.content, keys: p.keys, store: new FolderStore(dataDir), encryptText: true, encryptFiles: true });
+    const lock = (value: Record<string, unknown>) =>
+      p.db.query("INSERT INTO settings (key, value) VALUES ('content_encryption_pass', $value) ON CONFLICT (key) DO UPDATE SET value = $value").run({ value: JSON.stringify(value) });
+    const hold = (pid: number) => lock({ id: "someone", pid, at: Date.now() });
+    // Another process that is running (this test's own parent).
+    hold(process.ppid);
+    expect((await run()).busy).toBe(true);
+    // The same holder, long silent.
+    lock({ id: "someone", pid: process.ppid, at: Date.now() - 11 * 60_000 });
+    expect((await run()).busy).toBe(false);
+    await runContentEncryptionPass({ db: p.db, content: p.content, keys: p.keys, store: new FolderStore(dataDir), encryptText: false, encryptFiles: false });
+    const dead = Bun.spawnSync(["true"]).pid;
+    hold(dead);
+    const taken = await run();
+    expect([taken.busy, taken.rows.messages]).toEqual([false, 3]);
+    // This process's own lock from a pass it no longer runs (the database was closed under it).
+    hold(process.pid);
+    expect((await run()).busy).toBe(false);
+    stop(p);
+  });
+
+  test("stopped after marking a file and before removing its old bytes, the next run removes them", async () => {
+    const bucket = fakeBucket();
+    const dataDir = tempDir();
+    const w = await world({ dataDir, fileStore: bucket.store, config: OFF });
+    const t = await traffic(w);
+    const { p, shared } = w;
+    const own = workspaceFileKey(shared.id, t.file.id);
+    const run = () => runContentEncryptionPass({ db: p.db, content: p.content, keys: p.keys, store: bucket.store, encryptText: true, encryptFiles: true });
+    // The store stops answering just as the old bytes are to be removed.
+    const remove = bucket.store.remove;
+    bucket.store.remove = async () => {
+      throw new Error("stopped");
+    };
+    const first = await run();
+    bucket.store.remove = remove;
+    const db = p.content.for(shared.id).db;
+    expect(db.query("SELECT enc FROM files WHERE id = $id").get({ id: t.file.id })).toEqual({ enc: 1 });
+    // Both forms are there, the row names the new one, and the database remembers what is left to do.
+    expect([bucket.objects.has(own), bucket.objects.has(`${own}.e1`)]).toEqual([true, true]);
+    expect(db.query("SELECT key FROM meta WHERE key LIKE 'file_old:%'").all()).toEqual([{ key: `file_old:${t.file.id}` }]);
+    expect(first.unreadable).toBe(1);
+    expect(await reads(w, t)).toEqual(AS_SENT);
+    await run();
+    expect([bucket.objects.has(own), bucket.objects.has(`${own}.e1`)]).toEqual([false, true]);
+    expect(db.query("SELECT COUNT(*) AS n FROM meta WHERE key LIKE 'file_old:%'").get()).toEqual({ n: 0 });
+    expect(await reads(w, t)).toEqual(AS_SENT);
+    stop(p);
   });
 
   test("`portico encrypt` does the same from the command line, and says what it did in numbers", async () => {

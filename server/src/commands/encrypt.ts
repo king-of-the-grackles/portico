@@ -62,6 +62,7 @@ export async function encryptCommand(args: string[], io: CliIo): Promise<number>
     const result = await runContentEncryptionPass({ db, content, keys, store: fileStoreFor({ dataDir, files: config.files }), encryptFiles: config.fileEncryption, dryRun, log: logInfo });
     for (const line of passWords(result)) io.out(line);
     if (config.contentEncryption !== config.fileEncryption) io.out(`Files follow PORTICO_FILE_ENCRYPTION, which is ${config.fileEncryption ? "on" : "off"}.`);
+    if (result.busy) return 3;
     return result.unreadable > 0 && !dryRun ? 2 : 0;
   } finally {
     content.close();

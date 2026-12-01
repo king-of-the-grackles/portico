@@ -1,5 +1,6 @@
-import { copyFileSync, mkdirSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { copyFileSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import type { BucketConfig } from "./types";
 
 /**
@@ -174,9 +175,13 @@ export class FolderStore implements FileStore {
     await Bun.write(this.path(key), bytes);
   }
 
-  /** Written beside the place first, and moved there in one step once every byte has arrived. */
+  /**
+   * Written beside the place first, under a name of this write's own, and moved there in one step once every byte has
+   * arrived: two writes to one key never share a file, and the last to finish is the whole of what is kept.
+   */
   async writeFrom(key: string, source: AsyncIterable<Uint8Array>): Promise<void> {
-    const part = this.partPath(key);
+    mkdirSync(dirname(this.path(key)), { recursive: true });
+    const part = `${this.path(key)}.${randomUUID()}.part`;
     const sink = Bun.file(part).writer();
     try {
       try {
@@ -186,7 +191,7 @@ export class FolderStore implements FileStore {
       }
       renameSync(part, this.path(key));
     } catch (err) {
-      this.discardPart(key);
+      rmSync(part, { force: true });
       throw err;
     }
   }
@@ -213,6 +218,17 @@ export class FolderStore implements FileStore {
   async remove(key: string): Promise<void> {
     rmSync(this.path(key), { force: true });
     this.discardPart(key);
+    // And what a write that was stopped left beside it.
+    const dir = dirname(this.path(key));
+    const start = `${basename(key)}.`;
+    const own = /^[0-9a-f-]{36}\.part$/;
+    let names: string[] = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      // No folder, nothing left in it.
+    }
+    for (const name of names) if (name.startsWith(start) && own.test(name.slice(start.length))) rmSync(join(dir, name), { force: true });
   }
 }
 
