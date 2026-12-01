@@ -59,6 +59,13 @@ describe("inbox socket delivery", () => {
     expect(copyProblems(INSTRUCTIONS)).toEqual([]);
   });
 
+  test("the instructions fit in what Claude Code keeps of a server's instructions: the first 4,096 characters", async () => {
+    const { host } = await connect();
+    // Past that, Claude Code drops the rest without a word to Claude: once it was the last rule, to act once per ID.
+    expect(host.getInstructions()).toBe(INSTRUCTIONS);
+    expect(INSTRUCTIONS.length).toBeLessThanOrEqual(4096);
+  });
+
   test("posts messages through the socket, framed by Portico, and acks them", async () => {
     const { sock, channel, logs } = await connect();
     await waitFor(() => connected(p, ADDRESS));
