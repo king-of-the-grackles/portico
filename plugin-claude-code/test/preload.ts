@@ -11,8 +11,9 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import * as os from "node:os";
 import { join } from "node:path";
 
-// Short, so the socket paths tests make under it still fit.
-const runDir = mkdtempSync(join(os.tmpdir(), "portico-run-"));
+// The name is short on purpose. A Unix socket's path holds 103 bytes on macOS, the temp folder there is already about
+// 48, and a test's socket sits under this folder: every byte here comes out of what a test has left for its own path.
+const runDir = mkdtempSync(join(os.tmpdir(), "pt-"));
 process.env.TMPDIR = runDir;
 const tmpdir = () => runDir;
 
