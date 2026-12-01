@@ -595,3 +595,59 @@ describe("tokens and keys: every state a token can be in, and every way it can b
     expect(await refresh(plain.body.refresh_token, signed(), {})).toBe(200);
   });
 });
+
+describe("two requests at once for the same client", () => {
+  /** The same world, with every read of an address taking a moment, so two requests are both under way at once. */
+  async function slowScene() {
+    const web = fakeWeb();
+    const p = makePortico({ documentGet: async (url, ...rest) => (await Bun.sleep(5), web.get(url, ...rest)) });
+    const cookie = signIn(p, await addOwner(p));
+    return { p, cookie, web };
+  }
+  const rows = (p: P, clientId: string) => (p.db.query("SELECT COUNT(*) AS n FROM oauth_clients WHERE client_id = $clientId").get({ clientId }) as { n: number }).n;
+
+  test("a client nobody asked for before, asked for twice at once: both get the consent page, one client is stored, and its address is read once", async () => {
+    for (const clientId of [CHATGPT, CLAUDE]) {
+      const { p, cookie, web } = await slowScene();
+      const redirect = clientId === CHATGPT ? CHATGPT_REDIRECT : CLAUDE_REDIRECT;
+      const page = () => p.app.request(`${PUBLIC_URL}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirect, code_challenge: pkce().challenge, code_challenge_method: "S256", state: "s" })}`, { headers: { cookie } });
+      const got = await Promise.all([page(), page(), page()]);
+      expect(got.map((res) => res.status)).toEqual([200, 200, 200]);
+      expect(rows(p, clientId)).toBe(1);
+      expect(web.fetched.filter((url) => url === clientId)).toHaveLength(1);
+      // And pressing Allow twice at once on such a client, before anything is stored, gives two codes and one client.
+      const fresh = await slowScene();
+      const codes = await Promise.all([allow(fresh.p, fresh.cookie, clientId, redirect, pkce().challenge), allow(fresh.p, fresh.cookie, clientId, redirect, pkce().challenge)]);
+      expect(new Set(codes).size).toBe(2);
+      expect(rows(fresh.p, clientId)).toBe(1);
+    }
+  });
+
+  test("a stored copy gone stale, asked for twice at once: both are answered and the one row is brought up to date", async () => {
+    const { p, cookie, web } = await slowScene();
+    await allow(p, cookie, CHATGPT, CHATGPT_REDIRECT, pkce().challenge);
+    p.clock.advance(2 * 60 * 60_000);
+    web.fetched.length = 0;
+    const codes = await Promise.all([allow(p, cookie, CHATGPT, CHATGPT_REDIRECT, pkce().challenge), allow(p, cookie, CHATGPT, CHATGPT_REDIRECT, pkce().challenge)]);
+    expect(new Set(codes).size).toBe(2);
+    expect(rows(p, CHATGPT)).toBe(1);
+    expect(web.fetched.filter((url) => url === CHATGPT)).toHaveLength(1);
+  });
+
+  test("the client changed its key, and two signed requests name the new one at once: both are let in on one read of its keys", async () => {
+    const { p, cookie, web } = await slowScene();
+    const grant = async () => {
+      const { verifier, challenge } = pkce();
+      return { code: await allow(p, cookie, CHATGPT, CHATGPT_REDIRECT, challenge), verifier };
+    };
+    const [one, two] = [await grant(), await grant()];
+    const next = rsaKey("key-after");
+    web.pages.set(CHATGPT_KEYS, { keys: [next.jwk] });
+    web.fetched.length = 0;
+    const exchange = (g: { code: string; verifier: string }) =>
+      token(p, { grant_type: "authorization_code", client_id: CHATGPT, code: g.code, code_verifier: g.verifier, redirect_uri: CHATGPT_REDIRECT, client_assertion_type: ASSERTION, client_assertion: assertion(p, CHATGPT, next) });
+    const got = await Promise.all([exchange(one), exchange(two)]);
+    expect(got.map((res) => res.status)).toEqual([200, 200]);
+    expect(web.fetched).toEqual([CHATGPT_KEYS]);
+  });
+});

@@ -201,11 +201,26 @@ export class ClientDocuments {
     if (stored?.fetched_at && now - Date.parse(stored.fetched_at) < FRESH_MS) return { client: this.toClient(stored) };
     // A read that failed counts as a try: an address that is down is asked again after a while, not on every request.
     if (stored && now - (this.triedAt.get(clientId) ?? 0) < RETRY_MS) return { client: this.toClient(stored) };
+    // One read of an address at a time: a second request for the same client that arrives while the first still
+    // reads waits for that read and gets its answer, and makes no row of its own.
+    const reading = this.reading.get(clientId);
+    if (reading) return reading;
+    const read = this.read(clientId, stored, now).finally(() => this.reading.delete(clientId));
+    this.reading.set(clientId, read);
+    return read;
+  }
+
+  private readonly reading = new Map<string, Promise<{ client: OAuthClient } | { client: null; why: string }>>();
+
+  private async read(clientId: string, stored: DocumentRow | null, now: number): Promise<{ client: OAuthClient } | { client: null; why: string }> {
     this.triedAt.set(clientId, now);
     try {
       const fresh = await this.fetch(clientId);
       const { db } = this.deps;
-      if (stored) {
+      // The row as it stands now, after the wait: what was stored before the read may have changed meanwhile.
+      const current = this.row(clientId);
+      if (current && current.metadata_url === null) return { client: null, why: "that client ID is taken by a client registered another way" };
+      if (current) {
         db.query("UPDATE oauth_clients SET name = $name, redirect_uris = $redirect_uris, auth_method = $auth_method, jwks_uri = $jwks_uri, jwks = $jwks, fetched_at = $fetched_at WHERE client_id = $client_id").run({
           client_id: fresh.client_id,
           name: fresh.name,
@@ -216,9 +231,12 @@ export class ClientDocuments {
           fetched_at: fresh.fetched_at,
         });
       } else {
+        // Checked and written with nothing awaited between, so two can't both insert; and should a row for this
+        // client be there all the same, it stays and nothing fails.
         db.query(
           `INSERT INTO oauth_clients (id, client_id, name, redirect_uris, created_at, metadata_url, auth_method, jwks_uri, jwks, fetched_at)
-           VALUES ($id, $client_id, $name, $redirect_uris, $created_at, $metadata_url, $auth_method, $jwks_uri, $jwks, $fetched_at)`,
+           VALUES ($id, $client_id, $name, $redirect_uris, $created_at, $metadata_url, $auth_method, $jwks_uri, $jwks, $fetched_at)
+           ON CONFLICT (client_id) DO NOTHING`,
         ).run({ id: this.deps.newId(), created_at: fresh.fetched_at, ...fresh });
         log("info", "oauth_client_document_read", { host: new URL(clientId).host, auth_method: fresh.auth_method });
       }
@@ -256,13 +274,26 @@ export class ClientDocuments {
     };
     const have = find(row.jwks);
     if (have || !row.jwks_uri) return have;
+    // A second request that names the same new key while the first still reads the keys waits for that read: it
+    // isn't turned away for coming a moment early.
+    const reading = this.keysReading.get(row.client_id);
+    if (reading) return find(await reading);
     const now = this.deps.now().getTime();
     if (now - (this.keysTriedAt.get(row.client_id) ?? 0) < KEYS_RETRY_MS) return null;
     this.keysTriedAt.set(row.client_id, now);
+    const read = this.readKeys(row.client_id, row.jwks_uri).finally(() => this.keysReading.delete(row.client_id));
+    this.keysReading.set(row.client_id, read);
+    return find(await read);
+  }
+
+  private readonly keysReading = new Map<string, Promise<string | null>>();
+
+  /** The client's keys read again and stored: the stored text, or null when they couldn't be read. */
+  private async readKeys(clientId: string, jwksUri: string): Promise<string | null> {
     try {
-      const jwks = JSON.stringify({ keys: await this.fetchKeys(row.jwks_uri) });
-      this.deps.db.query("UPDATE oauth_clients SET jwks = $jwks WHERE client_id = $clientId").run({ jwks, clientId: row.client_id });
-      return find(jwks);
+      const jwks = JSON.stringify({ keys: await this.fetchKeys(jwksUri) });
+      this.deps.db.query("UPDATE oauth_clients SET jwks = $jwks WHERE client_id = $clientId").run({ jwks, clientId });
+      return jwks;
     } catch (err) {
       if (!(err instanceof DocumentProblem)) throw err;
       return null;
