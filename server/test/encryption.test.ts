@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encryptCommand } from "../src/commands/encrypt";
@@ -31,11 +31,12 @@ const FILE = "FILEMARK,1,2,3\n".repeat(20);
 const MARKS = ["SUBJMARK", "TEXTMARK", "SUMMARK", "QUESMARK", "DETAMARK", "OPTAMARK", "OPTBMARK", "ANSWMARK", "FILEMARK"];
 
 /** Every file under a folder, as one string of bytes: the databases, their logs, the files, everything. */
-function everythingIn(dir: string): string {
+function everythingIn(dir: string, skip: (name: string) => boolean = () => false): string {
   let all = "";
   for (const name of readdirSync(dir)) {
+    if (skip(name)) continue;
     const path = join(dir, name);
-    all += statSync(path).isDirectory() ? everythingIn(path) : `\n${path}\n${readFileSync(path, "latin1")}`;
+    all += statSync(path).isDirectory() ? everythingIn(path, skip) : `\n${path}\n${readFileSync(path, "latin1")}`;
   }
   return all;
 }
@@ -375,7 +376,8 @@ describe("existing data: the pass that encrypts it, and the way back", () => {
     expect(out.join("\n")).toContain("questions: 1 row would become encrypted");
     expect(out.join("\n")).toContain("Files: 1 would become encrypted");
     expect(marksIn(out.join("\n"))).toEqual([]);
-    expect(everythingIn(join(dataDir, "porticos"))).toBe(before);
+    // (Reading a database, SQLite leaves an empty log and its index beside it; the test of a folder from before looks at those.)
+    expect(everythingIn(join(dataDir, "porticos"), (name) => name.endsWith("-wal") || name.endsWith("-shm"))).toBe(before);
     const peek = new Database(join(dataDir, "portico.db"), { readonly: true });
     expect(peek.query("SELECT COUNT(*) AS n FROM workspace_keys").get()).toEqual({ n: 0 });
     peek.close();
@@ -604,6 +606,56 @@ describe("existing data: the pass that encrypts it, and the way back", () => {
     expect(await encryptCommand(["--force"], io)).toBe(1);
   });
 
+  test("with a secrets key that isn't the one the keys were wrapped with, nothing is encrypted and the pass says so", async () => {
+    const dataDir = tempDir();
+    const w = await world({ dataDir, config: OFF });
+    await traffic(w);
+    await uploadsAgeOut(w.p);
+    stop(w.p);
+    const out: string[] = [];
+    const io = { env: { PORTICO_DATA_DIR: dataDir, PORTICO_SECRETS_KEY: TEST_SECRETS_KEY } as Record<string, string | undefined>, cwd: process.cwd(), out: (line: string) => out.push(line), err: (line: string) => out.push(line) };
+    // Encrypted and then plain again: every Portico's key is still stored, wrapped with the right secrets key.
+    expect(await encryptCommand([], io)).toBe(0);
+    expect(await encryptCommand([], { ...io, env: { ...io.env, PORTICO_CONTENT_ENCRYPTION: "off" } })).toBe(0);
+    expect(marksIn(everythingIn(dataDir)).sort()).toEqual([...MARKS].sort());
+
+    // Now the wrong secrets key. No row can be sealed, so the command must not report success.
+    out.length = 0;
+    const logs: string[] = [];
+    captureLogs((line) => logs.push(line));
+    expect(await encryptCommand([], { ...io, env: { ...io.env, PORTICO_SECRETS_KEY: OTHER_KEY } })).toBe(2);
+    captureLogs(null);
+    const said = out.join("\n");
+    expect(said).toContain("could not be changed and are still as they were");
+    expect(said).not.toContain("already");
+    expect(said).not.toContain("rows became encrypted");
+    expect(marksIn(everythingIn(dataDir)).sort()).toEqual([...MARKS].sort());
+    // The log names the Porticos whose key couldn't be used, and holds no word of content and no key.
+    expect(logs.some((line) => line.includes("content_key_unusable"))).toBe(true);
+    for (const text of [said, logs.join("\n")]) {
+      expect(marksIn(text)).toEqual([]);
+      expect(text).not.toContain(OTHER_KEY);
+      expect(text).not.toContain(TEST_SECRETS_KEY);
+    }
+
+    // The pass itself counts what it couldn't do; a second key is never made beside the first.
+    const p = makePortico({ dataDir, config: { ...OFF, secretsKey: OTHER_KEY } });
+    await p.contentReady;
+    const keysBefore = p.db.query("SELECT workspace_id, wrapped FROM workspace_keys ORDER BY workspace_id").all();
+    const result = await runContentEncryptionPass({ db: p.db, content: p.content, keys: p.keys, store: new FolderStore(dataDir), encryptText: true, encryptFiles: true });
+    expect(result.failed).toBeGreaterThan(0);
+    expect(result).toMatchObject({ rows: {}, files: 0 });
+    expect(passWords(result).join("\n")).not.toContain("already");
+    expect(p.db.query("SELECT workspace_id, wrapped FROM workspace_keys ORDER BY workspace_id").all()).toEqual(keysBefore);
+    stop(p);
+
+    // With the right key again, everything is encrypted.
+    out.length = 0;
+    expect(await encryptCommand([], io)).toBe(0);
+    expect(out.join("\n")).toContain("messages: 3 rows became encrypted");
+    expect(marksIn(everythingIn(dataDir))).toEqual([]);
+  });
+
   test("the registry is what the pass goes by: a table added to it is covered both ways", async () => {
     const dataDir = tempDir();
     const w = await world({ dataDir });
@@ -804,6 +856,36 @@ describe("files in a bucket, stored encrypted", () => {
   });
 });
 
+/** A data folder as the version before this one left it: a directory and one Portico's content, in plain text. */
+function folderFromBefore(): { dataDir: string; folder: string } {
+  const dataDir = tempDir();
+  const folder = join(dataDir, "porticos", "w1");
+  mkdirSync(folder, { recursive: true });
+  const at = "2026-10-27T11:00:00.000Z";
+  const directory = new Database(join(dataDir, "portico.db"), { strict: true });
+  directory.run("PRAGMA foreign_keys = ON");
+  prepare(directory, { migrations: DIRECTORY_MIGRATIONS.slice(0, DIRECTORY_MIGRATIONS.indexOf(DIRECTORY_ENCRYPTION)) });
+  directory.query("INSERT INTO people (id, name, role, status, password_hash, created_at, handle, handle_key) VALUES ('p1', 'Maya', 'owner', 'active', 'h', $at, 'maya', 'maya')").run({ at });
+  for (const id of ["a1", "a2"]) directory.query("INSERT INTO agents (id, owner_id, name, kind, type, description, created_at) VALUES ($id, 'p1', $id, 'muse', 'app', '', $at)").run({ id, at });
+  directory.query("INSERT INTO workspaces (id, name, kind, owner_id, created_at) VALUES ('w1', 'Own', 'personal', 'p1', $at)").run({ at });
+  directory.query("INSERT INTO workspace_people (workspace_id, person_id, added_at) VALUES ('w1', 'p1', $at)").run({ at });
+  for (const id of ["a1", "a2"]) directory.query("INSERT INTO workspace_agents (workspace_id, agent_id, added_at) VALUES ('w1', $id, $at)").run({ id, at });
+  directory
+    .query("INSERT INTO questions (id, agent_id, person_id, question, detail, status, answer_text, created_at, expires_at) VALUES ('q1', 'a1', 'p1', $q, $d, 'answered', $a, $at, $at)")
+    .run({ q: QUESTION, d: DETAIL, a: ANSWER, at });
+  directory.query("INSERT INTO agent_notices (id, agent_id, at, text) VALUES ('n1', 'a1', $at, $text)").run({ at, text: `Answer: ${ANSWER}` });
+  directory.close();
+  const content = new Database(join(folder, "content.db"), { strict: true });
+  content.run("PRAGMA foreign_keys = ON");
+  prepare(content, { kind: CONTENT, migrations: CONTENT_MIGRATIONS.slice(0, CONTENT_MIGRATIONS.indexOf(CONTENT_ENCRYPTION)) });
+  content.query("INSERT INTO threads (id, a_id, b_id, started_by, created_at, last_message_at) VALUES ('t1', 'a1', 'a2', 'a1', $at, $at)").run({ at });
+  content
+    .query("INSERT INTO messages (id, thread_id, from_id, to_id, subject, text, root_id, summary, final, status, created_at, expires_at) VALUES ('m1', 't1', 'a1', 'a2', $s, $x, 'm1', $sum, 1, 'delivered', $at, '2026-12-30T00:00:00.000Z')")
+    .run({ s: SUBJECT, x: TEXT, sum: SUMMARY, at });
+  content.close();
+  return { dataDir, folder };
+}
+
 describe("the two migrations", () => {
   test("a directory from before opens with its data intact and gains the key table and three marks, nothing else", () => {
     const path = join(tempDir(), "portico.db");
@@ -877,32 +959,7 @@ describe("the two migrations", () => {
   });
 
   test("an upgrade of a folder from before: content is encrypted, and the plain-text copies saved beside the databases go after a week", async () => {
-    // A data folder as the version before this one left it: a directory and one Portico's content, in plain text.
-    const dataDir = tempDir();
-    const folder = join(dataDir, "porticos", "w1");
-    mkdirSync(folder, { recursive: true });
-    const at = "2026-10-27T11:00:00.000Z";
-    const directory = new Database(join(dataDir, "portico.db"), { strict: true });
-    directory.run("PRAGMA foreign_keys = ON");
-    prepare(directory, { migrations: DIRECTORY_MIGRATIONS.slice(0, DIRECTORY_MIGRATIONS.indexOf(DIRECTORY_ENCRYPTION)) });
-    directory.query("INSERT INTO people (id, name, role, status, password_hash, created_at, handle, handle_key) VALUES ('p1', 'Maya', 'owner', 'active', 'h', $at, 'maya', 'maya')").run({ at });
-    for (const id of ["a1", "a2"]) directory.query("INSERT INTO agents (id, owner_id, name, kind, type, description, created_at) VALUES ($id, 'p1', $id, 'muse', 'app', '', $at)").run({ id, at });
-    directory.query("INSERT INTO workspaces (id, name, kind, owner_id, created_at) VALUES ('w1', 'Own', 'personal', 'p1', $at)").run({ at });
-    directory.query("INSERT INTO workspace_people (workspace_id, person_id, added_at) VALUES ('w1', 'p1', $at)").run({ at });
-    for (const id of ["a1", "a2"]) directory.query("INSERT INTO workspace_agents (workspace_id, agent_id, added_at) VALUES ('w1', $id, $at)").run({ id, at });
-    directory
-      .query("INSERT INTO questions (id, agent_id, person_id, question, detail, status, answer_text, created_at, expires_at) VALUES ('q1', 'a1', 'p1', $q, $d, 'answered', $a, $at, $at)")
-      .run({ q: QUESTION, d: DETAIL, a: ANSWER, at });
-    directory.query("INSERT INTO agent_notices (id, agent_id, at, text) VALUES ('n1', 'a1', $at, $text)").run({ at, text: `Answer: ${ANSWER}` });
-    directory.close();
-    const content = new Database(join(folder, "content.db"), { strict: true });
-    content.run("PRAGMA foreign_keys = ON");
-    prepare(content, { kind: CONTENT, migrations: CONTENT_MIGRATIONS.slice(0, CONTENT_MIGRATIONS.indexOf(CONTENT_ENCRYPTION)) });
-    content.query("INSERT INTO threads (id, a_id, b_id, started_by, created_at, last_message_at) VALUES ('t1', 'a1', 'a2', 'a1', $at, $at)").run({ at });
-    content
-      .query("INSERT INTO messages (id, thread_id, from_id, to_id, subject, text, root_id, summary, final, status, created_at, expires_at) VALUES ('m1', 't1', 'a1', 'a2', $s, $x, 'm1', $sum, 1, 'delivered', $at, '2026-12-30T00:00:00.000Z')")
-      .run({ s: SUBJECT, x: TEXT, sum: SUMMARY, at });
-    content.close();
+    const { dataDir, folder } = folderFromBefore();
 
     // The new version starts on it: both databases are upgraded, each with a copy saved beside it first.
     const p = makePortico({ dataDir });
@@ -927,5 +984,63 @@ describe("the two migrations", () => {
     expect(copies()).toEqual([]);
     stop(p);
     expect(marksIn(everythingIn(dataDir))).toEqual([]);
+  });
+
+  test("a dry run on a folder from before changes nothing: every file is byte for byte as it was, and the version before still opens it", async () => {
+    const { dataDir, folder } = folderFromBefore();
+    const at = "2026-10-27T11:00:00.000Z";
+    const content = new Database(join(folder, "content.db"), { strict: true });
+    content.query("INSERT INTO files (id, uploader_id, name, type, size, created_at) VALUES ('f1', 'a1', 'figures.csv', 'text/csv', $size, $at)").run({ size: FILE.length, at });
+    content.close();
+    mkdirSync(join(folder, "files"));
+    writeFileSync(join(folder, "files", "f1"), FILE);
+    const directory = new Database(join(dataDir, "portico.db"), { strict: true });
+    directory.query("INSERT INTO uploads (id, uploader_id, name, type, size, status, created_at) VALUES ('u1', 'a1', 'f', 't/t', 1, 'ready', $at)").run({ at });
+    directory.close();
+    const files = (dir: string): Record<string, string> =>
+      Object.fromEntries(readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? Object.entries(files(join(dir, name))) : [[join(dir, name), readFileSync(join(dir, name), "latin1")]])));
+    const before = files(dataDir);
+    expect(Object.keys(before).sort()).toEqual([join(folder, "content.db"), join(folder, "files", "f1"), join(dataDir, "portico.db")].sort());
+
+    const out: string[] = [];
+    const io = { env: { PORTICO_DATA_DIR: dataDir, PORTICO_SECRETS_KEY: TEST_SECRETS_KEY } as Record<string, string | undefined>, cwd: process.cwd(), out: (line: string) => out.push(line), err: (line: string) => out.push(line) };
+    expect(await encryptCommand(["--dry-run"], io)).toBe(0);
+    // It still says how much there is to do: in a folder with no marks yet, every row and file is plain.
+    const said = out.join("\n");
+    expect(said).toContain("Dry run: nothing was changed.");
+    for (const line of ["messages: 1 row would become encrypted", "questions: 1 row would become encrypted", "agent_notices: 1 row would become encrypted", "Files: 1 would become encrypted", "1 uploads no message carries yet"]) expect(said).toContain(line);
+    expect(marksIn(said)).toEqual([]);
+
+    // Both databases are as they were, to the byte: no upgrade, no copy saved beside them, no key made.
+    const after = files(dataDir);
+    for (const [path, bytes] of Object.entries(before)) expect(after[path] === bytes).toBe(true);
+    // All SQLite itself may leave is an empty log beside a database it read, and that log's index.
+    for (const path of Object.keys(after).filter((path) => !(path in before))) {
+      expect(path.endsWith("-wal") || path.endsWith("-shm")).toBe(true);
+      if (path.endsWith("-wal")) expect(after[path]).toBe("");
+    }
+    // The version before this one opens the folder as it did.
+    const old = new Database(join(dataDir, "portico.db"), { strict: true });
+    expect(old.query("PRAGMA user_version").get()).toEqual({ user_version: ENCRYPTION_VERSION.directory - 1 });
+    expect(() => prepare(old, { migrations: DIRECTORY_MIGRATIONS.slice(0, DIRECTORY_MIGRATIONS.indexOf(DIRECTORY_ENCRYPTION)) })).not.toThrow();
+    expect(old.query("SELECT name FROM sqlite_master WHERE name = 'workspace_keys'").all()).toEqual([]);
+    old.close();
+    const oldContent = new Database(join(folder, "content.db"), { strict: true });
+    expect(oldContent.query("PRAGMA user_version").get()).toEqual({ user_version: ENCRYPTION_VERSION.content - 1 });
+    expect(() => prepare(oldContent, { kind: CONTENT, migrations: CONTENT_MIGRATIONS.slice(0, CONTENT_MIGRATIONS.indexOf(CONTENT_ENCRYPTION)) })).not.toThrow();
+    oldContent.close();
+
+    // A dry run on a folder already upgraded changes nothing either, and a database of a newer Portico is refused.
+    expect(await encryptCommand([], io)).toBe(0);
+    const upgraded = files(dataDir);
+    out.length = 0;
+    expect(await encryptCommand(["--dry-run"], io)).toBe(0);
+    expect(out.join("\n")).toContain("No rows left to change");
+    const again = files(dataDir);
+    for (const [path, bytes] of Object.entries(upgraded)) if (!path.endsWith("-shm")) expect(again[path] === bytes).toBe(true);
+    const newer = new Database(join(dataDir, "portico.db"), { strict: true });
+    newer.run(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
+    newer.close();
+    expect(await encryptCommand(["--dry-run"], io)).toBe(1);
   });
 });

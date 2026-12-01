@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { Content } from "./content";
-import type { ContentKeys, ContentPlace } from "./content-keys";
+import { ContentKeyError, type ContentKeys, type ContentPlace } from "./content-keys";
 import { decryptStream, ENCRYPTED_SUFFIX, encryptStream } from "./file-cipher";
 import { type FileStore, workspaceFileKey } from "./file-store";
 import { Secrets } from "./secrets";
@@ -62,6 +62,12 @@ export interface PassResult {
   files: number;
   /** Rows and files left as they are because they can't be read: a key that is gone, or bytes that are. */
   unreadable: number;
+  /**
+   * What could not be changed for a reason other than its own bytes: rows whose Portico's key can't be had (the
+   * secrets key is not the one that wrapped it), and steps that stopped with an error. Above zero, the pass did not
+   * finish its work, whatever the other numbers say.
+   */
+  failed: number;
   /** Rows left plain because no Portico's key is theirs (a notice or question whose person is gone: pruned soon). */
   skipped: number;
   /** Uploads no message carries yet, in the other form: left alone, since each is gone within a day. */
@@ -190,9 +196,17 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
   const encrypt = deps.encryptText ?? keys.on;
   const batch = deps.batch ?? 200;
   const tables = deps.tables ?? SEALED_TABLES;
-  const result: PassResult = { direction: encrypt ? "encrypt" : "decrypt", dryRun, rows: {}, files: 0, unreadable: 0, skipped: 0, uploadsLeft: 0, porticos: 0, busy: false };
+  const result: PassResult = { direction: encrypt ? "encrypt" : "decrypt", dryRun, rows: {}, files: 0, unreadable: 0, failed: 0, skipped: 0, uploadsLeft: 0, porticos: 0, busy: false };
   const count = (table: string, n: number) => (result.rows[table] = (result.rows[table] ?? 0) + n);
   const pause = () => new Promise<void>((done) => setTimeout(done, 0));
+
+  /** One step stopped with an error: counted, so no caller takes the pass for finished, and logged without the error's words. */
+  const failedStep = (fields: Record<string, unknown>, err: unknown) => {
+    result.failed++;
+    log("content_encryption_failed", { ...fields, error: err instanceof Error ? err.name : typeof err, ...(err instanceof ContentKeyError ? { reason: err.reason } : {}) });
+  };
+  /** Porticos whose key couldn't be had, so each is one log line and not one per row. */
+  const keyless = new Set<string>();
 
   /** How far the run has got in the table at hand, by rowid: rows it left alone aren't read again. */
   let cursor = 0;
@@ -207,7 +221,11 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
     const old = fixed !== null ? `t.${mark} = ${encrypt ? 0 : 1}` : `t.${mark} IS ${encrypt ? "" : "NOT "}NULL`;
     const portico = fixed !== null ? "NULL" : encrypt ? (t.portico ?? "NULL") : `t.${mark}`;
     if (dryRun) {
-      const n = (target.query(`SELECT COUNT(*) AS n FROM ${table} t WHERE ${old}`).get() as { n: number }).n;
+      // A dry run may look at a folder this version hasn't upgraded yet: a table without the mark holds only plain rows.
+      const there = new Set((target.query("SELECT name FROM pragma_table_info($table)").all({ table: t.table }) as { name: string }[]).map((c) => c.name));
+      if (there.size === 0) return { changed: 0, more: false };
+      const where = there.has(t.mark) ? old : encrypt ? "1" : "0";
+      const n = (target.query(`SELECT COUNT(*) AS n FROM ${table} t WHERE ${where}`).get() as { n: number }).n;
       count(t.table, n);
       return { changed: 0, more: false };
     }
@@ -228,22 +246,33 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
         }
         const next: Record<string, string | null> = {};
         let readable = true;
-        for (const column of columns) {
-          const value = row[column] as string | null;
-          if (value === null) {
-            next[column] = null;
-            continue;
-          }
-          const place: ContentPlace = { portico: rowPortico, table: t.table, column, row: String(row._id) };
-          if (encrypt) next[column] = keys.seal(place, value);
-          else {
-            const opened = keys.tryOpen(place, value);
-            if (!opened.ok) {
-              readable = false;
-              break;
+        try {
+          for (const column of columns) {
+            const value = row[column] as string | null;
+            if (value === null) {
+              next[column] = null;
+              continue;
             }
-            next[column] = opened.value;
+            const place: ContentPlace = { portico: rowPortico, table: t.table, column, row: String(row._id) };
+            if (encrypt) next[column] = keys.seal(place, value);
+            else {
+              const opened = keys.tryOpen(place, value);
+              if (!opened.ok) {
+                readable = false;
+                break;
+              }
+              next[column] = opened.value;
+            }
           }
+        } catch (err) {
+          // The Portico's key can't be had (it was wrapped under another secrets key): the row stays plain, and counts.
+          if (!(err instanceof ContentKeyError)) throw err;
+          result.failed++;
+          if (!keyless.has(rowPortico)) {
+            keyless.add(rowPortico);
+            log("content_key_unusable", { workspace_id: rowPortico, reason: err.reason });
+          }
+          continue;
         }
         if (!readable) {
           result.unreadable++;
@@ -279,7 +308,7 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
     release = dryRun || deps.unlocked ? () => {} : takeLock(db);
   } catch (err) {
     // The directory can't be written (it was closed, or is locked by something else): nothing was done.
-    log("content_encryption_failed", { error: err instanceof Error ? err.name : typeof err });
+    failedStep({ step: "lock" }, err);
     return result;
   }
   if (!release) {
@@ -294,7 +323,7 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
       try {
         await convertAll(() => db, t, null);
       } catch (err) {
-        log("content_encryption_failed", { table: t.table, error: err instanceof Error ? err.name : typeof err });
+        failedStep({ table: t.table }, err);
       }
     }
     if (!dryRun) scrubIfNeeded(db, log);
@@ -302,21 +331,28 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
     // Then each Portico: its rows, then its files.
     await content.eachAsync(async ({ db: contentDb, workspaceId }) => {
       result.porticos++;
-      for (const t of tables) if (t.db === "content") await convertAll(() => contentDb, t, workspaceId);
-      await convertFiles(deps, result, contentDb, workspaceId);
+      // Caught here, not left to eachAsync, which goes on to the next Portico without saying one stopped.
+      try {
+        for (const t of tables) if (t.db === "content") await convertAll(() => contentDb, t, workspaceId);
+        await convertFiles(deps, result, contentDb, workspaceId);
+      } catch (err) {
+        failedStep({ workspace_id: workspaceId }, err);
+      }
       if (!dryRun) scrubContent(contentDb, workspaceId, log);
     });
 
-    const other = deps.encryptFiles ? "enc_workspace_id IS NULL" : "enc_workspace_id IS NOT NULL";
+    // In a folder not upgraded yet (a dry run), uploads carry no mark: every one is plain.
+    const marked = (db.query("SELECT COUNT(*) AS n FROM pragma_table_info('uploads') WHERE name = 'enc_workspace_id'").get() as { n: number }).n > 0;
+    const other = !marked ? (deps.encryptFiles ? "1" : "0") : deps.encryptFiles ? "enc_workspace_id IS NULL" : "enc_workspace_id IS NOT NULL";
     result.uploadsLeft = (db.query(`SELECT COUNT(*) AS n FROM uploads WHERE status = 'ready' AND ${other}`).get() as { n: number }).n;
   } catch (err) {
-    log("content_encryption_failed", { error: err instanceof Error ? err.name : typeof err });
+    failedStep({}, err);
   } finally {
     release();
   }
   const total = Object.values(result.rows).reduce((sum, n) => sum + n, 0) + result.files;
-  if (dryRun || total + result.unreadable > 0) {
-    log("content_encryption_pass", { direction: result.direction, dry_run: dryRun, ...Object.fromEntries(Object.entries(result.rows).map(([table, n]) => [`rows_${table}`, n])), files: result.files, unreadable: result.unreadable, skipped: result.skipped, porticos: result.porticos });
+  if (dryRun || total + result.unreadable + result.failed > 0) {
+    log("content_encryption_pass", { direction: result.direction, dry_run: dryRun, ...Object.fromEntries(Object.entries(result.rows).map(([table, n]) => [`rows_${table}`, n])), files: result.files, unreadable: result.unreadable, failed: result.failed, skipped: result.skipped, porticos: result.porticos });
   }
   return result;
 }
@@ -329,11 +365,14 @@ async function convertFiles(deps: PassDeps, result: PassResult, contentDb: Datab
   const { keys, store } = deps;
   const log = deps.log ?? (() => {});
   const encrypt = deps.encryptFiles;
-  const rows = contentDb.query("SELECT id FROM files WHERE source IS NULL AND enc = $old").all({ old: encrypt ? 0 : 1 }) as { id: string }[];
   if (deps.dryRun) {
-    result.files += rows.length;
+    // In a folder not upgraded yet, files carry no mark: every one is plain.
+    const marked = (contentDb.query("SELECT COUNT(*) AS n FROM pragma_table_info('files') WHERE name = 'enc'").get() as { n: number }).n > 0;
+    const where = marked ? `enc = ${encrypt ? 0 : 1}` : encrypt ? "1" : "0";
+    result.files += (contentDb.query(`SELECT COUNT(*) AS n FROM files WHERE source IS NULL AND ${where}`).get() as { n: number }).n;
     return;
   }
+  const rows = contentDb.query("SELECT id FROM files WHERE source IS NULL AND enc = $old").all({ old: encrypt ? 0 : 1 }) as { id: string }[];
   const bare = (id: string) => workspaceFileKey(workspaceId, id);
   const sealed = (id: string) => `${bare(id)}${ENCRYPTED_SUFFIX}`;
   const now = (id: string) => contentDb.query("SELECT enc, source FROM files WHERE id = $id").get({ id }) as { enc: number; source: string | null } | null;
@@ -366,7 +405,16 @@ async function convertFiles(deps: PassDeps, result: PassResult, contentDb: Datab
         }
         continue;
       }
-      const key = keys.fileKey(workspaceId, encrypt);
+      let key: ReturnType<ContentKeys["fileKey"]>;
+      try {
+        key = keys.fileKey(workspaceId, encrypt);
+      } catch (err) {
+        if (!(err instanceof ContentKeyError)) throw err;
+        // The key is there and can't be opened with this secrets key: nothing is wrong with the file.
+        result.failed++;
+        log("file_convert_failed", { file_id: id, workspace_id: workspaceId, error: err.name, reason: err.reason });
+        continue;
+      }
       if (!key) {
         result.unreadable++;
         continue;
@@ -422,10 +470,15 @@ export function passWords(result: PassResult): string[] {
   const lines = [
     result.dryRun ? `Dry run: nothing was changed. Stored content is being moved to: ${toward}.` : `Stored content is being moved to: ${toward}.`,
     `Porticos looked at: ${result.porticos}.`,
-    ...(rows.length === 0 ? [`No rows left to change: every row is ${toward} already.`] : rows.map(([table, n]) => `${table}: ${n} row${n === 1 ? "" : "s"} ${verb} ${toward}.`)),
+    ...(rows.length === 0 ? (result.failed > 0 ? [] : [`No rows left to change: every row is ${toward} already.`]) : rows.map(([table, n]) => `${table}: ${n} row${n === 1 ? "" : "s"} ${verb} ${toward}.`)),
     `Files: ${result.files} ${verb} ${toward}.`,
   ];
   if (result.unreadable > 0) lines.push(`${result.unreadable} rows or files could not be read and were left as they are. The log names each.`);
+  if (result.failed > 0) {
+    lines.push(
+      `${result.failed} rows, files or steps could not be changed and are still as they were. The usual cause is a PORTICO_SECRETS_KEY that is not the one this data folder's keys were wrapped with. The log says which.`,
+    );
+  }
   if (result.skipped > 0) lines.push(`${result.skipped} rows belong to nobody who is still on Portico and were left as they are: the daily sweep deletes them.`);
   if (result.uploadsLeft > 0) lines.push(`${result.uploadsLeft} uploads no message carries yet are in the other form and were left: each is deleted within a day.`);
   return lines;

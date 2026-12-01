@@ -681,6 +681,29 @@ function open(kind: DbKind, path: string, log?: DbLog): Database {
   return db;
 }
 
+/**
+ * Opens a database file to look and change nothing: nothing is made, upgraded or copied, and every write is refused.
+ * For `portico encrypt --dry-run`, which may be pointed at a folder the previous version still has to be able to open.
+ * The file may be at any version this Portico could upgrade, so a caller asks which tables and columns are there.
+ * Refuses what `prepare` refuses. (SQLite itself may leave an empty `-wal` and a `-shm` file beside the database, as
+ * any reader of it does; the database file's bytes stay as they were.)
+ */
+export function openReadOnly(kind: DbKind, path: string): Database {
+  const db = new Database(path, { readonly: true, strict: true });
+  try {
+    db.run("PRAGMA busy_timeout = 5000");
+    const version = pragma(db, "user_version");
+    const applicationId = pragma(db, "application_id");
+    if (applicationId !== kind.applicationId) throw new SchemaMismatchError(version, applicationId === 0 ? "older" : "wrong_kind", kind.name);
+    if (version < kind.baseVersion) throw new SchemaMismatchError(version, "older", kind.name);
+    if (version > kind.baseVersion + kind.migrations.length) throw new SchemaMismatchError(version, "newer", kind.name);
+  } catch (err) {
+    db.close();
+    throw err;
+  }
+  return db;
+}
+
 /** Opens the directory, `portico.db`, making or upgrading the file first. */
 export function openDb(path: string, log?: DbLog): Database {
   return open(DIRECTORY, path, log);
