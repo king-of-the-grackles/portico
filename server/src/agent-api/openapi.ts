@@ -725,6 +725,31 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
           },
         },
       },
+      "/api/agent/key": {
+        post: {
+          operationId: "replaceKey",
+          summary: "Get a new key for this app in place of the key this call is made with.",
+          description:
+            `An app's key stops working once it goes ${LIMITS.appKeyIdleDays} days unused; each call moves that on. Call this to replace ` +
+            "the key, for example when it may have leaked: the answer holds the new key, once. Keep the new key where the current " +
+            `one is kept, then use only the new one. The current key keeps working until previous_key_expires_at, ${LIMITS.appKeyOverlapHours} ` +
+            "hours at most. If the answer got lost, call again with the current key before the new one is used: that gives another " +
+            "new key in place of the first. Only an app's key is replaced here: a connector signs in again through OAuth.",
+          responses: {
+            "200": jsonResponse("The new key.", {
+              type: "object",
+              properties: {
+                token: { type: "string", description: "The new key: a credential. Never post it in a chat." },
+                expires_at: { type: "string", description: `When the new key stops working if it goes unused. Each use moves this on by ${LIMITS.appKeyIdleDays} days.` },
+                previous_key_expires_at: { type: "string", description: "When the key this call was made with stops working." },
+              },
+            }),
+            "401": errorResponse,
+            "403": errorResponse,
+            "409": errorResponse,
+          },
+        },
+      },
       "/api/agent/wake": {
         get: {
           operationId: "getWakeStatus",

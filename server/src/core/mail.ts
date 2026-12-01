@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { DAY_MS, HOUR_MS, LIMITS } from "./limits";
 import { cleanEmail } from "./people";
 import type { Share } from "./shares";
-import { sign, verifySigned } from "./tokens";
+import { sign, verifySignedWithAny } from "./tokens";
 import type { MailConfig, Person } from "./types";
 import type { WebhookPost } from "./webhooks";
 
@@ -112,6 +112,8 @@ export interface ShareMailDeps {
   /** Null until the operator gives a key and a sender: then nothing is sent, and Share gives the link only. */
   config: MailConfig | null;
   signingKey: string;
+  /** The data folder's key while it is still there beside another PORTICO_SIGNING_KEY: stop links it signed still work. */
+  signingKeyOld?: string | null;
   publicUrl: () => string;
   post: WebhookPost;
   now?: () => Date;
@@ -139,6 +141,7 @@ export class ShareMail {
   private readonly db: Database;
   private readonly config: MailConfig | null;
   private readonly signingKey: string;
+  private readonly signingKeyOld: string | null;
   private readonly publicUrl: () => string;
   private readonly post: WebhookPost;
   private readonly now: () => Date;
@@ -149,6 +152,7 @@ export class ShareMail {
     this.db = deps.db;
     this.config = deps.config;
     this.signingKey = deps.signingKey;
+    this.signingKeyOld = deps.signingKeyOld ?? null;
     this.publicUrl = deps.publicUrl;
     this.post = deps.post;
     this.now = deps.now ?? (() => new Date());
@@ -167,7 +171,7 @@ export class ShareMail {
 
   /** The address a stop link names, or null for a link that isn't Portico's. */
   stopTarget(token: unknown): string | null {
-    const payload = typeof token === "string" ? verifySigned<{ email: string }>(this.signingKey, "mail-stop", token) : null;
+    const payload = typeof token === "string" ? verifySignedWithAny<{ email: string }>([this.signingKey, this.signingKeyOld], "mail-stop", token) : null;
     return payload && typeof payload.email === "string" ? payload.email : null;
   }
 

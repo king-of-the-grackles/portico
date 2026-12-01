@@ -13,6 +13,7 @@ export interface RunningServer {
 }
 
 const MINUTE_MS = 60_000;
+const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
 /** The one way Portico runs: the directory database and each workspace's content in the data folder, one address. */
@@ -44,7 +45,12 @@ export function startServer(config: PorticoConfig, opts: { port?: number } = {})
   // Old rows come under the secrets key while the server already answers; what the pass found is in the log.
   void portico.secretsReady;
   const minuteTimer = setInterval(() => portico.sweepMinute(), MINUTE_MS);
-  const dailyTimer = setInterval(() => portico.sweepDaily(), DAY_MS);
+  const dailyTimer = setInterval(() => {
+    portico.sweepDaily();
+    portico.sweepBackups();
+  }, DAY_MS);
+  // The copies made before an upgrade go only once this start has served for an hour (see sweepBackups).
+  const backupTimer = setTimeout(() => portico.sweepBackups(), HOUR_MS);
 
   const port = server.port as number;
   log("info", "portico_started", { port, public_url: portico.settings.publicUrl(), setup_done: portico.settings.setupDone() });
@@ -55,6 +61,7 @@ export function startServer(config: PorticoConfig, opts: { port?: number } = {})
     stop() {
       clearInterval(minuteTimer);
       clearInterval(dailyTimer);
+      clearTimeout(backupTimer);
       server.stop(true);
       portico.close();
       db.close();

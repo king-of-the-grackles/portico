@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { DAY_MS, LIMITS } from "./core/limits";
 
 /** One step from a schema version to the next. It runs inside a transaction; db.ts sets the version. */
 export type Migration = ((db: Database) => void) & {
@@ -96,6 +97,21 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
     db.run("CREATE INDEX questions_agent ON questions (agent_id, created_at)");
     db.run("CREATE INDEX questions_task ON questions (task_id)");
     db.run("CREATE INDEX questions_status_expires ON questions (status, expires_at)");
+  },
+  // 206: an app's key (`api`) lapses once it goes unused for LIMITS.appKeyIdleDays: each use moves expires_at on, at
+  // most once a day, and last_used_at says when it last did. A key that was replaced has rotated_at and keeps working
+  // for a while beside its successor, which names it in parent_id. A connector's refresh token that was swapped keeps,
+  // for a minute after rotated_at, the salt (grace_salt) that makes the same answer again for a client that retries the
+  // swap. Keys from before this version never lapsed: each gets the full idle window from the upgrade, so the upgrade
+  // cuts no app off.
+  (db) => {
+    db.run("ALTER TABLE agent_tokens ADD COLUMN last_used_at TEXT");
+    db.run("ALTER TABLE agent_tokens ADD COLUMN rotated_at TEXT");
+    db.run("ALTER TABLE agent_tokens ADD COLUMN parent_id TEXT");
+    db.run("ALTER TABLE agent_tokens ADD COLUMN grace_salt TEXT");
+    db.query("UPDATE agent_tokens SET expires_at = $until WHERE kind = 'api' AND expires_at IS NULL").run({
+      until: new Date(Date.now() + LIMITS.appKeyIdleDays * DAY_MS).toISOString(),
+    });
   },
 ];
 

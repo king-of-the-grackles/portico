@@ -1,4 +1,7 @@
 import { Database } from "bun:sqlite";
+import { readdirSync, rmSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { DAY_MS, LIMITS } from "./core/limits";
 import { CONTENT_MIGRATIONS, DIRECTORY_MIGRATIONS, type Migration } from "./migrations";
 
 /**
@@ -535,6 +538,55 @@ const pragma = (db: Database, name: string) => Object.values(db.query(`PRAGMA ${
 /** Where the copy made before upgrading a database file goes: beside it, named for the old version and the time. */
 export function backupPath(path: string, version: number, at: Date): string {
   return `${path}.v${version}-${at.toISOString().replace(/[:.]/g, "-")}.bak`;
+}
+
+/** The version and time a copy's name says, for a name backupPath made beside `file` (a file name, no folder); else null. */
+export function backupOf(name: string, file: string): { version: number; at: Date } | null {
+  if (!name.startsWith(`${file}.v`)) return null;
+  const match = /^(\d+)-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z\.bak$/.exec(name.slice(file.length + 2));
+  if (!match) return null;
+  const at = new Date(`${match[2]}T${match[3]}:${match[4]}:${match[5]}.${match[6]}Z`);
+  return Number.isNaN(at.getTime()) ? null : { version: Number(match[1]), at };
+}
+
+/** How long a copy made before an upgrade stays beside its database file. */
+export const BACKUP_KEEP_MS = LIMITS.migrationBackupDays * DAY_MS;
+
+/**
+ * THE rule for whether a copy made before an upgrade goes, for both kinds of database: every sweep that removes
+ * copies asks here, and a stricter condition belongs here too. A copy goes once the database beside it is at the
+ * current version, so the upgrade the copy was made for went through, and the copy is BACKUP_KEEP_MS old. The server
+ * asks only once it has served for an hour (server.ts), so a start that fails right after an upgrade keeps every copy.
+ */
+export function backupDue(copy: { kind: DbKind; version: number; at: Date }, live: { version: number }, now: Date): boolean {
+  const latest = copy.kind.baseVersion + copy.kind.migrations.length;
+  if (live.version !== latest || copy.version >= live.version) return false;
+  return now.getTime() - copy.at.getTime() >= BACKUP_KEEP_MS;
+}
+
+/**
+ * Deletes the copies made before upgrades of the database file at `path` that backupDue says are due. Any file whose
+ * name backupPath didn't make stays. Returns how many went.
+ */
+export function pruneBackups(db: Database, path: string, kind: DbKind, now: Date): number {
+  if (path === ":memory:") return 0;
+  const live = { version: pragma(db, "user_version") };
+  const folder = dirname(path);
+  const file = basename(path);
+  let names: string[];
+  try {
+    names = readdirSync(folder);
+  } catch {
+    return 0;
+  }
+  let removed = 0;
+  for (const name of names) {
+    const copy = backupOf(name, file);
+    if (!copy || !backupDue({ kind, ...copy }, live, now)) continue;
+    rmSync(join(folder, name), { force: true });
+    removed++;
+  }
+  return removed;
 }
 
 /**

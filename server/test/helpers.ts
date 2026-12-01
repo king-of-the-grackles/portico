@@ -44,6 +44,8 @@ export function testConfig(overrides: Partial<PorticoConfig> = {}): PorticoConfi
     pluginSource: null,
     publicUrl: PUBLIC_URL,
     signingKey: "a".repeat(64),
+    signingKeyOld: null,
+    signingKeySetting: null,
     secretsKey: TEST_SECRETS_KEY,
     secretsKeyOld: null,
     webhooksAllowPrivate: false,

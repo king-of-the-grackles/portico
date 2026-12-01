@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import type { Agents } from "../core/agents";
+import { type Agents, ONLY_APP_KEYS } from "../core/agents";
 import type { Analytics } from "../core/analytics";
 import type { Changes } from "../core/changes";
 import { HTTP_STATUS, PorticoError } from "../core/errors";
@@ -16,7 +16,7 @@ import type { AgentNotices } from "../core/notices";
 import type { Questions } from "../core/questions";
 import { parseStatusReport, type Presence } from "../core/presence";
 import { errorName, log } from "../log";
-import { type AgentEnv, requireAgent, requireSession, type Resolver, unauthorized } from "./auth";
+import { type AgentEnv, bearer, requireAgent, requireSession, type Resolver, unauthorized } from "./auth";
 import { jsonBodyLimit } from "./limits";
 import { findAgentTask, getAgentTask, listAgentTasks } from "./tasks";
 import { type AgentViews, UNTRUSTED_PROFILES } from "./views";
@@ -220,6 +220,15 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     agents.checkedIn(agent);
     const status = views.wakeStatus(agent);
     return c.json({ ...status, wake: { host: wake.host, test, ...status.wake } });
+  });
+
+  // An app's new key, asked for with the current one, which keeps working for a while beside it. The answer is the one
+  // place the new key ever appears: nothing logs it, and analytics sees only the route.
+  api.post("/key", (c) => {
+    if (c.get("agent").type !== "app") throw new PorticoError("not_allowed", ONLY_APP_KEYS);
+    const replaced = agents.replaceAppKey(bearer(c.req.header("authorization")) ?? "");
+    c.header("Cache-Control", "no-store");
+    return c.json({ token: replaced.token, expires_at: replaced.expiresAt, previous_key_expires_at: replaced.previousExpiresAt });
   });
 
   // Where this agent's wake-ups stand, and what is left to do while they aren't on.

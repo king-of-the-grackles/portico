@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { openContentDb } from "../db";
+import { CONTENT, openContentDb, pruneBackups } from "../db";
 import { MINUTE_MS } from "./limits";
 
 /** One workspace's content database, open. Never kept across an `await`: ask Content again instead. */
@@ -225,6 +225,19 @@ export class Content {
     this.shut(workspaceId);
     if (!this.memory && safeName(workspaceId)) rmSync(this.dir(workspaceId), { recursive: true, force: true });
     this.log("content_removed", { workspace_id: workspaceId });
+  }
+
+  /**
+   * Deletes each workspace's copies of its content database made before upgrades, where backupDue (db.ts) says so.
+   * Opens each database as the other sweeps do, which upgrades one that isn't yet. Returns how many went.
+   */
+  pruneBackups(now: Date): number {
+    if (this.memory) return 0;
+    let removed = 0;
+    this.each(({ workspaceId, db }) => {
+      removed += pruneBackups(db, this.path(workspaceId), CONTENT, now);
+    });
+    return removed;
   }
 
   /** Folders in the data folder for workspaces the directory no longer has: what a crash during a removal leaves. */

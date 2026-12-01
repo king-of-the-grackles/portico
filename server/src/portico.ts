@@ -40,6 +40,8 @@ import { ConfigError } from "./config";
 import { SECRETS_KEY_MISSING, Secrets } from "./core/secrets";
 import { encryptStoredLinkSecrets, encryptStoredSecrets, hashStoredSessionKeys } from "./core/stored-secrets";
 import { errorName, log } from "./log";
+import { DIRECTORY, pruneBackups } from "./db";
+import { endRefreshGrace } from "./oauth/store";
 
 export interface PorticoOptions {
   /** The directory database, open. Each workspace's content database is opened from the data folder as it is needed. */
@@ -79,6 +81,12 @@ export interface Portico extends Core {
   sweepMinute(): void;
   /** Run every day: history, stale sessions, expired sign-ins and links. */
   sweepDaily(): void;
+  /**
+   * Deletes the copies of the databases (the directory's and each Portico's content) made before upgrades, where
+   * backupDue in db.ts says so: the one rule for those copies. The server runs it only once it has been serving for an
+   * hour, never as it starts: a start that fails right after an upgrade keeps every copy. Returns how many went.
+   */
+  sweepBackups(): number;
   /** One line of a Portico's record, in Portico's own words, as one person reads it. Null for a kind the record doesn't show. */
   recordLine(entry: ActivityEntry, reader: Person, workspace: Workspace): string | null;
   /**
@@ -105,7 +113,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   if (config.secretsKey === null) throw new ConfigError([SECRETS_KEY_MISSING]);
   const secrets = Secrets.from(config.secretsKey, config.secretsKeyOld);
   hashStoredSessionKeys(db);
-  encryptStoredLinkSecrets({ db, secrets, signingKey: config.signingKey, log: (msg, fields) => log("info", msg, fields) });
+  encryptStoredLinkSecrets({ db, secrets, signingKey: config.signingKey, signingKeyOld: config.signingKeyOld, log: (msg, fields) => log("info", msg, fields) });
   const now = opts.now ?? (() => new Date());
   const newId = opts.newId ?? (() => crypto.randomUUID());
   const changes = new Changes();
@@ -426,6 +434,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     agents,
     publicUrl: () => settings.publicUrl(),
     signingKey: config.signingKey,
+    signingKeyOld: config.signingKeyOld,
     now,
     newId,
     log: logInfo,
@@ -457,6 +466,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     db,
     config: config.mail,
     signingKey: config.signingKey,
+    signingKeyOld: config.signingKeyOld,
     publicUrl: () => settings.publicUrl(),
     post: opts.mailPost ?? safePost({ timeoutMs: 10_000 }),
     now,
@@ -1049,7 +1059,17 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
       sweep("consent_requests", () => consents.sweepMinute());
       sweep("questions_expired", () => questions.expireDue());
       sweep("questions_withdrawn", () => questions.withdrawOrphans());
+      sweep("refresh_grace", () => endRefreshGrace(db, now()));
       void sweepRecordMail();
+    },
+    sweepBackups() {
+      let removed = 0;
+      sweep("db_backups", () => {
+        removed += pruneBackups(db, config.dbPath, DIRECTORY, now());
+        removed += content.pruneBackups(now());
+        return removed;
+      });
+      return removed;
     },
     sweepDaily() {
       // Before the prune, which the server also runs as it starts: what is about to go is the last word on who sent

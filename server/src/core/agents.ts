@@ -18,6 +18,17 @@ import type { Agent, AgentKind, AgentType, Computer, DeliveryTier, DirectoryEntr
 import { slugify } from "./words";
 import type { Workspaces } from "./workspaces";
 
+/** What replacing a key answers anyone but an app with its own key. */
+export const ONLY_APP_KEYS = "Only an app's own key is replaced here. A connector signs in again through OAuth, and a computer joins again.";
+
+interface TokenRow {
+  agent_id: string;
+  kind: "api" | "access" | "refresh";
+  expires_at: string | null;
+  last_used_at: string | null;
+  rotated_at: string | null;
+}
+
 interface AgentRow {
   id: string;
   owner_id: string;
@@ -755,13 +766,22 @@ export class Agents {
     return others.find((row) => row.name === name)?.name ?? others.find((row) => nameKey(row.name) === key)?.name ?? null;
   }
 
-  /** Mints a token for the agent, returned only here and stored only as a hash. */
-  issueToken(agentId: string, kind: "api" | "access" | "refresh", opts: { clientId?: string; expiresAt?: string } = {}): string {
-    const token = newToken(kind === "api" ? "pa_" : kind === "access" ? "pt_" : "pr_");
+  /**
+   * Mints a token for the agent, returned only here and stored only as a hash. An app's key (`api`) lapses after
+   * LIMITS.appKeyIdleDays unless it is used, and each use moves that on (see byToken). `value` is a token made
+   * elsewhere, for the one place that makes its own: the same answer again to a client retrying a refresh (oauth/store.ts).
+   */
+  issueToken(
+    agentId: string,
+    kind: "api" | "access" | "refresh",
+    opts: { clientId?: string; expiresAt?: string; value?: string; parentId?: string } = {},
+  ): string {
+    const token = opts.value ?? newToken(kind === "api" ? "pa_" : kind === "access" ? "pt_" : "pr_");
+    const expiresAt = opts.expiresAt ?? (kind === "api" ? this.iso(LIMITS.appKeyIdleDays * DAY_MS) : null);
     this.db
       .query(
-        `INSERT INTO agent_tokens (id, agent_id, kind, token_hash, client_id, created_at, expires_at)
-         VALUES ($id, $agentId, $kind, $hash, $clientId, $createdAt, $expiresAt)`,
+        `INSERT INTO agent_tokens (id, agent_id, kind, token_hash, client_id, created_at, expires_at, parent_id)
+         VALUES ($id, $agentId, $kind, $hash, $clientId, $createdAt, $expiresAt, $parentId)`,
       )
       .run({
         id: this.newId(),
@@ -770,20 +790,64 @@ export class Agents {
         hash: hashSecret(token),
         clientId: opts.clientId ?? null,
         createdAt: this.iso(),
-        expiresAt: opts.expiresAt ?? null,
+        expiresAt,
+        parentId: opts.parentId ?? null,
       });
     return token;
   }
 
-  /** The agent an unexpired token of one of these kinds belongs to. Never a revoked agent. */
+  /**
+   * The agent an unexpired token of one of these kinds belongs to. Never a revoked agent. An app's key that is used
+   * gets the full idle window again, written at most once a day; a key that was replaced runs out as it was told.
+   */
   byToken(token: string, kinds: ("api" | "access" | "refresh")[] = ["api", "access"]): Agent | null {
+    const hash = hashSecret(token);
     const row = this.db
-      .query("SELECT agent_id, kind, expires_at FROM agent_tokens WHERE token_hash = $hash")
-      .get({ hash: hashSecret(token) }) as { agent_id: string; kind: "api" | "access" | "refresh"; expires_at: string | null } | null;
+      .query("SELECT agent_id, kind, expires_at, last_used_at, rotated_at FROM agent_tokens WHERE token_hash = $hash")
+      .get({ hash }) as TokenRow | null;
     if (!row || !kinds.includes(row.kind)) return null;
-    if (row.expires_at !== null && Date.parse(row.expires_at) <= this.now().getTime()) return null;
+    const at = this.now().getTime();
+    if (row.expires_at !== null && Date.parse(row.expires_at) <= at) return null;
     const agent = this.get(row.agent_id);
-    return agent && agent.revokedAt === null ? agent : null;
+    if (!agent || agent.revokedAt !== null) return null;
+    if (row.kind === "api" && row.rotated_at === null && (row.last_used_at === null || Date.parse(row.last_used_at) <= at - DAY_MS)) {
+      this.db
+        .query("UPDATE agent_tokens SET last_used_at = $at, expires_at = $until WHERE token_hash = $hash")
+        .run({ hash, at: this.iso(), until: this.iso(LIMITS.appKeyIdleDays * DAY_MS) });
+    }
+    return agent;
+  }
+
+  /**
+   * A new key for an app, asked for with its current one. The current key keeps working for
+   * LIMITS.appKeyOverlapHours, so calls already under way and an app whose settings change by hand aren't cut off.
+   * Asking again with the same old key in that time replaces the new key it got before, as long as nothing used that
+   * one yet: an answer that got lost costs nothing. Once the new key is in use, the old one makes no more.
+   */
+  replaceAppKey(token: string): { agent: Agent; token: string; expiresAt: string; previousExpiresAt: string } {
+    return this.db.transaction(() => {
+      const row = this.db
+        .query("SELECT id, agent_id, kind, expires_at, rotated_at FROM agent_tokens WHERE token_hash = $hash")
+        .get({ hash: hashSecret(token) }) as { id: string; agent_id: string; kind: TokenRow["kind"]; expires_at: string | null; rotated_at: string | null } | null;
+      const agent = row ? this.get(row.agent_id) : null;
+      if (!row || !agent || agent.revokedAt !== null || (row.expires_at !== null && Date.parse(row.expires_at) <= this.now().getTime())) {
+        throw new PorticoError("unauthorized", "Missing or invalid bearer token.");
+      }
+      if (row.kind !== "api") throw new PorticoError("not_allowed", ONLY_APP_KEYS);
+      if (row.rotated_at !== null) {
+        const used = this.db.query("SELECT 1 FROM agent_tokens WHERE parent_id = $id AND last_used_at IS NOT NULL").get({ id: row.id });
+        if (used) throw new PorticoError("conflict", "This key was replaced already, and the new key is in use. Use the new key.");
+        this.db.query("DELETE FROM agent_tokens WHERE parent_id = $id").run({ id: row.id });
+      }
+      const overlapEnd = this.iso(LIMITS.appKeyOverlapHours * HOUR_MS);
+      const previousExpiresAt = row.expires_at !== null && row.expires_at < overlapEnd ? row.expires_at : overlapEnd;
+      this.db
+        .query("UPDATE agent_tokens SET rotated_at = COALESCE(rotated_at, $at), expires_at = $until WHERE id = $id")
+        .run({ id: row.id, at: this.iso(), until: previousExpiresAt });
+      const next = this.issueToken(agent.id, "api", { parentId: row.id });
+      this.log("app_key_replaced", { agent_id: agent.id, again: row.rotated_at !== null });
+      return { agent, token: next, expiresAt: this.iso(LIMITS.appKeyIdleDays * DAY_MS), previousExpiresAt };
+    })();
   }
 
   /** Deletes one token, e.g. a refresh token once it's used. */

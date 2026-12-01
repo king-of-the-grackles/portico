@@ -15,6 +15,10 @@ services:
       # base64) once and keeps it in the service's environment, not on the disk.
       - key: PORTICO_SECRETS_KEY
         generateValue: true
+      # Recommended: PORTICO_SIGNING_KEY, the key that signs download addresses and the stop links in emails, set in the
+      # service's environment (`openssl rand -hex 32`). Without it, Portico keeps that key in /data/signing.key and says
+      # so at every start. A service that already runs sets it to the contents of /data/signing.key, so links already
+      # sent keep working, then deletes the file from the Shell. Portico never deletes the file itself.
       # Where /join tells computers to install the Claude Code plugin from.
       - key: PORTICO_PLUGIN_SOURCE
         value: king-of-the-grackles/portico

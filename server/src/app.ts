@@ -21,12 +21,40 @@ import { html } from "hono/html";
 import { bodyLimit } from "hono/body-limit";
 import { MAX_BODY_BYTES } from "./core/limits";
 
+/** One year, this host only: a self-hoster's other names under the same domain are theirs to decide. */
+export const HSTS = "max-age=31536000";
+
+/**
+ * Whether a response goes out over HTTPS, so it carries Strict-Transport-Security: only when the public URL is https,
+ * and the request came over HTTPS, as the proxy that ends TLS says in X-Forwarded-Proto (Fly, Render, Caddy, nginx
+ * with the usual setting) or the request's own URL does. Never over plain HTTP (RFC 6797 §7.2), so a Portico on
+ * localhost, or reached past its proxy, never sends it. A client can write X-Forwarded-Proto itself, as with the other
+ * forwarded headers, but that only changes its own response, and a browser ignores the header over plain HTTP anyway.
+ */
+export function servedOverHttps(publicUrl: string | null, requestUrl: string, forwardedProto: string | undefined): boolean {
+  if (!publicUrl?.startsWith("https:")) return false;
+  const proto = forwardedProto?.split(",")[0]?.trim().toLowerCase();
+  if (proto) return proto === "https";
+  return requestUrl.startsWith("https:");
+}
+
 /**
  * Every surface over the core. Order matters: the agent, computer and join routes answer before the person
  * API's catch-all middleware under /api, and pages come last.
  */
 export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?: string[]; commit?: string } = {}): Hono {
   const app = new Hono();
+
+  // First, so every answer gets it, the retired hosts' and the errors' too.
+  app.use("*", async (c, next) => {
+    await next();
+    if (!servedOverHttps(core.settings.knownPublicUrl(), c.req.url, c.req.header("x-forwarded-proto"))) return;
+    try {
+      c.res.headers.set("Strict-Transport-Security", HSTS);
+    } catch {
+      // A response whose headers can't change (one passed through as it came) goes out as it is.
+    }
+  });
 
   // An address this server no longer answers on: every path there says Gone and names the address to use, before
   // anything else looks at the request. A client still set up for the old address then fails with a plain reason.

@@ -5,7 +5,7 @@ import { readJson } from "../agent-api/rest";
 import { PASSKEY_CHALLENGE_MS, SESSION_COOKIE, passkeyRp } from "../core/accounts";
 import type { Core } from "../core/core";
 import { PorticoError } from "../core/errors";
-import { sign, verifySigned } from "../core/tokens";
+import { sign, verifySignedWithAny } from "../core/tokens";
 import type { Person } from "../core/types";
 import { clientIp } from "../client-ip";
 import { safeNext } from "../web/layout";
@@ -60,7 +60,7 @@ export function setPasskeyChallenge(c: Context, core: Core, ceremony: Ceremony, 
 export function takePasskeyChallenge(c: Context, core: Core, ceremony: Ceremony, personId: string | null): string {
   const value = getCookie(c, CHALLENGE_COOKIE);
   deleteCookie(c, CHALLENGE_COOKIE, { path: "/api", secure: core.settings.publicUrl().startsWith("https:") });
-  const payload = value ? verifySigned<ChallengePayload>(core.config.signingKey, `passkey-${ceremony}`, value) : null;
+  const payload = value ? verifySignedWithAny<ChallengePayload>([core.config.signingKey, core.config.signingKeyOld], `passkey-${ceremony}`, value) : null;
   if (!payload || payload.expiresAt <= core.now().getTime() || payload.personId !== personId || typeof payload.challenge !== "string") {
     throw new PorticoError("bad_request", "The passkey request expired. Try again.");
   }

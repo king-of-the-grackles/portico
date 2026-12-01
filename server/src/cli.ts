@@ -20,6 +20,9 @@ Commands:
                     print a new link. Not used with Descope sign-in.
   key               Print a new key for PORTICO_SECRETS_KEY. Keep the key with the
                     server's settings, never in the data folder.
+                    PORTICO_SIGNING_KEY (recommended) signs download addresses and email stop
+                    links. Unset, the data folder's signing.key does, and each start says so: set
+                    it to that file's contents, restart, then delete the file.
   doctor            Check that Portico answers at the public URL and that setup is done.
   join <address>    Ask to join this computer to a Portico server: prints a link for a person
                     to allow on one page, then asks for the 4-digit code that page shows.
