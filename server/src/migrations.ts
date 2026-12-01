@@ -251,7 +251,9 @@ export const CONTENT_MIGRATIONS: readonly Migration[] = [
   // (`prev`) and its own (`hash`), which covers who sent what to whom and a salted fingerprint of the words. `salt` is
   // stored encrypted for the same reason. A row outlives its message (no foreign key): when Portico itself removes a
   // message, the row is marked (`removed_at`) and stays as a stub until the history window prunes it, so the chain
-  // still links and a row whose message is simply gone stands out. `chain_anchor` says where the chain now starts.
+  // still links and a row whose message is simply gone stands out. `files` is the IDs of the files the message carried
+  // when it was sent, in order: a declined message's files are let go afterwards, and its fingerprint and signature
+  // are still over the ones it was sent with. `chain_anchor` says where the chain now starts.
   // `messages` and `files` are not altered, and messages from before this version are not part of the chain.
   (db) => {
     db.run(`CREATE TABLE message_signatures (
@@ -268,7 +270,8 @@ export const CONTENT_MIGRATIONS: readonly Migration[] = [
       hash TEXT NOT NULL,
       salt TEXT NOT NULL,
       enc INTEGER NOT NULL DEFAULT 0,
-      removed_at TEXT
+      removed_at TEXT,
+      files TEXT NOT NULL DEFAULT '[]'
     )`);
     db.run("CREATE INDEX message_chain_at ON message_chain (at)");
     db.run(`CREATE TABLE chain_anchor (

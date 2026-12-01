@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { checkMessage, signedBy } from "../../../plugin-claude-code/src/signing";
-import { type ChainCheck, type ChainedMessage, chainMessage, checkMessageChain, pruneMessageChain } from "./chain";
+import { type ChainCheck, type ChainedMessage, chainMessage, checkMessageChain, filesAsSent, pruneMessageChain } from "./chain";
 import type { SigningKeys } from "./signing-keys";
 import type { Agents } from "./agents";
 import type { Changes } from "./changes";
@@ -1135,7 +1135,13 @@ export class Messages {
     const sender = this.agents.get(message.fromId);
     if (!sender) return failed();
     if (sender.computerId !== null ? key.computerId !== sender.computerId : key.agentId !== sender.id) return failed();
-    const files = (this.files?.of(message) ?? []).map((file) => file.id);
+    // The files it was sent with: a declined message's files are let go afterwards, and the signature is over those
+    // it carried. A file it has now that it wasn't sent with is a change.
+    const now = (this.files?.of(message) ?? []).map((file) => file.id);
+    const content = this.content.find(message.workspaceId);
+    const sent = content ? filesAsSent(content.db, message.id) : null;
+    if (sent && !now.every((id) => sent.includes(id))) return failed();
+    const files = sent ?? now;
     // The server the message was signed for was checked when it was sent; the address may have changed since.
     const checked = checkMessage(envelope, key.publicKey, { subject: message.subject, text: message.text, summary: message.summary, replyTo: message.replyTo, done: message.final, noReplyNeeded: message.noReplyNeeded, files }, null);
     if (!checked.ok) return failed();
@@ -1170,6 +1176,12 @@ export class Messages {
     const head = content.db.query("SELECT seq, hash FROM message_chain ORDER BY seq DESC LIMIT 1").get() as { seq: number; hash: string } | null;
     if (!head) return null;
     return { ...head, entries: (content.db.query("SELECT COUNT(*) AS n FROM message_chain").get() as { n: number }).n };
+  }
+
+  /** How far a Portico's message chain was pruned: the place of the last link the history sweep took. 0 when none was. */
+  chainAnchor(workspaceId: string): number {
+    const content = this.content.find(workspaceId);
+    return content ? ((content.db.query("SELECT seq FROM chain_anchor WHERE one = 1").get() as { seq: number } | null)?.seq ?? 0) : 0;
   }
 
   /** The fingerprint a Portico's message chain has at a place, when the link is still there: to hold a checkpoint against. */

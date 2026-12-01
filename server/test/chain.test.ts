@@ -10,7 +10,7 @@ import { FolderStore } from "../src/core/file-store";
 import { CONTENT, CONTENT_VERSION, DIRECTORY, openContentDb, openDb, prepare, SCHEMA_VERSION } from "../src/db";
 import { CONTENT_MIGRATIONS, DIRECTORY_MIGRATIONS } from "../src/migrations";
 import { doctorCommand } from "../src/commands/doctor";
-import { addAppAgent, addComputer, addMember, addOwner, addSession, callAs, callPerson, DAY, fakeWebhooks, makePortico, PUBLIC_URL, signIn, TEST_SECRETS_KEY, together, type TestPortico } from "./helpers";
+import { addAppAgent, addComputer, addMember, addOwner, addSession, callAs, callPerson, DAY, fakeWebhooks, flush, makePortico, PUBLIC_URL, signIn, TEST_SECRETS_KEY, together, type TestPortico } from "./helpers";
 
 type Json = Record<string, any>;
 
@@ -178,7 +178,88 @@ describe("a Portico's messages are chained", () => {
   });
 });
 
+describe("what ordinary use changes after a message is sent", () => {
+  test("a held message with a file is turned down and its file let go: the record still checks, and its signature still holds", async () => {
+    const { p, chris, maya, dots, launch, content } = await scene();
+    // A session on a computer with a key sends Maya's agent, which asks for approval, a signed message with a file.
+    const pair = newKeyPair();
+    const studio = addComputer(p, chris, "studio");
+    p.signingKeys.register({ computerId: studio.computer.id }, { publicKey: pair.x, storage: "file", allowedBy: chris.id, name: "studio" });
+    const session = addSession(p, studio.computer);
+    p.workspaces.addAgent(chris.id, launch.id, session.agent.id);
+    p.agents.update(maya.id, dots.agent.id, { approvalRequired: true });
+    const { file } = await p.files.createUpload(session.agent, { name: "numbers.txt", text: "41, 12, 29" });
+    const fields = { server: PUBLIC_URL, from: p.agents.address(session.agent), to: "maya/dots", replyTo: null, subject: "With a file", text: "See attached.", summary: null, done: true, noReplyNeeded: false, files: [file.id], key: null };
+    const sent = p.messages.send(session.agent, { to: fields.to, subject: fields.subject, text: fields.text, attachments: [file.id], signed: signMessage(pair, fields, p.clock.now().getTime()) });
+    expect(sent.delivery).toBe("held");
+    const read = () => p.messages.get({ workspace: launch.id }, sent.message.id)!;
+    expect(p.messages.signatureOf(read()).state).toBe("verified");
+    p.approvals.decide(maya.id, sent.message.id, "deny");
+    await flush();
+    // The file is gone from the message, as Portico lets a declined message's files go.
+    expect(content().query("SELECT COUNT(*) AS n FROM message_files WHERE message_id = $id").get({ id: sent.message.id })).toEqual({ n: 0 });
+    expect(read().status).toBe("declined");
+    expect(log(p, launch.id, "messages")).toMatchObject({ ok: true, chain: { changed: [], missing: [] } });
+    expect(p.messages.signatureOf(read()).state).toBe("verified");
+    // A file the message was never sent with, filed under it afterwards, is still a change, to the chain and the signature.
+    const other = await p.files.createUpload(session.agent, { name: "other.txt", text: "x" });
+    content().query("INSERT INTO files (id, uploader_id, name, type, size, created_at) VALUES ($id, NULL, 'other.txt', 'text/plain', 1, $at)").run({ id: other.file.id, at: p.clock.now().toISOString() });
+    content().query("INSERT INTO message_files (message_id, file_id, position) VALUES ($id, $file, 0)").run({ id: sent.message.id, file: other.file.id });
+    expect(log(p, launch.id, "messages").chain.changed).toHaveLength(1);
+    expect(p.messages.signatureOf(read()).state).toBe("failed");
+  });
+
+  test("expiry, a decision, delivery, a pause and the sender's notice change only what the fingerprint doesn't cover", async () => {
+    const { p, chris, maya, muse, dots, launch, send } = await scene();
+    p.agents.update(maya.id, dots.agent.id, { approvalRequired: true });
+    const held = send("Held, then allowed.");
+    p.approvals.decide(maya.id, held.id, "allow_once");
+    const lapsed = send("Held, then left to run out.");
+    p.messages.inbox(dots.agent);
+    p.workspaces.pause(chris.id, launch.id);
+    p.workspaces.resume(chris.id, launch.id);
+    p.clock.advance(3 * DAY);
+    p.sweepMinute();
+    p.messages.inbox(muse.agent);
+    expect(p.messages.get({ workspace: launch.id }, lapsed.id)!.status).not.toBe("held");
+    expect(log(p, launch.id, "messages")).toMatchObject({ ok: true, chain: { changed: [], missing: [], broken: [] } });
+  });
+});
+
 describe("checkpoints", () => {
+  test("the newest message deleted along with its link, after a checkpoint: the chain alone reads clean, and the checkpoint says the record was cut short", async () => {
+    const { p, launch, sent, content } = await scene();
+    p.sweepDaily();
+    content().query("DELETE FROM messages WHERE id = $id").run({ id: sent[2]!.id });
+    content().query("DELETE FROM message_chain WHERE message_id = $id").run({ id: sent[2]!.id });
+    const found = log(p, launch.id, "messages");
+    expect(found.chain).toMatchObject({ ok: true, entries: 2 });
+    expect(found.checkpoints.map((c) => c.state)).toEqual(["differs"]);
+    expect(found.ok).toBe(false);
+    expect(check(p, launch.id).ok).toBe(false);
+    // The same for the record: its newest entry and link removed.
+    const last = (p.db.query("SELECT MAX(seq) AS seq FROM activity_chain WHERE workspace_id = $id").get({ id: launch.id }) as { seq: number }).seq;
+    p.db.query("DELETE FROM activity WHERE seq = $seq").run({ seq: last });
+    p.db.query("DELETE FROM activity_chain WHERE seq = $seq").run({ seq: last });
+    expect(log(p, launch.id, "activity")).toMatchObject({ ok: false, chain: { ok: true } });
+    expect(log(p, launch.id, "activity").checkpoints.map((c) => c.state)).toEqual(["differs"]);
+  });
+
+  test("a checkpoint whose place the history sweep really pruned is called pruned, and is no finding", async () => {
+    const { p, launch, dots, send } = await scene();
+    p.sweepDaily();
+    p.messages.inbox(dots.agent);
+    p.clock.advance(31 * DAY);
+    send("A new quarter.");
+    // The history sweep alone, before the pass that makes the next checkpoint and lets the old one go.
+    p.messages.prune();
+    const found = log(p, launch.id, "messages");
+    expect(found.checkpoints.map((c) => c.state)).toEqual(["pruned"]);
+    expect(found.ok).toBe(true);
+    p.sweepDaily();
+    expect(log(p, launch.id, "messages").checkpoints.map((c) => c.state)).toEqual(["matches"]);
+  });
+
   test("the daily sweep makes one for every chain that moved, signed, and none for a chain that stood still", async () => {
     const { p, launch } = await scene();
     p.sweepDaily();

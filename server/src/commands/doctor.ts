@@ -96,6 +96,7 @@ function recordCheck(io: CliIo): number {
       messages: {
         chainHead: () => null,
         chainAt: (workspaceId, seq) => (links(workspaceId)?.query("SELECT hash FROM message_chain WHERE seq = $seq").get({ seq }) as { hash: string } | null)?.hash ?? null,
+        chainAnchor: (workspaceId) => (links(workspaceId)?.query("SELECT seq FROM chain_anchor WHERE one = 1").get() as { seq: number } | null)?.seq ?? 0,
         checkChain: (workspaceId) => {
           const found = links(workspaceId);
           return found ? checkMessageLinks(found) : null;

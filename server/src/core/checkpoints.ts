@@ -48,7 +48,10 @@ export type CheckpointState =
   | "matches"
   /** The chain has another fingerprint at that place: something up to there was changed. */
   | "differs"
-  /** The link is older than the history kept, so there is nothing left to hold the checkpoint against. */
+  /**
+   * The link is older than the history kept, so there is nothing left to hold the checkpoint against. Said only when
+   * the chain's own note of where it now starts covers the place: a link that is simply gone is `differs`.
+   */
   | "pruned"
   /** The checkpoint's own signature isn't this server's: the row was changed, or the server's key was replaced. */
   | "unsigned";
@@ -81,7 +84,7 @@ const bind = (workspaceId: string | null): Record<string, string> => (workspaceI
 export interface CheckpointsDeps {
   db: Database;
   secrets: Secrets;
-  messages: Pick<Messages, "chainHead" | "chainAt" | "checkChain">;
+  messages: Pick<Messages, "chainHead" | "chainAt" | "checkChain" | "chainAnchor">;
   /** The server's address, named in each checkpoint so one server's is no use as another's. */
   publicUrl: () => string;
   now?: () => Date;
@@ -231,7 +234,7 @@ export class Checkpoints {
     return `Checkpoint of the record of ${place}, to compare later with the codes that page lists under Record: ${parts.join("; ")}.`;
   }
 
-  private stateOf(c: Checkpoint, hashAt: (seq: number) => string | null): CheckpointState {
+  private stateOf(c: Checkpoint, hashAt: (seq: number) => string | null, prunedThrough: number): CheckpointState {
     // Checking never makes a key: with none this server can read, no checkpoint is this server's.
     const pair = this.storedKey();
     const key = pair ? publicKeyOf(pair.x) : null;
@@ -239,7 +242,10 @@ export class Checkpoints {
     const p = verified?.payload;
     if (!p || verified.header.typ !== TYPE || p.chain !== (c.workspaceId ?? "server") || p.log !== c.log || p.seq !== c.seq || p.head !== c.head || p.entries !== c.entries) return "unsigned";
     const now = hashAt(c.seq);
-    return now === null ? "pruned" : now === c.head ? "matches" : "differs";
+    // A link that isn't there was pruned only if the sweep that prunes says it got that far. Otherwise the record was
+    // cut short after the checkpoint was taken: the newest entries removed along with their links.
+    if (now === null) return c.seq <= prunedThrough ? "pruned" : "differs";
+    return now === c.head ? "matches" : "differs";
   }
 
   /**
@@ -249,17 +255,17 @@ export class Checkpoints {
   check(workspaceId: string | null): RecordCheck {
     const logs: LogCheck[] = [];
     const all = this.list(workspaceId, 500);
-    const one = (log: ChainLog, chain: ChainCheck, hashAt: (seq: number) => string | null) => {
-      const checkpoints = all.filter((c) => c.log === log).map((c) => ({ seq: c.seq, at: c.at, code: checkpointCode(c.head), state: this.stateOf(c, hashAt) }));
+    const one = (log: ChainLog, chain: ChainCheck, hashAt: (seq: number) => string | null, prunedThrough: number) => {
+      const checkpoints = all.filter((c) => c.log === log).map((c) => ({ seq: c.seq, at: c.at, code: checkpointCode(c.head), state: this.stateOf(c, hashAt, prunedThrough) }));
       logs.push({ log, chain, checkpoints, ok: chain.ok && checkpoints.every((c) => c.state === "matches" || c.state === "pruned") });
     };
     one("activity", checkActivityChain(this.db, workspaceId), (seq) => {
       const row = this.db.query(`SELECT hash FROM activity_chain WHERE ${where(workspaceId)} AND seq = $seq`).get({ ...bind(workspaceId), seq }) as { hash: string } | null;
       return row?.hash ?? null;
-    });
+    }, (this.db.query(`SELECT seq FROM chain_anchors WHERE ${where(workspaceId)}`).get(bind(workspaceId)) as { seq: number } | null)?.seq ?? 0);
     if (workspaceId !== null) {
       const chain = this.messages.checkChain(workspaceId);
-      if (chain) one("messages", chain, (seq) => this.messages.chainAt(workspaceId, seq));
+      if (chain) one("messages", chain, (seq) => this.messages.chainAt(workspaceId, seq), this.messages.chainAnchor(workspaceId));
     }
     const ok = logs.every((log) => log.ok);
     this.log("record_checked", { workspace_id: workspaceId, ok });
