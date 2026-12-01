@@ -32,6 +32,8 @@ const SendBody = z.object({
   no_reply_needed: z.boolean().nullish(),
   key: z.string().nullish(),
   attachments: z.array(z.string()).nullish(),
+  /** The message as its sender signed it, from an agent that registered a signing key. */
+  signed: z.string().nullish(),
 });
 const UploadBody = z.object({
   name: z.string(),
@@ -162,6 +164,8 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
       noReplyNeeded: body.no_reply_needed,
       key: body.key,
       attachments: body.attachments,
+      signed: body.signed,
+      origin: new URL(c.req.url).origin,
     });
     agents.checkedIn(agent);
     return c.json({ ...views.sent(message, delivery, workspace, agent), ...(note ? { note } : {}) }, 201);

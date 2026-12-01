@@ -4,7 +4,8 @@ import { type Agents, parseRegistration } from "../core/agents";
 import type { Messages } from "../core/messages";
 import type { Agent } from "../core/types";
 import { errorName, log } from "../log";
-import { type Resolver, unauthorized } from "./auth";
+import { PorticoError } from "../core/errors";
+import { type Principal, type Resolver, unauthorized } from "./auth";
 import { handleError } from "./rest";
 
 export type AgentStreamEvent = "hello" | "nudge" | "replaced" | "renamed";
@@ -19,6 +20,8 @@ export interface HelloEvent {
   name: string;
   /** The computer's name for a session, otherwise null. */
   computer: string | null;
+  /** The handle of the person who manages the agent, which other people's agents put in front of its name. Null when that person has none yet. */
+  handle?: string | null;
 }
 
 export interface StreamConnection {
@@ -173,7 +176,7 @@ export class AgentStreams {
 }
 
 export function helloFor(agents: Agents, agent: Agent): HelloEvent {
-  return { address: agents.address(agent), name: agents.display(agent), computer: agent.computer };
+  return { address: agents.address(agent), name: agents.display(agent), computer: agent.computer, handle: agents.ownerHandle(agent) };
 }
 
 /** Below the server's 60-second idle timeout, so quiet streams stay open through proxies. */
@@ -198,7 +201,13 @@ export function streamRoutes(deps: StreamRouteDeps): Hono {
   const route = new Hono();
 
   route.get("/", (c) => {
-    const principal = deps.resolver.principal(c.req.header("authorization"));
+    let principal: Principal | null;
+    try {
+      principal = deps.resolver.authenticate(c, { session: false });
+    } catch (err) {
+      if (err instanceof PorticoError && err.code === "unauthorized") return unauthorized(c, deps.resolver, err.message);
+      throw err;
+    }
     if (!principal) return unauthorized(c, deps.resolver);
     if (principal.type !== "computer") {
       return c.json({ error: "not_allowed", message: "Only sessions on a computer open the live stream." }, 403);

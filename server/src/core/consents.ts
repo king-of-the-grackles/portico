@@ -1,4 +1,6 @@
 import type { Database } from "bun:sqlite";
+import { thumbprint } from "../../../plugin-claude-code/src/signing";
+import { checkKeyStorage, checkPublicKey, type KeyStorage, type SigningKeys } from "./signing-keys";
 import type { Activity } from "./activity";
 import type { Agents } from "./agents";
 import { checkAgentName } from "./agents";
@@ -73,8 +75,25 @@ export interface ConsentRequest {
    * `remove_person`: the person to take out. `add_agent` and `admit_agent`: the agent to put in; `admit_agent` also
    * the person who asked (`personId`). `agent` with a share link, once allowed: the person's own agents ticked to
    * come in too (`bring`). A join, once allowed: whether the person ticked "started this join" (`mine`).
+   * A join that brought a signing key: the key's public half (`key`) and where its holder says the private half is
+   * kept (`keyStorage`). `rekey`: the join is a computer or app agent already on the account asking for a new key,
+   * and names it; nothing new joins. `proved`: the request came with a proof of the key held until now, so it is
+   * the holder changing its key and not someone with only the token.
    */
-  detail: { email?: string | null; personId?: string; agents?: AgentsPolicy; agentId?: string; bring?: string[]; mine?: boolean; allow?: boolean; name?: string; agentIds?: string[] };
+  detail: {
+    email?: string | null;
+    personId?: string;
+    agents?: AgentsPolicy;
+    agentId?: string;
+    bring?: string[];
+    mine?: boolean;
+    allow?: boolean;
+    name?: string;
+    agentIds?: string[];
+    key?: string;
+    keyStorage?: KeyStorage;
+    rekey?: { computerId?: string; agentId?: string; proved?: boolean };
+  };
   /** `share`, once allowed: the share that was made. `create`: the workspace that was made. */
   result: { shareId?: string; workspaceId?: string } | null;
   /** `computer`, once joined: the computer that was made. */
@@ -126,6 +145,8 @@ export interface ConsentView {
   subject: Agent | null;
   /** `enter`, and `agent` with a share link: the viewer's own agents that could come in too, the asking one first. */
   candidates: Agent[];
+  /** A request for a new key: whether the computer or agent holds a key now, which the new one would take the place of. */
+  hasKey: boolean;
 }
 
 export interface Decided {
@@ -151,6 +172,8 @@ export interface ConsentsDeps {
   agents: Agents;
   people: People;
   computers: Computers;
+  /** Where the key a join brought is registered. Without it, a join that brings a key is refused. */
+  signingKeys?: SigningKeys;
   changes: Changes;
   activity?: Activity;
   now?: () => Date;
@@ -177,6 +200,7 @@ export class Consents {
   private readonly agents: Agents;
   private readonly people: People;
   private readonly computers: Computers;
+  private readonly signingKeys: SigningKeys | null;
   private readonly changes: Changes;
   private readonly activity: Activity | undefined;
   private readonly now: () => Date;
@@ -192,6 +216,7 @@ export class Consents {
     this.agents = deps.agents;
     this.people = deps.people;
     this.computers = deps.computers;
+    this.signingKeys = deps.signingKeys ?? null;
     this.changes = deps.changes;
     this.activity = deps.activity;
     this.now = deps.now ?? (() => new Date());
@@ -211,9 +236,17 @@ export class Consents {
    * the same asker, so asking again leaves one request waiting, not two. The poll secret is returned only here.
    */
   startJoin(
-    input: { kind?: unknown; name?: unknown; client?: unknown; link?: unknown; replaces?: unknown },
+    input: { kind?: unknown; name?: unknown; client?: unknown; link?: unknown; replaces?: unknown; public_key?: unknown; key_storage?: unknown },
     client: string,
+    existing: ({ computer: Computer } | { agent: Agent }) & { proved?: boolean } | null = null,
   ): { request: ConsentRequest; pollSecret: string } {
+    // A signing key the asker made for itself: registered for it once a person allows the join and the asker shows,
+    // with the code, that it holds the key.
+    const key = input.public_key === undefined || input.public_key === null ? null : checkPublicKey(input.public_key);
+    if (key && !this.signingKeys) throw new PorticoError("bad_request", "This server takes no signing keys.");
+    if (key && this.signingKeys!.byThumbprint(thumbprint(key))) throw new PorticoError("conflict", "That signing key was registered before. Make a new key and ask again.");
+    const keyDetail = key ? { key, keyStorage: checkKeyStorage(input.key_storage) } : {};
+    if (existing) return this.startRekey(existing, key, keyDetail, input.replaces, client);
     const kind = input.kind === undefined || input.kind === null ? "agent" : input.kind;
     if (kind !== "computer" && kind !== "agent") throw new PorticoError("bad_request", "kind must be computer or agent.");
     let name: string;
@@ -244,7 +277,45 @@ export class Consents {
       throw new PorticoError("rate_limited", "Too many requests to join are waiting. Finish one on Portico's page, or try again in a few minutes.");
     }
     const pollSecret = newToken("ps_");
-    const request = this.insert({ kind, name, agentKind, shareId: share?.id ?? null, workspaceId: share?.workspaceId ?? null, client, pollSecret }, share);
+    const request = this.insert({ kind, name, agentKind, shareId: share?.id ?? null, workspaceId: share?.workspaceId ?? null, detail: keyDetail, client, pollSecret }, share);
+    return { request, pollSecret };
+  }
+
+  /**
+   * A computer or app agent already on Portico, asking with its own token, wants a new signing key: its first one
+   * (it joined with a plugin that made none), or one in place of a key it lost. Nothing new joins: once its person
+   * allows the request and the asker hands in the code with the new key's proof, the key it had is retired and the new
+   * one registered. Only the person the computer or agent belongs to can open the page.
+   */
+  private startRekey(
+    existing: ({ computer: Computer } | { agent: Agent }) & { proved?: boolean },
+    key: string | null,
+    keyDetail: ConsentRequest["detail"],
+    replaces: unknown,
+    client: string,
+  ): { request: ConsentRequest; pollSecret: string } {
+    if (!key) throw new PorticoError("bad_request", "Already joined. To register a signing key, send public_key.");
+    if ("agent" in existing && existing.agent.type !== "app") throw new PorticoError("not_allowed", "Only a computer or an app agent holds a signing key.");
+    const ownerId = "computer" in existing ? existing.computer.ownerId : existing.agent.ownerId;
+    this.replace(replaces);
+    const waiting = (this.db.query(`SELECT COUNT(*) AS n FROM consent_requests WHERE ${OPEN} AND expires_at > $now AND person_id = $ownerId`).get({ now: this.iso(), ownerId }) as { n: number }).n;
+    if (waiting >= MAX_WAITING_PER_PERSON) throw new PorticoError("rate_limited", "Too many requests are waiting for this person. Answer or wait for some first.");
+    const pollSecret = newToken("ps_");
+    const request = this.insert(
+      {
+        kind: "computer" in existing ? "computer" : "agent",
+        personId: ownerId,
+        name: "computer" in existing ? existing.computer.name : existing.agent.name,
+        agentKind: "agent" in existing ? existing.agent.kind : null,
+        shareId: null,
+        workspaceId: null,
+        detail: { ...keyDetail, rekey: { ...("computer" in existing ? { computerId: existing.computer.id } : { agentId: existing.agent.id }), proved: existing.proved === true } },
+        client,
+        pollSecret,
+      },
+      null,
+    );
+    this.onAsked(request);
     return { request, pollSecret };
   }
 
@@ -531,6 +602,9 @@ export class Consents {
       target: request.detail.personId ? this.people.get(request.detail.personId) : null,
       subject: request.detail.agentId ? this.agents.get(request.detail.agentId) : null,
       candidates,
+      hasKey: request.detail.rekey
+        ? (this.signingKeys?.active(request.detail.rekey.computerId ? { computerId: request.detail.rekey.computerId } : { agentId: request.detail.rekey.agentId ?? "" }) ?? null) !== null
+        : false,
     };
   }
 
@@ -589,7 +663,7 @@ export class Consents {
     if (isJoin(request.kind)) {
       // The name is settled here, where the person can still change it: the asker's call with the code can't.
       let name = request.name;
-      if (request.kind === "agent") {
+      if (request.kind === "agent" && !request.detail.rekey) {
         name = checkAgentName(input.name === undefined || input.name === null || input.name === "" ? request.name : input.name);
         requireUnreservedName(name);
         if (!this.agents.nameFree(name, person.id)) throw new PorticoError("conflict", `Another agent of ${person.name}'s is named ${name}, or reads the same at a glance. Pick another name.`);
@@ -720,6 +794,8 @@ export class Consents {
     const person = this.people.require(request.decidedBy);
     if (person.status !== "active") throw new PorticoError("not_allowed", "The account that allowed this request can't take a new agent right now.");
     const share = request.shareId ? this.shares.get(request.shareId) : null;
+    const { key, keyStorage, rekey } = request.detail;
+    if (rekey) return this.finishRekey(request, person, at);
     const done = this.db.transaction(() => {
       let agent: Agent | null = null;
       let computer: Computer | null = null;
@@ -746,6 +822,15 @@ export class Consents {
       }
       // Nobody vouched for the join: the newcomer's first message to each other agent of the person is asked about.
       if (request.detail.mine !== true) this.agents.markUnproven(agent ? { agentId: agent.id } : { computerId: computer!.id });
+      // The key the join brought: from here on the token works only with its proof.
+      if (key) {
+        this.signingKeys!.register(agent ? { agentId: agent.id } : { computerId: computer!.id }, {
+          publicKey: key,
+          storage: keyStorage ?? "unknown",
+          allowedBy: person.id,
+          name: agent ? agent.name : computer!.name,
+        });
+      }
       const claimed = this.db
         .query("UPDATE consent_requests SET status = 'approved', code = NULL, agent_id = $agentId, computer_id = $computerId, issued_at = $at WHERE id = $id AND status = 'allowed'")
         .run({ id, agentId: agent?.id ?? null, computerId: computer?.id ?? null, at }).changes;
@@ -767,6 +852,34 @@ export class Consents {
     if (done.agent) this.agents.onJoined?.(done.agent);
     if (done.computer) this.computers.onJoined?.(done.computer);
     return { ...done, token };
+  }
+
+  /** The end of a request for a new key: the key it had is retired, the new one registered, and no token is made. */
+  private finishRekey(request: ConsentRequest, person: Person, at: string): { request: ConsentRequest; agent: Agent | null; computer: Computer | null; token: null } {
+    const { key, keyStorage, rekey } = request.detail;
+    const computer = rekey?.computerId ? this.computers.get(rekey.computerId) : null;
+    const agent = rekey?.agentId ? this.agents.get(rekey.agentId) : null;
+    const ownerId = computer?.ownerId ?? agent?.ownerId;
+    if (!key || !this.signingKeys || ownerId !== person.id || (agent && agent.revokedAt !== null)) {
+      throw new PorticoError("not_found", "The computer or agent this request is for is gone. Ask to join again.");
+    }
+    const done = this.db.transaction(() => {
+      this.signingKeys!.register(computer ? { computerId: computer.id } : { agentId: agent!.id }, {
+        publicKey: key,
+        storage: keyStorage ?? "unknown",
+        allowedBy: person.id,
+        name: computer ? computer.name : agent!.name,
+      });
+      const claimed = this.db
+        .query("UPDATE consent_requests SET status = 'approved', code = NULL, agent_id = $agentId, computer_id = $computerId, issued_at = $at WHERE id = $id AND status = 'allowed'")
+        .run({ id: request.id, agentId: agent?.id ?? null, computerId: computer?.id ?? null, at }).changes;
+      if (claimed === 0) throw new PorticoError("wrong_status", "This request already joined.");
+      return { ...request, status: "approved" as const, code: null, agentId: agent?.id ?? null, computerId: computer?.id ?? null, issuedAt: at };
+    })();
+    this.log("consent_decided", { request_id: request.id, kind: request.kind, decision: "approve" });
+    this.changes.about({ people: [person.id] }, "approvals", "agents", "computers");
+    this.onDecided(done);
+    return { request: done, agent, computer, token: null };
   }
 
   /**

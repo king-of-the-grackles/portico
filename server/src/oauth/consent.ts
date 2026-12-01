@@ -71,7 +71,11 @@ export async function consentPage(c: Context, o: ConsentOptions): Promise<Respon
       <div>
         <h1>Allow this app to join?</h1>
         <p class="tnum consent-when">The app gave the name ${quote(o.client.name)}. Started <time datetime="${o.requestedAt.toISOString()}" data-local-time>${utcClock(o.requestedAt)}</time></p>
-        <p class="consent-where">Access goes to <strong>${quote(redirectHost(o.request.redirectUri))}</strong>. Any app can use that name: only allow if you just added Portico in your own app and that address belongs to it.</p>
+        ${
+          o.client.documentHost
+            ? html`<p class="consent-where">Verified from <strong>${quote(o.client.documentHost)}</strong>: the app's name and the address access goes to, <strong>${quote(redirectHost(o.request.redirectUri))}</strong>, were read from a document only that site's owner can publish.${o.client.authMethod === "private_key_jwt" ? " The app signs each of its requests for access with its own key." : ""} Only allow if you just added Portico in that app yourself.</p>`
+            : html`<p class="consent-where">Access goes to <strong>${quote(redirectHost(o.request.redirectUri))}</strong>. Any app can use that name: only allow if you just added Portico in your own app and that address belongs to it.</p>`
+        }
       </div>
     </div>
     <form method="post" action="/oauth/authorize" data-api="POST /oauth/authorize">

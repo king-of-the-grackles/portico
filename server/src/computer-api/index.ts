@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { bearer } from "../agent-api/auth";
+import { bearer, proofInput } from "../agent-api/auth";
 import { jsonBodyLimit } from "../agent-api/limits";
 import { handleError, readJson } from "../agent-api/rest";
 import { requireSetupDone } from "../api";
@@ -25,6 +25,8 @@ function currentComputer(core: Core, c: Context): Computer {
   const token = bearer(c.req.header("authorization"));
   const computer = token?.startsWith("pc_") ? core.computers.byToken(token) : null;
   if (!computer) throw new PorticoError("unauthorized", "Missing or invalid computer token.");
+  // A computer that registered a signing key proves the key on every request: its token alone is no use.
+  core.signingKeys.require({ computerId: computer.id }, proofInput(c, core.settings.publicUrl(), token!));
   return computer;
 }
 
@@ -42,7 +44,8 @@ export function computerApi(core: Core): Hono {
   // Whether the token still works: `portico join` on a computer that joined already asks before saying so.
   route.get("/", (c) => {
     const computer = currentComputer(core, c);
-    return c.json({ computer: { id: computer.id, name: computer.name } });
+    // `signing_key` also tells a plugin that this server takes signing keys at all: one from before answers without it.
+    return c.json({ computer: { id: computer.id, name: computer.name }, signing_key: core.signingKeys.active({ computerId: computer.id }) ? "registered" : "none" });
   });
 
   // `portico leave`: the computer, its sessions and its folders go, and the sessions' streams close.

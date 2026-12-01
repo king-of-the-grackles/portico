@@ -28,6 +28,7 @@ const PEOPLE: PersonRow[] = [
 
 function sessionOn(id: string, computer: { id: string; name: string }, status: AgentView["status"], owner = { id: "p-chris", name: "Chris" }): AgentView {
   return {
+    signingKey: null,
     id,
     name: "dialog-claude",
     address: `dialog-claude@${computer.name}`,
@@ -58,8 +59,8 @@ function sessionOn(id: string, computer: { id: string; name: string }, status: A
 const MACBOOK = { id: "c-macbook", name: "macbook" };
 const STUDIO = { id: "c-studio", name: "studio" };
 const COMPUTERS: ComputerView[] = [
-  { ...MACBOOK, lastSeen: at(12, 0), alwaysAllowed: false, sessions: [sessionOn("s1", MACBOOK, "busy"), sessionOn("s2", MACBOOK, "idle"), sessionOn("s3", MACBOOK, "waiting")] },
-  { ...STUDIO, lastSeen: at(18, 4, 1), alwaysAllowed: false, sessions: [sessionOn("s4", STUDIO, "idle"), sessionOn("s5", STUDIO, "offline")] },
+  { ...MACBOOK, lastSeen: at(12, 0), alwaysAllowed: false, signingKey: null, sessions: [sessionOn("s1", MACBOOK, "busy"), sessionOn("s2", MACBOOK, "idle"), sessionOn("s3", MACBOOK, "waiting")] },
+  { ...STUDIO, lastSeen: at(18, 4, 1), alwaysAllowed: false, signingKey: null, sessions: [sessionOn("s4", STUDIO, "idle"), sessionOn("s5", STUDIO, "offline")] },
 ];
 const PASSKEYS: PasskeyView[] = [{ id: "k1", name: "MacBook Touch ID", createdAt: at(9, 0, 8), lastUsedAt: at(8, 30) }];
 const INVITE: InviteView = { id: "i-priya", name: "Priya", createdAt: at(10, 0), expiresAt: at(10, 0, -6), status: "open", link: "https://portico.example.com/invite#q7Rk2mVb9XaP4tLw" };
@@ -207,9 +208,23 @@ describe("Settings renders every board state", () => {
     expect(t).not.toContain("studio 2 sessions");
   });
 
+  test("a computer with a signing key says where the key is kept and offers Remove key; one without says how to get one", () => {
+    const keyed: ComputerView = { ...MACBOOK, lastSeen: at(12, 0), alwaysAllowed: true, signingKey: { storage: "keychain", since: at(9, 0, 3), name: "Ab3dEf9h" }, sessions: [] };
+    const filed: ComputerView = { ...STUDIO, lastSeen: at(12, 0), alwaysAllowed: true, signingKey: { storage: "file", since: at(9, 0, 3), name: "Zz3dEf9h" }, sessions: [] };
+    const html = render(settings({ computers: [keyed, filed] }));
+    const t = text(html);
+    expect(t).toContain("Signing key On since");
+    expect(t).toContain("kept in the keychain on this computer. The computer's token works only together with the key, and messages from here are signed.");
+    expect(t).toContain("kept in a private file on this computer.");
+    expect(html).toContain('data-action="computer-key-remove" data-id="c-macbook"');
+    const none = render(settings({ computers: COMPUTERS.slice(0, 1) }));
+    expect(text(none)).toContain("Signing key None. Messages from here show as relayed, not verified. A plugin from 0.16 on registers a key when the computer joins again.");
+    expect(none).not.toContain("computer-key-remove");
+  });
+
   test("a computer shared by someone else shows the owner", () => {
     const linux = { id: "c-linux", name: "maya-linux" };
-    const theirs: ComputerView = { ...linux, lastSeen: null, alwaysAllowed: false, sessions: [sessionOn("s9", linux, "busy", { id: "p-maya", name: "Maya Okafor" })] };
+    const theirs: ComputerView = { ...linux, lastSeen: null, alwaysAllowed: false, signingKey: null, sessions: [sessionOn("s9", linux, "busy", { id: "p-maya", name: "Maya Okafor" })] };
     expect(text(render(settings({ computers: [theirs] })))).toContain("maya-linux Maya Okafor 1 session.");
   });
 

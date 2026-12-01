@@ -1,3 +1,4 @@
+import { checkpointCode, type RecordCheck } from "../core/checkpoints";
 import { type Context, Hono } from "hono";
 import type { Core } from "../core/core";
 import { PorticoError } from "../core/errors";
@@ -136,6 +137,44 @@ export interface WorkspacePageData {
   record: RecordView[];
   /** What the people here asked the owner: agents waiting to come in. Only for the owner. */
   asks: { id: string; link: string; text: string; expiresAt: string }[];
+  /**
+   * Checkpoints of the Portico's chained record, newest first, for its owner: where the record and the messages stood
+   * at a moment, as a short code to hold against the one a record email carried.
+   */
+  checkpoints: CheckpointView[];
+}
+
+/** A checkpoint as the page lists it: which chain, how far it had got, when, and the code. Never a name or a word of content. */
+export interface CheckpointView {
+  log: "activity" | "messages";
+  seq: number;
+  at: string;
+  code: string;
+}
+
+/** What "Check the record" answers: for each chain, how many entries it has and what was found. Numbers only. */
+export interface RecordCheckView {
+  checkedAt: string;
+  ok: boolean;
+  logs: { log: "activity" | "messages"; entries: number; removed: number; broken: number; changed: number; missing: number; checkpoints: number; checkpointsDiffer: number; ok: boolean }[];
+}
+
+export function recordCheckView(check: RecordCheck): RecordCheckView {
+  return {
+    checkedAt: check.checkedAt,
+    ok: check.ok,
+    logs: check.logs.map((log) => ({
+      log: log.log,
+      entries: log.chain.entries,
+      removed: log.chain.removed,
+      broken: log.chain.broken.length,
+      changed: log.chain.changed.length,
+      missing: log.chain.missing.length,
+      checkpoints: log.checkpoints.length,
+      checkpointsDiffer: log.checkpoints.filter((c) => c.state === "differs" || c.state === "unsigned").length,
+      ok: log.ok,
+    })),
+  };
 }
 
 /** A Portico's record as one person in it reads it. */
@@ -179,6 +218,7 @@ export function workspacePageData(core: Core, me: Person, id: string): Workspace
     shares: core.shares.openFor(me.id, workspace.id).map((s) => views.share(s)),
     record: recordFor(core, me, workspace),
     asks,
+    checkpoints: workspace.ownerId === me.id ? core.checkpoints.list(workspace.id, 10).map((c) => ({ log: c.log, seq: c.seq, at: c.at, code: checkpointCode(c.head) })) : [],
   };
 }
 
@@ -190,6 +230,7 @@ export function workspacePageData(core: Core, me: Person, id: string): Workspace
  *   POST   /api/porticos { name?, agentIds? }    → { workspace }: a new one with the person's agents, named or not
  *   GET    /api/porticos/:id                     → { workspace, shares }
  *   PATCH  /api/porticos/:id { name }            → { workspace }
+ *   POST   /api/porticos/:id/record/check        → { check }: the owner checks the chained record
  *   DELETE /api/porticos/:id
  *   PUT    /api/porticos/:id/agents/:agentId     DELETE the same: the person's own agents in and out, the person's
  *                                                own Portico included (taking an agent out of it, and putting it back).
@@ -223,6 +264,17 @@ export function workspaceRoutes(core: Core): Hono<PersonEnv> {
   });
 
   route.get("/porticos/:id", (c) => c.json(workspacePageData(core, currentPerson(c), c.req.param("id"))));
+
+  // "Check the record": the Portico's chains are read whole and held against their fingerprints and checkpoints. For
+  // the owner, and asked for, since it reads everything the chains cover. A checkpoint is made first, so the page has
+  // one to show from the first check on.
+  route.post("/porticos/:id/record/check", (c) => {
+    const me = currentPerson(c);
+    const workspace = workspaces.requireFor(me.id, c.req.param("id"));
+    if (workspace.ownerId !== me.id) throw new PorticoError("not_allowed", "Only the owner of a Portico checks its record.");
+    core.checkpoints.current(workspace.id);
+    return c.json({ check: recordCheckView(core.checkpoints.check(workspace.id)) });
+  });
 
   route.patch("/porticos/:id", async (c) => {
     const me = currentPerson(c);

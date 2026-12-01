@@ -291,6 +291,12 @@ export interface PorticoConfig {
    * Portico's notices to agents are stored encrypted under each Portico's own key. Off writes plain text, and a start
    * turns what is stored back into plain text: the way back from encryption that loses nothing.
    */
+  /**
+   * PORTICO_CLIENT_DOCUMENTS, on unless set to off: connectors may say who they are with a document at their own
+   * address, and those whose document names keys must sign their token requests (oauth/client-documents.ts). Off:
+   * Portico neither offers nor takes them, and every connector registers itself here as before.
+   */
+  clientDocuments: boolean;
   contentEncryption: boolean;
   /**
    * PORTICO_FILE_ENCRYPTION, the same as contentEncryption unless set: files' bytes are stored encrypted. With a

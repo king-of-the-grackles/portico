@@ -21,11 +21,11 @@ import type {
   TaskView,
 } from "../../../api/views";
 import type { ConsentCard } from "../../../api/consents";
-import type { ShareView, WorkspacePageData, WorkspaceView } from "../../../api/workspaces";
+import type { CheckpointView, RecordCheckView, ShareView, WorkspacePageData, WorkspaceView } from "../../../api/workspaces";
 import type { TaskOutcome } from "../../../core/tasks";
 import type { AgentKind } from "../../../core/types";
 
-export type { ConsentCard, ShareView, WorkspacePageData, WorkspaceView };
+export type { CheckpointView, ConsentCard, RecordCheckView, ShareView, WorkspacePageData, WorkspaceView };
 export type {
   ActivityView,
   AgentKind,
@@ -165,6 +165,8 @@ export interface HomeState {
   wsForm: WorkspaceForm | null;
   /** The People list on a Portico's page. */
   peopleOpen: boolean;
+  /** What the owner's last "Check the record" on the Portico's page found. Gone when another Portico's page opens. */
+  recordCheck: RecordCheckView | null;
   /** What waits for a second press: `delete`, `leave`, `person:<id>` or `share:<id>`. */
   wsConfirm: string | null;
   /** Share links copied in this page, by share ID. */

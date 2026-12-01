@@ -1,3 +1,6 @@
+import type { DeliveredSignature } from "./checks";
+import { charCount, SUBJECT_LIMIT, trimToLimit } from "./lengths";
+import { type KeyPair, makeProof, signMessage } from "./signing";
 import { CLIENT_CAPABILITIES, TASKS_EXTENSION } from "./mcp-tasks";
 
 /** One entry of Portico's live agent list, as `GET /api/agent/agents` returns it. */
@@ -60,9 +63,18 @@ export interface MessageView {
   attachments?: FileView[];
 }
 
+/** Who Portico said a session is: its address, the name its own person's agents use, and that person's handle. */
+export interface Self {
+  address: string;
+  name: string;
+  handle: string | null;
+}
+
 export interface MessageDelivery extends MessageView {
   /** The message wrapped in Portico's `<portico-message>` frame. */
   framed_message: string;
+  /** Whether the sender signed the message, with what a receiver needs to check that itself. Absent from a Portico server from before signing keys. */
+  signature?: DeliveredSignature;
 }
 
 /** What happened to a held message this agent sent: delivered, declined or expired. */
@@ -230,6 +242,18 @@ export interface PorticoClientOptions {
   timeoutMs?: number;
   /** This session's key, sent as X-Portico-Session on every request and on the stream. */
   sessionKey?: string;
+  /**
+   * This computer's signing key, when it registered one. Every request then carries a proof made with it (the DPoP
+   * header), without which Portico refuses the token, and every message sent is signed with it.
+   */
+  signer?: KeyPair;
+  /**
+   * This computer's own check of a delivered message's signature (checks.ts): what it says goes after Portico's
+   * frame, wherever the frame is shown. Absent, frames are passed on as they are.
+   */
+  check?: (message: MessageDelivery, self: Self | null) => string | null;
+  /** The clock proofs and signatures are dated by, for tests. */
+  now?: () => number;
 }
 
 /** The agent API under `/api/agent`, as this session: the computer token plus the session key. */
@@ -247,7 +271,7 @@ export class PorticoClient {
     return this.call("GET", `/api/agent/agents${portico ? `?portico=${encodeURIComponent(portico)}` : ""}`);
   }
 
-  sendMessage(body: {
+  async sendMessage(body: {
     to?: string;
     subject: string;
     text: string;
@@ -261,7 +285,64 @@ export class PorticoClient {
     /** File IDs. Sent as given: Portico checks the value. */
     attachments?: unknown;
   }): Promise<{ message: MessageView; delivery: DeliveryTier; portico?: PorticoRef; note?: string }> {
-    return this.call("POST", "/api/agent/messages", body);
+    const { body: sent, notes } = this.signed(body);
+    const answer = await this.call<{ message: MessageView; delivery: DeliveryTier; portico?: PorticoRef; note?: string }>("POST", "/api/agent/messages", sent);
+    // What was cut here to fit is said the way Portico says it when Portico cuts.
+    return notes.length > 0 ? { ...answer, note: [...notes, ...(answer.note ? [answer.note] : [])].join(" ") } : answer;
+  }
+
+  /** Who Portico said this session is, at its last hello or rename: what it signs as, and what a message for it is addressed to. */
+  private self: Self | null = null;
+
+  knownAs(address: string, name: string, handle: string | null = null): void {
+    this.self = { address, name, handle };
+  }
+
+  /** Whether messages sent through this client are signed: the computer holds a key. */
+  get signs(): boolean {
+    return this.opts.signer !== undefined;
+  }
+
+  /**
+   * The message with its signature, for a computer that holds a key. Signed as it will be stored: the subject and the
+   * summary trimmed, and cut to the length Portico takes when they are longer, since Portico can't cut signed words
+   * (`notes` says what was cut, as Portico would). Anything that isn't a well-formed message goes as it is, unsigned:
+   * Portico answers what is wrong with it.
+   */
+  private signed<T extends { to?: string; subject: string; text: string; reply_to?: string; summary?: string; done?: unknown; no_reply_needed?: unknown; key?: string; attachments?: unknown }>(body: T): { body: T & { signed?: string }; notes: string[] } {
+    const signer = this.opts.signer;
+    const files = body.attachments === undefined || body.attachments === null ? [] : body.attachments;
+    const oneLine = (text: string) => !/[\r\n\u0085\u2028\u2029]/.test(text);
+    const unsigned = { body, notes: [] };
+    // A signed message names its sender, so nothing is signed before Portico said who this session is (its hello).
+    if (!this.self) return unsigned;
+    if (!signer || typeof body.subject !== "string" || body.subject.trim() === "" || typeof body.text !== "string" || !oneLine(body.subject.trim())) return unsigned;
+    if (!Array.isArray(files) || !files.every((id) => typeof id === "string")) return unsigned;
+    if ((body.done !== undefined && typeof body.done !== "boolean") || (body.no_reply_needed !== undefined && typeof body.no_reply_needed !== "boolean")) return unsigned;
+    if (typeof body.summary === "string" && !oneLine(body.summary.trim())) return unsigned;
+    const notes: string[] = [];
+    const fit = (field: string, text: string) => {
+      const cut = trimToLimit(text, SUBJECT_LIMIT);
+      if (cut.originalLength !== null) notes.push(`The ${field} was ${cut.originalLength} characters and the limit is ${SUBJECT_LIMIT}, so the ${field} was sent trimmed to ${charCount(cut.text)} characters.`);
+      return cut.text;
+    };
+    const subject = fit("subject", body.subject.trim());
+    const summary = typeof body.summary === "string" && body.summary.trim() !== "" ? fit("summary", body.summary.trim()) : null;
+    const key = typeof body.key === "string" && body.key.trim() !== "" ? body.key.trim() : null;
+    const signed = signMessage(signer, {
+      server: this.opts.url,
+      from: this.self.address,
+      to: typeof body.to === "string" && body.to.trim() !== "" ? body.to.trim() : null,
+      replyTo: typeof body.reply_to === "string" && body.reply_to !== "" ? body.reply_to : null,
+      subject,
+      text: body.text,
+      summary,
+      done: body.done !== false,
+      noReplyNeeded: body.no_reply_needed === true,
+      files: files as string[],
+      key,
+    }, this.opts.now?.());
+    return { body: { ...body, subject, ...(summary !== null ? { summary } : {}), signed }, notes };
   }
 
   /** Starts a file to attach: ready at once with `text`, otherwise with an address to PUT the bytes to. */
@@ -315,6 +396,28 @@ export class PorticoClient {
    * soon as something arrives, or after the wait (capped by Portico) with nothing; Portico checks the value.
    */
   checkInbox(wait?: number | string, signal?: AbortSignal): Promise<Inbox> {
+    return this.inboxUnchecked(wait, signal).then((inbox) => this.checked(inbox));
+  }
+
+  /** Each delivered message's frame, followed by what this computer's own check of its signature found. */
+  private checked(inbox: Inbox): Inbox {
+    const check = this.opts.check;
+    if (!check || !Array.isArray(inbox.messages)) return inbox;
+    return {
+      ...inbox,
+      messages: inbox.messages.map((m) => {
+        let said: string | null = null;
+        try {
+          said = check(m, this.self);
+        } catch {
+          // A check that can't run adds nothing: the frame stands as Portico sent it.
+        }
+        return said ? { ...m, framed_message: `${m.framed_message}\n${said}` } : m;
+      }),
+    };
+  }
+
+  private inboxUnchecked(wait?: number | string, signal?: AbortSignal): Promise<Inbox> {
     if (wait === undefined || wait === "") return this.call("GET", "/api/agent/inbox", undefined, { signal });
     const seconds = Math.min(Math.max(Number(wait) || 0, 0), MAX_INBOX_WAIT_SECONDS);
     return this.call("GET", `/api/agent/inbox?wait=${encodeURIComponent(String(wait))}`, undefined, {
@@ -325,7 +428,7 @@ export class PorticoClient {
 
   /** Peeks at what is waiting for this session, changing nothing. */
   pendingDeliveries(opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Inbox> {
-    return this.call("GET", "/api/agent/deliveries", undefined, opts);
+    return this.call<Inbox>("GET", "/api/agent/deliveries", undefined, opts).then((inbox) => this.checked(inbox));
   }
 
   /** Marks the posted messages delivered and the posted updates reported. */
@@ -370,8 +473,8 @@ export class PorticoClient {
    * reads the body, and aborts with `signal`.
    */
   openStream(signal: AbortSignal, registration?: StreamRegistration, opts: { wake?: boolean } = {}): Promise<Response> {
-    const headers = this.headers("text/event-stream");
     let path = "/api/agent/stream";
+    const headers = this.headers("text/event-stream", "GET", path);
     if (registration) {
       path += `?repo=${encodeURIComponent(registration.repo)}`;
       headers["x-portico-folder"] = registration.folderId;
@@ -382,9 +485,11 @@ export class PorticoClient {
     return this.doFetch(`${this.opts.url}${path}`, { headers, signal, redirect: "error" });
   }
 
-  private headers(accept: string): Record<string, string> {
+  /** Every request's headers: the token, the session key, and for a computer that holds a key, a fresh proof of it for this one request. */
+  private headers(accept: string, method: string, path: string): Record<string, string> {
     const headers: Record<string, string> = { authorization: `Bearer ${this.opts.token}`, accept };
     if (this.opts.sessionKey) headers["x-portico-session"] = this.opts.sessionKey;
+    if (this.opts.signer) headers.dpop = makeProof(this.opts.signer, { method, url: `${this.opts.url}${path}`, token: this.opts.token, now: this.opts.now?.() });
     return headers;
   }
 
@@ -396,7 +501,7 @@ export class PorticoClient {
     opts: { timeoutMs?: number; signal?: AbortSignal } = {},
   ): Promise<T> {
     const timeout = AbortSignal.timeout(opts.timeoutMs ?? this.timeoutMs);
-    const headers = this.headers("application/json");
+    const headers = this.headers("application/json", method, path);
     if (body !== undefined) headers["content-type"] = "application/json";
     let res: Response;
     try {

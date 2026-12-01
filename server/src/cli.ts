@@ -21,6 +21,10 @@ Commands:
                     each Portico's own key; PORTICO_CONTENT_ENCRYPTION=off stores plain
                     text and turns what is stored back into plain text, and
                     PORTICO_FILE_ENCRYPTION=off does so for files' bytes alone.
+                    A connector may be named by a document at the connector's own
+                    address, which Portico reads over https, and may sign each token
+                    request; PORTICO_CLIENT_DOCUMENTS=off has Portico read none and
+                    offer neither.
   setup [--reset]   Print a one-time link that creates the owner account. With --reset,
                     print a new link. Not used with Descope sign-in.
   key               Print a new key for PORTICO_SECRETS_KEY. Keep the key with the
@@ -39,6 +43,9 @@ Commands:
                     do is done and plain text is still stored that Portico deletes on its own
                     schedule (database copies from before an upgrade, uploads not yet sent).
   doctor            Check that Portico answers at the public URL and that setup is done.
+  doctor --record   On the host: check the chained record in the data folder. Each entry of
+                    the record and each message carries a fingerprint of the one before, so a
+                    change or a removal after the fact shows. Changes nothing; prints counts.
   join <address>    Ask to join this computer to a Portico server: prints a link for a person
                     to allow on one page, then asks for the 4-digit code that page shows.
                     Outside a terminal, join --code <4 digits> hands the code in.

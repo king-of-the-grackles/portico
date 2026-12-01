@@ -45,6 +45,8 @@ export function endRefreshGrace(db: Database, now: Date): number {
 interface RefreshRow {
   agent_id: string;
   client_id: string | null;
+  /** The signing key the token was issued for, when its client proved one. */
+  key_thumbprint: string | null;
   expires_at: string | null;
   rotated_at: string | null;
   grace_salt: string | null;
@@ -79,6 +81,13 @@ export interface OAuthClient {
   name: string;
   redirectUris: string[];
   createdAt: string;
+  /**
+   * For a client known by an identity document at its own address (oauth/client-documents.ts): the host the document
+   * was read from, which only the app's maker can publish at. Null for a client that registered itself here.
+   */
+  documentHost: string | null;
+  /** `private_key_jwt`: the client's document names keys, and every token request must be signed with one. */
+  authMethod: "none" | "private_key_jwt";
 }
 
 interface ClientRow {
@@ -86,11 +95,14 @@ interface ClientRow {
   name: string;
   redirect_uris: string;
   created_at: string;
+  metadata_url: string | null;
+  auth_method: string;
 }
 
 export interface TokenSet {
   access_token: string;
-  token_type: "Bearer";
+  /** `DPoP` for tokens issued to a client that proved a key: they work only with that key's proof on each request. */
+  token_type: "Bearer" | "DPoP";
   expires_in: number;
   refresh_token: string;
 }
@@ -121,7 +133,7 @@ export function checkRedirectUri(value: unknown): string {
 }
 
 /** A client's name for the consent page: one line, at most 60 characters. */
-function clientName(value: unknown): string {
+export function clientName(value: unknown): string {
   const cleaned = typeof value === "string" ? defang(value).replace(/\s+/g, " ").trim() : "";
   const chars = Array.from(cleaned);
   return (chars.length > MAX_CLIENT_NAME ? `${chars.slice(0, MAX_CLIENT_NAME - 1).join("")}…` : cleaned) || "An MCP client";
@@ -161,6 +173,8 @@ export class OAuthStore {
       name: clientName(input.client_name),
       redirectUris: [...new Set(uris.map(checkRedirectUri))],
       createdAt: this.iso(),
+      documentHost: null,
+      authMethod: "none",
     };
     const stored = JSON.stringify(client.redirectUris);
     if (Buffer.byteLength(stored, "utf8") > MAX_REDIRECT_URI_BYTES) {
@@ -218,7 +232,14 @@ export class OAuthStore {
     if (typeof clientId !== "string" || clientId === "") return null;
     const row = this.deps.db.query("SELECT * FROM oauth_clients WHERE client_id = $clientId").get({ clientId }) as ClientRow | null;
     if (!row) return null;
-    return { clientId: row.client_id, name: row.name, redirectUris: JSON.parse(row.redirect_uris) as string[], createdAt: row.created_at };
+    return {
+      clientId: row.client_id,
+      name: row.name,
+      redirectUris: JSON.parse(row.redirect_uris) as string[],
+      createdAt: row.created_at,
+      documentHost: row.metadata_url ? new URL(row.metadata_url).host : null,
+      authMethod: row.auth_method === "private_key_jwt" ? "private_key_jwt" : "none",
+    };
   }
 
   /** A one-time code for the agent, returned only here. Exchanged within 10 minutes, with the matching verifier. */
@@ -247,7 +268,7 @@ export class OAuthStore {
    * Exchanges a code for tokens. The code works once, for its client, its redirect URI and the verifier of its
    * challenge. A second use revokes the tokens the first one got (RFC 6749 §4.1.2).
    */
-  exchangeCode(input: { code: unknown; clientId: unknown; redirectUri: unknown; verifier: unknown }): TokenSet {
+  exchangeCode(input: { code: unknown; clientId: unknown; redirectUri: unknown; verifier: unknown; keyThumbprint?: string | null }): TokenSet {
     const { db } = this.deps;
     if (typeof input.code !== "string" || input.code === "") throw new OAuthProblem("invalid_request", "code is required.");
     if (typeof input.clientId !== "string" || input.clientId === "") {
@@ -284,7 +305,7 @@ export class OAuthStore {
       const agent = this.deps.agents.get(row.agent_id);
       if (!agent) throw new OAuthProblem("invalid_grant", "The agent was removed.");
       log("info", "oauth_tokens_issued", { agent_id: agent.id, client_id: row.client_id, grant: "authorization_code" });
-      return this.tokensFor(agent, row.client_id);
+      return this.tokensFor(agent, row.client_id, null, input.keyThumbprint ?? null);
     })();
     if (outcome instanceof OAuthProblem) throw outcome;
     return outcome;
@@ -297,7 +318,7 @@ export class OAuthStore {
    * Handed in later, or after those tokens were swapped in turn, the refresh token was copied by someone: the agent's
    * tokens for that client are all deleted (RFC 9700 §4.14.2), and the app signs in again.
    */
-  refresh(input: { refreshToken: unknown; clientId: unknown }): TokenSet {
+  refresh(input: { refreshToken: unknown; clientId: unknown; keyThumbprint?: string | null }): TokenSet {
     const { db } = this.deps;
     if (typeof input.refreshToken !== "string" || input.refreshToken === "") {
       throw new OAuthProblem("invalid_request", "refresh_token is required.");
@@ -308,6 +329,10 @@ export class OAuthStore {
       const row = this.refreshRow(hash);
       if (!row || (row.expires_at !== null && Date.parse(row.expires_at) <= this.deps.now().getTime())) {
         throw new OAuthProblem("invalid_grant", "The refresh token isn't valid.");
+      }
+      // A refresh token issued to a client that proved a key is swapped only by whoever proves that key again.
+      if (row.key_thumbprint !== null && row.key_thumbprint !== (input.keyThumbprint ?? null)) {
+        throw new OAuthProblem("invalid_grant", "The refresh token is bound to a key, and this request doesn't prove that key (a DPoP header).");
       }
       if (row.client_id?.startsWith(ROTATED)) {
         const clientId = row.client_id.slice(ROTATED.length);
@@ -336,15 +361,22 @@ export class OAuthStore {
       });
       db.query("DELETE FROM agent_tokens WHERE agent_id = $agentId AND client_id = $clientId AND kind = 'access'").run({ agentId: agent.id, clientId: row.client_id });
       log("info", "oauth_tokens_issued", { agent_id: agent.id, client_id: row.client_id, grant: "refresh_token" });
-      return this.tokensFor(agent, row.client_id, successor(refreshToken, salt));
+      return this.tokensFor(agent, row.client_id, successor(refreshToken, salt), row.key_thumbprint);
     })();
     if (outcome instanceof OAuthProblem) throw outcome;
     return outcome;
   }
 
+  /** The client a refresh token was issued to, for a request that doesn't say: null for a token that isn't one. */
+  refreshClientId(refreshToken: unknown): string | null {
+    if (typeof refreshToken !== "string" || refreshToken === "") return null;
+    const clientId = this.refreshRow(hashSecret(refreshToken))?.client_id ?? null;
+    return clientId?.startsWith(ROTATED) ? clientId.slice(ROTATED.length) : clientId;
+  }
+
   private refreshRow(hash: string): RefreshRow | null {
     return this.deps.db
-      .query("SELECT agent_id, client_id, expires_at, rotated_at, grace_salt FROM agent_tokens WHERE token_hash = $hash AND kind = 'refresh'")
+      .query("SELECT agent_id, client_id, key_thumbprint, expires_at, rotated_at, grace_salt FROM agent_tokens WHERE token_hash = $hash AND kind = 'refresh'")
       .get({ hash }) as RefreshRow | null;
   }
 
@@ -365,23 +397,25 @@ export class OAuthStore {
     const agent = this.deps.agents.get(row.agent_id);
     if (!access || Date.parse(access.expires_at) <= now || !agent || agent.revokedAt !== null) return null;
     const left = Math.max(1, Math.floor((Date.parse(access.expires_at) - now) / 1000));
-    return { access_token: next.access, token_type: "Bearer", expires_in: left, refresh_token: next.refresh };
+    return { access_token: next.access, token_type: row.key_thumbprint ? "DPoP" : "Bearer", expires_in: left, refresh_token: next.refresh };
   }
 
   /** A new access token and refresh token for the client: random, or the ones a swap makes from the old refresh token. */
-  private tokensFor(agent: Agent, clientId: string, values: { access: string; refresh: string } | null = null): TokenSet {
+  private tokensFor(agent: Agent, clientId: string, values: { access: string; refresh: string } | null = null, keyThumbprint: string | null = null): TokenSet {
     const at = this.deps.now().getTime();
     const access = this.deps.agents.issueToken(agent.id, "access", {
       clientId,
       expiresAt: new Date(at + ACCESS_TOKEN_MS).toISOString(),
       value: values?.access,
+      keyThumbprint,
     });
     const refresh = this.deps.agents.issueToken(agent.id, "refresh", {
       clientId,
       expiresAt: new Date(at + REFRESH_TOKEN_MS).toISOString(),
       value: values?.refresh,
+      keyThumbprint,
     });
-    return { access_token: access, token_type: "Bearer", expires_in: ACCESS_TOKEN_MS / 1000, refresh_token: refresh };
+    return { access_token: access, token_type: keyThumbprint ? "DPoP" : "Bearer", expires_in: ACCESS_TOKEN_MS / 1000, refresh_token: refresh };
   }
 
   private revokeClientTokens(agentId: string, clientId: string): void {

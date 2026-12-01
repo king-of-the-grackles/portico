@@ -57,6 +57,27 @@ export function consentWords(view: ConsentView, me: string, agentName: (agent: A
   return agent && asks ? { ...words, then: [...words.then, NEW_ASKER(agent, me, now)] } : words;
 }
 
+/** A join that brought a signing key says what the key does. */
+const WITH_KEY = (what: "computer" | "agent") =>
+  `This ${what} made a signing key that stays on ${what === "computer" ? "it" : "the machine it runs on"}. Its token then works only together with that key, and the messages it sends are signed with it.`;
+/** A request for a new key says what stays and what stops. */
+const REKEY = [
+  "Nothing new joins: the name, the agents and the history stay as they are.",
+  "The key it had before stops working. Messages already signed with that key still show as verified.",
+];
+/**
+ * The token alone is enough to ask for a new key, since a lost key is why one asks. So a request that didn't prove
+ * the key held until now says so: whoever copied a token can ask too, and gets the key only if the person allows it
+ * and hands over the code.
+ */
+const UNPROVED =
+  "This request did not come from the key registered now: it used the token alone. That is expected when the key was lost, and it is also what someone with a copied token would send. Allow only if you ran the join on that machine yourself, a moment ago.";
+
+function rekeyWords(view: ConsentView): string[] {
+  const { rekey } = view.request.detail;
+  return rekey?.proved === false && view.hasKey ? [...REKEY, UNPROVED] : REKEY;
+}
+
 function wordsFor(view: ConsentView, me: string, agentName: (agent: Agent) => string): ConsentWords {
   const { request, workspace, sharedBy, target } = view;
   const asker = view.agent && request.kind !== "agent" ? `The agent ${quote(agentName(view.agent))}` : "An agent";
@@ -65,21 +86,39 @@ function wordsFor(view: ConsentView, me: string, agentName: (agent: Agent) => st
   switch (request.kind) {
     case "computer": {
       const app = request.agentKind ? KIND_LABELS[request.agentKind] : null;
+      if (request.detail.rekey) {
+        return {
+          title: `Give ${computerSlug(request.name ?? "computer")} a new signing key?`,
+          asks: "A computer already on your account asks for a new signing key.",
+          app,
+          then: [...rekeyWords(view), "Each session on this computer signs with the new key."],
+          allow: "Allow",
+        };
+      }
       return {
         title: `Allow ${computerSlug(request.name ?? "computer")} to join?`,
         asks: `A computer asks to join${app ? `, from ${app}` : ""}.`,
         app,
-        then: ["Each Claude Code or Codex session on this computer becomes one of your agents."],
+        then: ["Each Claude Code or Codex session on this computer becomes one of your agents.", ...(request.detail.key ? [WITH_KEY("computer")] : [])],
         allow: "Allow",
       };
     }
     case "agent": {
       const app = request.agentKind && request.agentKind !== "other" ? KIND_LABELS[request.agentKind] : null;
+      if (request.detail.rekey) {
+        return {
+          title: `Give ${request.name ?? "an agent"} a new signing key?`,
+          asks: "An agent already on your account asks for a new signing key.",
+          app,
+          then: rekeyWords(view),
+          allow: "Allow",
+        };
+      }
       return {
         title: `Allow ${request.name ?? "an agent"} to join?`,
         asks: `An agent asks to join${app ? `, from ${app}` : ""}.`,
         app,
-        then: [view.share ? `This becomes one of your agents and comes into ${place}, shared by ${by}.` : "This becomes one of your agents."],
+        then: [view.share ? `This becomes one of your agents and comes into ${place}, shared by ${by}.` : "This becomes one of your agents.", ...(request.detail.key ? [WITH_KEY("agent")] : [])],
         allow: "Allow",
       };
     }

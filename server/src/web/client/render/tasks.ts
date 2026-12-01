@@ -121,12 +121,22 @@ export function renderFiles(files: FileView[]): string {
 /** Longer messages show their first lines until opened. */
 const LONG_MESSAGE = 600;
 
+/**
+ * Whether the sender signed the message. Verified: signed with a key the sender's person allowed. Relayed: not
+ * signed, so Portico passed the words on and can say no more. The third is a signed message that no longer matches.
+ */
+function signaturePill(signature: MessageView["signature"]): string {
+  if (signature === "verified") return `<span class="pill pill-done tmsg-tag" title="Signed with a key the sender's person allowed, and unchanged since.">Verified</span>`;
+  if (signature === "failed") return `<span class="pill pill-needs_approval tmsg-tag" title="The stored message no longer matches what its sender signed.">Signature failed</span>`;
+  return `<span class="pill pill-event tmsg-tag" title="The sender did not sign this message: Portico passed the words on.">Relayed</span>`;
+}
+
 function renderMessage(m: MessageView, s: HomeState): string {
   const shown = s.shownMessages[m.id] === true;
   const long = Array.from(m.text).length > LONG_MESSAGE;
   const text = long && !shown ? `${Array.from(m.text).slice(0, LONG_MESSAGE).join("")}…` : m.text;
   return `<li class="tmsg" data-key="tm-${esc(m.id)}">
-    <div class="tmsg-head">${logo(m.from.kind, "logo-sm")}<strong>${esc(m.from.label)}</strong>${when(m.noReplyNeeded, `<span class="pill pill-event tmsg-tag">No reply needed</span>`)}<span class="tnum tmsg-at">${clock(m.createdAt)}</span></div>
+    <div class="tmsg-head">${logo(m.from.kind, "logo-sm")}<strong>${esc(m.from.label)}</strong>${when(m.noReplyNeeded, `<span class="pill pill-event tmsg-tag">No reply needed</span>`)}${signaturePill(m.signature)}<span class="tnum tmsg-at">${clock(m.createdAt)}</span></div>
     <p class="tmsg-subject">${esc(m.subject)}</p>
     <p class="tmsg-text">${esc(text)}</p>
     ${when(long, `<button type="button" class="morebtn" data-action="message-toggle" data-id="${esc(m.id)}" aria-expanded="${shown}">${shown ? "Show less" : "Show all"}</button>`)}

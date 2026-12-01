@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { bearer } from "../agent-api/auth";
+import { bearer, proofInput } from "../agent-api/auth";
 import { jsonBodyLimit } from "../agent-api/limits";
 import { handleError, readJson } from "../agent-api/rest";
 import { requireSetupDone } from "../api";
@@ -9,6 +9,7 @@ import type { ConsentRequest } from "../core/consents";
 import type { Core } from "../core/core";
 import { PorticoError } from "../core/errors";
 import { LIMITS, MINUTE_MS } from "../core/limits";
+import type { Agent, Computer } from "../core/types";
 import { wakeNote, wakeStateOf } from "../core/wake-setup";
 
 /** Where a person answers a request: the one consent page. */
@@ -31,8 +32,13 @@ export function joinSentence(publicUrl: string, request: Pick<ConsentRequest, "i
  * code to the asker, and the asker hands it in: only then does anything join, and the token comes back. Whoever
  * started a request but was never given the code gets nothing.
  *
- *   POST /api/join { kind?: "computer" | "agent", name, client?, link?, replaces?: { id, poll_secret } }
+ *   POST /api/join { kind?: "computer" | "agent", name, client?, link?, replaces?: { id, poll_secret },
+ *                    public_key?, key_storage?: "keychain" | "file" }
  *        → 201 { id, link, poll_secret, expires_at, show }
+ *        With `public_key` (an Ed25519 public key the asker made, 32 bytes in base64url), the key is registered when
+ *        the join finishes: the code must then come with a DPoP proof made with that key, and from then on the token
+ *        works only with a proof on every request. Sent with the asker's own token (Authorization: Bearer), the
+ *        request is one for a new key from a computer or app agent already here: nothing new joins, no token is made.
  *   GET  /api/join/:id  (Authorization: Bearer <poll_secret>)
  *        → { status }: pending, allowed (a person holds the code), approved, denied or expired
  *   POST /api/join/:id/code { code }  (Authorization: Bearer <poll_secret>)
@@ -49,7 +55,7 @@ export function joinApi(core: Core): Hono {
   route.use("*", jsonBodyLimit());
 
   route.post("/", async (c) => {
-    const body = (await readJson(c)) as { kind?: unknown; name?: unknown; client?: unknown; link?: unknown; replaces?: unknown } | null;
+    const body = (await readJson(c)) as { kind?: unknown; name?: unknown; client?: unknown; link?: unknown; replaces?: unknown; public_key?: unknown; key_storage?: unknown } | null;
     const address = clientIp(c);
     // Nothing awaits between the check and the count (bun:sqlite is synchronous), so a burst can't all pass the check first.
     // "local" is every client no proxy reported an address for: counting them as one would let one client keep everyone
@@ -58,7 +64,24 @@ export function joinApi(core: Core): Hono {
       if (starts.blocked(address)) throw new PorticoError("rate_limited", "Too many requests to join from this address. Try again in 15 minutes.");
       starts.record(address);
     }
-    const { request, pollSecret } = core.consents.startJoin(body ?? {}, address);
+    // With its own token, a computer or app agent already here asks for a new signing key. The token alone is enough
+    // to ask, also from one whose key is lost: nothing changes until its person allows it on the page.
+    const token = bearer(c.req.header("authorization"));
+    let existing: (({ computer: Computer } | { agent: Agent }) & { proved: boolean }) | null = null;
+    if (token) {
+      const computer = token.startsWith("pc_") ? core.computers.byToken(token) : null;
+      const agent = computer ? null : core.agents.byToken(token, ["api"]);
+      if (!computer && !agent) throw new PorticoError("unauthorized", "Missing or invalid token. To join for the first time, ask without one.");
+      // Whether the request also proves the key held until now: the page tells the person when it doesn't.
+      let proved = false;
+      try {
+        proved = core.signingKeys.require(computer ? { computerId: computer.id } : { agentId: agent!.id }, proofInput(c, core.settings.publicUrl(), token)) !== null;
+      } catch {
+        proved = false;
+      }
+      existing = { ...(computer ? { computer } : { agent: agent! }), proved };
+    }
+    const { request, pollSecret } = core.consents.startJoin(body ?? {}, address, existing);
     const publicUrl = core.settings.publicUrl();
     c.header("Cache-Control", "no-store");
     return c.json(
@@ -87,8 +110,18 @@ export function joinApi(core: Core): Hono {
     // The poll secret first: without it, nothing about the request or the body is answered.
     const secret = bearer(c.req.header("authorization"));
     core.consents.poll(c.req.param("id"), secret);
+    const waiting = core.consents.poll(c.req.param("id"), secret).request;
     const body = (await readJson(c).catch(() => null)) as { code?: unknown } | null;
+    // A join that brought a signing key is finished only by whoever holds the key: the code comes with its proof.
+    if (waiting.detail.key && waiting.status === "allowed") {
+      const proved = core.signingKeys.proofOf({ proof: c.req.header("dpop"), method: c.req.method, urls: [`${core.settings.publicUrl()}${new URL(c.req.url).pathname}`, c.req.url] });
+      if (proved.publicKey !== waiting.detail.key) throw new PorticoError("unauthorized", "The DPoP proof is signed with a key other than the one this request brought.");
+    }
     const { request, agent, computer, token } = core.consents.submitCode(c.req.param("id"), secret, body?.code);
+    if (request.detail.rekey) {
+      c.header("Cache-Control", "no-store");
+      return c.json({ status: request.status, rekeyed: true, ...(computer ? { computer: { id: computer.id, name: computer.name } } : { agent: agent ? { name: agent.name } : null }), signing_key: "registered" });
+    }
     core.analytics.track((a) => {
       const vouched = request.detail.mine === true;
       if (agent) a.capture("agent_joined", agent.ownerId, { agent_id: agent.id, kind: "agent", agent_kind: agent.kind, vouched });
@@ -96,7 +129,8 @@ export function joinApi(core: Core): Hono {
     });
     c.header("Cache-Control", "no-store");
     const publicUrl = core.settings.publicUrl();
-    if (request.kind === "computer") return c.json({ status: request.status, computer: computer ? { id: computer.id, name: computer.name } : null, token });
+    const keyed = request.detail.key ? { signing_key: "registered" } : {};
+    if (request.kind === "computer") return c.json({ status: request.status, computer: computer ? { id: computer.id, name: computer.name } : null, token, ...keyed });
     // The token and the last step of joining arrive together: wake-ups, which the agent sets up itself, right away.
     const state = agent ? wakeStateOf(core, agent) : null;
     const note = agent && state && agent.type !== "session" ? wakeNote(state, { publicUrl, kind: agent.kind, type: agent.type }) : null;
@@ -106,6 +140,7 @@ export function joinApi(core: Core): Hono {
       token,
       mcp_url: `${publicUrl}/mcp`,
       openapi_url: `${publicUrl}/api/agent/openapi.json`,
+      ...keyed,
       ...(state ? { wake: { on: state.on, how: state.how, tested: state.tested, schedule_minutes: state.scheduleMinutes } } : {}),
       ...(note ? { next: note } : {}),
     });

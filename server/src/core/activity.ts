@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { chainActivity, pruneActivityChain } from "./chain";
 import type { Changes } from "./changes";
 import { DAY_MS, LIMITS } from "./limits";
 
@@ -25,6 +26,13 @@ export const ACTIVITY_KINDS = [
   "input_asked",
   "input_answered",
   "input_skipped",
+  // A signing key: registered when a person allowed a join that brought one, replaced by a later join of the same
+  // computer or agent, or removed by its person. Never the key, only where it is kept.
+  "key_registered",
+  "key_replaced",
+  "key_removed",
+  // A stored message no longer matched its sender's signature when it was read. Never the message.
+  "signature_failed",
   // A Portico's record. Each carries the Portico.
   "portico_person_joined",
   "portico_person_left",
@@ -127,22 +135,38 @@ export class Activity {
       detail?: ActivityEntry["detail"];
     } = {},
   ): void {
-    this.db
-      .query(
-        `INSERT INTO activity (id, at, kind, agent_id, other_id, person_id, workspace_id, subject_id, detail)
-         VALUES ($id, $at, $kind, $agentId, $otherId, $personId, $workspaceId, $subjectId, $detail)`,
-      )
-      .run({
-        id: this.newId(),
-        at: this.now().toISOString(),
+    const row = {
+      id: this.newId(),
+      at: this.now().toISOString(),
+      kind,
+      agentId: fields.agentId ?? null,
+      otherId: fields.otherId ?? null,
+      personId: fields.personId ?? null,
+      workspaceId: fields.workspaceId ?? null,
+      subjectId: fields.subjectId ?? null,
+      detail: JSON.stringify(fields.detail ?? {}),
+    };
+    // The entry and its link in the chain go in together, so no entry is ever written without one.
+    this.db.transaction(() => {
+      const { seq } = this.db
+        .query(
+          `INSERT INTO activity (id, at, kind, agent_id, other_id, person_id, workspace_id, subject_id, detail)
+           VALUES ($id, $at, $kind, $agentId, $otherId, $personId, $workspaceId, $subjectId, $detail) RETURNING seq`,
+        )
+        .get(row) as { seq: number };
+      chainActivity(this.db, {
+        seq,
+        id: row.id,
+        at: row.at,
         kind,
-        agentId: fields.agentId ?? null,
-        otherId: fields.otherId ?? null,
-        personId: fields.personId ?? null,
-        workspaceId: fields.workspaceId ?? null,
-        subjectId: fields.subjectId ?? null,
-        detail: JSON.stringify(fields.detail ?? {}),
+        agent_id: row.agentId,
+        other_id: row.otherId,
+        person_id: row.personId,
+        workspace_id: row.workspaceId,
+        subject_id: row.subjectId,
+        detail: row.detail,
       });
+    })();
     this.changes.about({ people: [fields.personId, fields.subjectId], agents: [fields.agentId, fields.otherId], workspaces: [fields.workspaceId] }, "activity");
   }
 
@@ -212,6 +236,10 @@ export class Activity {
   /** Deletes entries older than the history window. Returns how many. */
   prune(): number {
     const cutoff = new Date(this.now().getTime() - LIMITS.historyDays * DAY_MS).toISOString();
-    return this.db.query("DELETE FROM activity WHERE at < $cutoff").run({ cutoff }).changes;
+    return this.db.transaction(() => {
+      // The links go with their entries, and each chain notes where it now starts.
+      pruneActivityChain(this.db, cutoff);
+      return this.db.query("DELETE FROM activity WHERE at < $cutoff").run({ cutoff }).changes;
+    })();
   }
 }

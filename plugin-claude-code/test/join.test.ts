@@ -76,8 +76,8 @@ describe("joinComputer", () => {
     const asked: string[] = [];
     const d = deps(path, { readCode: async (question) => (asked.push(question), server.typeCode()) });
     const joined = await joinComputer({ address: server.url, client: "claude-code" }, d);
-    expect(joined).toEqual({ url: server.url, computer: "macbook-pro", path, unsynced: [], already: false });
-    expect(server.requests[0]).toEqual({ method: "POST", path: "/api/join", token: null, body: { kind: "computer", name: "macbook-pro", client: "claude-code" } });
+    expect(joined).toEqual({ url: server.url, computer: "macbook-pro", path, unsynced: [], already: false, key: null, rekeyed: false });
+    expect(server.requests[0]).toEqual({ method: "POST", path: "/api/join", token: null, body: { kind: "computer", name: "macbook-pro", client: "claude-code", public_key: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), key_storage: "file" } });
     // The code goes to Portico with the poll secret, and nowhere else.
     expect(server.requests[1]).toEqual({ method: "POST", path: "/api/join/r1/code", token: expect.stringMatching(/^ps_/), body: { code: "4821" } });
     expect(asked).toEqual([CODE_QUESTION]);
@@ -139,7 +139,7 @@ describe("joinComputer", () => {
     const pending = pendingJoinPath(path);
     expect(statSync(pending).mode & 0o777).toBe(0o600);
     // What waits on disk: the request and its poll secret. No code: only the person has one.
-    expect(JSON.parse(readFileSync(pending, "utf8"))).toEqual({ url: server.url, id: "r1", pollSecret: expect.stringMatching(/^ps_/), link: `${server.url}/c/r1`, expiresAt: expect.any(String) });
+    expect(JSON.parse(readFileSync(pending, "utf8"))).toEqual({ url: server.url, id: "r1", pollSecret: expect.stringMatching(/^ps_/), link: `${server.url}/c/r1`, expiresAt: expect.any(String), key: { storage: "file", thumbprint: expect.any(String) } });
     // A code before anyone pressed Allow: told so, and the join keeps waiting.
     const early = await commandError(joinComputer({ code: "4821" }, deps(path, noPrompt)));
     expect(early.message).toBe(`Nobody has pressed Allow yet. Open ${server.url}/c/r1 in a browser, sign in and press Allow: the page then shows the code.`);
@@ -162,7 +162,7 @@ describe("joinComputer", () => {
     expect(existsSync(pending)).toBe(true);
     const third = deps(path, noPrompt);
     const joined = await joinComputer({ code: "4821" }, third);
-    expect(joined).toEqual({ url: server.url, computer: "macbook-pro", path, unsynced: [], already: false });
+    expect(joined).toEqual({ url: server.url, computer: "macbook-pro", path, unsynced: [], already: false, key: null, rekeyed: false });
     expect(third.lines).toEqual([]);
     expect(readComputerFile(path)?.token).toMatch(/^pc_/);
     expect(existsSync(pending)).toBe(false);
@@ -218,7 +218,7 @@ describe("joinComputer", () => {
     await joinComputer({ address: server.url, name: "studio" }, deps(path));
     const before = readFileSync(path, "utf8");
     const again = deps(path);
-    expect(await joinComputer({ address: server.url, client: "codex" }, again)).toEqual({ url: server.url, computer: "studio", path, unsynced: [], already: true });
+    expect(await joinComputer({ address: server.url, client: "codex" }, again)).toEqual({ url: server.url, computer: "studio", path, unsynced: [], already: true, key: null, rekeyed: false });
     expect(again.lines).toEqual([]);
     expect(readFileSync(path, "utf8")).toBe(before);
     expect(server.requests.at(-1)).toMatchObject({ method: "GET", path: "/api/computer", token: expect.stringMatching(/^pc_/) });
@@ -372,7 +372,8 @@ describe("joinComputer", () => {
       const path = join(locked, "computer.json");
       const d = deps(path);
       const err = await commandError(joinComputer({ address: server.url }, d));
-      expect(err.message).toBe(`${pendingJoinPath(path)} could not be written (EACCES), so the join can't be finished from here. Nothing changed on Portico.`);
+      // The first thing kept there is the signing key the join makes, before Portico is asked anything.
+      expect(err.message).toBe("The signing key for this computer could not be kept (EACCES). Nothing changed on Portico.");
       expect(d.lines).toEqual([]);
     } finally {
       chmodSync(locked, 0o700);

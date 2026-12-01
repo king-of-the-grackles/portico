@@ -3,6 +3,7 @@
 import { basename } from "node:path";
 import { type ComputerFile, folderId, readComputerFile, realFolder, setFolderOff } from "./computer";
 import { callPortico, CommandError, type PorticoAnswer, refusal } from "./computer-api";
+import { proofHeaders } from "./keystore";
 
 /** Portico answered 401 to the computer token: the computer is gone there. */
 export const TOKEN_GONE =
@@ -18,6 +19,8 @@ export interface FolderSwitch {
   /** The "Join from the folder" switch: true lets new sessions there join, false keeps them off. */
   joins: boolean;
   fetch?: typeof fetch;
+  /** The clock a request's proof is dated by, for tests. */
+  now?: () => number;
 }
 
 /**
@@ -30,10 +33,12 @@ export async function switchFolder(opts: FolderSwitch): Promise<{ folder: string
   const folder = realFolder(opts.folder);
   let answer: PorticoAnswer;
   try {
-    answer = await callPortico(current.url, "PUT", `/api/computer/folders/${folderId(current.token, folder)}`, {
+    const path = `/api/computer/folders/${folderId(current.token, folder)}`;
+    answer = await callPortico(current.url, "PUT", path, {
       token: current.token,
       body: { joins: opts.joins, name: basename(folder) || folder },
       fetch: opts.fetch,
+      headers: proofHeaders(opts.configPath, current, "PUT", path, { now: opts.now }),
     });
   } catch (err) {
     if (err instanceof CommandError) throw new CommandError(`${err.message} Nothing changed.`);

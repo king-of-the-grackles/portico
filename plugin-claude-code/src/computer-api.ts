@@ -28,9 +28,9 @@ export async function callPortico(
   url: string,
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
-  opts: { token?: string; body?: unknown; fetch?: typeof fetch } = {},
+  opts: { token?: string; body?: unknown; fetch?: typeof fetch; headers?: Record<string, string> } = {},
 ): Promise<PorticoAnswer> {
-  const headers: Record<string, string> = { accept: "application/json" };
+  const headers: Record<string, string> = { accept: "application/json", ...opts.headers };
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
   if (opts.body !== undefined) headers["content-type"] = "application/json";
   let res: Response;

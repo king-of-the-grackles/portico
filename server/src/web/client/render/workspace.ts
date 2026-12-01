@@ -3,7 +3,7 @@
 // Pure: state in, HTML out.
 import { agentState, date, esc, expiresIn, ICON, kindInfo, logo, monogram, personColor, plural, porticoHeading, when } from "./common.js";
 import { renderTaskRow, taskHead } from "./tasks.js";
-import type { AgentView, HomeState, PersonRef, ShareView, WorkspaceForm, WorkspaceView } from "./types.js";
+import type { AgentView, CheckpointView, HomeState, PersonRef, RecordCheckView, ShareView, WorkspaceForm, WorkspaceView } from "./types.js";
 
 /** The address other people's agents use for a person's agents: the handle, when the person has one. */
 function handleOf(p: PersonRef): string {
@@ -203,6 +203,44 @@ function pauseRow(s: HomeState, w: WorkspaceView): string {
   }</span></span><span class="actions"><button type="button" class="btn ${paused ? "btn-secondary" : "btn-danger"}" data-action="${paused ? "ws-resume" : "ws-pause"}"${when(s.busy === "ws-pause", " disabled")}>${paused ? "Resume" : "Pause now"}</button></span></li>`;
 }
 
+const LOG_NAME = { activity: "The record", messages: "Messages" } as const;
+
+/** One chain's result in words. Numbers only: the check never names an entry's or a message's content. */
+function recordCheckLine(log: RecordCheckView["logs"][number]): string {
+  const found = [
+    log.broken > 0 ? `${plural(log.broken, "link")} out of order` : "",
+    log.changed > 0 ? `${plural(log.changed, "entry", "entries")} changed after being written` : "",
+    log.missing > 0 ? `${plural(log.missing, "entry", "entries")} gone that Portico did not remove` : "",
+    log.checkpointsDiffer > 0 ? (log.checkpointsDiffer === 1 ? "1 checkpoint that no longer matches" : `${log.checkpointsDiffer} checkpoints that no longer match`) : "",
+  ].filter(Boolean);
+  const removed = log.removed > 0 ? ` ${plural(log.removed, "message")} went with an agent that was removed, which is expected.` : "";
+  const match = log.checkpoints === 1 ? "1 checkpoint matches" : `${log.checkpoints} checkpoints match`;
+  // A chain starts with the first entry written after the server took this version: until then there is nothing to check.
+  if (found.length === 0 && log.entries === 0) return `${LOG_NAME[log.log]}: nothing to check yet. Entries are chained from the first one written from now on.${removed}`;
+  return found.length === 0
+    ? `${LOG_NAME[log.log]}: ${plural(log.entries, "entry", "entries")} in order and unchanged, and ${match}.${removed}`
+    : `${LOG_NAME[log.log]}: ${found.join(", ")}.${removed}`;
+}
+
+/**
+ * The owner's check of the chained record: a button, what the last check found, and the newest checkpoints, each with
+ * the code a record email carried at the time.
+ */
+function recordCheckBlock(s: HomeState, checkpoints: CheckpointView[]): string {
+  const check = s.recordCheck;
+  return `<div class="record-check" data-key="record-check">
+      <p class="sec-help">Each entry and each message carries a fingerprint of the one before it, so a change or a removal after the fact shows. Checkpoints mark where the record stood; the newest goes out with the record emails, as a copy to compare.</p>
+      <p><button type="button" class="btn btn-secondary" data-action="ws-record-check"${when(s.busy === "ws-record-check", " disabled")}>Check the record</button></p>
+      ${when(check, () => `<div class="record-result ${check!.ok ? "notice-strip" : "notice-strip notice-error-strip"}" role="status"><p><strong>${check!.ok ? "Nothing was changed." : "Something does not match."}</strong> Checked ${date(check!.checkedAt, s.now)}.</p>${check!.logs.map((log) => `<p>${esc(recordCheckLine(log))}</p>`).join("")}</div>`)}
+      ${when(
+        checkpoints.length > 0,
+        () => `<h3 class="h-sub">Checkpoints</h3><ul class="rows card-list">${checkpoints
+          .map((c) => `<li class="srow" data-key="cp-${esc(c.log)}-${c.seq}"><span class="row-text"><span class="row-help">${LOG_NAME[c.log]}, entry ${c.seq}: code <span class="tnum">${esc(c.code)}</span></span></span><span class="tnum row-help">${date(c.at, s.now)}</span></li>`)
+          .join("")}</ul>`,
+      )}
+    </div>`;
+}
+
 export function renderWorkspace(s: HomeState, id: string): string {
   const data = s.workspacePage?.workspace.id === id ? s.workspacePage : null;
   const w = data?.workspace ?? s.workspaces.find((x) => x.id === id) ?? null;
@@ -292,6 +330,7 @@ export function renderWorkspace(s: HomeState, id: string): string {
       <h2 id="h-ws-record" class="h-section">Record</h2>
       <p class="sec-help">Joins, shares and held messages. Never what a message says.</p>
       ${record.length === 0 ? `<p class="empty">Nothing recorded yet.</p>` : `<ul class="rows card-list">${record.map((r) => `<li class="srow" data-key="wr-${esc(r.id)}"><span class="row-text"><span class="row-help">${esc(r.text)}</span></span><span class="tnum row-help">${date(r.at, s.now)}</span></li>`).join("")}</ul>`}
+      ${when(w.isOwner, () => recordCheckBlock(s, data?.checkpoints ?? []))}
     </section>
     ${when(
       !shared && w.isOwner,

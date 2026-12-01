@@ -355,6 +355,11 @@ export class Agents {
     return addressOf(agent);
   }
 
+  /** The handle of the person who manages the agent, which other people's agents put in front of its name. Null when that person has none. */
+  ownerHandle(agent: Pick<Agent, "ownerId">): string | null {
+    return this.workspaces.handleOf(agent.ownerId) ?? null;
+  }
+
   /**
    * The name the agent's own owner knows it by: a session's short name when no other agent of that owner has the name,
    * otherwise the full address.
@@ -774,14 +779,14 @@ export class Agents {
   issueToken(
     agentId: string,
     kind: "api" | "access" | "refresh",
-    opts: { clientId?: string; expiresAt?: string; value?: string; parentId?: string } = {},
+    opts: { clientId?: string; expiresAt?: string; value?: string; parentId?: string; keyThumbprint?: string | null } = {},
   ): string {
     const token = opts.value ?? newToken(kind === "api" ? "pa_" : kind === "access" ? "pt_" : "pr_");
     const expiresAt = opts.expiresAt ?? (kind === "api" ? this.iso(LIMITS.appKeyIdleDays * DAY_MS) : null);
     this.db
       .query(
-        `INSERT INTO agent_tokens (id, agent_id, kind, token_hash, client_id, created_at, expires_at, parent_id)
-         VALUES ($id, $agentId, $kind, $hash, $clientId, $createdAt, $expiresAt, $parentId)`,
+        `INSERT INTO agent_tokens (id, agent_id, kind, token_hash, client_id, created_at, expires_at, parent_id, key_thumbprint)
+         VALUES ($id, $agentId, $kind, $hash, $clientId, $createdAt, $expiresAt, $parentId, $keyThumbprint)`,
       )
       .run({
         id: this.newId(),
@@ -792,6 +797,7 @@ export class Agents {
         createdAt: this.iso(),
         expiresAt,
         parentId: opts.parentId ?? null,
+        keyThumbprint: opts.keyThumbprint ?? null,
       });
     return token;
   }
@@ -816,6 +822,12 @@ export class Agents {
         .run({ hash, at: this.iso(), until: this.iso(LIMITS.appKeyIdleDays * DAY_MS) });
     }
     return agent;
+  }
+
+  /** The signing key a token was issued for, when its client proved one: the token then works only with that key's proof. */
+  tokenKey(token: string): string | null {
+    const row = this.db.query("SELECT key_thumbprint FROM agent_tokens WHERE token_hash = $hash").get({ hash: hashSecret(token) }) as { key_thumbprint: string | null } | null;
+    return row?.key_thumbprint ?? null;
   }
 
   /**

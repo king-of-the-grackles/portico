@@ -74,18 +74,35 @@ describe("the Codex bridge's join", () => {
     for (const line of out) expect(copyProblems(line)).toEqual([]);
   });
 
-  test("on a computer that already joined (for Claude Code, say), nothing is asked and no second computer is made", async () => {
+  test("on a computer that already joined with its key (for Claude Code, say), nothing is asked and no second computer is made", async () => {
     p = await startPortico();
     const h = home();
-    const { token, computer } = joinTestComputer(p, "macbook");
+    expect((await cli(["join", p.url], h)).code).toBe(0);
+    const before = readFileSync(h.configPath, "utf8");
+    const asked = (p.db.query("SELECT COUNT(*) AS n FROM consent_requests").get() as { n: number }).n;
+    const { code, out } = await cli(["join", p.url], h);
+    expect(code).toBe(0);
+    expect(out[0]).toBe(`This computer is already on Portico at ${p.url} as computer "chris-macbook". Nothing to allow.`);
+    expect(p.computers.list(p.owner.id).map((c) => c.name)).toEqual(["chris-macbook"]);
+    expect((p.db.query("SELECT COUNT(*) AS n FROM consent_requests").get() as { n: number }).n).toBe(asked);
+    expect(readFileSync(h.configPath, "utf8")).toBe(before);
+  });
+
+  test("a computer that joined before signing keys is asked for a key only: the same computer, the same token, no second one", async () => {
+    p = await startPortico();
+    const h = home();
+    const { token, computer, computerId } = joinTestComputer(p, "macbook");
     writeComputerFile(h.configPath, { url: p.url, computer, token, off: [] });
     const { code, out } = await cli(["join", p.url], h);
     expect(code).toBe(0);
-    expect(out[0]).toBe(`This computer is already on Portico at ${p.url} as computer "macbook". Nothing to allow.`);
+    expect(out[0]).toBe('This computer is on Portico already as "macbook". It asks for a signing key: nothing new joins.');
+    expect(out).toContain(`Computer "macbook" on Portico at ${p.url} has a new signing key. Its name, its agents and its token stay unchanged.`);
     expect(p.computers.list(p.owner.id).map((c) => c.name)).toEqual(["macbook"]);
-    expect(p.db.query("SELECT id FROM consent_requests").all()).toEqual([]);
-    expect(readComputerFile(h.configPath)?.token).toBe(token);
+    const file = readComputerFile(h.configPath)!;
+    expect(file.token).toBe(token);
+    expect(file.key).toEqual({ storage: "file", thumbprint: p.signingKeys.active({ computerId })!.thumbprint });
     expect(existsSync(join(h.codex, "config.toml"))).toBe(true);
+    for (const line of out) expect(copyProblems(line)).toEqual([]);
   });
 
   test("--no-allow leaves Codex asking before Portico's tools run; a computer Portico no longer knows is told to replace", async () => {

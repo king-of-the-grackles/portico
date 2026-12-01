@@ -93,7 +93,7 @@ describe("portico doctor", () => {
     lines.push(...bad.out, ...bad.err);
     const option = testIo(env);
     expect(await doctorCommand(["--fix"], option.io)).toBe(1);
-    expect(option.err).toEqual(["Unknown option: --fix. Usage: portico doctor"]);
+    expect(option.err).toEqual(["Unknown option: --fix. Usage: portico doctor [--record]"]);
     expect(copyProblems(lines.join("\n").replaceAll(PUBLIC_URL, ""))).toEqual([]);
   });
 });

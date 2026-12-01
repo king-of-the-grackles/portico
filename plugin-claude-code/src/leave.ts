@@ -7,12 +7,15 @@ import { removeLine, removePorticoAllowRule } from "./claude-settings";
 import { type Outcome, setServer, setStopHook } from "./codex-config";
 import { type ComputerFile, ComputerFileError, readComputerFile, removeComputerFile } from "./computer";
 import { callPortico, CommandError, refusal } from "./computer-api";
+import { proofHeaders, removeKey } from "./keystore";
 
 /** What uninstalls the plugin, as the person would type it. */
 export const UNINSTALL_COMMAND = "claude plugin uninstall portico@portico";
 const UNINSTALL_ARGS = ["plugin", "uninstall", "portico@portico"];
 
 export interface LeaveDeps {
+  /** The clock a request's proof is dated by, for tests. */
+  now?: () => number;
   configPath: string;
   /** Claude Code's user settings, where the join added the allow rule. */
   settingsPath: string;
@@ -49,8 +52,14 @@ export async function leaveComputer(deps: LeaveDeps): Promise<string[]> {
     if (!(err instanceof ComputerFileError)) throw err;
     lines.push(`${err.message} Portico wasn't told; remove the computer in Settings › Computers.`);
   }
-  if (file) lines.push(await tellPortico(file, deps.fetch));
-  else if (lines.length === 0) lines.push(`No computer file at ${deps.configPath}, so there was nothing to tell Portico.`);
+  if (file) {
+    lines.push(await tellPortico(file, deps.fetch, proofHeaders(deps.configPath, file, "DELETE", "/api/computer", { now: deps.now })));
+    // The signing key goes with the computer: from the keychain or the file, wherever it was kept.
+    if (file.key) {
+      removeKey(deps.configPath, file.key);
+      lines.push("Removed this computer's signing key.");
+    }
+  } else if (lines.length === 0) lines.push(`No computer file at ${deps.configPath}, so there was nothing to tell Portico.`);
 
   if (removeComputerFile(deps.configPath)) lines.push(`Removed ${deps.configPath}.`);
   const rule = removeLine(removePorticoAllowRule(deps.settingsPath));
@@ -72,10 +81,10 @@ export async function leaveComputer(deps: LeaveDeps): Promise<string[]> {
   return lines;
 }
 
-export async function tellPortico(file: ComputerFile, doFetch?: typeof fetch): Promise<string> {
+export async function tellPortico(file: ComputerFile, doFetch?: typeof fetch, headers?: Record<string, string>): Promise<string> {
   const where = `Remove computer "${file.computer}" in Settings › Computers.`;
   try {
-    const answer = await callPortico(file.url, "DELETE", "/api/computer", { token: file.token, fetch: doFetch });
+    const answer = await callPortico(file.url, "DELETE", "/api/computer", { token: file.token, fetch: doFetch, headers });
     if (answer.ok) return `Portico removed computer "${file.computer}" along with every session there.`;
     if (answer.status === 401) return `Computer "${file.computer}" was already gone from Portico.`;
     return `Portico refused to remove computer "${file.computer}": ${refusal(file.url, answer)} ${where}`;

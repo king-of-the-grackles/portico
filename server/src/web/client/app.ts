@@ -11,6 +11,7 @@ import type {
   AddState,
   AgentKind,
   ConsentCard,
+  RecordCheckView,
   ShareView,
   WorkspaceForm,
   WorkspacePageData,
@@ -588,6 +589,7 @@ function startHome(root: HTMLElement, data: HomeData): void {
       wsForm: same ? s().wsForm : null,
       wsConfirm: null,
       peopleOpen: same ? s().peopleOpen : false,
+      recordCheck: same ? s().recordCheck : null,
       workspacePage: route.page === "workspace" && s().workspacePage?.workspace.id === route.id ? s().workspacePage : null,
       notice: same ? s().notice : null,
       ...(same
@@ -1019,6 +1021,11 @@ function startHome(root: HTMLElement, data: HomeData): void {
         }
         case "ws-contact-remove":
           return void wsRun(`ws-contact:${id}`, async () => void (await api("DELETE", `/api/contacts/${encodeURIComponent(id)}`)));
+        case "ws-record-check": {
+          const w = pageWorkspace();
+          if (w) void wsRun("ws-record-check", async () => void page.set({ recordCheck: (await api<{ check: RecordCheckView }>("POST", `/api/porticos/${encodeURIComponent(w.id)}/record/check`)).check }));
+          return;
+        }
         case "ws-people-toggle":
           return page.set({ peopleOpen: !s().peopleOpen });
         case "ws-agents-open":
@@ -1524,6 +1531,27 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
                 computers: (s().computers ?? []).map((c) => (c.id === id ? computer : c)),
                 compNotice: `Sessions on ${computer.name} are always allowed, now and later.`,
               });
+            },
+            (message) => page.set({ compNotice: message }),
+          );
+        case "computer-key-remove":
+          return void run(
+            `key:${id}`,
+            async () => {
+              const { computer } = await api<{ computer: ComputerView }>("DELETE", `/api/computers/${encodeURIComponent(id)}/key`);
+              page.set({
+                computers: (s().computers ?? []).map((c) => (c.id === id ? computer : c)),
+                compNotice: `Signing key removed from ${computer.name}. Its token works alone again, and messages from there show as relayed. To put a key back, join again on that computer.`,
+              });
+            },
+            (message) => page.set({ compNotice: message }),
+          );
+        case "sagent-key-remove":
+          return void run(
+            `key:${id}`,
+            async () => {
+              const { agent } = await api<{ agent: AgentView }>("DELETE", `/api/agents/${encodeURIComponent(id)}/key`);
+              page.set({ agents: s().agents.map((a) => (a.id === id ? agent : a)), compNotice: `Signing key removed from ${agent.label}. Its token works alone again.` });
             },
             (message) => page.set({ compNotice: message }),
           );

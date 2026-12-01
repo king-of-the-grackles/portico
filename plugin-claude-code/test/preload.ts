@@ -9,3 +9,7 @@ import { join } from "node:path";
 const home = mkdtempSync(join(os.tmpdir(), "portico-test-home-"));
 const homedir = () => home;
 mock.module("node:os", () => ({ ...os, homedir, default: { ...os, homedir } }));
+
+// Nor a real keychain: every signing key a test makes is kept in a file in the test's own folder. A test of the
+// keychain's commands hands in a fake runner and says so in the env it passes.
+process.env.PORTICO_KEY_STORAGE = "file";

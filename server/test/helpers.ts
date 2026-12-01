@@ -48,6 +48,7 @@ export function testConfig(overrides: Partial<PorticoConfig> = {}): PorticoConfi
     signingKeySetting: null,
     secretsKey: TEST_SECRETS_KEY,
     secretsKeyOld: null,
+    clientDocuments: true,
     contentEncryption: true,
     fileEncryption: true,
     webhooksAllowPrivate: false,
@@ -155,6 +156,8 @@ export function makePortico(
     accountCheck?: AccountCheck;
     /** Where analytics events go: a fake's `post`. */
     analyticsPost?: FakeWebhooks["post"];
+    /** How a connector's identity document is read: a fake in place of the network. */
+    documentGet?: import("../src/core/webhooks").SafeGet;
     /** A real data folder: the directory, every content database and the files are written there. */
     dataDir?: string;
     /** What wraps each Portico's data key, in place of the local wrapper. */
@@ -183,6 +186,8 @@ export function makePortico(
     mailPost: opts.mailPost ?? (async () => ({ status: null, error: "no_mail_in_tests" })),
     schedule: opts.webhooks?.schedule,
     accountCheck: opts.accountCheck,
+    // Never the network: a test without a fake finds no document anywhere.
+    documentGet: opts.documentGet ?? (async () => ({ status: null, error: "no_network_in_tests" })),
     // Never the network.
     analyticsPost: opts.analyticsPost ?? (async () => ({ status: null, error: "no_analytics_in_tests" })),
   });

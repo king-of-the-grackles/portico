@@ -1,6 +1,7 @@
 // An agent as an app would be one: it asks to join over HTTP, a person allows it on the consent page in a browser,
 // and from then on it uses the REST agent API with its token.
 import { expect, type Page } from "@playwright/test";
+import { type KeyPair, makeProof, newKeyPair, signMessage } from "./signing-key";
 import { BASE_URL } from "./env";
 
 export class ApiError extends Error {
@@ -151,6 +152,8 @@ export interface AgentMessage {
   framed_message?: string;
   portico: { id: string; name: string };
   attachments: { id: string; name: string; type: string; size: number; url: string }[];
+  /** Whether the sender signed the message: verified, relayed (not signed) or failed. */
+  signature: { state: "verified" | "relayed" | "failed"; key_id?: string };
 }
 
 export interface SendInput {
@@ -292,4 +295,67 @@ export class AgentClient {
     if (!res.ok) throw new Error(`Downloading ${file.name} answered ${res.status}.`);
     return { bytes: Buffer.from(await res.arrayBuffer()), url: file.download_url };
   }
+}
+
+// ---- an agent that holds a signing key ----
+
+/**
+ * An app agent that made a signing key for itself, as an app on a server would: it joins with the public half, proves
+ * the key on every request, and signs what it sends. The key lives only in this run's memory.
+ */
+export interface KeyedAgent {
+  name: string;
+  token: string;
+  pair: KeyPair;
+  /** A request with the token and a fresh proof of the key. */
+  call(method: string, path: string, body?: unknown): Promise<{ status: number; body: any }>;
+  /** The same request with the token alone, as someone who copied the token would send it. */
+  callWithoutKey(method: string, path: string, body?: unknown): Promise<{ status: number; body: any }>;
+  /** Sends a message, signed. */
+  send(message: { to: string; subject: string; text: string }): Promise<{ status: number; body: any }>;
+}
+
+async function httpWith(method: string, path: string, opts: { token: string; body?: unknown; headers?: Record<string, string> }): Promise<{ status: number; body: any }> {
+  const res = await fetch(`${BASE_URL}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${opts.token}`, ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}), ...opts.headers },
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  });
+  const text = await res.text();
+  let body: any = text;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {}
+  return { status: res.status, body };
+}
+
+/** POST /api/join with a public key: the join registers the key once the person allows it and the code comes with the key's proof. */
+export async function startKeyedJoin(name: string): Promise<{ join: Join; pair: KeyPair }> {
+  const pair = newKeyPair();
+  const { status, body } = await http("POST", "/api/join", { body: { kind: "agent", name, client: "other", public_key: pair.x, key_storage: "file" } });
+  if (status === 429) throw new Error(`POST /api/join answered 429: ${JSON.stringify(body)}`);
+  if (status !== 201) throw new ApiError(status, body, "POST /api/join");
+  return { join: body as Join, pair };
+}
+
+/** The code handed in with the key's proof, and the agent the join made. */
+export async function finishKeyedJoin(name: string, join: Join, pair: KeyPair, code: string): Promise<KeyedAgent> {
+  const path = `/api/join/${join.id}/code`;
+  const answer = await httpWith("POST", path, { token: join.poll_secret, body: { code }, headers: { DPoP: makeProof(pair, { method: "POST", url: `${BASE_URL}${path}` }) } });
+  if (answer.status >= 400 || !answer.body?.token) throw new ApiError(answer.status, answer.body, "POST /api/join/:id/code");
+  const token = answer.body.token as string;
+  const call: KeyedAgent["call"] = (method, callPath, body) =>
+    httpWith(method, callPath, { token, body, headers: { DPoP: makeProof(pair, { method, url: `${BASE_URL}${callPath}`, token }) } });
+  return {
+    name,
+    token,
+    pair,
+    call,
+    callWithoutKey: (method, callPath, body) => httpWith(method, callPath, { token, body }),
+    send: (m) =>
+      call("POST", "/api/agent/messages", {
+        ...m,
+        signed: signMessage(pair, { server: BASE_URL, from: name, to: m.to, replyTo: null, subject: m.subject, text: m.text, summary: null }),
+      }),
+  };
 }

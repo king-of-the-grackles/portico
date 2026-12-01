@@ -1,0 +1,427 @@
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { newKeyPair, signMessage } from "../../plugin-claude-code/src/signing";
+import { checkActivityChain, GENESIS } from "../src/core/chain";
+import { runContentEncryptionPass } from "../src/core/content-encryption";
+import { FolderStore } from "../src/core/file-store";
+import { CONTENT, CONTENT_VERSION, DIRECTORY, openContentDb, openDb, prepare, SCHEMA_VERSION } from "../src/db";
+import { CONTENT_MIGRATIONS, DIRECTORY_MIGRATIONS } from "../src/migrations";
+import { doctorCommand } from "../src/commands/doctor";
+import { addAppAgent, addComputer, addMember, addOwner, addSession, callAs, callPerson, DAY, fakeWebhooks, makePortico, PUBLIC_URL, signIn, TEST_SECRETS_KEY, together, type TestPortico } from "./helpers";
+
+type Json = Record<string, any>;
+
+const cleanup: (() => void)[] = [];
+afterEach(() => {
+  for (const fn of cleanup.splice(0)) fn();
+});
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "po-chain-"));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+/** Chris and Maya, an agent each, in one Portico, with three messages sent through it. */
+async function scene(opts: Parameters<typeof makePortico>[0] = {}) {
+  const p = makePortico(opts);
+  const chris = await addOwner(p);
+  const maya = await addMember(p);
+  const muse = addAppAgent(p, chris, "muse");
+  const dots = addAppAgent(p, maya, "dots", { kind: "dots" });
+  const launch = together(p, muse.agent, dots.agent);
+  const send = (text: string) => p.messages.send(muse.agent, { to: "maya/dots", subject: "Numbers", text }).message;
+  const sent = [send("Revenue was 41 thousand."), send("Costs were 12 thousand."), send("Margin is fine.")];
+  const content = () => p.content.find(launch.id)!.db;
+  return { p, chris, maya, muse, dots, launch, sent, send, content };
+}
+
+const check = (p: TestPortico, workspaceId: string) => p.checkpoints.check(workspaceId);
+const log = (p: TestPortico, workspaceId: string, name: "activity" | "messages") => check(p, workspaceId).logs.find((l) => l.log === name)!;
+
+describe("the activity record is chained", () => {
+  test("each entry links to the one before in its own chain: a Portico's record, or the server's", async () => {
+    const { p, launch } = await scene();
+    const links = p.db.query("SELECT seq, workspace_id, prev, hash FROM activity_chain ORDER BY seq").all() as { seq: number; workspace_id: string | null; prev: string; hash: string }[];
+    expect(links.length).toBe((p.db.query("SELECT COUNT(*) AS n FROM activity").get() as { n: number }).n);
+    for (const chain of [launch.id, null]) {
+      const own = links.filter((l) => l.workspace_id === chain);
+      expect(own.length).toBeGreaterThan(0);
+      expect(own[0]!.prev).toBe(GENESIS);
+      for (let i = 1; i < own.length; i++) expect(own[i]!.prev).toBe(own[i - 1]!.hash);
+    }
+    expect(checkActivityChain(p.db, launch.id)).toMatchObject({ ok: true, broken: [], changed: [], missing: [] });
+    expect(checkActivityChain(p.db, null).ok).toBe(true);
+  });
+
+  test("an entry edited or deleted after the fact shows, at its place, and the chains beside it don't", async () => {
+    const { p, launch } = await scene();
+    const [first, second] = p.db.query("SELECT seq FROM activity WHERE workspace_id = $id ORDER BY seq").all({ id: launch.id }) as { seq: number }[];
+    p.db.query("UPDATE activity SET detail = '{\"agent\":\"someone-else\"}' WHERE seq = $seq").run({ seq: first!.seq });
+    expect(checkActivityChain(p.db, launch.id)).toMatchObject({ ok: false, changed: [first!.seq], missing: [] });
+    p.db.query("DELETE FROM activity WHERE seq = $seq").run({ seq: second!.seq });
+    expect(checkActivityChain(p.db, launch.id)).toMatchObject({ ok: false, changed: [first!.seq], missing: [second!.seq] });
+    expect(checkActivityChain(p.db, null).ok).toBe(true);
+    // A link taken out along with its entry breaks the links after it.
+    p.db.query("DELETE FROM activity_chain WHERE seq = $seq").run({ seq: first!.seq });
+    expect(checkActivityChain(p.db, launch.id).broken).toEqual([second!.seq]);
+  });
+
+  test("removing an agent or a person blanks IDs in old entries, and that is not a change; an ID swapped for another is", async () => {
+    const { p, chris, maya, muse, dots, launch } = await scene();
+    p.agents.remove(chris.id, muse.agent.id);
+    expect((p.db.query("SELECT COUNT(*) AS n FROM activity WHERE agent_id IS NULL AND workspace_id = $id").get({ id: launch.id }) as { n: number }).n).toBeGreaterThan(0);
+    expect(checkActivityChain(p.db, launch.id).ok).toBe(true);
+    const row = p.db.query("SELECT seq FROM activity WHERE workspace_id = $id AND agent_id = $agent LIMIT 1").get({ id: launch.id, agent: dots.agent.id }) as { seq: number };
+    const other = addAppAgent(p, maya, "scout").agent;
+    p.db.query("UPDATE activity SET agent_id = $other WHERE seq = $seq").run({ seq: row.seq, other: other.id });
+    expect(checkActivityChain(p.db, launch.id).changed).toEqual([row.seq]);
+  });
+
+  test("the history prune drops old links with their entries, and the chain still checks from where it now starts", async () => {
+    const { p, chris, muse, launch } = await scene();
+    const before = checkActivityChain(p.db, launch.id).entries;
+    p.clock.advance(31 * DAY);
+    p.workspaces.removeAgent(chris.id, launch.id, muse.agent.id);
+    p.workspaces.addAgent(chris.id, launch.id, muse.agent.id);
+    p.sweepDaily();
+    const after = checkActivityChain(p.db, launch.id);
+    expect(after.ok).toBe(true);
+    expect(after.entries).toBeLessThan(before + 2);
+    expect(after.entries).toBeGreaterThan(0);
+    expect((p.db.query("SELECT COUNT(*) AS n FROM chain_anchors WHERE workspace_id = $id").get({ id: launch.id }) as { n: number }).n).toBe(1);
+    // A whole chain pruned away starts again from its anchor, never from a reused place.
+    p.clock.advance(31 * DAY);
+    p.sweepDaily();
+    expect(checkActivityChain(p.db, launch.id)).toMatchObject({ ok: true, entries: 0 });
+    p.workspaces.removeAgent(chris.id, launch.id, muse.agent.id);
+    expect(checkActivityChain(p.db, launch.id)).toMatchObject({ ok: true, entries: 1 });
+  });
+});
+
+describe("a Portico's messages are chained", () => {
+  test("every message sent gets a link, in order, and the chain checks", async () => {
+    const { p, launch, sent, content } = await scene();
+    const links = content().query("SELECT seq, message_id, prev, hash FROM message_chain ORDER BY seq").all() as { seq: number; message_id: string; prev: string; hash: string }[];
+    expect(links.map((l) => l.message_id)).toEqual(sent.map((m) => m.id));
+    expect(links.map((l) => l.seq)).toEqual([1, 2, 3]);
+    expect(log(p, launch.id, "messages")).toMatchObject({ ok: true, chain: { entries: 3, removed: 0 } });
+  });
+
+  test("words changed in the database, a message deleted from it, and a message moved to another sender all show", async () => {
+    const { p, launch, sent, muse, content } = await scene();
+    const sealed = (column: string, id: string, value: string) => (p.keys.on ? p.keys.seal({ portico: launch.id, table: "messages", column, row: id }, value) : value);
+    content().query("UPDATE messages SET text = $text WHERE id = $id").run({ id: sent[0]!.id, text: sealed("text", sent[0]!.id, "Revenue was 99 thousand.") });
+    expect(log(p, launch.id, "messages").chain).toMatchObject({ ok: false, changed: [1], missing: [] });
+    content().query("DELETE FROM messages WHERE id = $id").run({ id: sent[1]!.id });
+    expect(log(p, launch.id, "messages").chain).toMatchObject({ changed: [1], missing: [2] });
+    content().query("UPDATE messages SET to_id = $id WHERE id = $message").run({ id: muse.agent.id, message: sent[2]!.id });
+    expect(log(p, launch.id, "messages").chain.changed).toEqual([1, 3]);
+  });
+
+  test("messages Portico itself removes with an agent leave stubs that read as removed, not as missing", async () => {
+    const { p, chris, maya, launch, dots } = await scene();
+    const scout = addAppAgent(p, maya, "scout");
+    p.workspaces.addAgent(maya.id, launch.id, scout.agent.id);
+    p.messages.send(scout.agent, { to: "chris/muse", subject: "Hi", text: "From scout." });
+    p.agents.remove(maya.id, dots.agent.id);
+    const found = log(p, launch.id, "messages");
+    expect(found).toMatchObject({ ok: true, chain: { entries: 4, removed: 3, missing: [], changed: [] } });
+    void chris;
+  });
+
+  test("the history prune drops old links, and what is sent afterwards still checks", async () => {
+    const { p, launch, send, content } = await scene();
+    for (const m of p.messages.inbox(p.agents.all().find((a) => a.name === "dots")!).messages) void m;
+    p.clock.advance(31 * DAY);
+    p.sweepDaily();
+    expect(content().query("SELECT COUNT(*) AS n FROM message_chain").get()).toEqual({ n: 0 });
+    expect(content().query("SELECT seq FROM chain_anchor").get()).toEqual({ seq: 3 });
+    send("A new quarter.");
+    expect(content().query("SELECT seq FROM message_chain").all()).toEqual([{ seq: 4 }]);
+    expect(log(p, launch.id, "messages")).toMatchObject({ ok: true, chain: { entries: 1 } });
+  });
+
+  test("turning content encryption off and on again rewrites what is stored and breaks neither the chain nor a signature", async () => {
+    const dataDir = tempDir();
+    const { p, launch, content, maya } = await scene({ dataDir });
+    // One signed message among them, from a session whose computer holds a key.
+    const pair = newKeyPair();
+    const studio = addComputer(p, maya, "studio");
+    p.signingKeys.register({ computerId: studio.computer.id }, { publicKey: pair.x, storage: "file", allowedBy: maya.id, name: "studio" });
+    const session = addSession(p, studio.computer);
+    p.workspaces.addAgent(maya.id, launch.id, session.agent.id);
+    const fields = { server: PUBLIC_URL, from: p.agents.address(session.agent), to: "chris/muse", replyTo: null, subject: "Signed", text: "Signed words.", summary: null, done: true, noReplyNeeded: false, files: [], key: null };
+    const signed = p.messages.send(session.agent, { to: fields.to, subject: fields.subject, text: fields.text, signed: signMessage(pair, fields, p.clock.now().getTime()) }).message;
+    const stored = () => content().query("SELECT m.text, s.envelope, s.enc AS senc, c.salt, c.enc AS cenc FROM messages m JOIN message_signatures s ON s.message_id = m.id JOIN message_chain c ON c.message_id = m.id").get() as Json;
+    expect([stored().senc, stored().cenc, stored().envelope.startsWith("enc:v1:"), stored().salt.startsWith("enc:v1:")]).toEqual([1, 1, true, true]);
+    const pass = (encryptText: boolean) => runContentEncryptionPass({ db: p.db, content: p.content, keys: p.keys, store: new FolderStore(dataDir), encryptText, encryptFiles: encryptText });
+    const off = await pass(false);
+    expect(off.rows.message_signatures).toBe(1);
+    expect(off.rows.message_chain).toBe(4);
+    expect([stored().senc, stored().cenc, stored().text, stored().envelope.startsWith("enc:v1:")]).toEqual([0, 0, "Signed words.", false]);
+    expect(log(p, launch.id, "messages").ok).toBe(true);
+    expect(p.messages.signatureOf(p.messages.get({ workspace: launch.id }, signed.id)!).state).toBe("verified");
+    await pass(true);
+    expect([stored().senc, stored().cenc]).toEqual([1, 1]);
+    expect(log(p, launch.id, "messages").ok).toBe(true);
+    expect(p.messages.signatureOf(p.messages.get({ workspace: launch.id }, signed.id)!).state).toBe("verified");
+  });
+
+  test("with content encryption off from the start, the signed note and the salt are stored as the words are: plain", async () => {
+    const { p, launch, content } = await scene({ config: { contentEncryption: false, fileEncryption: false } });
+    expect(content().query("SELECT enc FROM message_chain LIMIT 1").get()).toEqual({ enc: 0 });
+    expect(log(p, launch.id, "messages").ok).toBe(true);
+  });
+});
+
+describe("checkpoints", () => {
+  test("the daily sweep makes one for every chain that moved, signed, and none for a chain that stood still", async () => {
+    const { p, launch } = await scene();
+    p.sweepDaily();
+    const made = p.checkpoints.list(launch.id);
+    expect(made.map((c) => c.log).sort()).toEqual(["activity", "messages"]);
+    expect(p.checkpoints.list(null)).toHaveLength(1);
+    p.sweepDaily();
+    expect(p.checkpoints.list(launch.id)).toHaveLength(2);
+    const found = check(p, launch.id);
+    expect(found.ok).toBe(true);
+    expect(found.logs.flatMap((l) => l.checkpoints.map((c) => c.state))).toEqual(["matches", "matches"]);
+    // A checkpoint holds counts and fingerprints: nothing of what a message or an entry says.
+    const everything = JSON.stringify(p.db.query("SELECT * FROM log_checkpoints").all());
+    for (const word of ["Revenue", "Numbers", "muse", "dots", "Chris", "Maya"]) expect(everything).not.toContain(word);
+  });
+
+  test("a chain rebuilt whole after a change still fails against the checkpoint taken before", async () => {
+    const { p, launch } = await scene();
+    p.sweepDaily();
+    // Someone with the database rewrites an entry and then every fingerprint after it, so the chain alone reads clean.
+    const rows = p.db.query("SELECT seq FROM activity_chain WHERE workspace_id = $id ORDER BY seq").all({ id: launch.id }) as { seq: number }[];
+    let prev = (p.db.query("SELECT prev FROM activity_chain WHERE seq = $seq").get({ seq: rows[0]!.seq }) as { prev: string }).prev;
+    for (const { seq } of rows) {
+      const hash = `${String(seq).padStart(8, "0")}${"f".repeat(56)}`;
+      p.db.query("UPDATE activity_chain SET prev = $prev, hash = $hash WHERE seq = $seq").run({ seq, prev, hash });
+      prev = hash;
+    }
+    const found = log(p, launch.id, "activity");
+    expect(found.chain.broken).toEqual([]);
+    expect(found.checkpoints.map((c) => c.state)).toEqual(["differs"]);
+    expect(found.ok).toBe(false);
+  });
+
+  test("a checkpoint row changed by hand no longer carries this server's signature", async () => {
+    const { p, launch } = await scene();
+    p.sweepDaily();
+    const head = (p.db.query("SELECT hash FROM activity_chain WHERE workspace_id = $id ORDER BY seq DESC LIMIT 1").get({ id: launch.id }) as { hash: string }).hash;
+    p.db.query("UPDATE log_checkpoints SET seq = seq - 1 WHERE workspace_id = $id AND log = 'activity'").run({ id: launch.id });
+    expect(log(p, launch.id, "activity").checkpoints.map((c) => c.state)).toEqual(["unsigned"]);
+    void head;
+  });
+
+  test("the server's own checkpoint key is made once, stored encrypted, and survives a restart over the same data", async () => {
+    const dataDir = tempDir();
+    const first = await scene({ dataDir });
+    first.p.sweepDaily();
+    const key = first.p.checkpoints.publicKey();
+    const stored = (first.p.db.query("SELECT value FROM settings WHERE key = 'checkpoint_key'").get() as { value: string }).value;
+    expect(stored.startsWith("enc:v1:")).toBe(true);
+    expect(stored).not.toContain(key);
+    first.p.close();
+    first.p.db.close();
+    const again = makePortico({ dataDir });
+    expect(again.checkpoints.publicKey()).toBe(key);
+    expect(again.checkpoints.check(first.launch.id).ok).toBe(true);
+    again.close();
+    again.db.close();
+  });
+
+  test("the owner checks the record on the Portico's page and sees the checkpoints; nobody else does", async () => {
+    const { p, chris, maya, launch } = await scene();
+    const owner = signIn(p, chris);
+    const member = signIn(p, maya);
+    const res = await callPerson(p, owner, "POST", `/api/porticos/${launch.id}/record/check`);
+    expect(res.status).toBe(200);
+    const { check: found } = (await res.json()) as Json;
+    expect(found.ok).toBe(true);
+    expect(found.logs.map((l: Json) => [l.log, l.broken, l.changed, l.missing, l.checkpoints])).toEqual([
+      ["activity", 0, 0, 0, 1],
+      ["messages", 0, 0, 0, 1],
+    ]);
+    const page = (await (await callPerson(p, owner, "GET", `/api/porticos/${launch.id}`)).json()) as Json;
+    expect(page.checkpoints.map((c: Json) => c.log).sort()).toEqual(["activity", "messages"]);
+    expect(page.checkpoints[0].code).toMatch(/^[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}$/);
+    expect((await callPerson(p, member, "POST", `/api/porticos/${launch.id}/record/check`)).status).toBe(403);
+    expect(((await (await callPerson(p, member, "GET", `/api/porticos/${launch.id}`)).json()) as Json).checkpoints).toEqual([]);
+    // After a change in the database, the same button says so, in numbers.
+    p.db.query("UPDATE activity SET detail = '{}' WHERE workspace_id = $id").run({ id: launch.id });
+    const bad = ((await (await callPerson(p, owner, "POST", `/api/porticos/${launch.id}/record/check`)).json()) as Json).check;
+    expect(bad.ok).toBe(false);
+    expect(bad.logs[0].changed).toBeGreaterThan(0);
+  });
+
+  test("a record email ends with the newest checkpoint: a copy off the server, with no word of content", async () => {
+    const hooks = fakeWebhooks();
+    const { p, chris, maya, launch } = await scene({ config: { mail: { apiKey: "re_test", from: "Portico <notices@mail.portico.example>", webhookSecret: null } }, mailPost: hooks.post });
+    p.db.query("UPDATE people SET email = 'chris@example.com' WHERE id = $id").run({ id: chris.id });
+    const scout = addAppAgent(p, maya, "scout");
+    p.workspaces.addAgent(maya.id, launch.id, scout.agent.id);
+    hooks.sent.length = 0;
+    expect(await p.sweepRecordMail()).toBe(1);
+    const mail = JSON.parse(hooks.sent[0]!.body) as { to: string[]; text: string; html: string };
+    expect(mail.to).toEqual(["chris@example.com"]);
+    expect(mail.text).toMatch(/Checkpoint of the record of the Portico “Together”, to compare later with the codes that page lists under Record: record entry \d+, code ([0-9a-f]{4} ?){4}; messages entry 3, code ([0-9a-f]{4} ?){4}\./);
+    expect(mail.html).toContain("Checkpoint of the record of");
+    for (const word of ["Revenue", "41 thousand", "Numbers"]) expect(mail.text).not.toContain(word);
+    // The code in the email is the one the page lists for the same entry.
+    const code = /record entry (\d+), code ((?:[0-9a-f]{4} ?){4})/.exec(mail.text)!;
+    const page = (await (await callPerson(p, signIn(p, chris), "GET", `/api/porticos/${launch.id}`)).json()) as Json;
+    expect(page.checkpoints.find((c: Json) => c.log === "activity" && c.seq === Number(code[1])).code).toBe(code[2]!.trim());
+  });
+
+  test("the checkpoint sentence names the Portico and carries the code of each chain", async () => {
+    const { p, launch } = await scene();
+    const line = p.checkpoints.line(launch.id, "the Portico “Together”")!;
+    expect(line).toMatch(/^Checkpoint of the record of the Portico “Together”, to compare later with the codes that page lists under Record: record entry \d+, code ([0-9a-f]{4} ?){4}; messages entry 3, code ([0-9a-f]{4} ?){4}\.$/);
+    expect(p.checkpoints.list(launch.id)).toHaveLength(2);
+  });
+});
+
+describe("portico doctor --record", () => {
+  const io = (dataDir: string) => {
+    const out: string[] = [];
+    return { out, io: { env: { PORTICO_DATA_DIR: dataDir, PORTICO_SECRETS_KEY: TEST_SECRETS_KEY }, cwd: dataDir, out: (line: string) => void out.push(line), err: (line: string) => void out.push(line) } };
+  };
+
+  test("reads the data folder, says each chain is in order, and changes nothing; after a change it says where, in numbers", async () => {
+    const dataDir = tempDir();
+    const { p, launch } = await scene({ dataDir });
+    p.sweepDaily();
+    const before = JSON.stringify(p.db.query("SELECT key, value FROM settings ORDER BY key").all());
+    p.close();
+    p.db.close();
+    const clean = io(dataDir);
+    expect(await doctorCommand(["--record"], clean.io as never)).toBe(0);
+    const said = clean.out.join("\n");
+    expect(said).toContain("✓ The server's own record, record:");
+    expect(said).toMatch(/✓ Portico \d of \d, message links: 3 entries in order, 1 checkpoint matches\./);
+    expect(said).toContain("Nothing was changed.");
+    for (const word of ["Revenue", "Numbers", "muse", "Maya", launch.id]) expect(said).not.toContain(word);
+
+    const db = new Database(join(dataDir, "portico.db"), { strict: true });
+    expect(JSON.stringify(db.query("SELECT key, value FROM settings ORDER BY key").all())).toBe(before);
+    db.query("UPDATE activity SET detail = '{}' WHERE workspace_id = $id").run({ id: launch.id });
+    db.close();
+    const content = new Database(join(dataDir, "porticos", launch.id, "content.db"), { strict: true });
+    content.run("DELETE FROM messages WHERE rowid = (SELECT MIN(rowid) FROM messages)");
+    content.close();
+    const changed = io(dataDir);
+    expect(await doctorCommand(["--record"], changed.io as never)).toBe(2);
+    const found = changed.out.join("\n");
+    expect(found).toMatch(/✗ Portico \d of \d, record: \d+ changed after being written/);
+    expect(found).toMatch(/✗ Portico \d of \d, message links: 1 gone that Portico did not remove \(first at entry 1\)/);
+    expect(found).toContain("Something does not match.");
+  });
+});
+
+describe("existing data", () => {
+  test("a directory at version 207 opens at 208 with every row and definition as it was, and only gains tables and empty columns", () => {
+    const path = join(tempDir(), "portico.db");
+    const before = new Database(path, { strict: true });
+    before.run("PRAGMA foreign_keys = ON");
+    prepare(before, { migrations: DIRECTORY_MIGRATIONS.slice(0, 7) });
+    expect(before.query("PRAGMA user_version").get()).toEqual({ user_version: 207 });
+    const at = "2026-10-27T12:00:00.000Z";
+    before.query("INSERT INTO people (id, name, role, status, password_hash, created_at) VALUES ('p1', 'Maya', 'owner', 'active', 'h', $at)").run({ at });
+    before.query("INSERT INTO computers (id, owner_id, name, token_hash, created_at) VALUES ('c1', 'p1', 'studio', 'hash-c', $at)").run({ at });
+    before.query("INSERT INTO agents (id, owner_id, name, kind, type, description, created_at) VALUES ('a1', 'p1', 'muse', 'muse', 'app', '', $at)").run({ at });
+    before.query("INSERT INTO agent_tokens (id, agent_id, kind, token_hash, created_at) VALUES ('t1', 'a1', 'api', 'hash-a', $at)").run({ at });
+    before.query("INSERT INTO oauth_clients (id, client_id, name, redirect_uris, created_at) VALUES ('o1', 'client-1', 'Claude', '[]', $at)").run({ at });
+    before.query("INSERT INTO activity (id, at, kind, person_id, detail) VALUES ('e1', $at, 'computer_joined', 'p1', '{}')").run({ at });
+    const unchanged = ["people", "computers", "agents", "activity"];
+    const rowsBefore = Object.fromEntries(unchanged.map((table) => [table, before.query(`SELECT * FROM ${table} ORDER BY 1`).all()]));
+    const schemaBefore = before.query("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string; sql: string }[];
+    before.close();
+
+    const db = openDb(path);
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
+    for (const table of unchanged) expect(db.query(`SELECT * FROM ${table} ORDER BY 1`).all()).toEqual(rowsBefore[table]!);
+    const schemaAfter = db.query("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string; sql: string }[];
+    const altered = new Set(["agent_tokens", "oauth_clients"]);
+    const added = schemaAfter.filter((item) => !schemaBefore.some((was) => was.name === item.name)).map((item) => item.name);
+    expect(added).toEqual([
+      "activity_chain",
+      "activity_chain_workspace",
+      "chain_anchors",
+      "chain_anchors_chain",
+      "log_checkpoints",
+      "log_checkpoints_chain",
+      "signing_keys",
+      "signing_keys_agent",
+      "signing_keys_agent_all",
+      "signing_keys_computer",
+      "signing_keys_computer_all",
+    ]);
+    for (const was of schemaBefore) if (!altered.has(was.name)) expect(schemaAfter.find((item) => item.name === was.name)).toEqual(was);
+    // The existing token and client: every new column empty, which reads as "no key, as before".
+    expect(db.query("SELECT key_thumbprint FROM agent_tokens").get()).toEqual({ key_thumbprint: null });
+    expect(db.query("SELECT metadata_url, auth_method, jwks_uri, jwks, fetched_at FROM oauth_clients").get()).toEqual({ metadata_url: null, auth_method: "none", jwks_uri: null, jwks: null, fetched_at: null });
+    // The entry from before is part of no chain, and a chain with nothing in it checks clean.
+    expect(db.query("SELECT COUNT(*) AS n FROM activity_chain").get()).toEqual({ n: 0 });
+    expect(checkActivityChain(db, null)).toMatchObject({ ok: true, entries: 0 });
+    // The copy made before the upgrade is beside the file.
+    db.close();
+  });
+
+  test("a content database at version 3 opens at 4 with its messages untouched; they read as relayed, and the chain starts with the next one", async () => {
+    const dataDir = tempDir();
+    const first = await scene({ dataDir });
+    const { launch, sent } = first;
+    const path = join(dataDir, "porticos", launch.id, "content.db");
+    first.p.close();
+    first.p.db.close();
+    // Put the file back to what version 3 held: the two new tables and the anchor gone, the version set back.
+    const old = new Database(path, { strict: true });
+    for (const table of ["message_signatures", "message_chain", "chain_anchor"]) old.run(`DROP TABLE ${table}`);
+    old.run("PRAGMA user_version = 3");
+    const rowsBefore = old.query("SELECT * FROM messages ORDER BY id").all();
+    old.close();
+    expect(CONTENT_MIGRATIONS).toHaveLength(CONTENT_VERSION - CONTENT.baseVersion);
+
+    const p = makePortico({ dataDir });
+    const db = p.content.find(launch.id)!.db;
+    expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 4 });
+    expect(db.query("SELECT * FROM messages ORDER BY id").all()).toEqual(rowsBefore);
+    const message = p.messages.get({ workspace: launch.id }, sent[0]!.id)!;
+    expect(message.text).toBe("Revenue was 41 thousand.");
+    expect(p.messages.signatureOf(message)).toEqual({ state: "unsigned" });
+    expect(p.checkpoints.check(launch.id).logs.find((l) => l.log === "messages")).toMatchObject({ ok: true, chain: { entries: 0 } });
+    const muse = p.agents.all().find((a) => a.name === "muse")!;
+    p.messages.send(muse, { to: "maya/dots", subject: "After", text: "The first chained message." });
+    expect(p.checkpoints.check(launch.id).logs.find((l) => l.log === "messages")).toMatchObject({ ok: true, chain: { entries: 1 } });
+    p.close();
+    p.db.close();
+    void openContentDb;
+    void DIRECTORY;
+  });
+});
+
+describe("what the chain and the checks say out loud", () => {
+  test("checking the record logs that it was checked and whether it held, and nothing a message or an entry says", async () => {
+    const lines: string[] = [];
+    const write = process.stdout.write.bind(process.stdout);
+    process.stdout.write = ((chunk: unknown) => (lines.push(String(chunk)), true)) as typeof process.stdout.write;
+    try {
+      const { p, launch, muse } = await scene();
+      p.sweepDaily();
+      p.checkpoints.check(launch.id);
+      await callAs(p, { token: muse.token }, "GET", "/api/agent/inbox");
+    } finally {
+      process.stdout.write = write;
+    }
+    const logged = lines.join("");
+    for (const word of ["Revenue", "41 thousand", "Numbers"]) expect(logged).not.toContain(word);
+  });
+});

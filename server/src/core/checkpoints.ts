@@ -1,0 +1,268 @@
+import type { Database } from "bun:sqlite";
+import { type KeyPair, newKeyPair, publicKeyOf, signJws, thumbprint, validPair, verifyJws } from "../../../plugin-claude-code/src/signing";
+import { type ChainCheck, checkActivityChain } from "./chain";
+import { DAY_MS, LIMITS } from "./limits";
+import type { Messages } from "./messages";
+import type { Secrets, SecretPlace } from "./secrets";
+
+/** Which of a Portico's two chains: its record (activity) or its messages. The server's own chain is activity only. */
+export type ChainLog = "activity" | "messages";
+
+/**
+ * A chain's newest fingerprint at a moment, signed by this server. Held against the chain later, it shows whether
+ * anything up to that place was changed since. A copy kept off the server (the record emails carry the newest) is what
+ * shows a chain that was rebuilt whole.
+ */
+export interface Checkpoint {
+  id: string;
+  /** The Portico the chain is of, or null for the server's own. */
+  workspaceId: string | null;
+  log: ChainLog;
+  /** The place of the chain's newest link when the checkpoint was made, and how many links the chain had. */
+  seq: number;
+  entries: number;
+  /** That link's fingerprint. */
+  head: string;
+  at: string;
+  keyId: string;
+  signature: string;
+}
+
+interface Row {
+  id: string;
+  workspace_id: string | null;
+  log: ChainLog;
+  seq: number;
+  entries: number;
+  head: string;
+  at: string;
+  key_id: string;
+  signature: string;
+}
+
+const toCheckpoint = (row: Row): Checkpoint => ({ id: row.id, workspaceId: row.workspace_id, log: row.log, seq: row.seq, entries: row.entries, head: row.head, at: row.at, keyId: row.key_id, signature: row.signature });
+
+/** How a stored checkpoint stands against the chain now. */
+export type CheckpointState =
+  /** The chain still has the link, with the fingerprint the checkpoint recorded. */
+  | "matches"
+  /** The chain has another fingerprint at that place: something up to there was changed. */
+  | "differs"
+  /** The link is older than the history kept, so there is nothing left to hold the checkpoint against. */
+  | "pruned"
+  /** The checkpoint's own signature isn't this server's: the row was changed, or the server's key was replaced. */
+  | "unsigned";
+
+/** What checking one chain found: the chain itself, and each checkpoint held against it. */
+export interface LogCheck {
+  log: ChainLog;
+  chain: ChainCheck;
+  checkpoints: { seq: number; at: string; code: string; state: CheckpointState }[];
+  ok: boolean;
+}
+
+/** What "Check the record" answers for one Portico, or for the server's own chain. */
+export interface RecordCheck {
+  checkedAt: string;
+  logs: LogCheck[];
+  ok: boolean;
+}
+
+/** A fingerprint as a person compares it: its first 16 characters in fours. */
+export function checkpointCode(head: string): string {
+  return (head.slice(0, 16).match(/.{4}/g) ?? []).join(" ");
+}
+
+const KEY_PLACE: SecretPlace = { table: "settings", column: "value", row: "checkpoint_key" };
+const TYPE = "portico-checkpoint+jws";
+const where = (workspaceId: string | null) => (workspaceId === null ? "workspace_id IS NULL" : "workspace_id = $workspaceId");
+const bind = (workspaceId: string | null): Record<string, string> => (workspaceId === null ? {} : { workspaceId });
+
+export interface CheckpointsDeps {
+  db: Database;
+  secrets: Secrets;
+  messages: Pick<Messages, "chainHead" | "chainAt" | "checkChain">;
+  /** The server's address, named in each checkpoint so one server's is no use as another's. */
+  publicUrl: () => string;
+  now?: () => Date;
+  newId?: () => string;
+  log?: (msg: string, fields: Record<string, unknown>) => void;
+}
+
+/**
+ * Checkpoints of the chained record (chain.ts). One is made a day for every chain that moved, signed with a key this
+ * server makes for itself once and keeps encrypted under PORTICO_SECRETS_KEY, like the other secrets it stores: no new
+ * setting, and a change of that key keeps this one.
+ */
+export class Checkpoints {
+  private readonly db: Database;
+  private readonly secrets: Secrets;
+  private readonly messages: CheckpointsDeps["messages"];
+  private readonly publicUrl: () => string;
+  private readonly now: () => Date;
+  private readonly newId: () => string;
+  private readonly log: (msg: string, fields: Record<string, unknown>) => void;
+  private pair: KeyPair | null = null;
+
+  constructor(deps: CheckpointsDeps) {
+    this.db = deps.db;
+    this.secrets = deps.secrets;
+    this.messages = deps.messages;
+    this.publicUrl = deps.publicUrl;
+    this.now = deps.now ?? (() => new Date());
+    this.newId = deps.newId ?? (() => crypto.randomUUID());
+    this.log = deps.log ?? (() => {});
+  }
+
+  /**
+   * The server's own signing key, made on first use. One that can no longer be read (the secrets key it was stored
+   * under is gone) is replaced: checkpoints signed with it then show as `unsigned`, and their fingerprints still compare.
+   */
+  /** The key as stored, when there is one this server can read. Makes nothing. */
+  private storedKey(): KeyPair | null {
+    if (this.pair) return this.pair;
+    const row = this.db.query("SELECT value FROM settings WHERE key = 'checkpoint_key'").get() as { value: string } | null;
+    if (!row) return null;
+    const opened = this.secrets.openSync(KEY_PLACE, row.value);
+    if (opened.ok) {
+      try {
+        const pair = JSON.parse(opened.value) as KeyPair;
+        if (validPair(pair)) return (this.pair = pair);
+      } catch {
+        // Not a key.
+      }
+    }
+    return null;
+  }
+
+  private key(): KeyPair {
+    const stored = this.storedKey();
+    if (stored) return stored;
+    if (this.db.query("SELECT 1 FROM settings WHERE key = 'checkpoint_key'").get()) this.log("checkpoint_key_replaced", {});
+    const pair = newKeyPair();
+    this.db
+      .query("INSERT INTO settings (key, value) VALUES ('checkpoint_key', $value) ON CONFLICT (key) DO UPDATE SET value = $value")
+      .run({ value: this.secrets.sealSync(KEY_PLACE, JSON.stringify(pair)) });
+    return (this.pair = pair);
+  }
+
+  /** The public half of the server's checkpoint key, for anyone who wants to check a signature elsewhere. */
+  publicKey(): string {
+    return this.key().x;
+  }
+
+  private headOf(workspaceId: string | null, log: ChainLog): { seq: number; hash: string; entries: number } | null {
+    if (log === "messages") return workspaceId === null ? null : this.messages.chainHead(workspaceId);
+    const head = this.db.query(`SELECT seq, hash FROM activity_chain WHERE ${where(workspaceId)} ORDER BY seq DESC LIMIT 1`).get(bind(workspaceId)) as { seq: number; hash: string } | null;
+    if (!head) return null;
+    return { ...head, entries: (this.db.query(`SELECT COUNT(*) AS n FROM activity_chain WHERE ${where(workspaceId)}`).get(bind(workspaceId)) as { n: number }).n };
+  }
+
+  private newest(workspaceId: string | null, log: ChainLog): Checkpoint | null {
+    const row = this.db.query(`SELECT * FROM log_checkpoints WHERE ${where(workspaceId)} AND log = $log ORDER BY seq DESC, at DESC LIMIT 1`).get({ ...bind(workspaceId), log }) as Row | null;
+    return row ? toCheckpoint(row) : null;
+  }
+
+  private signed(c: Pick<Checkpoint, "workspaceId" | "log" | "seq" | "entries" | "head" | "at">, pair: KeyPair): string {
+    return signJws(pair, { typ: TYPE, kid: thumbprint(pair.x) }, { server: this.publicUrl(), chain: c.workspaceId ?? "server", log: c.log, seq: c.seq, entries: c.entries, head: c.head, at: c.at });
+  }
+
+  /** A checkpoint of one chain as it stands now. Nothing is made for an empty chain, or one that hasn't moved since its last. */
+  private makeOne(workspaceId: string | null, log: ChainLog): Checkpoint | null {
+    const head = this.headOf(workspaceId, log);
+    if (!head) return null;
+    const last = this.newest(workspaceId, log);
+    if (last && last.seq === head.seq && last.head === head.hash) return null;
+    const pair = this.key();
+    const made = { id: this.newId(), workspaceId, log, seq: head.seq, entries: head.entries, head: head.hash, at: this.now().toISOString(), keyId: thumbprint(pair.x) };
+    const checkpoint: Checkpoint = { ...made, signature: this.signed(made, pair) };
+    this.db
+      .query("INSERT INTO log_checkpoints (id, workspace_id, log, seq, entries, head, at, key_id, signature) VALUES ($id, $workspaceId, $log, $seq, $entries, $head, $at, $keyId, $signature)")
+      .run({ ...checkpoint });
+    return checkpoint;
+  }
+
+  /**
+   * The daily pass, after the history prune: a checkpoint for every chain that moved, and the checkpoints older than
+   * the history kept are dropped, all but each chain's newest. Returns how many were made.
+   */
+  make(): number {
+    let made = 0;
+    if (this.makeOne(null, "activity")) made++;
+    const workspaces = this.db.query("SELECT id FROM workspaces").all() as { id: string }[];
+    for (const { id } of workspaces) {
+      if (this.makeOne(id, "activity")) made++;
+      if (this.makeOne(id, "messages")) made++;
+    }
+    const cutoff = new Date(this.now().getTime() - LIMITS.historyDays * DAY_MS).toISOString();
+    this.db
+      .query(
+        `DELETE FROM log_checkpoints WHERE at < $cutoff AND id NOT IN (
+           SELECT id FROM log_checkpoints c WHERE c.seq = (SELECT MAX(seq) FROM log_checkpoints n WHERE n.log = c.log AND n.workspace_id IS c.workspace_id))`,
+      )
+      .run({ cutoff });
+    if (made > 0) this.log("checkpoints_made", { made });
+    return made;
+  }
+
+  /** A chain's checkpoints, newest first. */
+  list(workspaceId: string | null, limit = 30): Checkpoint[] {
+    return (this.db.query(`SELECT * FROM log_checkpoints WHERE ${where(workspaceId)} ORDER BY at DESC, seq DESC LIMIT $limit`).all({ ...bind(workspaceId), limit }) as Row[]).map(toCheckpoint);
+  }
+
+  /**
+   * The newest checkpoint of each of a Portico's chains, made now if the chain moved since the last: what a record
+   * email carries, so a copy of where the record stood leaves the server with it.
+   */
+  current(workspaceId: string | null): Checkpoint[] {
+    const logs: ChainLog[] = workspaceId === null ? ["activity"] : ["activity", "messages"];
+    return logs.flatMap((log) => {
+      this.makeOne(workspaceId, log);
+      const newest = this.newest(workspaceId, log);
+      return newest ? [newest] : [];
+    });
+  }
+
+  /** The sentence a record email ends with, `place` naming the Portico. Fingerprints and counts only. Null when nothing is chained yet. */
+  line(workspaceId: string, place: string): string | null {
+    const current = this.current(workspaceId);
+    if (current.length === 0) return null;
+    const parts = current.map((c) => `${c.log === "activity" ? "record" : "messages"} entry ${c.seq}, code ${checkpointCode(c.head)}`);
+    return `Checkpoint of the record of ${place}, to compare later with the codes that page lists under Record: ${parts.join("; ")}.`;
+  }
+
+  private stateOf(c: Checkpoint, hashAt: (seq: number) => string | null): CheckpointState {
+    // Checking never makes a key: with none this server can read, no checkpoint is this server's.
+    const pair = this.storedKey();
+    const key = pair ? publicKeyOf(pair.x) : null;
+    const verified = pair && c.keyId === thumbprint(pair.x) && key ? verifyJws(c.signature, key) : null;
+    const p = verified?.payload;
+    if (!p || verified.header.typ !== TYPE || p.chain !== (c.workspaceId ?? "server") || p.log !== c.log || p.seq !== c.seq || p.head !== c.head || p.entries !== c.entries) return "unsigned";
+    const now = hashAt(c.seq);
+    return now === null ? "pruned" : now === c.head ? "matches" : "differs";
+  }
+
+  /**
+   * Checks a Portico's chains (or, with null, the server's own) against what is stored now, and every checkpoint
+   * against its chain. Reads everything the chains cover, so it is asked for, never run on a page load.
+   */
+  check(workspaceId: string | null): RecordCheck {
+    const logs: LogCheck[] = [];
+    const all = this.list(workspaceId, 500);
+    const one = (log: ChainLog, chain: ChainCheck, hashAt: (seq: number) => string | null) => {
+      const checkpoints = all.filter((c) => c.log === log).map((c) => ({ seq: c.seq, at: c.at, code: checkpointCode(c.head), state: this.stateOf(c, hashAt) }));
+      logs.push({ log, chain, checkpoints, ok: chain.ok && checkpoints.every((c) => c.state === "matches" || c.state === "pruned") });
+    };
+    one("activity", checkActivityChain(this.db, workspaceId), (seq) => {
+      const row = this.db.query(`SELECT hash FROM activity_chain WHERE ${where(workspaceId)} AND seq = $seq`).get({ ...bind(workspaceId), seq }) as { hash: string } | null;
+      return row?.hash ?? null;
+    });
+    if (workspaceId !== null) {
+      const chain = this.messages.checkChain(workspaceId);
+      if (chain) one("messages", chain, (seq) => this.messages.chainAt(workspaceId, seq));
+    }
+    const ok = logs.every((log) => log.ok);
+    this.log("record_checked", { workspace_id: workspaceId, ok });
+    return { checkedAt: this.now().toISOString(), logs, ok };
+  }
+}

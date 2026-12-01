@@ -960,7 +960,14 @@ export function mcpRoutes(deps: McpDeps): Hono {
   mcp.delete("/", (c) => c.body(null, 405, { Allow: "POST" }));
 
   mcp.post("/", jsonBodyLimit(), async (c) => {
-    const agent = deps.resolver.agent(c.req.header("authorization"), c.req.header("x-portico-session"));
+    let agent: Agent | null;
+    try {
+      const found = deps.resolver.authenticate(c);
+      agent = found?.type === "agent" ? found.agent : null;
+    } catch (err) {
+      if (err instanceof PorticoError && err.code === "unauthorized") return unauthorized(c, deps.resolver, err.message);
+      throw err;
+    }
     if (!agent) return unauthorized(c, deps.resolver);
     let body: unknown;
     try {

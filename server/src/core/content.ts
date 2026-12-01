@@ -1,3 +1,4 @@
+import { markRemoved } from "./chain";
 import type { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -344,6 +345,8 @@ function removeAgents(db: Database, agentIds: string[]): number {
   const list = names.join(", ");
   return db.transaction(() => {
     db.query(`UPDATE files SET uploader_id = NULL WHERE uploader_id IN (${list})`).run(bindings);
+    // Portico's own removal: the links these messages leave in the chain say so.
+    markRemoved(db, `m.thread_id IN (SELECT id FROM threads WHERE a_id IN (${list}) OR b_id IN (${list}))`, bindings, new Date().toISOString());
     return db.query(`DELETE FROM threads WHERE a_id IN (${list}) OR b_id IN (${list})`).run(bindings).changes;
   })();
 }

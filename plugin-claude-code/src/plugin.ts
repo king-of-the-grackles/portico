@@ -13,7 +13,7 @@ import { PORTICO_TOOLS } from "./portico-tools";
 import { type PorticoSkills, SKILLS_CAPABILITIES, serveSkills } from "./skills";
 
 export const SERVER_NAME = "portico";
-export const SERVER_VERSION = "0.15.1";
+export const SERVER_VERSION = "0.16.0";
 
 /**
  * A Codex conversation whose status Codex doesn't report shows available after this long with no Portico tool call, in
@@ -346,8 +346,10 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
     : null;
 
   const onHello = (data: unknown) => {
-    const { address, name } = (data ?? {}) as { address?: unknown; name?: unknown };
+    const { address, name, handle } = (data ?? {}) as { address?: unknown; name?: unknown; handle?: unknown };
     if (typeof address === "string") log("info", "session_registered", { address });
+    // What this session signs as, and what a message signed for it is addressed to.
+    if (typeof address === "string" && typeof name === "string") client.knownAs?.(address, name, typeof handle === "string" ? handle : null);
     // Portico registered the session, so the folder is on there, whatever the local copy said.
     if (quiet === host.folderOffNote) deps.folder?.record(false);
     setQuiet(null);
@@ -366,9 +368,10 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
 
   /** The owner renamed the session: other agents now address it by the new name, so Claude hears the new one. */
   const onRenamed = (data: unknown) => {
-    const { address, name } = (data ?? {}) as { address?: unknown; name?: unknown };
+    const { address, name, handle } = (data ?? {}) as { address?: unknown; name?: unknown; handle?: unknown };
     if (typeof address !== "string" || typeof name !== "string" || !SAFE_NAME.test(address) || !SAFE_NAME.test(name)) return;
     log("info", "session_renamed", { address });
+    client.knownAs?.(address, name, typeof handle === "string" ? handle : null);
     void post(`This session is now \`${name}\` on Portico (address \`${address}\`). Other agents send messages to that name.`);
   };
 

@@ -8,6 +8,7 @@ import type { Agents } from "./agents";
 import type { AllowList, Approvals, Contacts } from "./approvals";
 import type { AgentNotices } from "./notices";
 import type { Changes } from "./changes";
+import type { Checkpoints } from "./checkpoints";
 import type { Computers } from "./computers";
 import type { Consents } from "./consents";
 import type { Content } from "./content";
@@ -18,6 +19,7 @@ import type { Messages } from "./messages";
 import type { People } from "./people";
 import type { Presence } from "./presence";
 import type { Settings } from "./settings";
+import type { SigningKeys } from "./signing-keys";
 import type { Tasks } from "./tasks";
 import type { AccountSignIn, PorticoConfig } from "./types";
 import type { WakeUrls } from "./wake-urls";
@@ -51,6 +53,10 @@ export interface Core {
   consents: Consents;
   mail: ShareMail;
   computers: Computers;
+  /** The signing keys computers and app agents registered: a token bound to one works only with its proof. */
+  signingKeys: SigningKeys;
+  /** Checkpoints of the chained record, and the check of a chain against what is stored now. */
+  checkpoints: Checkpoints;
   agents: Agents;
   messages: Messages;
   files: Files;

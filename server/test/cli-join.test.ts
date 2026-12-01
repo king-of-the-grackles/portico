@@ -82,7 +82,7 @@ describe("portico join and portico leave", () => {
     const { io: joinIo, lines: joined } = io(home);
     // No terminal here, as in an agent's shell: the first call prints the link and waits until Allow was pressed.
     expect(await joinCommand([api.url, "--name", "studio"], joinIo, { pollMs: 1 })).toBe(0);
-    expect(api.requests[0]).toEqual({ method: "POST", path: "/api/join", auth: null, body: { kind: "computer", name: "studio", client: "claude-code" } });
+    expect(api.requests[0]).toEqual({ method: "POST", path: "/api/join", auth: null, body: { kind: "computer", name: "studio", client: "claude-code", public_key: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), key_storage: "file" } });
     expect(joined).toEqual([
       "A person allows this computer on one Portico page:",
       `  1. Open ${api.url}/c/r1 in a browser, sign in and press Allow.`,
@@ -93,7 +93,7 @@ describe("portico join and portico leave", () => {
     expect(existsSync(join(home, ".portico", "computer.json"))).toBe(false);
     // The waiting join keeps its poll secret, mode 600, and never a code.
     const waiting = join(home, ".portico", "join.json");
-    expect(Object.keys(JSON.parse(readFileSync(waiting, "utf8"))).sort()).toEqual(["expiresAt", "id", "link", "pollSecret", "url"]);
+    expect(Object.keys(JSON.parse(readFileSync(waiting, "utf8"))).sort()).toEqual(["expiresAt", "id", "key", "link", "pollSecret", "url"]);
     expect(statSync(waiting).mode & 0o777).toBe(0o600);
     // A wrong code says so and keeps the join waiting; the right one finishes it.
     expect(await joinCommand(["--code", "0000"], joinIo, { pollMs: 1 })).toBe(1);

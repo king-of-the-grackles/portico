@@ -8,6 +8,7 @@ import type { People } from "../core/people";
 import type { AnswerLevel, AnswerVia, Question, Questions, QuestionStatus } from "../core/questions";
 import { neverSent, type Task, type TaskOutcome, type TaskReason, type Tasks, type TaskStepKind } from "../core/tasks";
 import type { Workspaces } from "../core/workspaces";
+import type { SigningKey, SigningKeys } from "../core/signing-keys";
 import type {
   Agent,
   AgentKind,
@@ -81,6 +82,23 @@ export interface AgentView {
   createdAt: string;
   /** Sessions: how many terminals or Codex conversations are open in the folder now. */
   liveRuns: number;
+  /** An app agent's own signing key, said only to the agent's own person. A session signs with its computer's. */
+  signingKey: KeyView | null;
+}
+
+/**
+ * A signing key as its person sees it: where its holder says the private half is kept, and since when. While there is
+ * one, the token works only together with the key, and what its holder sends is signed.
+ */
+export interface KeyView {
+  storage: "keychain" | "file" | "unknown";
+  since: string;
+  /** The key's short name: the first characters of its thumbprint. */
+  name: string;
+}
+
+export function keyView(key: SigningKey | null): KeyView | null {
+  return key ? { storage: key.storage, since: key.createdAt, name: key.thumbprint.slice(0, 8) } : null;
 }
 
 export interface AllowEntry {
@@ -116,6 +134,11 @@ export interface MessageView {
   /** The sender said no reply is needed: the "No reply needed" tag. */
   noReplyNeeded: boolean;
   files: FileView[];
+  /**
+   * Whether the sender signed the message: `verified` (signed with a key the sender's person allowed, and unchanged
+   * since), `relayed` (not signed: Portico passed the words on) or `failed` (signed, and no longer matching).
+   */
+  signature: "verified" | "relayed" | "failed";
 }
 
 /** A held message as its approval card shows it, with the facts Portico checks itself (managedBy: the sender's manager). */
@@ -256,6 +279,8 @@ export interface ComputerView {
   sessions: AgentView[];
   /** The person chose Always allow for this computer: sessions here aren't asked about for being new. */
   alwaysAllowed: boolean;
+  /** The computer's signing key, when it registered one: every session on it signs with that key. */
+  signingKey: KeyView | null;
 }
 
 export interface InviteView {
@@ -291,6 +316,7 @@ export interface ViewDeps {
   files: Files;
   questions: Questions;
   tasks: Tasks;
+  signingKeys?: SigningKeys;
 }
 
 /** The longest text a reply quote or a thread's last line carries; the page clips further. */
@@ -300,6 +326,8 @@ function clipText(text: string, max = QUOTE_MAX): string {
   const chars = Array.from(text.replace(/\s+/g, " ").trim());
   return chars.length > max ? `${chars.slice(0, max).join("")}…` : chars.join("");
 }
+
+const signatureWord = (state: "verified" | "unsigned" | "failed"): MessageView["signature"] => (state === "unsigned" ? "relayed" : state);
 
 /** View builders for one signed-in person. */
 export function personViews(deps: ViewDeps, me: Person) {
@@ -358,6 +386,7 @@ export function personViews(deps: ViewDeps, me: Person) {
       revokedAt: a.revokedAt,
       createdAt: a.createdAt,
       liveRuns: agents.liveRuns(a.id),
+      signingKey: a.ownerId === me.id && a.type === "app" ? keyView(deps.signingKeys?.active({ agentId: a.id }) ?? null) : null,
     };
   };
 
@@ -388,6 +417,7 @@ export function personViews(deps: ViewDeps, me: Person) {
       decidedBy: m.decidedBy ? personRef(m.decidedBy) : null,
       noReplyNeeded: m.noReplyNeeded,
       files: files.of(m).map((f) => ({ id: f.id, name: f.name, type: f.type, size: f.size })),
+      signature: signatureWord(messages.signatureOf(m).state),
     };
   };
 

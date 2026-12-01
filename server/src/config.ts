@@ -89,6 +89,7 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
     if (raw !== "on" && raw !== "off") problems.push(`${name} must be on or off`);
     return raw !== "off";
   };
+  const clientDocuments = onOff("PORTICO_CLIENT_DOCUMENTS", true);
   const contentEncryption = onOff("PORTICO_CONTENT_ENCRYPTION", true);
   const fileEncryption = onOff("PORTICO_FILE_ENCRYPTION", contentEncryption);
   if (fileEncryption && !contentEncryption) problems.push("PORTICO_FILE_ENCRYPTION can't be on while PORTICO_CONTENT_ENCRYPTION is off");
@@ -120,6 +121,7 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
     signingKeySetting,
     secretsKey,
     secretsKeyOld,
+    clientDocuments,
     contentEncryption,
     fileEncryption,
     webhooksAllowPrivate: env.PORTICO_WEBHOOKS_ALLOW_PRIVATE?.trim() === "1",
