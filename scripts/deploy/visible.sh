@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # Decides whether deploying <commit> to production puts a visible change in front of users: one whose pull request
-# carried the label 'visible'. Such a deploy waits, after dev, for a person who has watched the recording made on dev
-# (e2e/smoke.sh). Needs the full git history (fetch-depth: 0) and read access to the repository's pull requests.
+# carried the label 'visible'. Every production deploy waits for one approval (scripts/deploy/gate.sh); for a visible
+# one the approver first watches the recording made on dev (e2e/smoke.sh), and this script names the flows to record.
+# Needs the full git history (fetch-depth: 0) and read access to the repository's pull requests.
 #
 #   visible.sh <commit> <live commit, as plan-production.sh reported it>
 #
 # visible=true when a merged pull request behind one of the commits going out (live..commit) has the label, and also
 # whenever that can't be worked out: the live commit is unknown or not an ancestor, GitHub does not answer, or more
-# than MAX_COMMITS go out at once. Then it is better to wait for a person than to guess.
-# When visible=true, the environment the wait happens in must exist with a required reviewer, or the script fails:
-# GitHub makes a missing environment on the spot, without one, and the deploy would walk straight through.
+# than MAX_COMMITS go out at once. Then the approver is told to look, rather than told there is nothing to see.
 #
 # Writes visible, visible_reason, visible_prs and smoke_flows to $GITHUB_OUTPUT and a section to $GITHUB_STEP_SUMMARY
 # when those are set. smoke_flows are the flow names the pull requests ask for on a line "Smoke flows: join, share",
@@ -22,7 +21,6 @@ set -euo pipefail
 target="${1:?usage: visible.sh <commit> <live commit>}"
 live="${2:-}"
 LABEL=visible
-ENVIRONMENT=visible-change
 MAX_COMMITS=30
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 
@@ -90,14 +88,6 @@ fi
 
 echo "visible=$visible: $reason"
 
-if [ "$visible" = "true" ]; then
-  if ! env_json="$(api "environments/$ENVIRONMENT")" \
-    || ! jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and ((.reviewers // []) | length > 0))' <<<"$env_json" >/dev/null 2>&1; then
-    echo "The environment '$ENVIRONMENT' is missing, unreadable or has no required reviewer, so nothing would wait for a person: not deploying. Create it in the repository's settings (see 'Deploys' in the README)." >&2
-    exit 1
-  fi
-fi
-
 record="e2e/smoke.sh --commit ${target:0:12} ${flows:-<flow>}"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   {
@@ -112,7 +102,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "### Visible change"
     echo "- **visible=$visible**: $reason"
     if [ "$visible" = "true" ]; then
-      echo "- Production waits in the environment \`$ENVIRONMENT\` until its reviewer has watched the recording made on dev."
+      echo "- The person who approves production watches the recording made on dev first."
       echo "- Flows the pull requests ask for: ${flows:-none named}"
       if [ -n "$unknown_flows" ]; then echo "- Named but not in \`e2e/smoke/flows/\`: $unknown_flows"; fi
       echo "- To record, on a computer with the repository: \`$record\`"

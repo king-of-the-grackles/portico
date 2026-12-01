@@ -5,7 +5,8 @@ through the consent page, and sends real messages and files. It runs in two plac
 
 - **On this computer, against the current checkout** (`./local.sh`): how a branch is tested before it is merged.
 - **Against the dev deployment**, `https://dev.portico.chat` (`./run.sh`): what the Deploy workflow does after it has
-  deployed `main` there. Dev is deployed only by that workflow; a branch is never deployed to it.
+  deployed `main` there. A branch gets onto dev only through the workflow "Deploy a branch to dev" (see "A branch on dev"
+  in CONTRIBUTING.md), never by hand.
 
 ## Run a branch locally
 
@@ -55,7 +56,7 @@ A failed test leaves a trace and screenshots under `test-results/`: `bunx playwr
 ## Record a visible change on dev
 
 `./smoke.sh` records one flow on dev as a short video for a person who reads no code: what they watch before a
-visible change goes to production (see "Deploys" in the main README).
+visible change goes to production (see "Deploys" in CONTRIBUTING.md).
 
 ```sh
 cd e2e
