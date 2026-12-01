@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { readdirSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DAY_MS, LIMITS } from "./core/limits";
-import { CONTENT_MIGRATIONS, DIRECTORY_MIGRATIONS, type Migration } from "./migrations";
+import { CONTENT_ENCRYPTION, CONTENT_MIGRATIONS, DIRECTORY_ENCRYPTION, DIRECTORY_MIGRATIONS, type Migration } from "./migrations";
 
 /**
  * The directory, `<data folder>/portico.db`: who is on Portico and who reaches whom. People, sign-ins, computers,
@@ -501,6 +501,15 @@ export const CONTENT: DbKind = {
 export const SCHEMA_VERSION = DIRECTORY.baseVersion + DIRECTORY.migrations.length;
 /** A content database's current schema version. */
 export const CONTENT_VERSION = CONTENT.baseVersion + CONTENT.migrations.length;
+
+/**
+ * The first schema version of each kind whose database holds content encrypted. A copy saved before an upgrade from an
+ * earlier version (`backupPath`) holds that content in plain text.
+ */
+export const ENCRYPTION_VERSION = {
+  directory: DIRECTORY.baseVersion + DIRECTORY_MIGRATIONS.indexOf(DIRECTORY_ENCRYPTION) + 1,
+  content: CONTENT.baseVersion + CONTENT_MIGRATIONS.indexOf(CONTENT_ENCRYPTION) + 1,
+};
 
 /** What every refusal of an earlier Portico's data says. */
 export const FRESH_FOLDER =

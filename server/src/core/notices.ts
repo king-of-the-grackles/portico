@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import type { ContentKeys } from "./content-keys";
 import { DAY_MS, LIMITS } from "./limits";
 
 /** Something Portico itself tells an agent: who came into or left a Portico the agent is in. */
@@ -21,9 +22,19 @@ interface Row {
   at: string;
   text: string;
   rowid: number;
+  /** The Portico whose key the text is stored encrypted under; null while it is plain text. */
+  enc_workspace_id: string | null;
 }
 
-const toNotice = (row: Row, wake: boolean): AgentNotice => ({ id: row.id, agentId: row.agent_id, at: row.at, text: row.text, wake });
+/** How notices are stored encrypted: the keys, and which Portico's key an agent's notices go under. */
+export interface NoticeSealing {
+  keys: ContentKeys;
+  /**
+   * The personal Portico of the agent's own person: a notice is Portico's word to one agent, in no conversation, and
+   * can repeat what that agent asked its person and what the person answered. Null for an agent that isn't there.
+   */
+  keyWorkspace: (agentId: string) => string | null;
+}
 
 /**
  * Portico's own notices to agents. A notice is a row in the directory, never a message: it has no sender, lives in no
@@ -35,12 +46,25 @@ export class AgentNotices {
     private readonly db: Database,
     private readonly now: () => Date = () => new Date(),
     private readonly newId: () => string = () => crypto.randomUUID(),
+    private readonly sealing: NoticeSealing | null = null,
   ) {}
+
+  private toNotice(row: Row, wake: boolean): AgentNotice {
+    const text =
+      row.enc_workspace_id === null || !this.sealing
+        ? row.text
+        : this.sealing.keys.open({ portico: row.enc_workspace_id, table: "agent_notices", column: "text", row: row.id }, row.text);
+    return { id: row.id, agentId: row.agent_id, at: row.at, text, wake };
+  }
 
   /** Saves a notice for the agent's next check. Returns the notice's ID. */
   add(agentId: string, text: string): string {
     const id = this.newId();
-    this.db.query("INSERT INTO agent_notices (id, agent_id, at, text) VALUES ($id, $agentId, $at, $text)").run({ id, agentId, at: this.now().toISOString(), text });
+    const portico = this.sealing?.keys.on ? this.sealing.keyWorkspace(agentId) : null;
+    const stored = portico === null ? text : this.sealing!.keys.seal({ portico, table: "agent_notices", column: "text", row: id }, text);
+    this.db
+      .query("INSERT INTO agent_notices (id, agent_id, at, text, enc_workspace_id) VALUES ($id, $agentId, $at, $text, $portico)")
+      .run({ id, agentId, at: this.now().toISOString(), text: stored, portico });
     return id;
   }
 
@@ -59,7 +83,7 @@ export class AgentNotices {
    * itself is in time order.
    */
   waiting(agentId: string, limit = 100): AgentNotice[] {
-    const columns = "id, agent_id, at, text, rowid";
+    const columns = "id, agent_id, at, text, rowid, enc_workspace_id";
     const ids = JSON.stringify(this.waking(agentId));
     const first = this.db
       .query(
@@ -77,7 +101,7 @@ export class AgentNotices {
             )
             .all({ agentId, ids, limit: limit - first.length }) as Row[]);
     const waking = new Set(first.map((row) => row.id));
-    return [...first, ...rest].sort((a, b) => a.at.localeCompare(b.at) || a.rowid - b.rowid).map((row) => toNotice(row, waking.has(row.id)));
+    return [...first, ...rest].sort((a, b) => a.at.localeCompare(b.at) || a.rowid - b.rowid).map((row) => this.toNotice(row, waking.has(row.id)));
   }
 
   count(agentId: string): number {

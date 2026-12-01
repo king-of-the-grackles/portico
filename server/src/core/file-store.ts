@@ -16,6 +16,13 @@ export interface FileStore {
   /** An address the file downloads from for `seconds`, always as a download named `name`, or null likewise. */
   downloadUrl(key: string, name: string, seconds: number): string | null;
   write(key: string, bytes: Uint8Array): Promise<void>;
+  /**
+   * Writes what `source` gives to the key, a piece at a time. When `source` throws, nothing is left at the key, and the
+   * error comes back: an upload cut short, or of the wrong size, never looks like a file.
+   */
+  writeFrom(key: string, source: AsyncIterable<Uint8Array>): Promise<void>;
+  /** The bytes at the key, a piece at a time. The stream fails when nothing is stored there: `stat` first to know. */
+  read(key: string): AsyncIterable<Uint8Array>;
   /** Copies the bytes at one key to another: a file attached in a workspace becomes that workspace's own copy. */
   copy(fromKey: string, toKey: string): Promise<void>;
   /** The stored size, and a mark that changes when the bytes do; null when nothing is stored. */
@@ -73,6 +80,30 @@ export class BucketStore implements FileStore {
 
   async write(key: string, bytes: Uint8Array): Promise<void> {
     await this.s3.write(key, bytes, { type: "application/octet-stream" });
+  }
+
+  async writeFrom(key: string, source: AsyncIterable<Uint8Array>): Promise<void> {
+    const sink = this.s3.file(key).writer({ type: "application/octet-stream" });
+    try {
+      for await (const chunk of source) {
+        sink.write(chunk);
+        // Waits for the part to go out once enough has gathered, so a large file is never held whole.
+        await sink.flush();
+      }
+      await sink.end();
+    } catch (err) {
+      try {
+        await sink.end();
+      } catch {
+        // The upload already failed: what matters is that nothing stays.
+      }
+      await this.s3.delete(key).catch(() => {});
+      throw err;
+    }
+  }
+
+  read(key: string): AsyncIterable<Uint8Array> {
+    return this.s3.file(key).stream() as unknown as AsyncIterable<Uint8Array>;
   }
 
   /** Bun's client has no copy of its own, so the bytes are read from one key and written to the other. */
@@ -141,6 +172,27 @@ export class FolderStore implements FileStore {
   async write(key: string, bytes: Uint8Array): Promise<void> {
     mkdirSync(dirname(this.path(key)), { recursive: true });
     await Bun.write(this.path(key), bytes);
+  }
+
+  /** Written beside the place first, and moved there in one step once every byte has arrived. */
+  async writeFrom(key: string, source: AsyncIterable<Uint8Array>): Promise<void> {
+    const part = this.partPath(key);
+    const sink = Bun.file(part).writer();
+    try {
+      try {
+        for await (const chunk of source) await sink.write(chunk);
+      } finally {
+        await sink.end();
+      }
+      renameSync(part, this.path(key));
+    } catch (err) {
+      this.discardPart(key);
+      throw err;
+    }
+  }
+
+  read(key: string): AsyncIterable<Uint8Array> {
+    return Bun.file(this.path(key)).stream() as unknown as AsyncIterable<Uint8Array>;
   }
 
   /** Written beside the new place first, so a copy cut short never looks like the whole file. */

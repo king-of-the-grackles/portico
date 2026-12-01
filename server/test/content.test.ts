@@ -36,6 +36,13 @@ function shared(p: TestPortico, name: string | undefined, people: Person[], agen
  * Robert, Bill and Dana and one agent of each (and Chris's muse); "Chris and Robert" came later, with grok and
  * `robert/dots`; "Later" holds Chris, Robert and Bill, with grok and `bill/scout`.
  */
+/**
+ * For the tests that look at what is stored itself (which database holds which subject, which key holds which bytes):
+ * content stored as it was sent, as with PORTICO_CONTENT_ENCRYPTION=off. The same layout stored encrypted is in
+ * encryption.test.ts.
+ */
+const AS_SENT = { contentEncryption: false, fileEncryption: false };
+
 async function world(opts: Opts = {}) {
   const p = makePortico(opts);
   const chris = await person(p, "Chris");
@@ -401,7 +408,7 @@ describe("a caller's content is a small set of workspaces", () => {
 
 describe("removals, with no cascade between databases", () => {
   test("removing an agent deletes its threads and messages in every workspace it was in, and nothing else", async () => {
-    const { p, chris, grok, code, dots, scout, personal, pair, launch } = await world();
+    const { p, chris, grok, code, dots, scout, personal, pair, launch } = await world({ config: AS_SENT });
     say(p, grok, "code", "Own");
     say(p, grok, "robert/dots", "Paired");
     say(p, grok, "bill/scout", "Wide");
@@ -497,7 +504,7 @@ describe("removals, with no cascade between databases", () => {
 describe("on disk: a real data folder", () => {
   test("each workspace's content.db holds only its own threads, messages and files, and the directory holds no message at all", async () => {
     const dataDir = tempDir();
-    const { p, grok, code, dots, scout, personal, pair, launch, later } = await world({ dataDir });
+    const { p, grok, code, dots, scout, personal, pair, launch, later } = await world({ dataDir, config: AS_SENT });
     const sentIn: Record<string, { threads: Set<string>; messages: string[]; subjects: string[]; files: string[] }> = {};
     const note = (m: { id: string; workspaceId: string; threadId: string; subject: string }, file?: string) => {
       const seen = (sentIn[m.workspaceId] ??= { threads: new Set(), messages: [], subjects: [], files: [] });
@@ -549,6 +556,7 @@ describe("on disk: a real data folder", () => {
         "mcp_task_ends",
         "message_files",
         "messages",
+        "meta",
         "threads",
       ]);
       expect(db.query("SELECT COUNT(*) AS n FROM files WHERE source IS NOT NULL").get()).toEqual({ n: 0 });
@@ -627,7 +635,7 @@ describe("on disk: a real data folder", () => {
 
   test("a deleted workspace is archived, read-only until its history empties, and then its row, database, files and folder go", async () => {
     const dataDir = tempDir();
-    const { p, chris, robert, grok, dots, pair, launch } = await world({ dataDir });
+    const { p, chris, robert, grok, dots, pair, launch } = await world({ dataDir, config: AS_SENT });
     const { file } = await p.files.createUpload(grok.agent, { name: "plan.txt", text: "the plan" });
     const first = say(p, grok, "robert/dots", "Plan", { attachments: [file.id] });
     expect(first.workspaceId).toBe(pair.id);
@@ -720,7 +728,7 @@ describe("on disk: a real data folder", () => {
 describe("files and workspaces", () => {
   test("a file attached from an upload lands under the workspace's own prefix, in a bucket as on disk", async () => {
     const bucket = fakeBucket();
-    const { p, grok, dots, pair } = await world({ fileStore: bucket.store });
+    const { p, grok, dots, pair } = await world({ fileStore: bucket.store, config: AS_SENT });
     const { file } = await p.files.createUpload(grok.agent, { name: "plan.txt", text: "the plan" });
     expect([...bucket.objects.keys()]).toEqual([uploadKey(file.id)]);
     expect(p.files.upload(file.id)).toMatchObject({ workspaceId: null, status: "ready" });
@@ -748,7 +756,7 @@ describe("files and workspaces", () => {
 
   test("a received file passed on into another workspace is copied there, and each workspace keeps its own copy", async () => {
     const bucket = fakeBucket();
-    const { p, chris, robert, grok, dots, scout, pair, launch } = await world({ fileStore: bucket.store });
+    const { p, chris, robert, grok, dots, scout, pair, launch } = await world({ fileStore: bucket.store, config: AS_SENT });
     const { file } = await p.files.createUpload(grok.agent, { name: "plan.txt", text: "the plan" });
     const sent = say(p, grok, "robert/dots", "Plan", { attachments: [file.id] });
     await flush();
@@ -788,7 +796,7 @@ describe("files and workspaces", () => {
 
   test("on disk the passed-on copy is a file of its own in the other workspace's folder, and downloads from there", async () => {
     const dataDir = tempDir();
-    const { p, grok, dots, scout, pair, launch } = await world({ dataDir });
+    const { p, grok, dots, scout, pair, launch } = await world({ dataDir, config: AS_SENT });
     const { file } = await p.files.createUpload(grok.agent, { name: "plan.txt", text: "the plan" });
     say(p, grok, "robert/dots", "Plan", { attachments: [file.id] });
     await flush();

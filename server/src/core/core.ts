@@ -11,6 +11,7 @@ import type { Changes } from "./changes";
 import type { Computers } from "./computers";
 import type { Consents } from "./consents";
 import type { Content } from "./content";
+import type { ContentKeys } from "./content-keys";
 import type { EventSubscriptions } from "./events";
 import type { Files } from "./files";
 import type { Messages } from "./messages";
@@ -38,6 +39,8 @@ export interface Core {
   db: Database;
   /** Each workspace's own content database, by the caller's scope. Routes reach content through the core modules. */
   content: Content;
+  /** Each Portico's own data key: content is stored encrypted under it. */
+  keys: ContentKeys;
   settings: Settings;
   changes: Changes;
   people: People;

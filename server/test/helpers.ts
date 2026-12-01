@@ -48,6 +48,8 @@ export function testConfig(overrides: Partial<PorticoConfig> = {}): PorticoConfi
     signingKeySetting: null,
     secretsKey: TEST_SECRETS_KEY,
     secretsKeyOld: null,
+    contentEncryption: true,
+    fileEncryption: true,
     webhooksAllowPrivate: false,
     retiredHosts: [],
     feedbackReviewToken: null,
@@ -103,6 +105,17 @@ export function fakeBucket() {
       const bytes = objects.get(key);
       return bytes ? { size: bytes.length, etag: etags.get(key)! } : null;
     },
+    writeFrom: async (key, source) => {
+      const parts: Uint8Array[] = [];
+      for await (const chunk of source) parts.push(new Uint8Array(chunk));
+      put(key, new Uint8Array(Buffer.concat(parts)));
+    },
+    read: (key) =>
+      (async function* () {
+        const bytes = objects.get(key);
+        if (!bytes) throw new Error(`nothing stored at ${key}`);
+        yield bytes;
+      })(),
     copy: async (fromKey, toKey) => {
       const bytes = objects.get(fromKey);
       if (!bytes) throw new Error(`nothing stored at ${fromKey}`);
@@ -144,6 +157,8 @@ export function makePortico(
     analyticsPost?: FakeWebhooks["post"];
     /** A real data folder: the directory, every content database and the files are written there. */
     dataDir?: string;
+    /** What wraps each Portico's data key, in place of the local wrapper. */
+    keyWrapper?: import("../src/core/content-keys").KeyWrapper;
     /** The fake clock starts this many milliseconds on: a Portico opened again over a data folder, some time later. */
     later?: number;
   } = {},
@@ -163,6 +178,7 @@ export function makePortico(
     // A folder of its own per Portico, made only when a test writes a file; the data folder itself when there is one.
     fileStore: opts.fileStore ?? new FolderStore(opts.dataDir ?? join(tmpdir(), `portico-test-files-${process.pid}-${++stores}`)),
     webhookPost: opts.webhooks?.post,
+    keyWrapper: opts.keyWrapper,
     // Never the network: a test without a fake gets an email that didn't go out.
     mailPost: opts.mailPost ?? (async () => ({ status: null, error: "no_mail_in_tests" })),
     schedule: opts.webhooks?.schedule,

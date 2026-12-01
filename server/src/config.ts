@@ -83,6 +83,15 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
   const signingKeySetting = env.PORTICO_SIGNING_KEY?.trim() || null;
   // Never the value itself in a message, as for the secrets key.
   if (signingKeySetting !== null && !validSigningKey(signingKeySetting)) problems.push(`PORTICO_SIGNING_KEY must be a signing key. ${SIGNING_KEY_HELP}`);
+  const onOff = (name: string, fallback: boolean): boolean => {
+    const raw = env[name]?.trim().toLowerCase();
+    if (!raw) return fallback;
+    if (raw !== "on" && raw !== "off") problems.push(`${name} must be on or off`);
+    return raw !== "off";
+  };
+  const contentEncryption = onOff("PORTICO_CONTENT_ENCRYPTION", true);
+  const fileEncryption = onOff("PORTICO_FILE_ENCRYPTION", contentEncryption);
+  if (fileEncryption && !contentEncryption) problems.push("PORTICO_FILE_ENCRYPTION can't be on while PORTICO_CONTENT_ENCRYPTION is off");
   const feedbackReviewToken = env.PORTICO_FEEDBACK_REVIEW_TOKEN?.trim() || null;
   if (feedbackReviewToken !== null && (feedbackReviewToken.length < REVIEW_TOKEN_MIN_CHARS || /\s/.test(feedbackReviewToken))) {
     problems.push(`PORTICO_FEEDBACK_REVIEW_TOKEN must be a random value of at least ${REVIEW_TOKEN_MIN_CHARS} characters, without spaces`);
@@ -111,6 +120,8 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
     signingKeySetting,
     secretsKey,
     secretsKeyOld,
+    contentEncryption,
+    fileEncryption,
     webhooksAllowPrivate: env.PORTICO_WEBHOOKS_ALLOW_PRIVATE?.trim() === "1",
     retiredHosts,
     feedbackReviewToken,

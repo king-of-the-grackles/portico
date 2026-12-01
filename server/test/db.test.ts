@@ -58,19 +58,21 @@ describe("the two kinds of database", () => {
     // Six migrations since the baseline: the shared Portico every person starts with, a share link's allow choice,
     // the minutes between an app agent's scheduled inbox checks, feedback, the questions agents ask their people, and
     // app keys that lapse unused with refresh tokens that forgive a retry.
-    expect(DIRECTORY_MIGRATIONS).toHaveLength(6);
-    expect(SCHEMA_VERSION).toBe(206);
+    // And one more: encryption of content at rest (its own tests are in encryption.test.ts).
+    expect(DIRECTORY_MIGRATIONS).toHaveLength(7);
+    expect(SCHEMA_VERSION).toBe(207);
     expect(tables).toContain("questions");
   });
 
   test("a new content database holds threads, messages and files, at its own version, and nothing of the directory", () => {
     const db = openContentDb(":memory:");
-    expect(tablesOf(db)).toEqual(["files", "mcp_task_ends", "message_files", "messages", "threads"]);
+    expect(tablesOf(db)).toEqual(["files", "mcp_task_ends", "message_files", "messages", "meta", "threads"]);
     expect(versionOf(db)).toBe(CONTENT_VERSION);
     expect(kindOf(db)).toBe(CONTENT.applicationId);
     // One migration since the baseline: how MCP task handles ended.
-    expect(CONTENT_MIGRATIONS).toHaveLength(1);
-    expect(CONTENT_VERSION).toBe(2);
+    // And one more: encryption of content at rest.
+    expect(CONTENT_MIGRATIONS).toHaveLength(2);
+    expect(CONTENT_VERSION).toBe(3);
     // No foreign key leaves the database: agent IDs are plain text.
     const foreign = tablesOf(db).flatMap((table) => db.query(`PRAGMA foreign_key_list(${table})`).all() as { table: string }[]);
     expect([...new Set(foreign.map((key) => key.table))].sort()).toEqual(["files", "messages", "threads"]);
@@ -330,7 +332,10 @@ describe("migrations, for both kinds", () => {
     const rowsBefore = Object.fromEntries(tables.map((table) => [table, before.query(`SELECT * FROM ${table} ORDER BY 1`).all()]));
     before.close();
 
-    const db = openContentDb(path);
+    // Only the step under test: later migrations have tests of their own.
+    const db = new Database(path, { strict: true });
+    db.run("PRAGMA foreign_keys = ON");
+    prepare(db, { kind: CONTENT, path, migrations: CONTENT_MIGRATIONS.slice(0, 1) });
     expect(versionOf(db)).toBe(2);
     for (const [table, rows] of Object.entries(rowsBefore)) expect(db.query(`SELECT * FROM ${table} ORDER BY 1`).all()).toEqual(rows);
     const schemaAfter = db.query("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string; sql: string }[];
@@ -359,10 +364,10 @@ describe("migrations, for both kinds", () => {
     expect(backup.query("SELECT COUNT(*) AS n FROM messages").get()).toEqual({ n: 2 });
     backup.close();
 
-    // A new content database is made at version 2 directly, with no copy.
+    // A new content database is made at the current version directly, with no copy.
     const fresh = tempPath("content.db");
     const made = openContentDb(fresh);
-    expect([versionOf(made), tablesOf(made).includes("mcp_task_ends")]).toEqual([2, true]);
+    expect([versionOf(made), tablesOf(made).includes("mcp_task_ends")]).toEqual([CONTENT_VERSION, true]);
     made.close();
     expect(readdirSync(join(fresh, "..")).filter((file) => file.endsWith(".bak"))).toEqual([]);
   });

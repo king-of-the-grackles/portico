@@ -1,0 +1,312 @@
+import type { Database } from "bun:sqlite";
+import type { Content } from "./content";
+import type { ContentKeys, ContentPlace } from "./content-keys";
+import { decryptStream, ENCRYPTED_SUFFIX, encryptStream } from "./file-cipher";
+import { type FileStore, workspaceFileKey } from "./file-store";
+import { Secrets } from "./secrets";
+import { scrubIfNeeded, scrubNeeded } from "./stored-secrets";
+
+type Log = (msg: string, fields: Record<string, unknown>) => void;
+
+/**
+ * A table with columns stored encrypted. The passes below go over every table listed in SEALED_TABLES, so a table
+ * added later (by its own migration) is covered by adding one entry: nothing here names a table or a column itself.
+ *
+ * - In a Portico's content database (`db: "content"`), the key is that Portico's, and the row's `mark` column is an
+ *   integer: 1 when the row's `columns` are stored encrypted, 0 while they are plain text.
+ * - In the directory (`db: "directory"`), a row belongs to no conversation, so the `mark` column holds the ID of the
+ *   Portico whose key the row is under, or null while it is plain text, and `portico` is the SQL that gives that
+ *   Portico for a plain row (null: none can be had, and the row stays plain).
+ *
+ * Each value is sealed for its own place, `{ portico, table, column, row: <the row's id> }`, with sealValue and
+ * openValue (content-keys.ts). A null stays null.
+ */
+export interface SealedTable {
+  db: "content" | "directory";
+  table: string;
+  /** The column that names the row: text, unique, never changed. */
+  id: string;
+  columns: readonly string[];
+  /** The column that says whether the row is stored encrypted. */
+  mark: string;
+  /** Directory tables only: SQL over the row (alias `t`) giving the Portico whose key the row goes under. */
+  portico?: string;
+}
+
+const PERSONAL = "SELECT w.id FROM workspaces w WHERE w.kind = 'personal' AND w.archived_at IS NULL AND w.owner_id =";
+
+/** Every table with columns stored encrypted. Add an entry here for a new one; the passes need nothing else. */
+export const SEALED_TABLES: SealedTable[] = [
+  { db: "content", table: "messages", id: "id", columns: ["subject", "text", "summary"], mark: "enc" },
+  // What an agent asks its own person, and the answer: under the key of that person's personal Portico.
+  { db: "directory", table: "questions", id: "id", columns: ["question", "detail", "options", "answer_text"], mark: "enc_workspace_id", portico: `(${PERSONAL} t.person_id)` },
+  // Portico's notices to an agent, which can repeat a question and its answer: the same key, by the agent's person.
+  {
+    db: "directory",
+    table: "agent_notices",
+    id: "id",
+    columns: ["text"],
+    mark: "enc_workspace_id",
+    portico: `(${PERSONAL} (SELECT a.owner_id FROM agents a WHERE a.id = t.agent_id))`,
+  },
+];
+
+/** What one pass did, or with `dryRun` would do. Numbers only: never an ID, a name or a word of content. */
+export interface PassResult {
+  /** `encrypt`: toward everything stored encrypted. `decrypt`: back to plain text. */
+  direction: "encrypt" | "decrypt";
+  dryRun: boolean;
+  /** Rows changed (or that would be), by table. */
+  rows: Record<string, number>;
+  /** Files whose stored bytes changed form (or would). */
+  files: number;
+  /** Rows and files left as they are because they can't be read: a key that is gone, or bytes that are. */
+  unreadable: number;
+  /** Rows left plain because no Portico's key is theirs (a notice or question whose person is gone: pruned soon). */
+  skipped: number;
+  /** Uploads no message carries yet, in the other form: left alone, since each is gone within a day. */
+  uploadsLeft: number;
+  /** Content databases looked at. */
+  porticos: number;
+}
+
+export interface PassDeps {
+  /** The directory. */
+  db: Database;
+  content: Content;
+  keys: ContentKeys;
+  store: FileStore;
+  /** Which way text goes: the keys' own setting unless said. */
+  encryptText?: boolean;
+  /** Which way files' bytes go (PORTICO_FILE_ENCRYPTION). */
+  encryptFiles: boolean;
+  dryRun?: boolean;
+  tables?: readonly SealedTable[];
+  /** Rows per transaction. Between two, everything else Portico does gets its turn. */
+  batch?: number;
+  log?: Log;
+}
+
+const SCRUB = "scrub_pending";
+const ident = (name: string) => {
+  if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw new Error(`not a column or table name: ${name}`);
+  return name;
+};
+
+/**
+ * Brings everything stored into the form the settings ask for: encrypted under each Portico's key, or, with
+ * encryption switched off, back to plain text. Runs in the background as the server starts, and from `portico encrypt`.
+ *
+ * It can stop at any point and start again: a row is changed in one step, only while it is still in the old form, and
+ * a row already in the new form is passed over, so a second run does only what the first left. Until a row is
+ * reached it reads as before, since every read goes by the row's own mark. A file is written in its new form under
+ * its new name first; then the row is marked; then the old bytes are removed. Stopped between the last two, the old
+ * bytes stay until the file itself goes (every removal takes both forms).
+ *
+ * Replacing a value leaves its old bytes in the database file, so each database that had rows changed is rewritten
+ * (VACUUM) at the end; a note in the database outlives a stop before that, and the next run does it.
+ *
+ * Never throws: one Portico that fails is logged and the rest go on.
+ */
+export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResult> {
+  const { db, content, keys } = deps;
+  const log = deps.log ?? (() => {});
+  const dryRun = deps.dryRun ?? false;
+  const encrypt = deps.encryptText ?? keys.on;
+  const batch = deps.batch ?? 200;
+  const tables = deps.tables ?? SEALED_TABLES;
+  const result: PassResult = { direction: encrypt ? "encrypt" : "decrypt", dryRun, rows: {}, files: 0, unreadable: 0, skipped: 0, uploadsLeft: 0, porticos: 0 };
+  const count = (table: string, n: number) => (result.rows[table] = (result.rows[table] ?? 0) + n);
+  const pause = () => new Promise<void>((done) => setTimeout(done, 0));
+
+  /** How far the run has got in the table at hand, by rowid: rows it left alone aren't read again. */
+  let cursor = 0;
+
+  /** One table of one database. `fixed` is the Portico of every row (a content database); null reads it per row. */
+  const convert = (target: Database, t: SealedTable, fixed: string | null): { changed: number; more: boolean } => {
+    const table = ident(t.table);
+    const id = ident(t.id);
+    const mark = ident(t.mark);
+    const columns = t.columns.map(ident);
+    // Rows still in the old form. For the directory, the Portico whose key a plain row goes under comes with it.
+    const old = fixed !== null ? `t.${mark} = ${encrypt ? 0 : 1}` : `t.${mark} IS ${encrypt ? "" : "NOT "}NULL`;
+    const portico = fixed !== null ? "NULL" : encrypt ? (t.portico ?? "NULL") : `t.${mark}`;
+    if (dryRun) {
+      const n = (target.query(`SELECT COUNT(*) AS n FROM ${table} t WHERE ${old}`).get() as { n: number }).n;
+      count(t.table, n);
+      return { changed: 0, more: false };
+    }
+    let changed = 0;
+    let seen = 0;
+    target.transaction(() => {
+      // Past the rows this run already left alone (unreadable, or with no key of theirs): by rowid, upward.
+      const rows = target
+        .query(`SELECT t.rowid AS _row, t.${id} AS _id, ${portico} AS _portico, ${columns.map((c) => `t.${c}`).join(", ")} FROM ${table} t WHERE ${old} AND t.rowid > $after ORDER BY t.rowid LIMIT $batch`)
+        .all({ after: cursor, batch }) as Record<string, string | number | null>[];
+      seen = rows.length;
+      for (const row of rows) {
+        cursor = row._row as number;
+        const rowPortico = fixed ?? (row._portico as string | null);
+        if (rowPortico === null) {
+          result.skipped++;
+          continue;
+        }
+        const next: Record<string, string | null> = {};
+        let readable = true;
+        for (const column of columns) {
+          const value = row[column] as string | null;
+          if (value === null) {
+            next[column] = null;
+            continue;
+          }
+          const place: ContentPlace = { portico: rowPortico, table: t.table, column, row: String(row._id) };
+          if (encrypt) next[column] = keys.seal(place, value);
+          else {
+            const opened = keys.tryOpen(place, value);
+            if (!opened.ok) {
+              readable = false;
+              break;
+            }
+            next[column] = opened.value;
+          }
+        }
+        if (!readable) {
+          result.unreadable++;
+          continue;
+        }
+        // Before the row changes, so a stop right after still ends in a rewritten file.
+        if (changed === 0) fixed !== null ? target.query("INSERT INTO meta (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING").run({ key: SCRUB }) : scrubNeeded(target);
+        const sets = [...columns.map((c) => `${c} = $${c}`), `${mark} = $mark`].join(", ");
+        // Only while the row is still what was read: a value written meanwhile (an answer) is never overwritten.
+        const same = columns.map((c) => `${c} IS $was_${c}`).join(" AND ");
+        const was = Object.fromEntries(columns.map((c) => [`was_${c}`, row[c] as string | null]));
+        const newMark = fixed !== null ? (encrypt ? 1 : 0) : encrypt ? rowPortico : null;
+        changed += target.query(`UPDATE ${table} SET ${sets} WHERE ${id} = $id AND ${same}`).run({ ...next, ...was, mark: newMark, id: row._id as string }).changes;
+      }
+    })();
+    count(t.table, changed);
+    return { changed, more: seen === batch };
+  };
+  const convertAll = async (target: () => Database | null, t: SealedTable, fixed: string | null) => {
+    cursor = 0;
+    for (;;) {
+      const at = target();
+      if (!at) return;
+      const { more } = convert(at, t, fixed);
+      if (!more) return;
+      await pause();
+    }
+  };
+
+  try {
+    // The directory's own rows first: questions, answers and notices.
+    for (const t of tables) {
+      if (t.db !== "directory") continue;
+      try {
+        await convertAll(() => db, t, null);
+      } catch (err) {
+        log("content_encryption_failed", { table: t.table, error: err instanceof Error ? err.name : typeof err });
+      }
+    }
+    if (!dryRun) scrubIfNeeded(db, log);
+
+    // Then each Portico: its rows, then its files.
+    await content.eachAsync(async ({ db: contentDb, workspaceId }) => {
+      result.porticos++;
+      for (const t of tables) if (t.db === "content") await convertAll(() => contentDb, t, workspaceId);
+      await convertFiles(deps, result, contentDb, workspaceId);
+      if (!dryRun) scrubContent(contentDb, workspaceId, log);
+    });
+
+    const other = deps.encryptFiles ? "enc_workspace_id IS NULL" : "enc_workspace_id IS NOT NULL";
+    result.uploadsLeft = (db.query(`SELECT COUNT(*) AS n FROM uploads WHERE status = 'ready' AND ${other}`).get() as { n: number }).n;
+  } catch (err) {
+    log("content_encryption_failed", { error: err instanceof Error ? err.name : typeof err });
+  }
+  const total = Object.values(result.rows).reduce((sum, n) => sum + n, 0) + result.files;
+  if (dryRun || total + result.unreadable > 0) {
+    log("content_encryption_pass", { direction: result.direction, dry_run: dryRun, ...Object.fromEntries(Object.entries(result.rows).map(([table, n]) => [`rows_${table}`, n])), files: result.files, unreadable: result.unreadable, skipped: result.skipped, porticos: result.porticos });
+  }
+  return result;
+}
+
+/**
+ * One Portico's own copies of files, into the form files are stored in now. A copy still on its way in (`source`) is
+ * left: the copy itself writes it in the right form when it lands.
+ */
+async function convertFiles(deps: PassDeps, result: PassResult, contentDb: Database, workspaceId: string): Promise<void> {
+  const { keys, store } = deps;
+  const log = deps.log ?? (() => {});
+  const encrypt = deps.encryptFiles;
+  const rows = contentDb.query("SELECT id FROM files WHERE source IS NULL AND enc = $old").all({ old: encrypt ? 0 : 1 }) as { id: string }[];
+  if (deps.dryRun) {
+    result.files += rows.length;
+    return;
+  }
+  for (const { id } of rows) {
+    const bare = workspaceFileKey(workspaceId, id);
+    const sealed = `${bare}${ENCRYPTED_SUFFIX}`;
+    const [from, to] = encrypt ? [bare, sealed] : [sealed, bare];
+    const place = { table: "files", column: "bytes", row: id, portico: workspaceId };
+    try {
+      if ((await store.stat(from)) === null) {
+        result.unreadable++;
+        log("file_bytes_missing", { file_id: id, workspace_id: workspaceId });
+        continue;
+      }
+      const key = keys.fileKey(workspaceId, encrypt);
+      if (!key) {
+        result.unreadable++;
+        continue;
+      }
+      await store.writeFrom(to, encrypt ? encryptStream(key, place, store.read(from)) : decryptStream(key, place, store.read(from)));
+      // The database is the caller's, pinned for this Portico's whole step. Only while the row is as it was read.
+      const marked = contentDb.query("UPDATE files SET enc = $next WHERE id = $id AND source IS NULL AND enc = $old").run({ id, next: encrypt ? 1 : 0, old: encrypt ? 0 : 1 }).changes;
+      // The row went or changed meanwhile: what was just written is nobody's.
+      await store.remove(marked === 1 ? from : to);
+      if (marked === 1) result.files++;
+    } catch (err) {
+      result.unreadable++;
+      log("file_convert_failed", { file_id: id, workspace_id: workspaceId, error: err instanceof Error ? err.name : typeof err });
+    }
+  }
+}
+
+/** Rewrites a content database's file when rows in it changed form, so the old form's bytes are in no page. Never throws. */
+function scrubContent(contentDb: Database, workspaceId: string, log: Log): void {
+  try {
+    if (contentDb.query("SELECT 1 FROM meta WHERE key = $key").get({ key: SCRUB }) === null) return;
+    contentDb.run("PRAGMA secure_delete = ON");
+    contentDb.query("DELETE FROM meta WHERE key = $key").run({ key: SCRUB });
+    try {
+      contentDb.run("VACUUM");
+      contentDb.run("PRAGMA wal_checkpoint(TRUNCATE)");
+      log("database_scrubbed", { workspace_id: workspaceId, reason: "content_changed_form" });
+    } catch (err) {
+      contentDb.query("INSERT INTO meta (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING").run({ key: SCRUB });
+      throw err;
+    }
+  } catch (err) {
+    log("database_scrub_failed", { workspace_id: workspaceId, error: err instanceof Error ? err.name : typeof err });
+  }
+}
+
+/** What `portico encrypt` prints: the result in plain words. Numbers only. */
+export function passWords(result: PassResult): string[] {
+  const toward = result.direction === "encrypt" ? "encrypted" : "plain text";
+  const verb = result.dryRun ? "would become" : "became";
+  const rows = Object.entries(result.rows).filter(([, n]) => n > 0);
+  const lines = [
+    result.dryRun ? `Dry run: nothing was changed. Stored content is being moved to: ${toward}.` : `Stored content is being moved to: ${toward}.`,
+    `Porticos looked at: ${result.porticos}.`,
+    ...(rows.length === 0 ? [`No rows left to change: every row is ${toward} already.`] : rows.map(([table, n]) => `${table}: ${n} row${n === 1 ? "" : "s"} ${verb} ${toward}.`)),
+    `Files: ${result.files} ${verb} ${toward}.`,
+  ];
+  if (result.unreadable > 0) lines.push(`${result.unreadable} rows or files could not be read and were left as they are. The log names each.`);
+  if (result.skipped > 0) lines.push(`${result.skipped} rows belong to nobody who is still on Portico and were left as they are: the daily sweep deletes them.`);
+  if (result.uploadsLeft > 0) lines.push(`${result.uploadsLeft} uploads no message carries yet are in the other form and were left: each is deleted within a day.`);
+  return lines;
+}
+
+/** Whether the stored text is sealed at all: for tests and checks that look at what is stored. */
+export const isSealed = (stored: string) => Secrets.sealed(stored);

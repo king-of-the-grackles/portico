@@ -3,6 +3,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { type OldSigningKey, oldKeyStillHeld } from "./old-signing-key";
 import type { Agents } from "./agents";
 import type { Content, ContentDb } from "./content";
+import type { ContentKeys } from "./content-keys";
+import { decryptStream, ENCRYPTED_SUFFIX, encryptStream, streamOf } from "./file-cipher";
+import type { SecretPlace } from "./secrets";
 import { PorticoError } from "./errors";
 import { checkLength } from "./lengths";
 import { type FileStore, FolderStore, uploadKey, workspaceFileKey } from "./file-store";
@@ -31,6 +34,17 @@ export interface StoredFile {
   uploadExpiresAt: string | null;
   /** A workspace's copy only: the key the bytes are still read from while the copy into the workspace is on the way. */
   source: string | null;
+  /**
+   * The Portico whose key the bytes at this record's own place are stored encrypted under, or null while they are
+   * plain: the workspace itself for a workspace's copy, the uploader's person's personal Portico for an upload.
+   */
+  enc: string | null;
+}
+
+/** Where a file's bytes are now, and, when they are stored encrypted, the place they were encrypted for. */
+interface Location {
+  key: string;
+  place: (SecretPlace & { portico: string }) | null;
 }
 
 /** A file a send may carry, with the key its bytes are at now. */
@@ -57,6 +71,7 @@ interface UploadRow {
   checksum: string | null;
   created_at: string;
   upload_expires_at: string | null;
+  enc_workspace_id: string | null;
 }
 
 interface FileRow {
@@ -68,6 +83,7 @@ interface FileRow {
   checksum: string | null;
   created_at: string;
   source: string | null;
+  enc: number;
 }
 
 function toUpload(row: UploadRow): StoredFile {
@@ -83,6 +99,7 @@ function toUpload(row: UploadRow): StoredFile {
     createdAt: row.created_at,
     uploadExpiresAt: row.upload_expires_at,
     source: null,
+    enc: row.enc_workspace_id,
   };
 }
 
@@ -100,6 +117,7 @@ function toFile(row: FileRow, workspaceId: string): StoredFile {
     createdAt: row.created_at,
     uploadExpiresAt: null,
     source: row.source,
+    enc: row.enc ? workspaceId : null,
   };
 }
 
@@ -133,6 +151,10 @@ function sha256(bytes: Uint8Array): string {
 }
 
 const isUploadKey = (key: string) => key.startsWith("uploads/");
+/** A key without the mark of the encrypted form: the name both forms of one file share. */
+const bareKey = (key: string) => (key.endsWith(ENCRYPTED_SUFFIX) ? key.slice(0, -ENCRYPTED_SUFFIX.length) : key);
+/** The upload a key is the bytes of, in either form, or null for a workspace's copy. */
+const uploadIdOf = (key: string) => (isUploadKey(key) ? bareKey(key).slice("uploads/".length) : null);
 
 export interface FilesDeps {
   /** The directory: uploads no message carries yet are listed there. */
@@ -140,6 +162,15 @@ export interface FilesDeps {
   /** Each workspace's own database: the files its messages carry are listed there. */
   content: Content;
   store: FileStore;
+  /** Each Portico's own key: files' bytes are stored encrypted under it. */
+  keys: ContentKeys;
+  /**
+   * Whether bytes written now are stored encrypted (PORTICO_FILE_ENCRYPTION). Then every byte goes through Portico's
+   * own /files route, with a bucket too: a bucket's own addresses would take and hand out the bytes as they are stored.
+   */
+  encrypt: boolean;
+  /** The Portico whose key an upload no message carries yet is stored under: its uploader's person's personal one. */
+  keyWorkspace: (personId: string) => string;
   agents: Agents;
   publicUrl: () => string;
   signingKey: string;
@@ -166,6 +197,9 @@ export class Files {
   private readonly db: Database;
   private readonly content: Content;
   private readonly store: FileStore;
+  private readonly keys: ContentKeys;
+  private readonly encrypt: boolean;
+  private readonly keyWorkspace: (personId: string) => string;
   private readonly agents: Agents;
   private readonly publicUrl: () => string;
   private readonly signingKey: string;
@@ -182,6 +216,9 @@ export class Files {
     this.db = deps.db;
     this.content = deps.content;
     this.store = deps.store;
+    this.keys = deps.keys;
+    this.encrypt = deps.encrypt;
+    this.keyWorkspace = deps.keyWorkspace;
     this.agents = deps.agents;
     this.publicUrl = deps.publicUrl;
     this.signingKey = deps.signingKey;
@@ -193,7 +230,7 @@ export class Files {
 
   /** Whether uploads come through Portico's own route, which then has to accept bodies up to the file limit. */
   get takesUploads(): boolean {
-    return this.store instanceof FolderStore;
+    return this.encrypt || this.store instanceof FolderStore;
   }
 
   // ---- finding a file: always for a caller ----
@@ -302,12 +339,19 @@ export class Files {
       createdAt: at.toISOString(),
       uploadExpiresAt: bytes ? null : new Date(at.getTime() + LIMITS.fileLinkMinutes * MINUTE_MS).toISOString(),
       source: null,
+      // Text handed over in the call is stored at once, so it is encrypted at once. An upload's bytes are still to come.
+      enc: bytes && this.encrypt ? this.keyWorkspace(agent.ownerId) : null,
     };
-    if (bytes) await this.store.write(uploadKey(id), bytes);
+    if (bytes) {
+      const to = this.own(file);
+      const whole = bytes;
+      if (to.place) await this.store.writeFrom(to.key, encryptStream(this.keys.fileKey(to.place.portico, true)!, to.place, [whole] as unknown as AsyncIterable<Uint8Array>));
+      else await this.store.write(to.key, whole);
+    }
     this.db
       .query(
-        `INSERT INTO uploads (id, uploader_id, name, type, size, status, checksum, created_at, upload_expires_at)
-         VALUES ($id, $uploaderId, $name, $type, $size, $status, $checksum, $createdAt, $uploadExpiresAt)`,
+        `INSERT INTO uploads (id, uploader_id, name, type, size, status, checksum, created_at, upload_expires_at, enc_workspace_id)
+         VALUES ($id, $uploaderId, $name, $type, $size, $status, $checksum, $createdAt, $uploadExpiresAt, $enc)`,
       )
       .run({
         id,
@@ -319,11 +363,14 @@ export class Files {
         checksum: file.checksum,
         createdAt: file.createdAt,
         uploadExpiresAt: file.uploadExpiresAt,
+        enc: file.enc,
       });
     this.log("file_started", { file_id: id, agent_id: agent.id, size, inline });
     if (bytes) return { file, upload: null };
     const seconds = LIMITS.fileLinkMinutes * 60;
-    const url = this.store.uploadUrl(uploadKey(id), seconds) ?? this.signedUrl("put", null, id, file.uploadExpiresAt!);
+    // Bytes that are to be stored encrypted come through Portico, whatever the store: a bucket's own address would
+    // take them as they are.
+    const url = (this.encrypt ? null : this.store.uploadUrl(uploadKey(id), seconds)) ?? this.signedUrl("put", null, id, file.uploadExpiresAt!);
     return { file, upload: { method: "PUT", url, expires_at: file.uploadExpiresAt! } };
   }
 
@@ -379,7 +426,7 @@ export class Files {
           `The upload of ${file.name} hasn't finished. PUT the bytes to the upload address, then send again.`,
         );
       }
-      return { id, file, key: this.keyOf(file) };
+      return { id, file, key: this.location(file)?.key ?? this.own(file).key };
     });
   }
 
@@ -444,25 +491,39 @@ export class Files {
     return waiting;
   }
 
-  /** One file's bytes into the workspace. True once the workspace's copy is the one in use. */
+  /**
+   * One file's bytes into the workspace. True once the workspace's copy is the one in use. The copy is stored the way
+   * files are stored now, whatever form the bytes it is made from are in: read through their own Portico's key when
+   * they are encrypted, and written under this workspace's key.
+   */
   private async copyOne(workspaceId: string, row: FileRow): Promise<boolean> {
     const source = row.source!;
-    const to = workspaceFileKey(workspaceId, row.id);
     const mark = `${workspaceId}/${row.id}`;
     if (this.copying.has(mark)) return false;
     this.copying.add(mark);
+    const enc = this.encrypt;
+    const place = { table: "files", column: "bytes", row: row.id, portico: workspaceId };
+    const to = `${workspaceFileKey(workspaceId, row.id)}${enc ? ENCRYPTED_SUFFIX : ""}`;
     try {
       // A bucket's upload address still works for a while after the upload: only the bytes that arrived first are copied.
-      if (isUploadKey(source) && !(await this.uploadIntact(source.slice("uploads/".length)))) {
+      const uploadId = uploadIdOf(source);
+      if (uploadId !== null && !(await this.uploadIntact(uploadId))) {
         this.log("file_changed", { file_id: row.id, workspace_id: workspaceId });
         return false;
       }
-      await this.store.copy(source, to);
+      // Where the bytes are now: the record they are read from may have changed form since the send named it.
+      const from = this.sourceLocation(source);
+      if (!from) {
+        this.log("file_copy_failed", { file_id: row.id, workspace_id: workspaceId, error: "source_gone" });
+        return false;
+      }
+      if (!from.place && !enc) await this.store.copy(from.key, to);
+      else await this.store.writeFrom(to, enc ? encryptStream(this.keys.fileKey(workspaceId, true)!, place, this.plain(from)) : this.plain(from));
       // Asked for again: the database is never kept across an await.
       const cleared = this.content
         .stored(workspaceId)
-        ?.db.query("UPDATE files SET source = NULL WHERE id = $id AND source = $source")
-        .run({ id: row.id, source }).changes;
+        ?.db.query("UPDATE files SET source = NULL, enc = $enc WHERE id = $id AND source = $source")
+        .run({ id: row.id, source, enc: enc ? 1 : 0 }).changes;
       // The record went while the bytes were on their way (the message was declined, or the workspace removed).
       if (cleared !== 1) {
         await this.store.remove(to);
@@ -520,10 +581,46 @@ export class Files {
     return this.carriers(file).some((m) => mine.has(m.fromId) || mine.has(m.toId));
   }
 
-  /** The key the file's bytes are read from: the upload, the workspace's own copy, or the source while that copy is on the way. */
-  private keyOf(file: StoredFile): string {
-    if (file.workspaceId === null) return uploadKey(file.id);
-    return file.source ?? workspaceFileKey(file.workspaceId, file.id);
+  /** The record's own place: the upload's, or the workspace's copy's. The encrypted form has a name of its own. */
+  private own(file: Pick<StoredFile, "id" | "workspaceId" | "enc">): Location {
+    const upload = file.workspaceId === null;
+    const key = upload ? uploadKey(file.id) : workspaceFileKey(file.workspaceId!, file.id);
+    if (file.enc === null) return { key, place: null };
+    return { key: `${key}${ENCRYPTED_SUFFIX}`, place: { table: upload ? "uploads" : "files", column: "bytes", row: file.id, portico: file.enc } };
+  }
+
+  /**
+   * Where the bytes a `source` names are now. The source was written down when the file was attached, and the record
+   * it names may have changed form since (the pass in content-encryption.ts), so the record is asked, not the name.
+   * Null when that record is gone.
+   */
+  private sourceLocation(source: string, depth = 0): Location | null {
+    const bare = bareKey(source);
+    const uploadId = uploadIdOf(bare);
+    if (uploadId !== null) {
+      const upload = this.upload(uploadId);
+      return upload ? this.own(upload) : null;
+    }
+    const named = /^porticos\/([^/]+)\/files\/([^/]+)$/.exec(bare);
+    const content = named ? this.content.stored(named[1]!) : null;
+    const file = content ? this.fileIn(content, named![2]!) : null;
+    if (!file) return null;
+    if (file.source === null) return this.own(file);
+    return depth < 4 ? this.sourceLocation(file.source, depth + 1) : null;
+  }
+
+  /** Where the file's bytes are read from now: the record's own place, or its source while the copy is on the way. */
+  private location(file: StoredFile): Location | null {
+    return file.workspaceId !== null && file.source !== null ? this.sourceLocation(file.source) : this.own(file);
+  }
+
+  /** The file's bytes as they were uploaded, from wherever and in whatever form they are stored. */
+  private plain(at: Location): AsyncIterable<Uint8Array> {
+    const bytes = this.store.read(at.key);
+    if (!at.place) return bytes;
+    const key = this.keys.fileKey(at.place.portico, false);
+    if (!key) throw new PorticoError("not_found", "No such file.");
+    return decryptStream(key, at.place, bytes);
   }
 
   /**
@@ -535,11 +632,13 @@ export class Files {
   async link(file: StoredFile): Promise<{ url: string; expiresAt: string }> {
     if (file.status !== "ready") throw new PorticoError("wrong_status", `The upload of ${file.name} hasn't finished.`);
     const now = this.now();
-    const key = this.keyOf(file);
-    if (isUploadKey(key)) {
+    const at = this.location(file);
+    if (!at) throw new PorticoError("not_found", "No such file.");
+    const uploadId = uploadIdOf(at.key);
+    if (uploadId !== null) {
       let intact: boolean;
       try {
-        intact = await this.uploadIntact(key.slice("uploads/".length));
+        intact = await this.uploadIntact(uploadId);
       } catch (err) {
         this.log("file_store_unreachable", { file_id: file.id, error: err instanceof Error ? err.name : "unknown" });
         throw new PorticoError("conflict", `Portico couldn't reach file storage to check ${file.name}. Try again in a moment.`);
@@ -550,8 +649,9 @@ export class Files {
       }
     }
     const expiresAt = new Date(now.getTime() + LIMITS.fileLinkMinutes * MINUTE_MS).toISOString();
+    // Encrypted bytes are read through Portico, which opens them: a bucket's own address would hand out what is stored.
     const url =
-      this.store.downloadUrl(key, file.name, LIMITS.fileLinkMinutes * 60) ?? this.signedUrl("get", file.workspaceId, file.id, expiresAt);
+      (at.place ? null : this.store.downloadUrl(at.key, file.name, LIMITS.fileLinkMinutes * 60)) ?? this.signedUrl("get", file.workspaceId, file.id, expiresAt);
     return { url, expiresAt };
   }
 
@@ -564,7 +664,8 @@ export class Files {
     if (this.store instanceof FolderStore) return true;
     const upload = this.upload(id);
     if (!upload) return false;
-    if (upload.uploadExpiresAt === null) return true;
+    // Bytes that came through Portico and were stored encrypted: no address ever let anyone write them.
+    if (upload.enc !== null || upload.uploadExpiresAt === null) return true;
     const stat = await this.store.stat(uploadKey(id));
     if (!stat || stat.size !== upload.size || stat.etag !== upload.checksum) return false;
     if (this.now().toISOString() >= upload.uploadExpiresAt) {
@@ -606,7 +707,7 @@ export class Files {
     const waiting = new Set<string>();
     await this.content.eachAsync(async ({ db, workspaceId }) => {
       const pending = db.query("SELECT * FROM files WHERE source IS NOT NULL").all() as FileRow[];
-      for (const row of pending) if (!(await this.copyOne(workspaceId, row))) waiting.add(row.source!);
+      for (const row of pending) if (!(await this.copyOne(workspaceId, row))) waiting.add(bareKey(row.source!));
       const loose = db.query("SELECT id FROM files WHERE NOT EXISTS (SELECT 1 FROM message_files mf WHERE mf.file_id = files.id)").all() as { id: string }[];
       for (const { id } of loose) {
         if (!this.dropRecord(db, id)) continue;
@@ -659,9 +760,11 @@ export class Files {
     return true;
   }
 
+  /** Removes the bytes at the key in both forms: whichever is there, and one a stopped pass left beside the other. */
   private async removeBytes(key: string, id: string): Promise<void> {
     try {
       await this.store.remove(key);
+      await this.store.remove(`${key}${ENCRYPTED_SUFFIX}`);
     } catch (err) {
       this.log("file_bytes_left", { file_id: id, error: err instanceof Error ? err.name : "unknown" });
     }
@@ -695,58 +798,63 @@ export class Files {
   }
 
   /**
-   * Takes an upload's bytes into the data folder, straight to disk. The file is ready when exactly the stated number
-   * of bytes arrived; after that the bytes can't be replaced.
+   * Takes an upload's bytes from Portico's own route, straight to storage: the data folder, or the bucket when files
+   * are stored encrypted. The file is ready when exactly the stated number of bytes arrived; after that the bytes
+   * can't be replaced. Stored encrypted when files are, under the key of the uploader's person's personal Portico.
    */
   async receive(id: string, body: ReadableStream<Uint8Array> | null): Promise<StoredFile> {
-    const store = this.store;
-    if (!(store instanceof FolderStore)) throw new PorticoError("not_found", "No such upload.");
+    if (!this.takesUploads) throw new PorticoError("not_found", "No such upload.");
     const file = this.upload(id);
     if (!file) throw new PorticoError("not_found", "No such upload. Start one with create_upload.");
     if (file.status === "ready") throw new PorticoError("conflict", `${file.name} is already uploaded, and an uploaded file can't change.`);
     if (!body) throw new PorticoError("bad_request", "The request body must be the file's bytes.");
     if (this.receiving.has(id)) throw new PorticoError("conflict", `${file.name} is being uploaded now.`);
+    const uploader = file.uploaderId === null ? null : this.agents.get(file.uploaderId);
+    if (this.encrypt && !uploader) throw new PorticoError("not_found", "No such upload. Start one with create_upload.");
     this.receiving.add(id);
-    const key = uploadKey(id);
     try {
-      const sink = Bun.file(store.partPath(key)).writer();
+      const to = this.own({ id, workspaceId: null, enc: this.encrypt ? this.keyWorkspace(uploader!.ownerId) : null });
       const hash = new Bun.CryptoHasher("sha256");
       let received = 0;
-      try {
-        for await (const chunk of body) {
+      // Counted and hashed as they were sent, before anything is encrypted. A body of the wrong size stops here, and
+      // the store keeps nothing of it.
+      const counted = async function* (): AsyncGenerator<Uint8Array> {
+        for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
           received += chunk.length;
           if (received > file.size) break;
           hash.update(chunk);
-          await sink.write(chunk);
+          yield chunk;
         }
-      } finally {
-        await sink.end();
-      }
-      if (received !== file.size) {
-        store.discardPart(key);
-        throw new PorticoError(
-          received > file.size ? "too_large" : "bad_request",
-          `The upload of ${file.name} ${received > file.size ? "is larger than" : `was ${received} bytes, not`} the ${file.size} bytes stated. Send exactly the bytes, or start a new upload.`,
-        );
-      }
-      store.keep(key);
-      this.db.query("UPDATE uploads SET status = 'ready', checksum = $checksum WHERE id = $id").run({ id, checksum: hash.digest("hex") });
+        if (received !== file.size) {
+          throw new PorticoError(
+            received > file.size ? "too_large" : "bad_request",
+            `The upload of ${file.name} ${received > file.size ? "is larger than" : `was ${received} bytes, not`} the ${file.size} bytes stated. Send exactly the bytes, or start a new upload.`,
+          );
+        }
+      };
+      await this.store.writeFrom(to.key, to.place ? encryptStream(this.keys.fileKey(to.place.portico, true)!, to.place, counted()) : counted());
+      this.db
+        .query("UPDATE uploads SET status = 'ready', checksum = $checksum, enc_workspace_id = $enc WHERE id = $id")
+        .run({ id, checksum: hash.digest("hex"), enc: to.place?.portico ?? null });
       this.log("file_ready", { file_id: id });
-      return { ...file, status: "ready" };
+      return { ...file, status: "ready", enc: to.place?.portico ?? null };
     } finally {
       this.receiving.delete(id);
     }
   }
 
   /**
-   * Where a ready file's bytes are in the data folder, for the download route: the workspace's copy the signed address
-   * names, or the upload when the address names no workspace.
+   * A ready file's bytes for the download route, as they were uploaded: the workspace's copy the signed address names,
+   * or the upload when the address names no workspace. Null when there is no such file, or its bytes are gone.
    */
-  stored(workspaceId: string | null, id: string): { file: StoredFile; path: string } | null {
-    if (!(this.store instanceof FolderStore)) return null;
+  async open(workspaceId: string | null, id: string): Promise<{ file: StoredFile; body: ReadableStream<Uint8Array> | Blob } | null> {
     const content = workspaceId === null ? null : this.content.find(workspaceId);
     const file = workspaceId === null ? this.upload(id) : content ? this.fileIn(content, id) : null;
     if (!file || file.status !== "ready") return null;
-    return { file, path: this.store.path(this.keyOf(file)) };
+    const at = this.location(file);
+    if (!at || (await this.store.stat(at.key)) === null) return null;
+    // Plain bytes in the data folder are handed to the response as the file itself.
+    if (!at.place && this.store instanceof FolderStore) return { file, body: Bun.file(this.store.path(at.key)) };
+    return { file, body: streamOf(this.plain(at)) };
   }
 }

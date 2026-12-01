@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { doctorCommand } from "./commands/doctor";
+import { encryptCommand } from "./commands/encrypt";
 import type { CliIo } from "./commands/io";
 import { joinCommand } from "./commands/join";
 import { terminalCode } from "../../plugin-claude-code/src/join";
@@ -16,6 +17,10 @@ Commands:
                     PORTICO_DATA_DIR (the data folder, ./data unless set),
                     PORTICO_PUBLIC_URL and PORTICO_PLUGIN_SOURCE. With PORTICO_DESCOPE_PROJECT_ID, people sign
                     in with Descope and signing in creates the account.
+                    Messages, questions, answers and files are stored encrypted under
+                    each Portico's own key; PORTICO_CONTENT_ENCRYPTION=off stores plain
+                    text and turns what is stored back into plain text, and
+                    PORTICO_FILE_ENCRYPTION=off does so for files' bytes alone.
   setup [--reset]   Print a one-time link that creates the owner account. With --reset,
                     print a new link. Not used with Descope sign-in.
   key               Print a new key for PORTICO_SECRETS_KEY. Keep the key with the
@@ -23,6 +28,11 @@ Commands:
                     PORTICO_SIGNING_KEY (recommended) signs download addresses and email stop
                     links. Unset, the data folder's signing.key does, and each start says so: set
                     it to that file's contents, restart, then delete the file.
+  encrypt [--dry-run]
+                    Bring what is stored into the form the settings ask for, now: encrypted under
+                    each Portico's own key, or, with PORTICO_CONTENT_ENCRYPTION=off, plain text
+                    again. A start of the server does the same in the background. --dry-run
+                    changes nothing and says how much there is to do.
   doctor            Check that Portico answers at the public URL and that setup is done.
   join <address>    Ask to join this computer to a Portico server: prints a link for a person
                     to allow on one page, then asks for the 4-digit code that page shows.
@@ -49,6 +59,8 @@ async function main(argv: string[]): Promise<number | "running"> {
     case "key":
       io.out(newSecretsKey());
       return 0;
+    case "encrypt":
+      return encryptCommand(args, io);
     case "doctor":
       return doctorCommand(args, io);
     case "join":

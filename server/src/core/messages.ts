@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { Agents } from "./agents";
 import type { Changes } from "./changes";
 import { type Content, type ContentDb, merged, type Scope } from "./content";
+import type { ContentKeys } from "./content-keys";
 import { PorticoError } from "./errors";
 import { checkLength, trimField } from "./lengths";
 import { LOOP_LIMIT, LOOP_WINDOW_MS, loopGuardRetryAt } from "./guards";
@@ -35,6 +36,8 @@ interface MessageRow {
   delivered_at: string | null;
   withdrawn_at: string | null;
   sender_notified_at: string | null;
+  /** 1: subject, text and summary are stored encrypted under the workspace's key. */
+  enc: number;
 }
 
 interface ThreadRow {
@@ -46,19 +49,27 @@ interface ThreadRow {
   last_message_at: string;
 }
 
-/** A row as a message of the workspace whose content database the row came from. */
-function toMessage(row: MessageRow, workspaceId: string): Message {
+/** The three columns of a message that are stored encrypted. */
+export const MESSAGE_SEALED = ["subject", "text", "summary"] as const;
+
+/**
+ * A row as a message of the workspace whose content database the row came from. A row stored encrypted is opened
+ * here, the one place a stored row becomes a message: everything past this point holds the text as it was sent.
+ */
+function toMessage(row: MessageRow, workspaceId: string, keys: ContentKeys): Message {
+  const open = (column: (typeof MESSAGE_SEALED)[number], stored: string) =>
+    row.enc ? keys.open({ portico: workspaceId, table: "messages", column, row: row.id }, stored) : stored;
   return {
     id: row.id,
     workspaceId,
     threadId: row.thread_id,
     fromId: row.from_id,
     toId: row.to_id,
-    subject: row.subject,
-    text: row.text,
+    subject: open("subject", row.subject),
+    text: open("text", row.text),
     replyTo: row.reply_to,
     rootId: row.root_id,
-    summary: row.summary,
+    summary: row.summary === null ? null : open("summary", row.summary),
     // The `final` column holds two facts: see FINAL in types.ts.
     ...finalFacts(row.final),
     sendKey: row.send_key,
@@ -175,6 +186,8 @@ export interface MessageFiles {
 export interface MessagesDeps {
   /** Each workspace's own database: every thread and message lives in one. */
   content: Content;
+  /** Each workspace's own key: subjects, text and summaries are stored encrypted under it. */
+  keys: ContentKeys;
   agents: Agents;
   /** The reach rule, and which workspace a conversation goes in. */
   workspaces: Workspaces;
@@ -213,6 +226,7 @@ const NEVER_SENT_ELSEWHERE = "NOT (held_for IS 'outbound' AND status NOT IN ('pe
  */
 export class Messages {
   private readonly content: Content;
+  private readonly keys: ContentKeys;
   private readonly agents: Agents;
   private readonly workspaces: Workspaces;
   private readonly alwaysAllows: (agentId: string, senderId: string) => boolean;
@@ -232,6 +246,7 @@ export class Messages {
 
   constructor(deps: MessagesDeps) {
     this.content = deps.content;
+    this.keys = deps.keys;
     this.agents = deps.agents;
     this.workspaces = deps.workspaces;
     this.alwaysAllows = deps.alwaysAllows;
@@ -705,7 +720,7 @@ export class Messages {
       messages: rows
         .slice(0, limit)
         .reverse()
-        .map((row) => toMessage(row, content.workspaceId)),
+        .map((row) => toMessage(row, content.workspaceId, this.keys)),
       more: rows.length > limit,
     };
   }
@@ -725,7 +740,7 @@ export class Messages {
     const counts = content.db
       .query(`SELECT COUNT(*) AS n, SUM(status = 'held') AS held FROM messages WHERE thread_id = $threadId ${sent}`)
       .get(bindings) as { n: number; held: number | null };
-    return { last: last ? toMessage(last, content.workspaceId) : null, count: counts.n, held: counts.held ?? 0 };
+    return { last: last ? toMessage(last, content.workspaceId, this.keys) : null, count: counts.n, held: counts.held ?? 0 };
   }
 
   /**
@@ -743,7 +758,7 @@ export class Messages {
          ORDER BY created_at DESC, rowid DESC LIMIT 1`,
       )
       .get({ threadId: message.threadId, at: message.createdAt, id: message.id, fromId: message.fromId }) as MessageRow | null;
-    return row ? toMessage(row, content.workspaceId) : null;
+    return row ? toMessage(row, content.workspaceId, this.keys) : null;
   }
 
   // ---- holds ----
@@ -771,7 +786,7 @@ export class Messages {
   private sentWithKey(fromId: string, sendKey: string): Message | null {
     for (const { db, workspaceId } of this.content.of({ agent: fromId })) {
       const row = db.query("SELECT * FROM messages WHERE from_id = $fromId AND send_key = $sendKey").get({ fromId, sendKey }) as MessageRow | null;
-      if (row) return toMessage(row, workspaceId);
+      if (row) return toMessage(row, workspaceId, this.keys);
     }
     return null;
   }
@@ -795,7 +810,7 @@ export class Messages {
              ORDER BY created_at, rowid`,
           )
           .all(bindings) as MessageRow[]
-      ).map((row) => toMessage(row, workspaceId)),
+      ).map((row) => toMessage(row, workspaceId, this.keys)),
     );
     return merged(lists, sentAt);
   }
@@ -813,7 +828,7 @@ export class Messages {
         db
           .query(`SELECT * FROM messages WHERE status = 'held' AND held_for = 'first_contact' AND from_id IN (${senders}) AND to_id IN (${receivers}) ORDER BY created_at, rowid`)
           .all(bindings) as MessageRow[]
-      ).map((row) => toMessage(row, workspaceId)),
+      ).map((row) => toMessage(row, workspaceId, this.keys)),
     );
     return merged(lists, sentAt);
   }
@@ -873,7 +888,7 @@ export class Messages {
       const rows = content.db.query(`SELECT * FROM messages WHERE status IN ('held', 'pending') ${which} ORDER BY created_at, rowid`).all(bindings) as MessageRow[];
       if (rows.length === 0) return [];
       content.db.query(`UPDATE messages SET status = 'withdrawn', withdrawn_at = $at WHERE status IN ('held', 'pending') ${which}`).run({ ...bindings, at });
-      return rows.map((row) => ({ ...toMessage(row, content.workspaceId), status: "withdrawn" as const, withdrawnAt: at }));
+      return rows.map((row) => ({ ...toMessage(row, content.workspaceId, this.keys), status: "withdrawn" as const, withdrawnAt: at }));
     })();
     for (const message of withdrawn) {
       this.log("message_withdrawn", { message_id: message.id, workspace_id: workspaceId });
@@ -890,7 +905,7 @@ export class Messages {
         db
           .query("SELECT * FROM messages WHERE from_id = $fromId AND to_id = $toId AND status = 'held' ORDER BY created_at, rowid")
           .all({ fromId, toId }) as MessageRow[]
-      ).map((row) => toMessage(row, workspaceId)),
+      ).map((row) => toMessage(row, workspaceId, this.keys)),
     );
     return merged(lists, sentAt);
   }
@@ -947,7 +962,7 @@ export class Messages {
           .all({ at }) as MessageRow[];
         if (rows.length === 0) return;
         db.query("UPDATE messages SET status = 'expired' WHERE status IN ('held', 'pending') AND expires_at <= $at").run({ at });
-        expired.push(...rows.map((row) => ({ ...toMessage(row, workspaceId), status: "expired" as const })));
+        expired.push(...rows.map((row) => ({ ...toMessage(row, workspaceId, this.keys), status: "expired" as const })));
       })();
     });
     for (const message of expired) {
@@ -1042,7 +1057,7 @@ export class Messages {
 
   private getIn(content: ContentDb, id: string): Message | null {
     const row = content.db.query("SELECT * FROM messages WHERE id = $id").get({ id }) as MessageRow | null;
-    return row ? toMessage(row, content.workspaceId) : null;
+    return row ? toMessage(row, content.workspaceId, this.keys) : null;
   }
 
   private threadIn(content: ContentDb, x: string, y: string): Thread | null {
@@ -1154,28 +1169,38 @@ export class Messages {
   }
 
   private insert(db: Database, m: Message): void {
-    const { workspaceId: _workspace, noReplyNeeded: _flag, ...row } = m;
+    const { workspaceId, noReplyNeeded: _flag, ...row } = m;
+    // Sealed here and nowhere else: the message everything else holds is the text as sent.
+    const enc = this.keys.on;
+    const seal = (column: (typeof MESSAGE_SEALED)[number], value: string) => (enc ? this.keys.seal({ portico: workspaceId, table: "messages", column, row: m.id }, value) : value);
     // The `final` column holds two facts, final and no reply needed: see FINAL in types.ts.
     db.query(
       `INSERT INTO messages (id, thread_id, from_id, to_id, subject, text, reply_to, root_id, summary, final, send_key,
-         status, held_at, held_for, decision, decided_by, decided_at, created_at, expires_at, delivered_at, withdrawn_at, sender_notified_at)
+         status, held_at, held_for, decision, decided_by, decided_at, created_at, expires_at, delivered_at, withdrawn_at, sender_notified_at, enc)
        VALUES ($id, $threadId, $fromId, $toId, $subject, $text, $replyTo, $rootId, $summary, $final, $sendKey,
-         $status, $heldAt, $heldFor, $decision, $decidedBy, $decidedAt, $createdAt, $expiresAt, $deliveredAt, $withdrawnAt, $senderNotifiedAt)`,
-    ).run({ ...row, final: finalValue(m) });
+         $status, $heldAt, $heldFor, $decision, $decidedBy, $decidedAt, $createdAt, $expiresAt, $deliveredAt, $withdrawnAt, $senderNotifiedAt, $enc)`,
+    ).run({
+      ...row,
+      subject: seal("subject", m.subject),
+      text: seal("text", m.text),
+      summary: m.summary === null ? null : seal("summary", m.summary),
+      final: finalValue(m),
+      enc: enc ? 1 : 0,
+    });
   }
 
   private pendingFor(content: ContentDb, agentId: string, now: string, limit: number): Message[] {
     const rows = content.db
       .query(`SELECT * FROM messages WHERE ${PENDING} ORDER BY created_at, rowid LIMIT $limit`)
       .all({ agent: agentId, now, limit }) as MessageRow[];
-    return rows.map((row) => toMessage(row, content.workspaceId));
+    return rows.map((row) => toMessage(row, content.workspaceId, this.keys));
   }
 
   private updatesFor(content: ContentDb, agentId: string, limit: number): Message[] {
     const rows = content.db
       .query(`SELECT * FROM messages WHERE ${UPDATE} ORDER BY COALESCE(withdrawn_at, decided_at, created_at), rowid LIMIT $limit`)
       .all({ agent: agentId, limit }) as MessageRow[];
-    return rows.map((row) => toMessage(row, content.workspaceId));
+    return rows.map((row) => toMessage(row, content.workspaceId, this.keys));
   }
 
   private markDelivered(db: Database, agentId: string, ids: string[], at: string): number {
