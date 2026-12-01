@@ -225,6 +225,10 @@ export interface MessagesDeps {
  */
 const NEVER_SENT_ELSEWHERE = "NOT (held_for IS 'outbound' AND status NOT IN ('pending', 'delivered')";
 
+/** Said with the answer to a send that came signed by a key its person has taken off. */
+export const KEY_REMOVED_NOTE =
+  "This agent's signing key was removed on Portico, so the message was sent without a signature and shows as relayed, not verified. Send without signed from now on. To sign again, join again to register a key.";
+
 /** How far a signed message's own time may be from Portico's clock when it is sent. */
 const SIGNED_WINDOW_MS = 10 * 60_000;
 
@@ -325,7 +329,7 @@ export class Messages {
       /** The address the request itself came to: a sender signs for the address it reaches Portico at, which behind a proxy or on a local port isn't always the public one. */
       origin?: string;
     },
-  ): { message: Message; delivery: DeliveryTier; note: string | null; workspace: Workspace | null } {
+  ): { message: Message; delivery: DeliveryTier; note: string | null; workspace: Workspace | null; keyRemoved?: boolean } {
     // What the sender hears besides the message: first, anything Portico trimmed to fit.
     const notes: string[] = [];
     const subject = checkSubject(input.subject, notes);
@@ -390,7 +394,12 @@ export class Messages {
       }
     }
     const attachments = this.attachable(caller, input.attachments);
-    const signature = this.checkSigned(caller, input, { subject, text, summary, final, noReplyNeeded, sendKey, files: attachments.map((file) => file.id) });
+    const signing = this.checkSigned(caller, input, { subject, text, summary, final, noReplyNeeded, sendKey, files: attachments.map((file) => file.id) });
+    // The sender's key was taken off on Portico and the sender still signs: the message goes as any unsigned one,
+    // and the sender is told, once it reads the answer, to stop signing.
+    const keyRemoved = signing === "key_removed";
+    const signature = keyRemoved ? null : signing;
+    if (keyRemoved) notes.push(KEY_REMOVED_NOTE);
     let receiver: Agent | null = null;
     if (typeof input.to === "string" && input.to.trim() !== "") {
       try {
@@ -525,7 +534,7 @@ export class Messages {
     else if (noReplyNeeded) notes.push(noReplyNote(message, name));
     const review = delivery === "held" ? this.heldReview(message, caller, receiver) : null;
     if (review) notes.push(review);
-    return { message, delivery, note: notes.length > 0 ? notes.join(" ") : null, workspace };
+    return { message, delivery, note: notes.length > 0 ? notes.join(" ") : null, workspace, ...(keyRemoved ? { keyRemoved } : {}) };
   }
 
   /**
@@ -1051,10 +1060,18 @@ export class Messages {
     caller: Agent,
     input: { to?: unknown; subject: unknown; summary?: unknown; replyTo?: unknown; signed?: unknown; origin?: string },
     m: { subject: string; text: string; summary: string | null; final: boolean; noReplyNeeded: boolean; sendKey: string | null; files: string[] },
-  ): { keyId: string; envelope: string } | null {
+  ): { keyId: string; envelope: string } | "key_removed" | null {
     if (input.signed === undefined || input.signed === null) return null;
     const key = this.signingKeys?.activeFor(caller) ?? null;
-    if (!key) throw new PorticoError("bad_request", "signed needs a signing key, and this agent registered none. Leave signed out, or join again to register a key.");
+    if (!key) {
+      // Signed with the key this sender held until its person took the key off (Remove key in Settings): the sender
+      // may not know yet. Nothing is claimed for the message, so it goes unsigned. Anyone else's key is refused.
+      const named = signedBy(input.signed);
+      const was = named ? (this.signingKeys?.byThumbprint(named) ?? null) : null;
+      const own = was !== null && was.retiredAt !== null && (caller.computerId !== null ? was.computerId === caller.computerId : was.agentId === caller.id);
+      if (own) return "key_removed";
+      throw new PorticoError("bad_request", "signed needs a signing key, and this agent registered none. Leave signed out, or join again to register a key.");
+    }
     // Portico cuts a long subject or summary to fit, and a signature is over the words as written: a signed message
     // has to fit as sent.
     if (typeof input.subject === "string" && input.subject.trim() !== m.subject) throw new PorticoError("bad_request", `A signed message's subject must fit ${LIMITS.maxSubjectChars} characters as sent: Portico can't cut signed words.`);

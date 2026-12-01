@@ -245,6 +245,65 @@ describe("a computer that joins with plugin 0.16", () => {
   });
 });
 
+describe("the person takes the key off in Settings while sessions hold it", () => {
+  test("the next send goes through unsigned and says why, the session then stops signing, and no new key is made or registered", async () => {
+    const { path, file, computer, client, session, signer, now } = await keyed();
+    const muse = appAgent(p!, "muse");
+    const open = client();
+    await open.sendMessage({ to: "muse", subject: "Before", text: "Signed." });
+    p!.signingKeys.remove({ computerId: computer.id }, { personId: p!.owner.id, name: "studio" });
+    const requests = (p!.db.query("SELECT COUNT(*) AS n FROM consent_requests").get() as { n: number }).n;
+    // The session doesn't know yet: its send is taken, and Portico's note tells the agent what happened.
+    const first = await open.sendMessage({ to: "muse", subject: "After", text: "Still open." });
+    expect(first.message.subject).toBe("After");
+    expect(first.note).toContain("This agent's signing key was removed on Portico");
+    expect(open.signs).toBe(false);
+    // From here on it sends as any session without a key, with nothing more said.
+    const second = await open.sendMessage({ to: "muse", subject: "Later", text: "Plain." });
+    expect(second.note).toBeUndefined();
+    expect((await open.listAgents()).agents).toBeDefined();
+    // A restart reads the key reference from computer.json again: the same one send, then quiet.
+    const restarted = new PorticoClient({ url: p!.url, token: file.token, sessionKey: session.key, signer: sessionSigner(path, readComputerFile(path)!, () => {}), now });
+    restarted.knownAs(p!.agents.address(session.agent), p!.agents.display(session.agent));
+    expect((await restarted.sendMessage({ to: "muse", subject: "Restarted", text: "x" })).note).toContain("signing key was removed");
+    expect((await restarted.sendMessage({ to: "muse", subject: "Restarted again", text: "x" })).note).toBeUndefined();
+    expect(p!.messages.inbox(muse.agent).messages.map((m) => p!.messages.signatureOf(m).state)).toEqual(["verified", "unsigned", "unsigned", "unsigned", "unsigned"]);
+    // Nothing was registered or asked for on the plugin's own: one key, retired, and no new request for a person.
+    expect(p!.signingKeys.history({ computerId: computer.id }).map((k) => k.retiredReason)).toEqual(["removed"]);
+    expect((p!.db.query("SELECT COUNT(*) AS n FROM consent_requests").get() as { n: number }).n).toBe(requests);
+    expect(loadKey(path, file.key!)).toEqual(signer);
+  });
+});
+
+describe("what a session signs is what Portico stores", () => {
+  test("attachment IDs given twice or with spaces are signed the way Portico takes them, and the send is verified as before", async () => {
+    const { client } = await keyed();
+    const muse = appAgent(p!, "muse");
+    const c = client();
+    const one = (await c.createUpload({ name: "a.txt", text: "a" })).file.id;
+    const two = (await c.createUpload({ name: "b.txt", text: "b" })).file.id;
+    const sent = await c.sendMessage({ to: "muse", subject: "Files", text: "Two files.", attachments: [` ${one} `, two, one] });
+    expect(sent.message.attachments?.map((f) => f.id)).toEqual([one, two]);
+    expect(p!.messages.signatureOf(p!.messages.inbox(muse.agent).messages[0]!).state).toBe("verified");
+  });
+
+  test("every other field goes through as the server reads it: spaces round the address, the key, the subject and the summary, and a blank summary", async () => {
+    const { client } = await keyed();
+    const muse = appAgent(p!, "muse");
+    const c = client();
+    const first = await c.sendMessage({ to: "  muse ", subject: "  Padded subject  ", text: "  text keeps its spaces \n", summary: "   ", key: "  k-1  " });
+    expect([first.message.subject, first.message.text]).toEqual(["Padded subject", "  text keeps its spaces \n"]);
+    const reply = await c.sendMessage({ reply_to: first.message.id, subject: "More", text: "A reply names no address.", summary: "  what it found  ", done: false });
+    expect(reply.message.reply_to).toBe(first.message.id);
+    const note = await c.sendMessage({ to: "muse", subject: "FYI", text: "No reply needed.", no_reply_needed: true });
+    expect(note.message.no_reply_needed).toBe(true);
+    expect(p!.messages.inbox(muse.agent).messages.map((m) => p!.messages.signatureOf(m).state)).toEqual(["verified", "verified", "verified"]);
+    // A retry with the same key gets the first message back, as it always did.
+    const again = await c.sendMessage({ to: "muse", subject: "Padded subject", text: "  text keeps its spaces \n", key: "k-1" });
+    expect(again.message.id).toBe(first.message.id);
+  });
+});
+
 describe("an older plugin, and a computer that joined before keys", () => {
   test("the plugin from before keys keeps working on its token alone, and what it sends shows as relayed", async () => {
     p = await startPortico();

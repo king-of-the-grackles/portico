@@ -286,7 +286,11 @@ export class PorticoClient {
     attachments?: unknown;
   }): Promise<{ message: MessageView; delivery: DeliveryTier; portico?: PorticoRef; note?: string }> {
     const { body: sent, notes } = this.signed(body);
-    const answer = await this.call<{ message: MessageView; delivery: DeliveryTier; portico?: PorticoRef; note?: string }>("POST", "/api/agent/messages", sent);
+    const answer = await this.call<{ message: MessageView; delivery: DeliveryTier; portico?: PorticoRef; note?: string; signing_key?: string }>("POST", "/api/agent/messages", sent);
+    // The key was taken off on Portico (Remove key in Settings): the message went unsigned, Portico's note says so
+    // once, and this session signs nothing more. The key itself stays where it is kept, and no new one is made here:
+    // a person registers a key again by running the join.
+    if (answer.signing_key === "none") this.keyRemoved = true;
     // What was cut here to fit is said the way Portico says it when Portico cuts.
     return notes.length > 0 ? { ...answer, note: [...notes, ...(answer.note ? [answer.note] : [])].join(" ") } : answer;
   }
@@ -298,9 +302,12 @@ export class PorticoClient {
     this.self = { address, name, handle };
   }
 
-  /** Whether messages sent through this client are signed: the computer holds a key. */
+  /** Portico said this computer's key is no longer registered: nothing more is signed by this session. */
+  private keyRemoved = false;
+
+  /** Whether messages sent through this client are signed: the computer holds a key that Portico still has registered. */
   get signs(): boolean {
-    return this.opts.signer !== undefined;
+    return this.opts.signer !== undefined && !this.keyRemoved;
   }
 
   /**
@@ -310,14 +317,17 @@ export class PorticoClient {
    * Portico answers what is wrong with it.
    */
   private signed<T extends { to?: string; subject: string; text: string; reply_to?: string; summary?: string; done?: unknown; no_reply_needed?: unknown; key?: string; attachments?: unknown }>(body: T): { body: T & { signed?: string }; notes: string[] } {
-    const signer = this.opts.signer;
-    const files = body.attachments === undefined || body.attachments === null ? [] : body.attachments;
+    const signer = this.keyRemoved ? undefined : this.opts.signer;
+    const given = body.attachments === undefined || body.attachments === null ? [] : body.attachments;
     const oneLine = (text: string) => !/[\r\n\u0085\u2028\u2029]/.test(text);
     const unsigned = { body, notes: [] };
     // A signed message names its sender, so nothing is signed before Portico said who this session is (its hello).
     if (!this.self) return unsigned;
     if (!signer || typeof body.subject !== "string" || body.subject.trim() === "" || typeof body.text !== "string" || !oneLine(body.subject.trim())) return unsigned;
-    if (!Array.isArray(files) || !files.every((id) => typeof id === "string")) return unsigned;
+    if (!Array.isArray(given) || !given.every((id) => typeof id === "string" && id.trim() !== "")) return unsigned;
+    // As Portico takes attachments: each ID trimmed, a repeated one once, in the order given. That list is what is
+    // stored, so that is what is signed.
+    const files = [...new Set((given as string[]).map((id) => id.trim()))];
     if ((body.done !== undefined && typeof body.done !== "boolean") || (body.no_reply_needed !== undefined && typeof body.no_reply_needed !== "boolean")) return unsigned;
     if (typeof body.summary === "string" && !oneLine(body.summary.trim())) return unsigned;
     const notes: string[] = [];
@@ -339,7 +349,7 @@ export class PorticoClient {
       summary,
       done: body.done !== false,
       noReplyNeeded: body.no_reply_needed === true,
-      files: files as string[],
+      files,
       key,
     }, this.opts.now?.());
     return { body: { ...body, subject, ...(summary !== null ? { summary } : {}), signed }, notes };

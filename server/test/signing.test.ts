@@ -379,10 +379,23 @@ describe("taking a key off in Settings", () => {
     expect(((await removed.json()) as Json).computer.signingKey).toBeNull();
     expect((await callAs(p, { token, key: session.key }, "GET", "/api/agent/agents")).status).toBe(200);
     expect((await callAs(p, { token, key: session.key }, "POST", "/api/agent/messages", { to: "muse", subject: "After", text: "Plain." })).status).toBe(201);
-    // The key taken off signs nothing new.
-    expect((await callAs(p, { token, key: session.key }, "POST", "/api/agent/messages", signedBody(p, pair, { to: "muse", subject: "Late", text: "x" }))).status).toBe(400);
+    // A sender that hasn't heard yet and still signs: the message goes, unsigned, and the answer says to stop signing.
+    const late = await callAs(p, { token, key: session.key }, "POST", "/api/agent/messages", signedBody(p, pair, { to: "muse", subject: "Late", text: "Still signing." }));
+    expect(late.status).toBe(201);
+    const told = (await late.json()) as Json;
+    expect(told.signing_key).toBe("none");
+    expect(told.note).toContain("This agent's signing key was removed on Portico, so the message was sent without a signature and shows as relayed, not verified.");
+    expect(told.message.signature).toEqual({ state: "relayed" });
+    // A plain send says nothing of it.
+    const plain = (await (await callAs(p, { token, key: session.key }, "POST", "/api/agent/messages", { to: "muse", subject: "Plain again", text: "x" })).json()) as Json;
+    expect([plain.signing_key, plain.note]).toEqual([undefined, undefined]);
     const inbox = (await (await callAs(p, { token: other.token }, "GET", "/api/agent/inbox")).json()) as Json;
-    expect(inbox.messages.map((m: Json) => m.signature.state)).toEqual(["verified", "relayed"]);
+    expect(inbox.messages.map((m: Json) => m.signature.state)).toEqual(["verified", "relayed", "relayed", "relayed"]);
+    // Nothing of the dropped signature was stored, and a key that was never this computer's is still refused.
+    expect((p.content.find(inbox.messages[0].portico.id)!.db.query("SELECT COUNT(*) AS n FROM message_signatures").get() as { n: number }).n).toBe(1);
+    const stranger = newKeyPair();
+    const forged = signMessage(stranger, { server: PUBLIC_URL, from: p.agents.address(session.agent), to: "muse", replyTo: null, subject: "Forged", text: "x", summary: null, done: true, noReplyNeeded: false, files: [], key: null }, p.clock.now().getTime());
+    expect((await callAs(p, { token, key: session.key }, "POST", "/api/agent/messages", { to: "muse", subject: "Forged", text: "x", signed: forged })).status).toBe(400);
     expect(p.activity.list().some((e) => e.kind === "key_removed")).toBe(true);
     // Someone else's computer answers as one that isn't there.
     const maya = await p.people.create({ name: "Maya", role: "member", status: "active", passwordHash: "x" });

@@ -154,7 +154,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const body = SendBody.parse(await readJson(c));
     const agent = c.get("agent");
     await deps.files.settle(agent, body.attachments);
-    const { message, delivery, note, workspace } = messages.send(agent, {
+    const { message, delivery, note, workspace, keyRemoved } = messages.send(agent, {
       to: body.to,
       subject: body.subject,
       text: body.text,
@@ -168,7 +168,8 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
       origin: new URL(c.req.url).origin,
     });
     agents.checkedIn(agent);
-    return c.json({ ...views.sent(message, delivery, workspace, agent), ...(note ? { note } : {}) }, 201);
+    // `signing_key: "none"` tells a sender that still signs that its key was taken off: it stops signing.
+    return c.json({ ...views.sent(message, delivery, workspace, agent), ...(note ? { note } : {}), ...(keyRemoved ? { signing_key: "none" } : {}) }, 201);
   });
 
   // Starts a file to attach. Small text comes in the call; anything else gets an address to PUT the bytes to.
