@@ -318,8 +318,8 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     const owner = grant === "authorization_code" ? store.codeClientId(fields.code) : grant === "refresh_token" ? store.refreshClientId(fields.refresh_token) : null;
     const clientId = sent ?? owner ?? undefined;
     // A client whose document names keys signs every token request: without the vendor's key, a copied code or
-    // refresh token gets nothing. A client with no such document is asked for nothing here. Nothing is fetched: this
-    // endpoint is open to anyone, and answers from the stored copy of the document.
+    // refresh token gets nothing. A client with no such document is asked for nothing here. No new address is read:
+    // this endpoint is open to anyone. A client already stored has its keys read again once the copy is an hour old.
     if (takesDocuments) {
       for (const id of new Set([owner, sent].filter((item): item is string => typeof item === "string"))) await documents.authenticate(id, fields);
     }

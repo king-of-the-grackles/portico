@@ -174,9 +174,45 @@ describe("a client known by a document at its own address", () => {
     const second = pkce();
     const code2 = await allow(p, cookie, CHATGPT, CHATGPT_REDIRECT, second.challenge);
     expect((await token(p, { grant_type: "authorization_code", client_id: mine, code: code2, code_verifier: second.verifier, redirect_uri: CHATGPT_REDIRECT })).status).toBe(401);
-    // The token endpoint read nothing from anywhere, and the vendor's own signed refresh still works.
+    // The token endpoint read no new address, and the vendor's own signed refresh still works.
+    expect(web.fetched.filter((url) => !url.startsWith("https://chatgpt.com/"))).toEqual([]);
     expect(web.fetched.length).toBe(fetched);
     expect((await token(p, { grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_assertion_type: ASSERTION, client_assertion: assertion(p, CHATGPT, web.key) })).status).toBe(200);
+  });
+
+  test("a key the vendor took back stops counting within the hour, and stored keys nobody could confirm for a week are trusted no longer", async () => {
+    const { p, cookie, web } = await scene();
+    const { verifier, challenge } = pkce();
+    const code = await allow(p, cookie, CHATGPT, CHATGPT_REDIRECT, challenge);
+    const signed = () => ({ client_assertion_type: ASSERTION, client_assertion: assertion(p, CHATGPT, web.key) });
+    let tokens = (await (await token(p, { grant_type: "authorization_code", client_id: CHATGPT, code, code_verifier: verifier, redirect_uri: CHATGPT_REDIRECT, ...signed() })).json()) as Json;
+    const refresh = async () => {
+      const res = await token(p, { grant_type: "refresh_token", refresh_token: tokens.refresh_token, ...signed() });
+      if (res.status === 200) tokens = (await res.json()) as Json;
+      return res.status;
+    };
+    // The vendor's address is down: the stored keys carry on for days, and each try is spaced out.
+    const keys = web.pages.get(CHATGPT_KEYS);
+    const doc = web.pages.get(CHATGPT);
+    web.pages.delete(CHATGPT);
+    web.pages.delete(CHATGPT_KEYS);
+    p.clock.advance(3 * 24 * HOUR);
+    const before = web.fetched.length;
+    expect(await refresh()).toBe(200);
+    expect(await refresh()).toBe(200);
+    expect(web.fetched.length).toBe(before + 1);
+    // A week with no word from the vendor's address: the stored keys are trusted no longer.
+    p.clock.advance(5 * 24 * HOUR);
+    expect(await refresh()).toBe(401);
+    // Back up, with the old key taken away and a new one published: the old key signs nothing from the next read on.
+    const next = rsaKey("cimd-2");
+    web.pages.set(CHATGPT, doc);
+    web.pages.set(CHATGPT_KEYS, { keys: [next.jwk] });
+    p.clock.advance(11 * 60_000);
+    expect(await refresh()).toBe(401);
+    void keys;
+    const res = await token(p, { grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_assertion_type: ASSERTION, client_assertion: assertion(p, CHATGPT, next) });
+    expect(res.status).toBe(200);
   });
 
   test("a stored client whose address is down is asked again after a while, not on every request", async () => {

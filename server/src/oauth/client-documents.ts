@@ -19,6 +19,8 @@ import { checkRedirectUri, clientName, OAuthProblem, type OAuthClient } from "./
 
 /** A document is read again after this long; until then the stored copy answers. */
 const FRESH_MS = HOUR_MS;
+/** How long stored keys go on being trusted while the client's own address can't be read. */
+const MAX_UNCONFIRMED_MS = 7 * 24 * HOUR_MS;
 /** A stored client whose document couldn't be read again is asked again no sooner than this. */
 const RETRY_MS = 10 * MINUTE_MS;
 /** A client's keys are read again at most this often when a token request names a key Portico doesn't have. */
@@ -264,9 +266,18 @@ export class ClientDocuments {
    * before. A client whose document names no keys is asked for nothing. Throws invalid_client.
    */
   async authenticate(clientId: string, fields: Record<string, unknown>): Promise<void> {
+    // A stored client's document and keys are read again here once the copy is an hour old, so a key the vendor took
+    // back stops counting. Only for a client already stored, and no more often than the copy's age and the wait after
+    // a failed read allow: a caller can't make Portico fetch at will.
+    if (this.known(clientId)) await this.resolve(clientId);
     const row = this.row(clientId);
     if (!row || row.auth_method !== "private_key_jwt") return;
     const refuse = (why: string) => new OAuthProblem("invalid_client", `This client signs its token requests, and ${why}.`, 401);
+    // While the vendor's address is down the stored keys go on working, but not for ever: keys nobody could confirm
+    // for a week are trusted no longer.
+    if (!row.fetched_at || this.deps.now().getTime() - Date.parse(row.fetched_at) > MAX_UNCONFIRMED_MS) {
+      throw refuse("its keys couldn't be read from its own address for too long to go on trusting the stored ones");
+    }
     if (fields.client_assertion_type !== ASSERTION_TYPE || typeof fields.client_assertion !== "string") throw refuse("this request carries no client_assertion");
     const read = readJws(fields.client_assertion);
     const alg = read?.header.alg;
