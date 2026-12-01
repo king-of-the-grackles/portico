@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SECRETS_KEY_HELP, SECRETS_KEY_MISSING, secretsKeyBytes } from "./core/secrets";
+import { log } from "./log";
+import type { OldSigningKey } from "./core/old-signing-key";
 import { REVIEW_TOKEN_MIN_CHARS } from "./core/feedback";
 import { LIMITS } from "./core/limits";
 import { cleanPublicUrl } from "./core/settings";
@@ -36,8 +38,8 @@ export const JOIN_STARTS_MAX = 1000;
 /**
  * Everything is optional: PORT, PORTICO_DATA_DIR (default ./data), PORTICO_PUBLIC_URL, PORTICO_PLUGIN_SOURCE,
  * PORTICO_WEBHOOKS_ALLOW_PRIVATE, PORTICO_SECRETS_KEY (optional here, required to serve: see loadConfig), the bucket for files, email through Resend, and PORTICO_DESCOPE_PROJECT_ID, which
- * switches sign-in from this server's own passwords to Descope, and PORTICO_POSTHOG_KEY, which turns product analytics on. The signing key is passed in, so this stays free of
- * file access (see loadConfig).
+ * switches sign-in from this server's own passwords to Descope, and PORTICO_POSTHOG_KEY, which turns product analytics on. PORTICO_SIGNING_KEY is checked here; the data
+ * folder's signing key, when that setting is missing, is passed in, so this stays free of file access (see loadConfig).
  */
 export function parseEnv(env: Env, signingKey: string): PorticoConfig {
   const problems: string[] = [];
@@ -78,6 +80,9 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
   if (secretsKey !== null && secretsKey === secretsKeyOld) {
     problems.push("PORTICO_SECRETS_KEY_OLD is the same key as PORTICO_SECRETS_KEY. Set PORTICO_SECRETS_KEY to a new key, or remove PORTICO_SECRETS_KEY_OLD.");
   }
+  const signingKeySetting = env.PORTICO_SIGNING_KEY?.trim() || null;
+  // Never the value itself in a message, as for the secrets key.
+  if (signingKeySetting !== null && !validSigningKey(signingKeySetting)) problems.push(`PORTICO_SIGNING_KEY must be a signing key. ${SIGNING_KEY_HELP}`);
   const feedbackReviewToken = env.PORTICO_FEEDBACK_REVIEW_TOKEN?.trim() || null;
   if (feedbackReviewToken !== null && (feedbackReviewToken.length < REVIEW_TOKEN_MIN_CHARS || /\s/.test(feedbackReviewToken))) {
     problems.push(`PORTICO_FEEDBACK_REVIEW_TOKEN must be a random value of at least ${REVIEW_TOKEN_MIN_CHARS} characters, without spaces`);
@@ -101,7 +106,9 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
     dataDir,
     pluginSource: env.PORTICO_PLUGIN_SOURCE?.trim() || null,
     publicUrl,
-    signingKey,
+    signingKey: signingKey || signingKeySetting || "",
+    signingKeyOld: null,
+    signingKeySetting,
     secretsKey,
     secretsKeyOld,
     webhooksAllowPrivate: env.PORTICO_WEBHOOKS_ALLOW_PRIVATE?.trim() === "1",
@@ -180,19 +187,84 @@ function bucketConfig(env: Env, problems: string[]): BucketConfig | null {
   };
 }
 
+/** How to make a signing key, or move the data folder's one, said wherever a missing or unusable one is reported. */
+export const SIGNING_KEY_HELP =
+  "To move the key a Portico server already has, set PORTICO_SIGNING_KEY to the contents of signing.key in the data folder, " +
+  "restart, then delete the file. For a new server, make one with `openssl rand -hex 32`. Keep it where the server's " +
+  "settings are kept, never in the data folder.";
+
+/** The data folder's key as signing.key holds it (64 hex characters), or a key made like the secrets key (32 bytes, base64). */
+function validSigningKey(key: string): boolean {
+  return /^[a-f0-9]{64}$/.test(key) || secretsKeyBytes(key) !== null;
+}
+
 /** The data folder's signing key, made on first start: 32 random bytes as hex, readable only by this account. */
 export function ensureSigningKey(dataDir: string): string {
-  const path = join(dataDir, SIGNING_KEY_FILE);
-  if (existsSync(path)) {
-    const key = readFileSync(path, "utf8").trim();
-    if (/^[a-f0-9]{64}$/.test(key)) return key;
-    throw new ConfigError([`${path} isn't a Portico signing key. Move it aside and start again to make a new one.`]);
-  }
+  const key = readSigningKeyFile(dataDir);
+  if (key !== null) return key;
   mkdirSync(dataDir, { recursive: true });
-  const key = randomBytes(32).toString("hex");
-  writeFileSync(path, `${key}\n`, { mode: 0o600, flag: "wx" });
-  chmodSync(path, 0o600);
-  return key;
+  const made = randomBytes(32).toString("hex");
+  writeFileSync(signingKeyPath(dataDir), `${made}\n`, { mode: 0o600, flag: "wx" });
+  chmodSync(signingKeyPath(dataDir), 0o600);
+  return made;
+}
+
+export function signingKeyPath(dataDir: string): string {
+  return join(dataDir, SIGNING_KEY_FILE);
+}
+
+/** The key in the data folder's signing.key, or null when there is no such file. Throws for a file that isn't one. */
+function readSigningKeyFile(dataDir: string): string | null {
+  const path = signingKeyPath(dataDir);
+  if (!existsSync(path)) return null;
+  const key = readFileSync(path, "utf8").trim();
+  if (/^[a-f0-9]{64}$/.test(key)) return key;
+  throw new ConfigError([`${path} isn't a Portico signing key. Move it aside and start again to make a new one.`]);
+}
+
+/** What a start says about where its signing key came from. Names the file, never a key. */
+export type SigningKeyNotice = (msg: string, fields: Record<string, unknown>) => void;
+
+/**
+ * The signing key a server starts with. PORTICO_SIGNING_KEY when set; until then, the data folder's signing.key, made
+ * on first start as before, with a notice at each start that the key should move. Moving it: set PORTICO_SIGNING_KEY
+ * to the file's key and restart. Every link and cookie signed before still checks out, since the key is the same.
+ * Deleting the file is the last step, done by hand: Portico never deletes it. While the file is there beside a
+ * PORTICO_SIGNING_KEY that holds another key, what the file's key signed still checks out (signingKeyOld), so a new
+ * key can take over without cutting off the links sent before. Deleting the file ends that at once, without a
+ * restart: each check reads the file again (oldKeyStillHeld).
+ */
+export function resolveSigningKey(
+  dataDir: string,
+  setting: string | null,
+  notice: SigningKeyNotice,
+): { signingKey: string; signingKeyOld: OldSigningKey | null } {
+  const path = signingKeyPath(dataDir);
+  if (setting === null) {
+    const key = ensureSigningKey(dataDir);
+    notice("signing_key_in_data_folder", {
+      path,
+      next: "Set PORTICO_SIGNING_KEY to the key in this file where the server's settings are kept, restart, then delete the file.",
+    });
+    return { signingKey: key, signingKeyOld: null };
+  }
+  let file: string | null;
+  try {
+    file = readSigningKeyFile(dataDir);
+  } catch {
+    notice("signing_key_file_ignored", { path, next: "PORTICO_SIGNING_KEY is set and this file isn't a signing key: delete the file." });
+    return { signingKey: setting, signingKeyOld: null };
+  }
+  if (file === null) return { signingKey: setting, signingKeyOld: null };
+  if (file === setting) {
+    notice("signing_key_file_left", { path, next: "PORTICO_SIGNING_KEY holds this file's key now: delete the file." });
+    return { signingKey: setting, signingKeyOld: null };
+  }
+  notice("signing_key_file_differs", {
+    path,
+    next: "PORTICO_SIGNING_KEY holds another key. Links and cookies the file's key signed work only while the file is there: deleting it ends them at once, with no restart.",
+  });
+  return { signingKey: setting, signingKeyOld: { key: file, path } };
 }
 
 /**
@@ -216,11 +288,15 @@ export function hostUrl(config: Pick<PorticoConfig, "publicUrl" | "port">, env: 
 }
 
 /**
- * The config a server starts with, from the environment, with the data folder and its signing key, both made if
- * missing. Refused without PORTICO_SECRETS_KEY, before anything is made.
+ * The config a server starts with, from the environment, with the data folder, made if missing, and the signing key:
+ * PORTICO_SIGNING_KEY, or else the data folder's signing.key, made if missing (see resolveSigningKey). Refused without
+ * PORTICO_SECRETS_KEY, before anything is made.
  */
-export function loadConfig(env: Env = process.env): PorticoConfig {
+export function loadConfig(env: Env = process.env, notice: SigningKeyNotice = (msg, fields) => log("warn", msg, fields)): PorticoConfig {
   const config = parseEnv(env, "");
   if (config.secretsKey === null) throw new ConfigError([SECRETS_KEY_MISSING]);
-  return { ...config, signingKey: ensureSigningKey(config.dataDir) };
+  // The data folder is made here, whatever the signing key comes from: a new install with PORTICO_SIGNING_KEY makes no
+  // signing.key, and the database is opened in this folder next.
+  mkdirSync(config.dataDir, { recursive: true });
+  return { ...config, ...resolveSigningKey(config.dataDir, config.signingKeySetting, notice) };
 }

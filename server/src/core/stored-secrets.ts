@@ -77,7 +77,14 @@ export function hashStoredSessionKeys(db: Database): number {
  * back: until then the link still works for whoever holds it, and Portico's pages say that the link can't be shown
  * again. Never throws.
  */
-export function encryptStoredLinkSecrets(deps: { db: Database; secrets: Secrets; signingKey: string; log: (msg: string, fields: Record<string, unknown>) => void }): {
+export function encryptStoredLinkSecrets(deps: {
+  db: Database;
+  secrets: Secrets;
+  signingKey: string;
+  /** The data folder's key beside another PORTICO_SIGNING_KEY: an earlier Portico sealed these with that one. */
+  signingKeyOld?: string | null;
+  log: (msg: string, fields: Record<string, unknown>) => void;
+}): {
   encrypted: number;
   rekeyed: number;
   unreadable: number;
@@ -95,7 +102,7 @@ export function encryptStoredLinkSecrets(deps: { db: Database; secrets: Secrets;
         value = opened.ok ? opened.value : null;
         if (value !== null) counts.rekeyed++;
       } else {
-        value = unseal(deps.signingKey, purpose, row.secret_box);
+        value = unseal(deps.signingKey, purpose, row.secret_box) ?? (deps.signingKeyOld ? unseal(deps.signingKeyOld, purpose, row.secret_box) : null);
         if (value !== null) counts.encrypted++;
       }
       if (value === null) {

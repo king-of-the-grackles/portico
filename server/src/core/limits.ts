@@ -56,6 +56,15 @@ export const LIMITS = {
   recordMailLines: 12,
   setupLinkHours: 1,
   webSessionDays: 30,
+  /** An app's key stops working once it goes this long unused. Each use moves the end on. */
+  appKeyIdleDays: 90,
+  /** A replaced app key keeps working this long beside the new one, so a lost answer or a slow change of settings cuts nothing off. */
+  appKeyOverlapHours: 24,
+  /**
+   * The copy of a database file made before an upgrade stays this long beside the file, then goes: long enough to undo
+   * a bad upgrade, and short enough that what the database has since removed doesn't live on in the copy.
+   */
+  migrationBackupDays: 7,
   minPasswordChars: 12,
   /**
    * The longest one check_inbox waits: below the 60-second timeouts of Portico's server, proxies and MCP clients, and

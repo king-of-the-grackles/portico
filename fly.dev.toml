@@ -5,6 +5,13 @@
 # without it:  fly secrets set PORTICO_SECRETS_KEY="$(openssl rand -base64 32)" -a portico-dev
 # Secrets (fly secrets set): PORTICO_FILES_BUCKET and the bucket's keys from `fly storage create`, and
 # PORTICO_RESEND_API_KEY.
+# Recommended secret: PORTICO_SIGNING_KEY, the key that signs download addresses, the stop links in emails and passkey
+# challenges. Until it is set, Portico keeps that key in signing.key in the data folder and says so at every start
+# (signing_key_in_data_folder). To move it without breaking a link already sent, by hand and in this order:
+#   1. fly secrets set PORTICO_SIGNING_KEY="$(fly ssh console -a portico-dev -C 'cat /data/dev-4/signing.key')" -a portico-dev
+#      (the same key: nothing signed before stops working; the restart logs signing_key_file_left)
+#   2. once the app is back, delete the file: fly ssh console -a portico-dev -C 'rm /data/dev-4/signing.key'
+# Portico never deletes the file itself. Volume snapshots taken before step 2 still hold it.
 app = "portico-dev"
 primary_region = "iad"
 

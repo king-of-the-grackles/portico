@@ -4,13 +4,20 @@
 # Required secret: PORTICO_SECRETS_KEY, which encrypts stored wake URL keys and event secrets. The server doesn't start
 # without it:  fly secrets set PORTICO_SECRETS_KEY="$(openssl rand -base64 32)" -a <app name>
 # Keep a copy of the key apart from the volume. To change it, see "The secrets key" in the README.
+# Recommended secret: PORTICO_SIGNING_KEY, the key that signs download addresses, the stop links in emails and passkey
+# challenges. Until it is set, Portico keeps that key in signing.key in the data folder and says so at every start
+# (signing_key_in_data_folder). To move it without breaking a link already sent, by hand and in this order:
+#   1. fly secrets set PORTICO_SIGNING_KEY="$(fly ssh console -a <app name> -C 'cat /data/portico-1/signing.key')" -a <app name>
+#      (the same key: nothing signed before stops working; the restart logs signing_key_file_left)
+#   2. once the app is back, delete the file: fly ssh console -a <app name> -C 'rm /data/portico-1/signing.key'
+# Portico never deletes the file itself. Volume snapshots taken before step 2 still hold it.
 # Secrets (fly secrets set): PORTICO_FILES_BUCKET and the bucket's keys, which `fly storage create` sets as
 # BUCKET_NAME, AWS_ENDPOINT_URL_S3, AWS_REGION, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
 # To email consent links and notices, also set PORTICO_RESEND_API_KEY (and PORTICO_RESEND_WEBHOOK_SECRET for bounces
 # and complaints, posted by Resend to https://<address>/api/mail/resend). The sender defaults to
 # invites@mail.<address's host>.
 # The data folder holds portico.db (people, agents and Porticos), porticos/<id>/content.db (each Portico's messages)
-# and signing.key. A database made by an earlier Portico is refused: point PORTICO_DATA_DIR at a new folder.
+# and, until PORTICO_SIGNING_KEY is set, signing.key. A database made by an earlier Portico is refused: point PORTICO_DATA_DIR at a new folder.
 app = "portico-chat"
 primary_region = "iad"
 

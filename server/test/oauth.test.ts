@@ -5,8 +5,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { authorizeReturnPath, guessKind } from "../src/oauth";
-import { s256 } from "../src/oauth/store";
+import { REFRESH_GRACE_MS, s256 } from "../src/oauth/store";
 import { safeNext } from "../src/web/layout";
+import { captureLogs } from "../src/log";
 import {
   addAppAgent,
   addMember,
@@ -501,13 +502,14 @@ describe("tokens", () => {
     expect(third.status).toBe(200);
   });
 
-  test("a refresh token handed in a second time ends every token of that agent and client", async () => {
+  test("a refresh token handed in a second time, after the grace minute, ends every token of that agent and client", async () => {
     const { p, clientId, code, verifier } = await authorized();
     const first = await json<Tokens>(exchange(p, clientId, code, verifier));
     // Whoever copied the refresh token uses it first, and refreshes again.
     const thief = await json<Tokens>(token(p, { grant_type: "refresh_token", refresh_token: first.refresh_token }));
     const thiefNext = await json<Tokens>(token(p, { grant_type: "refresh_token", refresh_token: thief.refresh_token }));
     expect((await mcpTools(p, thiefNext.access_token)).status).toBe(200);
+    p.clock.advance(REFRESH_GRACE_MS + 1);
     // The app the person added then hands in the one it holds: the same answer as any bad token, and the line ends.
     const replay = await token(p, { grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token });
     expect(replay.status).toBe(400);
@@ -515,6 +517,95 @@ describe("tokens", () => {
     expect((await mcpTools(p, thiefNext.access_token)).status).toBe(401);
     expect(await json(token(p, { grant_type: "refresh_token", refresh_token: thiefNext.refresh_token }))).toMatchObject({ error: "invalid_grant" });
     expect((p.db.query("SELECT COUNT(*) AS n FROM agent_tokens").get() as { n: number }).n).toBe(0);
+  });
+
+  test("a client that retries a refresh within the grace minute gets the same tokens again, and stays signed in", async () => {
+    const lines: string[] = [];
+    captureLogs((line) => lines.push(line));
+    try {
+      const { p, clientId, code, verifier } = await authorized();
+      const first = await json<Tokens>(exchange(p, clientId, code, verifier));
+      const swap = await json<Tokens>(token(p, { grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token }));
+      // The answer got lost, or several requests of one client refreshed at once: each gets what the swap gave.
+      p.clock.advance(30_000);
+      const burst = await Promise.all([1, 2, 3, 4, 5].map(() => token(p, { grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token })));
+      for (const res of burst) {
+        expect(res.status).toBe(200);
+        const again = (await res.json()) as Tokens;
+        expect(again.access_token).toBe(swap.access_token);
+        expect(again.refresh_token).toBe(swap.refresh_token);
+        // What is left of the access token's hour, not a new hour.
+        expect(again.expires_in).toBe(3600 - 30);
+      }
+      expect((await mcpTools(p, swap.access_token)).status).toBe(200);
+      // Only the hashes are stored: neither token, and the salt alone makes neither.
+      const stored = JSON.stringify(p.db.query("SELECT * FROM agent_tokens").all());
+      for (const value of [first.access_token, first.refresh_token, swap.access_token, swap.refresh_token]) expect(stored).not.toContain(value);
+      // The line goes on from there as usual.
+      const next = await token(p, { grant_type: "refresh_token", client_id: clientId, refresh_token: swap.refresh_token });
+      expect(next.status).toBe(200);
+      const tokens = (await next.json()) as Tokens;
+      expect((await mcpTools(p, tokens.access_token)).status).toBe(200);
+      // Nothing of any token reaches the log: the retries are logged by agent and client only.
+      expect(lines.some((line) => line.includes('"level":"warn"') && line.includes('"msg":"oauth_refresh_retried"'))).toBe(true);
+      expect(lines.some((line) => line.includes("oauth_refresh_reused"))).toBe(false);
+      for (const value of [first.refresh_token, swap.access_token, swap.refresh_token, tokens.access_token, tokens.refresh_token]) {
+        expect(lines.join("\n")).not.toContain(value);
+      }
+    } finally {
+      captureLogs(null);
+    }
+  });
+
+  test("inside the minute, a hand-in after the tokens its swap gave were swapped in turn is reuse: the line ends", async () => {
+    const { p, clientId, code, verifier } = await authorized();
+    const first = await json<Tokens>(exchange(p, clientId, code, verifier));
+    const second = await json<Tokens>(token(p, { grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token }));
+    p.clock.advance(10_000);
+    const third = await json<Tokens>(token(p, { grant_type: "refresh_token", client_id: clientId, refresh_token: second.refresh_token }));
+    p.clock.advance(10_000);
+    // Whoever holds the first refresh token never had the second's answer: it gets nothing newer, and the line ends.
+    expect(await json(token(p, { grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token }))).toMatchObject({ error: "invalid_grant" });
+    expect((await mcpTools(p, third.access_token)).status).toBe(401);
+    expect((p.db.query("SELECT COUNT(*) AS n FROM agent_tokens").get() as { n: number }).n).toBe(0);
+  });
+
+  test("within the grace minute, another client's hand-in still ends the line, and so does a removed agent's", async () => {
+    const { p, clientId, code, verifier } = await authorized();
+    const first = await json<Tokens>(exchange(p, clientId, code, verifier));
+    const swap = await json<Tokens>(token(p, { grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token }));
+    const other = await client(p, "Other");
+    expect(await json(token(p, { grant_type: "refresh_token", client_id: other, refresh_token: first.refresh_token }))).toMatchObject({ error: "invalid_grant" });
+    expect((await mcpTools(p, swap.access_token)).status).toBe(401);
+    expect((p.db.query("SELECT COUNT(*) AS n FROM agent_tokens").get() as { n: number }).n).toBe(0);
+
+    const again = await authorized();
+    const one = await json<Tokens>(exchange(again.p, again.clientId, again.code, again.verifier));
+    await json<Tokens>(token(again.p, { grant_type: "refresh_token", client_id: again.clientId, refresh_token: one.refresh_token }));
+    const agent = again.p.agents.ownedBy(again.chris.id).find((a) => a.type === "connector")!;
+    again.p.agents.remove(again.chris.id, agent.id);
+    expect(await json(token(again.p, { grant_type: "refresh_token", client_id: again.clientId, refresh_token: one.refresh_token }))).toMatchObject({ error: "invalid_grant" });
+  });
+
+  test("past the grace minute the sweep forgets each swap's salt, and a swap from before this version counts as reuse at once", async () => {
+    const { p, clientId, code, verifier } = await authorized();
+    const first = await json<Tokens>(exchange(p, clientId, code, verifier));
+    const swap = await json<Tokens>(token(p, { grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token }));
+    const salts = () => (p.db.query("SELECT COUNT(*) AS n FROM agent_tokens WHERE grace_salt IS NOT NULL").get() as { n: number }).n;
+    p.sweepMinute();
+    expect(salts()).toBe(1);
+    p.clock.advance(REFRESH_GRACE_MS + 1);
+    p.sweepMinute();
+    expect(salts()).toBe(0);
+    expect((await mcpTools(p, swap.access_token)).status).toBe(200);
+
+    // A refresh token swapped by the version before has no swap time and no salt: handing it in again ends the line.
+    const older = await authorized();
+    const one = await json<Tokens>(exchange(older.p, older.clientId, older.code, older.verifier));
+    const two = await json<Tokens>(token(older.p, { grant_type: "refresh_token", client_id: older.clientId, refresh_token: one.refresh_token }));
+    older.p.db.run("UPDATE agent_tokens SET rotated_at = NULL, grace_salt = NULL WHERE rotated_at IS NOT NULL");
+    expect(await json(token(older.p, { grant_type: "refresh_token", client_id: older.clientId, refresh_token: one.refresh_token }))).toMatchObject({ error: "invalid_grant" });
+    expect((await mcpTools(older.p, two.access_token)).status).toBe(401);
   });
 
   test("refresh tokens last 90 days", async () => {

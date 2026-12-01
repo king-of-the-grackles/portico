@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { Agents } from "../core/agents";
 import { defang } from "../core/framing";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../core/limits";
@@ -17,6 +17,38 @@ export const CODE_MS = 10 * MINUTE_MS;
  * client ID: handing it in again means two parties hold tokens of one line, so every token of the line is deleted.
  */
 const ROTATED = "rotated:";
+
+/**
+ * A client that hands in a refresh token again within this of swapping it is retrying (an answer that got lost, or
+ * several of its requests refreshing at once), not a second party: it gets the same tokens the swap gave, as long as
+ * nothing has swapped those yet. Otherwise, and after this, handing it in again deletes the line as before.
+ */
+export const REFRESH_GRACE_MS = 60 * 1000;
+
+/**
+ * The tokens a swap gives, made from the refresh token handed in and a salt the swap kept: the same tokens each time,
+ * though Portico stores only their hashes and never the tokens. Without the old refresh token, which only the client
+ * held, the salt makes nothing. The salt goes once the grace minute is over (endRefreshGrace).
+ */
+function successor(refreshToken: string, salt: string): { access: string; refresh: string } {
+  const part = (use: string) => createHmac("sha256", refreshToken).update(`portico-refresh-grace:${use}:${salt}`).digest("base64url");
+  return { access: `pt_${part("access")}`, refresh: `pr_${part("refresh")}` };
+}
+
+/** Minute sweep: swaps past the grace minute forget their salt, so nothing can make their tokens again. Returns how many. */
+export function endRefreshGrace(db: Database, now: Date): number {
+  return db
+    .query("UPDATE agent_tokens SET grace_salt = NULL WHERE grace_salt IS NOT NULL AND rotated_at < $cutoff")
+    .run({ cutoff: new Date(now.getTime() - REFRESH_GRACE_MS).toISOString() }).changes;
+}
+
+interface RefreshRow {
+  agent_id: string;
+  client_id: string | null;
+  expires_at: string | null;
+  rotated_at: string | null;
+  grace_salt: string | null;
+}
 
 const MAX_REDIRECT_URIS = 10;
 const MAX_URI_CHARS = 2000;
@@ -260,7 +292,9 @@ export class OAuthStore {
 
   /**
    * Swaps a refresh token for a new access token and a new refresh token. The old refresh token stops working, and so
-   * do the access tokens the client held. A refresh token handed in a second time was copied by someone: the agent's
+   * do the access tokens the client held. A client that hands the old refresh token in again within REFRESH_GRACE_MS,
+   * while the tokens that swap gave are still the newest of the line, gets those same tokens: a retry signs nobody out.
+   * Handed in later, or after those tokens were swapped in turn, the refresh token was copied by someone: the agent's
    * tokens for that client are all deleted (RFC 9700 §4.14.2), and the app signs in again.
    */
   refresh(input: { refreshToken: unknown; clientId: unknown }): TokenSet {
@@ -271,15 +305,19 @@ export class OAuthStore {
     const refreshToken = input.refreshToken;
     const hash = hashSecret(refreshToken);
     const outcome = db.transaction((): TokenSet | OAuthProblem => {
-      const row = db
-        .query("SELECT agent_id, client_id, expires_at FROM agent_tokens WHERE token_hash = $hash AND kind = 'refresh'")
-        .get({ hash }) as { agent_id: string; client_id: string | null; expires_at: string | null } | null;
+      const row = this.refreshRow(hash);
       if (!row || (row.expires_at !== null && Date.parse(row.expires_at) <= this.deps.now().getTime())) {
         throw new OAuthProblem("invalid_grant", "The refresh token isn't valid.");
       }
       if (row.client_id?.startsWith(ROTATED)) {
-        // Returned, not thrown, so the revocation commits.
         const clientId = row.client_id.slice(ROTATED.length);
+        const again = input.clientId === undefined || input.clientId === clientId ? this.sameAgain(refreshToken, row, clientId) : null;
+        if (again) {
+          // A warning, though a retry is expected: a refresh token handed in twice is worth seeing in the log.
+          log("warn", "oauth_refresh_retried", { agent_id: row.agent_id, client_id: clientId });
+          return again;
+        }
+        // Returned, not thrown, so the revocation commits.
         this.revokeClientTokens(row.agent_id, clientId);
         log("warn", "oauth_refresh_reused", { agent_id: row.agent_id, client_id: clientId });
         return new OAuthProblem("invalid_grant", "The refresh token isn't valid.");
@@ -289,24 +327,59 @@ export class OAuthStore {
       }
       const agent = this.deps.agents.get(row.agent_id);
       if (!agent || agent.revokedAt !== null || !row.client_id) throw new OAuthProblem("invalid_grant", "The refresh token isn't valid.");
-      db.query("UPDATE agent_tokens SET client_id = $rotated WHERE token_hash = $hash").run({ hash, rotated: ROTATED + row.client_id });
+      const salt = randomBytes(32).toString("base64url");
+      db.query("UPDATE agent_tokens SET client_id = $rotated, rotated_at = $at, grace_salt = $salt WHERE token_hash = $hash").run({
+        hash,
+        rotated: ROTATED + row.client_id,
+        at: this.iso(),
+        salt,
+      });
       db.query("DELETE FROM agent_tokens WHERE agent_id = $agentId AND client_id = $clientId AND kind = 'access'").run({ agentId: agent.id, clientId: row.client_id });
       log("info", "oauth_tokens_issued", { agent_id: agent.id, client_id: row.client_id, grant: "refresh_token" });
-      return this.tokensFor(agent, row.client_id);
+      return this.tokensFor(agent, row.client_id, successor(refreshToken, salt));
     })();
     if (outcome instanceof OAuthProblem) throw outcome;
     return outcome;
   }
 
-  private tokensFor(agent: Agent, clientId: string): TokenSet {
+  private refreshRow(hash: string): RefreshRow | null {
+    return this.deps.db
+      .query("SELECT agent_id, client_id, expires_at, rotated_at, grace_salt FROM agent_tokens WHERE token_hash = $hash AND kind = 'refresh'")
+      .get({ hash }) as RefreshRow | null;
+  }
+
+  /**
+   * For a refresh token handed in again within the grace minute of its swap: exactly the tokens that swap gave, made
+   * again, while they are still the newest of the line (the refresh token not swapped in turn, the access token not
+   * ended). Null when it is no retry: the minute is over, those tokens moved on or are gone, or the agent is.
+   */
+  private sameAgain(refreshToken: string, row: RefreshRow, clientId: string): TokenSet | null {
+    const now = this.deps.now().getTime();
+    if (row.rotated_at === null || row.grace_salt === null || now - Date.parse(row.rotated_at) > REFRESH_GRACE_MS) return null;
+    const next = successor(refreshToken, row.grace_salt);
+    const head = this.refreshRow(hashSecret(next.refresh));
+    if (!head || head.agent_id !== row.agent_id || head.client_id !== clientId) return null;
+    const access = this.deps.db
+      .query("SELECT expires_at FROM agent_tokens WHERE token_hash = $hash AND kind = 'access' AND client_id = $clientId")
+      .get({ hash: hashSecret(next.access), clientId }) as { expires_at: string } | null;
+    const agent = this.deps.agents.get(row.agent_id);
+    if (!access || Date.parse(access.expires_at) <= now || !agent || agent.revokedAt !== null) return null;
+    const left = Math.max(1, Math.floor((Date.parse(access.expires_at) - now) / 1000));
+    return { access_token: next.access, token_type: "Bearer", expires_in: left, refresh_token: next.refresh };
+  }
+
+  /** A new access token and refresh token for the client: random, or the ones a swap makes from the old refresh token. */
+  private tokensFor(agent: Agent, clientId: string, values: { access: string; refresh: string } | null = null): TokenSet {
     const at = this.deps.now().getTime();
     const access = this.deps.agents.issueToken(agent.id, "access", {
       clientId,
       expiresAt: new Date(at + ACCESS_TOKEN_MS).toISOString(),
+      value: values?.access,
     });
     const refresh = this.deps.agents.issueToken(agent.id, "refresh", {
       clientId,
       expiresAt: new Date(at + REFRESH_TOKEN_MS).toISOString(),
+      value: values?.refresh,
     });
     return { access_token: access, token_type: "Bearer", expires_in: ACCESS_TOKEN_MS / 1000, refresh_token: refresh };
   }

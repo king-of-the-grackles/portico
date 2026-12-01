@@ -1,8 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createHmac } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConfigError, ensureSigningKey, parseEnv } from "../src/config";
+import { ConfigError, ensureSigningKey, loadConfig, parseEnv, resolveSigningKey } from "../src/config";
+import { INVITE_SEAL } from "../src/core/people";
+import { Secrets } from "../src/core/secrets";
+import { encryptStoredLinkSecrets } from "../src/core/stored-secrets";
+import { seal, sign, verifySigned } from "../src/core/tokens";
+import { startServer } from "../src/server";
+import { takePasskeyChallenge } from "../src/api/session";
+import { Hono } from "hono";
+import { addOwner, makePortico, T0, TEST_SECRETS_KEY } from "./helpers";
 
 describe("config", () => {
   test("every setting is optional", () => {
@@ -13,6 +22,8 @@ describe("config", () => {
       pluginSource: null,
       publicUrl: null,
       signingKey: "k",
+      signingKeyOld: null,
+      signingKeySetting: null,
       secretsKey: null,
       secretsKeyOld: null,
       webhooksAllowPrivate: false,
@@ -131,5 +142,153 @@ describe("config", () => {
     writeFileSync(join(dir, "signing.key"), "nonsense");
     expect(() => ensureSigningKey(dir)).toThrow(ConfigError);
     expect(readFileSync(join(dir, "signing.key"), "utf8")).toBe("nonsense");
+  });
+});
+
+describe("PORTICO_SIGNING_KEY", () => {
+  const FILE_KEY = "b".repeat(64);
+  const OTHER_KEY = "c".repeat(64);
+  const folder = (key: string | null = FILE_KEY) => {
+    const dir = mkdtempSync(join(tmpdir(), "portico-signing-"));
+    if (key !== null) writeFileSync(join(dir, "signing.key"), `${key}\n`, { mode: 0o600 });
+    return dir;
+  };
+  const noticed = () => {
+    const said: { msg: string; fields: Record<string, unknown> }[] = [];
+    return { said, notice: (msg: string, fields: Record<string, unknown>) => said.push({ msg, fields }) };
+  };
+
+  test("takes the data folder's form (64 hex characters) or a key like the secrets key, and never repeats a wrong value", () => {
+    expect(parseEnv({ PORTICO_SIGNING_KEY: ` ${FILE_KEY}\n` }, "").signingKeySetting).toBe(FILE_KEY);
+    expect(parseEnv({ PORTICO_SIGNING_KEY: TEST_SECRETS_KEY }, "").signingKeySetting).toBe(TEST_SECRETS_KEY);
+    expect(parseEnv({}, "").signingKeySetting).toBeNull();
+    // Upper case would be another HMAC key than the file's, so links signed before would stop working: refused.
+    for (const wrong of ["B".repeat(64), "b".repeat(63), "not-a-key", "zz".repeat(32)]) {
+      try {
+        parseEnv({ PORTICO_SIGNING_KEY: wrong }, "");
+        throw new Error("accepted");
+      } catch (err) {
+        expect(err).toBeInstanceOf(ConfigError);
+        expect((err as ConfigError).message).toContain("PORTICO_SIGNING_KEY must be a signing key");
+        expect((err as ConfigError).message).not.toContain(wrong);
+      }
+    }
+  });
+
+  test("unset, the data folder's file is used and made as before, and every start says to move it", () => {
+    const dir = folder(null);
+    const { said, notice } = noticed();
+    const first = resolveSigningKey(dir, null, notice);
+    expect(first.signingKey).toMatch(/^[a-f0-9]{64}$/);
+    expect(first.signingKeyOld).toBeNull();
+    expect(readFileSync(join(dir, "signing.key"), "utf8").trim()).toBe(first.signingKey);
+    expect(resolveSigningKey(dir, null, notice).signingKey).toBe(first.signingKey);
+    expect(said.map((s) => s.msg)).toEqual(["signing_key_in_data_folder", "signing_key_in_data_folder"]);
+    expect(said[0]!.fields.path).toBe(join(dir, "signing.key"));
+    expect(JSON.stringify(said)).not.toContain(first.signingKey);
+  });
+
+  test("set to the file's key, that key signs, so every link signed before still works, and the start says the file can go", () => {
+    const dir = folder();
+    const { said, notice } = noticed();
+    expect(resolveSigningKey(dir, FILE_KEY, notice)).toEqual({ signingKey: FILE_KEY, signingKeyOld: null });
+    expect(said.map((s) => s.msg)).toEqual(["signing_key_file_left"]);
+    // Portico never removes the file itself: that is the last step, by hand.
+    expect(existsSync(join(dir, "signing.key"))).toBe(true);
+    expect(JSON.stringify(said)).not.toContain(FILE_KEY);
+  });
+
+  test("set with no file, nothing is made in the data folder and nothing is said", () => {
+    const dir = folder(null);
+    const { said, notice } = noticed();
+    expect(resolveSigningKey(dir, OTHER_KEY, notice)).toEqual({ signingKey: OTHER_KEY, signingKeyOld: null });
+    expect(existsSync(join(dir, "signing.key"))).toBe(false);
+    expect(said).toEqual([]);
+    // A file that isn't a key is left alone, with a notice, instead of stopping a server that doesn't need it.
+    writeFileSync(join(dir, "signing.key"), "nonsense");
+    expect(resolveSigningKey(dir, OTHER_KEY, notice)).toEqual({ signingKey: OTHER_KEY, signingKeyOld: null });
+    expect(said.map((s) => s.msg)).toEqual(["signing_key_file_ignored"]);
+    expect(readFileSync(join(dir, "signing.key"), "utf8")).toBe("nonsense");
+  });
+
+  test("set to another key while the file is there: the new key signs, and what the file's key signed checks out only while the file holds it, with no restart", () => {
+    const dir = folder();
+    const { said, notice } = noticed();
+    const moved = resolveSigningKey(dir, OTHER_KEY, notice);
+    expect(moved).toEqual({ signingKey: OTHER_KEY, signingKeyOld: { key: FILE_KEY, path: join(dir, "signing.key") } });
+    expect(said.map((s) => s.msg)).toEqual(["signing_key_file_differs"]);
+    expect(JSON.stringify(said)).not.toContain(FILE_KEY);
+    expect(JSON.stringify(said)).not.toContain(OTHER_KEY);
+
+    // Links signed before the move: an email's stop link and a download address.
+    const before = makePortico({ config: { signingKey: FILE_KEY } });
+    const stop = new URL(before.mail.stopUrl("robert@example.com")).searchParams.get("t")!;
+    const until = String(T0.getTime() + 10 * 60_000);
+    const sig = createHmac("sha256", FILE_KEY).update(`file:get:w1:f1:${new Date(Number(until)).toISOString()}`).digest("hex");
+    expect(before.files.signed("get", "w1", "f1", until, sig)).toBe(true);
+
+    const after = makePortico({ config: moved });
+    expect(after.mail.stopTarget(stop)).toBe("robert@example.com");
+    expect(after.files.signed("get", "w1", "f1", until, sig)).toBe(true);
+    // What it signs from now on is under the new key.
+    const fresh = new URL(after.mail.stopUrl("maya@example.com")).searchParams.get("t")!;
+    expect(verifySigned(OTHER_KEY, "mail-stop", fresh)).toEqual({ email: "maya@example.com" });
+    expect(verifySigned(FILE_KEY, "mail-stop", fresh)).toBeNull();
+
+    // The file deleted by hand, as the notice says: the same running Portico refuses the old key at once.
+    rmSync(join(dir, "signing.key"));
+    expect(after.mail.stopTarget(stop)).toBeNull();
+    expect(after.files.signed("get", "w1", "f1", until, sig)).toBe(false);
+    expect(after.mail.stopTarget(fresh)).toBe("maya@example.com");
+    // A file put back with another key in it doesn't bring the old key back either.
+    writeFileSync(join(dir, "signing.key"), `${"d".repeat(64)}\n`);
+    expect(after.mail.stopTarget(stop)).toBeNull();
+    expect(after.files.signed("get", "w1", "f1", until, sig)).toBe(false);
+  });
+
+  test("a passkey challenge signed with the old key checks out only while the file holds it", async () => {
+    const dir = folder();
+    const p = makePortico({ config: resolveSigningKey(dir, OTHER_KEY, () => {}) });
+    const app = new Hono();
+    app.get("/", (c) => {
+      try {
+        return c.text(takePasskeyChallenge(c, p, "add", null));
+      } catch {
+        return c.text("refused", 400);
+      }
+    });
+    const value = sign(FILE_KEY, "passkey-add", { challenge: "abc", personId: null, expiresAt: T0.getTime() + 60_000 });
+    const take = async () => (await app.request("/", { headers: { cookie: `portico_passkey=${value}` } })).text();
+    expect(await take()).toBe("abc");
+    rmSync(join(dir, "signing.key"));
+    expect(await take()).toBe("refused");
+  });
+
+  test("loadConfig: a new install with the setting makes its data folder and no signing.key, and the server starts there", async () => {
+    const dir = join(folder(null), "new", "data");
+    const config = loadConfig({ PORTICO_SECRETS_KEY: TEST_SECRETS_KEY, PORTICO_DATA_DIR: dir, PORTICO_SIGNING_KEY: OTHER_KEY }, () => {});
+    expect(existsSync(dir)).toBe(true);
+    expect(existsSync(join(dir, "signing.key"))).toBe(false);
+    const running = startServer(config, { port: 0 });
+    try {
+      expect((await fetch(`http://localhost:${running.port}/healthz`)).status).toBe(200);
+      expect(existsSync(join(dir, "portico.db"))).toBe(true);
+    } finally {
+      running.stop();
+    }
+    expect(existsSync(join(dir, "signing.key"))).toBe(false);
+  });
+
+  test("loadConfig: an existing install keeps its file's key before and after the setting is set", () => {
+    const dir = folder();
+    const env = { PORTICO_SECRETS_KEY: TEST_SECRETS_KEY, PORTICO_DATA_DIR: dir };
+    const { said, notice } = noticed();
+    expect(loadConfig(env, notice)).toMatchObject({ signingKey: FILE_KEY, signingKeyOld: null });
+    expect(loadConfig({ ...env, PORTICO_SIGNING_KEY: FILE_KEY }, notice)).toMatchObject({ signingKey: FILE_KEY, signingKeyOld: null });
+    expect(said.map((s) => s.msg)).toEqual(["signing_key_in_data_folder", "signing_key_file_left"]);
+    // Without the secrets key nothing is made, as before.
+    const empty = folder(null);
+    expect(() => loadConfig({ PORTICO_DATA_DIR: empty, PORTICO_SIGNING_KEY: FILE_KEY }, notice)).toThrow(ConfigError);
+    expect(existsSync(join(empty, "signing.key"))).toBe(false);
   });
 });

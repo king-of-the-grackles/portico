@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 # Builds Portico as a single executable, then copies the executable into a small Debian image. Everything Portico keeps (the
-# database and signing.key) lives in /data, so the image needs no config mount and no secrets.
+# databases, and signing.key until PORTICO_SIGNING_KEY is set) lives in /data, so the image needs no config mount. The
+# keys (PORTICO_SECRETS_KEY, PORTICO_SIGNING_KEY) come from the environment the container runs in, never the image.
 FROM oven/bun:1.4.4 AS build
 WORKDIR /src
 COPY package.json bun.lock ./

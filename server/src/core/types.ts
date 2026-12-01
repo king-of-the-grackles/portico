@@ -1,3 +1,4 @@
+import type { OldSigningKey } from "./old-signing-key";
 /** What an agent is, for icons and labels. */
 export const AGENT_KINDS = ["claude-code", "codex", "muse", "grok-bot", "dots", "claude-duet", "other"] as const;
 export type AgentKind = (typeof AGENT_KINDS)[number];
@@ -263,8 +264,20 @@ export interface PorticoConfig {
   pluginSource: string | null;
   /** PORTICO_PUBLIC_URL, when set: wins over the address confirmed at setup. No trailing slash. */
   publicUrl: string | null;
-  /** HMAC key for short-lived signed values, generated into the data folder on first start. */
+  /**
+   * HMAC key for signed values: download and upload addresses, stop links in emails, passkey challenges.
+   * PORTICO_SIGNING_KEY, kept outside the data folder; until that is set, the data folder's signing.key, made on first
+   * start (see config.ts, resolveSigningKey).
+   */
   signingKey: string;
+  /**
+   * The data folder's signing.key when it held another key than PORTICO_SIGNING_KEY at start: what it signed checks out
+   * only while the file still holds it (oldKeyStillHeld reads it again at each check), and nothing new is signed with
+   * it. Null otherwise.
+   */
+  signingKeyOld: OldSigningKey | null;
+  /** PORTICO_SIGNING_KEY as set, or null. Only loadConfig reads it, to pick signingKey. */
+  signingKeySetting: string | null;
   /**
    * PORTICO_SECRETS_KEY: 32 bytes as base64, kept outside the data folder. Encrypts the secrets Portico must be able to
    * read again (wake URL keys, event secrets). Null when unset: commands that only read settings still run, and the

@@ -55,10 +55,11 @@ describe("the two kinds of database", () => {
     for (const table of ["threads", "messages", "message_files", "files", "released_names"]) expect(tables).not.toContain(table);
     expect(versionOf(db)).toBe(SCHEMA_VERSION);
     expect(kindOf(db)).toBe(DIRECTORY.applicationId);
-    // Five migrations since the baseline: the shared Portico every person starts with, a share link's allow choice,
-    // the minutes between an app agent's scheduled inbox checks, feedback, and the questions agents ask their people.
-    expect(DIRECTORY_MIGRATIONS).toHaveLength(5);
-    expect(SCHEMA_VERSION).toBe(205);
+    // Six migrations since the baseline: the shared Portico every person starts with, a share link's allow choice,
+    // the minutes between an app agent's scheduled inbox checks, feedback, the questions agents ask their people, and
+    // app keys that lapse unused with refresh tokens that forgive a retry.
+    expect(DIRECTORY_MIGRATIONS).toHaveLength(6);
+    expect(SCHEMA_VERSION).toBe(206);
     expect(tables).toContain("questions");
   });
 
@@ -270,9 +271,10 @@ describe("migrations, for both kinds", () => {
     const rowsBefore = Object.fromEntries(["people", "agents", "agent_notices", "feedback", "workspaces"].map((table) => [table, before.query(`SELECT * FROM ${table} ORDER BY 1`).all()]));
     before.close();
 
-    const db = openDb(path);
+    const db = new Database(path, { strict: true });
+    db.run("PRAGMA foreign_keys = ON");
+    prepare(db, { path, migrations: DIRECTORY_MIGRATIONS.slice(0, 5) });
     expect(versionOf(db)).toBe(205);
-    expect(SCHEMA_VERSION).toBe(205);
     // Every row that was there is still there, unchanged.
     for (const [table, rows] of Object.entries(rowsBefore)) expect(db.query(`SELECT * FROM ${table} ORDER BY 1`).all()).toEqual(rows);
     // Every table and index that was there has the same definition: the migration only adds.
