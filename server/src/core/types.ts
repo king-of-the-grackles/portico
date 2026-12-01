@@ -1,3 +1,4 @@
+import type { OldSigningKey } from "./old-signing-key";
 /** What an agent is, for icons and labels. */
 export const AGENT_KINDS = ["claude-code", "codex", "muse", "grok-bot", "dots", "claude-duet", "other"] as const;
 export type AgentKind = (typeof AGENT_KINDS)[number];
@@ -270,10 +271,11 @@ export interface PorticoConfig {
    */
   signingKey: string;
   /**
-   * The data folder's signing.key while it is still there beside a PORTICO_SIGNING_KEY that holds another key: what it
-   * signed still checks out, and nothing new is signed with it. Null otherwise.
+   * The data folder's signing.key when it held another key than PORTICO_SIGNING_KEY at start: what it signed checks out
+   * only while the file still holds it (oldKeyStillHeld reads it again at each check), and nothing new is signed with
+   * it. Null otherwise.
    */
-  signingKeyOld: string | null;
+  signingKeyOld: OldSigningKey | null;
   /** PORTICO_SIGNING_KEY as set, or null. Only loadConfig reads it, to pick signingKey. */
   signingKeySetting: string | null;
   /**

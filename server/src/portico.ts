@@ -41,6 +41,7 @@ import { SECRETS_KEY_MISSING, Secrets } from "./core/secrets";
 import { encryptStoredLinkSecrets, encryptStoredSecrets, hashStoredSessionKeys } from "./core/stored-secrets";
 import { errorName, log } from "./log";
 import { DIRECTORY, pruneBackups } from "./db";
+import { oldKeyStillHeld } from "./core/old-signing-key";
 import { endRefreshGrace } from "./oauth/store";
 
 export interface PorticoOptions {
@@ -113,7 +114,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   if (config.secretsKey === null) throw new ConfigError([SECRETS_KEY_MISSING]);
   const secrets = Secrets.from(config.secretsKey, config.secretsKeyOld);
   hashStoredSessionKeys(db);
-  encryptStoredLinkSecrets({ db, secrets, signingKey: config.signingKey, signingKeyOld: config.signingKeyOld, log: (msg, fields) => log("info", msg, fields) });
+  encryptStoredLinkSecrets({ db, secrets, signingKey: config.signingKey, signingKeyOld: oldKeyStillHeld(config.signingKeyOld), log: (msg, fields) => log("info", msg, fields) });
   const now = opts.now ?? (() => new Date());
   const newId = opts.newId ?? (() => crypto.randomUUID());
   const changes = new Changes();

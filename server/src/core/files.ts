@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { type OldSigningKey, oldKeyStillHeld } from "./old-signing-key";
 import type { Agents } from "./agents";
 import type { Content, ContentDb } from "./content";
 import { PorticoError } from "./errors";
@@ -142,8 +143,8 @@ export interface FilesDeps {
   agents: Agents;
   publicUrl: () => string;
   signingKey: string;
-  /** The data folder's key while it is still there beside another PORTICO_SIGNING_KEY: addresses it signed still work. */
-  signingKeyOld?: string | null;
+  /** The data folder's key beside another PORTICO_SIGNING_KEY: addresses it signed work while its file still holds it. */
+  signingKeyOld?: OldSigningKey | null;
   now?: () => Date;
   newId?: () => string;
   log?: (msg: string, fields: Record<string, unknown>) => void;
@@ -168,7 +169,7 @@ export class Files {
   private readonly agents: Agents;
   private readonly publicUrl: () => string;
   private readonly signingKey: string;
-  private readonly signingKeyOld: string | null;
+  private readonly signingKeyOld: OldSigningKey | null;
   private readonly now: () => Date;
   private readonly newId: () => string;
   private readonly log: (msg: string, fields: Record<string, unknown>) => void;
@@ -684,11 +685,13 @@ export class Files {
     const until = Number(exp);
     if (!exp || !sig || !Number.isInteger(until) || until <= this.now().getTime() || until > 8.64e15) return false;
     const given = Buffer.from(sig);
-    const keys = this.signingKeyOld === null ? [this.signingKey] : [this.signingKey, this.signingKeyOld];
-    return keys.some((key) => {
+    const matches = (key: string) => {
       const expected = Buffer.from(this.signature(op, workspaceId, id, new Date(until).toISOString(), key));
       return given.length === expected.length && timingSafeEqual(given, expected);
-    });
+    };
+    if (matches(this.signingKey)) return true;
+    const old = oldKeyStillHeld(this.signingKeyOld);
+    return old !== null && matches(old);
   }
 
   /**

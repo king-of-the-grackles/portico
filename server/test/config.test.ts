@@ -1,13 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConfigError, ensureSigningKey, loadConfig, parseEnv, resolveSigningKey } from "../src/config";
 import { INVITE_SEAL } from "../src/core/people";
 import { Secrets } from "../src/core/secrets";
 import { encryptStoredLinkSecrets } from "../src/core/stored-secrets";
-import { seal, sign, verifySignedWithAny } from "../src/core/tokens";
+import { seal, sign, verifySigned } from "../src/core/tokens";
+import { startServer } from "../src/server";
+import { takePasskeyChallenge } from "../src/api/session";
+import { Hono } from "hono";
 import { addOwner, makePortico, T0, TEST_SECRETS_KEY } from "./helpers";
 
 describe("config", () => {
@@ -208,11 +211,11 @@ describe("PORTICO_SIGNING_KEY", () => {
     expect(readFileSync(join(dir, "signing.key"), "utf8")).toBe("nonsense");
   });
 
-  test("set to another key while the file is there: the new key signs, and what the file's key signed still checks out until the file goes", () => {
+  test("set to another key while the file is there: the new key signs, and what the file's key signed checks out only while the file holds it, with no restart", () => {
     const dir = folder();
     const { said, notice } = noticed();
     const moved = resolveSigningKey(dir, OTHER_KEY, notice);
-    expect(moved).toEqual({ signingKey: OTHER_KEY, signingKeyOld: FILE_KEY });
+    expect(moved).toEqual({ signingKey: OTHER_KEY, signingKeyOld: { key: FILE_KEY, path: join(dir, "signing.key") } });
     expect(said.map((s) => s.msg)).toEqual(["signing_key_file_differs"]);
     expect(JSON.stringify(said)).not.toContain(FILE_KEY);
     expect(JSON.stringify(said)).not.toContain(OTHER_KEY);
@@ -229,26 +232,51 @@ describe("PORTICO_SIGNING_KEY", () => {
     expect(after.files.signed("get", "w1", "f1", until, sig)).toBe(true);
     // What it signs from now on is under the new key.
     const fresh = new URL(after.mail.stopUrl("maya@example.com")).searchParams.get("t")!;
-    expect(verifySignedWithAny([OTHER_KEY], "mail-stop", fresh)).toEqual({ email: "maya@example.com" });
-    expect(verifySignedWithAny([FILE_KEY], "mail-stop", fresh)).toBeNull();
+    expect(verifySigned(OTHER_KEY, "mail-stop", fresh)).toEqual({ email: "maya@example.com" });
+    expect(verifySigned(FILE_KEY, "mail-stop", fresh)).toBeNull();
 
-    // With the file deleted, the old key is gone for good.
-    const done = makePortico({ config: { signingKey: OTHER_KEY, signingKeyOld: null } });
-    expect(done.mail.stopTarget(stop)).toBeNull();
-    expect(done.files.signed("get", "w1", "f1", until, sig)).toBe(false);
-    expect(done.mail.stopTarget(fresh)).toBe("maya@example.com");
-    // A passkey challenge is checked the same way.
-    expect(verifySignedWithAny([OTHER_KEY, FILE_KEY], "passkey-add", sign(FILE_KEY, "passkey-add", { c: 1 }))).toEqual({ c: 1 });
+    // The file deleted by hand, as the notice says: the same running Portico refuses the old key at once.
+    rmSync(join(dir, "signing.key"));
+    expect(after.mail.stopTarget(stop)).toBeNull();
+    expect(after.files.signed("get", "w1", "f1", until, sig)).toBe(false);
+    expect(after.mail.stopTarget(fresh)).toBe("maya@example.com");
+    // A file put back with another key in it doesn't bring the old key back either.
+    writeFileSync(join(dir, "signing.key"), `${"d".repeat(64)}\n`);
+    expect(after.mail.stopTarget(stop)).toBeNull();
+    expect(after.files.signed("get", "w1", "f1", until, sig)).toBe(false);
   });
 
-  test("an invite link an earlier Portico sealed with the file's key still opens after the move to another key", async () => {
-    for (const [signingKeyOld, outcome] of [[FILE_KEY, { encrypted: 1, unreadable: 0 }], [null, { encrypted: 0, unreadable: 1 }]] as const) {
-      const p = makePortico({ config: { signingKey: OTHER_KEY } });
-      const invite = p.people.createInvite((await addOwner(p)).id, "Maya");
-      p.db.query("UPDATE invites SET secret_box = $box").run({ box: seal(FILE_KEY, INVITE_SEAL, invite.secret) });
-      const secrets = Secrets.from(TEST_SECRETS_KEY);
-      expect(encryptStoredLinkSecrets({ db: p.db, secrets, signingKey: OTHER_KEY, signingKeyOld, log: () => {} })).toMatchObject(outcome);
+  test("a passkey challenge signed with the old key checks out only while the file holds it", async () => {
+    const dir = folder();
+    const p = makePortico({ config: resolveSigningKey(dir, OTHER_KEY, () => {}) });
+    const app = new Hono();
+    app.get("/", (c) => {
+      try {
+        return c.text(takePasskeyChallenge(c, p, "add", null));
+      } catch {
+        return c.text("refused", 400);
+      }
+    });
+    const value = sign(FILE_KEY, "passkey-add", { challenge: "abc", personId: null, expiresAt: T0.getTime() + 60_000 });
+    const take = async () => (await app.request("/", { headers: { cookie: `portico_passkey=${value}` } })).text();
+    expect(await take()).toBe("abc");
+    rmSync(join(dir, "signing.key"));
+    expect(await take()).toBe("refused");
+  });
+
+  test("loadConfig: a new install with the setting makes its data folder and no signing.key, and the server starts there", async () => {
+    const dir = join(folder(null), "new", "data");
+    const config = loadConfig({ PORTICO_SECRETS_KEY: TEST_SECRETS_KEY, PORTICO_DATA_DIR: dir, PORTICO_SIGNING_KEY: OTHER_KEY }, () => {});
+    expect(existsSync(dir)).toBe(true);
+    expect(existsSync(join(dir, "signing.key"))).toBe(false);
+    const running = startServer(config, { port: 0 });
+    try {
+      expect((await fetch(`http://localhost:${running.port}/healthz`)).status).toBe(200);
+      expect(existsSync(join(dir, "portico.db"))).toBe(true);
+    } finally {
+      running.stop();
     }
+    expect(existsSync(join(dir, "signing.key"))).toBe(false);
   });
 
   test("loadConfig: an existing install keeps its file's key before and after the setting is set", () => {

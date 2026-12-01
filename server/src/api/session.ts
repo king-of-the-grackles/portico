@@ -5,7 +5,8 @@ import { readJson } from "../agent-api/rest";
 import { PASSKEY_CHALLENGE_MS, SESSION_COOKIE, passkeyRp } from "../core/accounts";
 import type { Core } from "../core/core";
 import { PorticoError } from "../core/errors";
-import { sign, verifySignedWithAny } from "../core/tokens";
+import { sign, verifySigned } from "../core/tokens";
+import { oldKeyStillHeld } from "../core/old-signing-key";
 import type { Person } from "../core/types";
 import { clientIp } from "../client-ip";
 import { safeNext } from "../web/layout";
@@ -60,7 +61,13 @@ export function setPasskeyChallenge(c: Context, core: Core, ceremony: Ceremony, 
 export function takePasskeyChallenge(c: Context, core: Core, ceremony: Ceremony, personId: string | null): string {
   const value = getCookie(c, CHALLENGE_COOKIE);
   deleteCookie(c, CHALLENGE_COOKIE, { path: "/api", secure: core.settings.publicUrl().startsWith("https:") });
-  const payload = value ? verifySignedWithAny<ChallengePayload>([core.config.signingKey, core.config.signingKeyOld], `passkey-${ceremony}`, value) : null;
+  const purpose = `passkey-${ceremony}`;
+  let payload = value ? verifySigned<ChallengePayload>(core.config.signingKey, purpose, value) : null;
+  if (value && payload === null) {
+    // A challenge signed with the data folder's old key, while its file still holds it.
+    const old = oldKeyStillHeld(core.config.signingKeyOld);
+    payload = old === null ? null : verifySigned<ChallengePayload>(old, purpose, value);
+  }
   if (!payload || payload.expiresAt <= core.now().getTime() || payload.personId !== personId || typeof payload.challenge !== "string") {
     throw new PorticoError("bad_request", "The passkey request expired. Try again.");
   }

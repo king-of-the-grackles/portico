@@ -57,16 +57,6 @@ export function verifySigned<T>(key: string, purpose: string, value: string): T 
   }
 }
 
-/** verifySigned with each key in turn: the signing key, then the data folder's old one while it is kept (null skipped). */
-export function verifySignedWithAny<T>(keys: (string | null)[], purpose: string, value: string): T | null {
-  for (const key of keys) {
-    if (key === null) continue;
-    const payload = verifySigned<T>(key, purpose, value);
-    if (payload !== null) return payload;
-  }
-  return null;
-}
-
 function sealKey(key: string, purpose: string): Buffer {
   return createHmac("sha256", key).update(`seal:${purpose}`).digest();
 }
