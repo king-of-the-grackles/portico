@@ -33,8 +33,11 @@ Commands:
                     each Portico's own key, or, with PORTICO_CONTENT_ENCRYPTION=off, plain text
                     again. A start of the server does the same in the background. --dry-run
                     changes nothing and says how much there is to do: it does not upgrade the
-                    data folder, so the version before this one still opens it. Ends with 2
-                    when something could not be changed, 3 when another pass is under way.
+                    data folder, so the version before this one still opens it. Ends with 0
+                    only when nothing is left in the other form; 2 when something could not be
+                    changed or cleaned up; 3 when another pass is under way; 4 when all it can
+                    do is done and plain text is still stored that Portico deletes on its own
+                    schedule (database copies from before an upgrade, uploads not yet sent).
   doctor            Check that Portico answers at the public URL and that setup is done.
   join <address>    Ask to join this computer to a Portico server: prints a link for a person
                     to allow on one page, then asks for the 4-digit code that page shows.

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encryptCommand } from "../src/commands/encrypt";
@@ -567,15 +567,24 @@ describe("existing data: the pass that encrypts it, and the way back", () => {
       throw new Error("stopped");
     };
     const first = await run();
-    bucket.store.remove = remove;
     const db = p.content.for(shared.id).db;
     expect(db.query("SELECT enc FROM files WHERE id = $id").get({ id: t.file.id })).toEqual({ enc: 1 });
     // Both forms are there, the row names the new one, and the database remembers what is left to do.
     expect([bucket.objects.has(own), bucket.objects.has(`${own}.e1`)]).toEqual([true, true]);
     expect(db.query("SELECT key FROM meta WHERE key LIKE 'file_old:%'").all()).toEqual([{ key: `file_old:${t.file.id}` }]);
     expect(first.unreadable).toBe(1);
+    expect(first.pending).toBe(1);
     expect(await reads(w, t)).toEqual(AS_SENT);
-    await run();
+    // The store still doesn't answer on the next run, and the one after. The row is marked encrypted already, so
+    // nothing is left to convert: the plain bytes still in storage are what keeps each run from passing for finished.
+    for (let i = 0; i < 2; i++) {
+      const stuck = await run();
+      expect(stuck).toMatchObject({ files: 0, unreadable: 0, failed: 1, pending: 1, left: 0 });
+      expect(passWords(stuck).join("\n")).toContain("1 clean-ups are still owed");
+      expect([bucket.objects.has(own), bucket.objects.has(`${own}.e1`)]).toEqual([true, true]);
+    }
+    bucket.store.remove = remove;
+    expect(await run()).toMatchObject({ failed: 0, pending: 0, left: 0 });
     expect([bucket.objects.has(own), bucket.objects.has(`${own}.e1`)]).toEqual([false, true]);
     expect(db.query("SELECT COUNT(*) AS n FROM meta WHERE key LIKE 'file_old:%'").get()).toEqual({ n: 0 });
     expect(await reads(w, t)).toEqual(AS_SENT);
@@ -644,6 +653,8 @@ describe("existing data: the pass that encrypts it, and the way back", () => {
     const keysBefore = p.db.query("SELECT workspace_id, wrapped FROM workspace_keys ORDER BY workspace_id").all();
     const result = await runContentEncryptionPass({ db: p.db, content: p.content, keys: p.keys, store: new FolderStore(dataDir), encryptText: true, encryptFiles: true });
     expect(result.failed).toBeGreaterThan(0);
+    // Counted again at the end from what is stored: three messages, a question, the notices and a file are still plain.
+    expect(result.left).toBeGreaterThanOrEqual(5);
     expect(result).toMatchObject({ rows: {}, files: 0 });
     expect(passWords(result).join("\n")).not.toContain("already");
     expect(p.db.query("SELECT workspace_id, wrapped FROM workspace_keys ORDER BY workspace_id").all()).toEqual(keysBefore);
@@ -1030,8 +1041,25 @@ describe("the two migrations", () => {
     expect(() => prepare(oldContent, { kind: CONTENT, migrations: CONTENT_MIGRATIONS.slice(0, CONTENT_MIGRATIONS.indexOf(CONTENT_ENCRYPTION)) })).not.toThrow();
     oldContent.close();
 
-    // A dry run on a folder already upgraded changes nothing either, and a database of a newer Portico is refused.
+    // The real run encrypts everything it can, and still doesn't end with 0: the upload nobody sent yet and the two
+    // copies the upgrade saved beside the databases hold plain text. It says so, and ends with 4.
+    out.length = 0;
+    expect(await encryptCommand([], io)).toBe(4);
+    expect(out.join("\n")).toContain("2 copies of the databases saved before an upgrade");
+    expect(out.join("\n")).toContain("1 uploads no message carries yet");
+    // With those gone, and nothing else left in plain text, it ends with 0.
+    for (const dir of [dataDir, folder]) for (const name of readdirSync(dir)) if (name.endsWith(".bak")) rmSync(join(dir, name));
+    const tidy = new Database(join(dataDir, "portico.db"), { strict: true });
+    tidy.run("DELETE FROM uploads");
+    tidy.close();
     expect(await encryptCommand([], io)).toBe(0);
+    expect(marksIn(everythingIn(dataDir))).toEqual([]);
+    // A folder of a Portico the directory no longer has still holds whatever it held: 4 again.
+    mkdirSync(join(dataDir, "porticos", "gone"));
+    expect(await encryptCommand([], io)).toBe(4);
+    rmSync(join(dataDir, "porticos", "gone"), { recursive: true });
+
+    // A dry run on a folder already upgraded changes nothing either, and a database of a newer Portico is refused.
     const upgraded = files(dataDir);
     out.length = 0;
     expect(await encryptCommand(["--dry-run"], io)).toBe(0);

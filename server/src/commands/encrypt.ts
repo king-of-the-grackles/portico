@@ -1,13 +1,13 @@
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { ConfigError, parseEnv } from "../config";
-import { Content } from "../core/content";
+import { Content, CONTENT_FOLDER } from "../core/content";
 import { passWords, runContentEncryptionPass } from "../core/content-encryption";
 import { ContentKeys, LocalKeyWrapper } from "../core/content-keys";
 import { fileStoreFor } from "../core/file-store";
 import { SECRETS_KEY_MISSING, Secrets } from "../core/secrets";
 import type { PorticoConfig } from "../core/types";
-import { DIRECTORY, openDb, openReadOnly } from "../db";
+import { backupOf, DIRECTORY, openDb, openReadOnly } from "../db";
 import { log } from "../log";
 import type { CliIo } from "./io";
 import { startupProblem } from "./serve";
@@ -22,8 +22,21 @@ const USAGE = "Usage: portico encrypt [--dry-run]";
  * upgraded yet stays one the previous version opens. Without `--dry-run` the folder is upgraded first, as a start does. Safe beside a running server and safe to run again: each row and file is
  * changed in one step, only while it is still in the old form.
  *
+ * Ends with 0 only when nothing it knows of is left in the other form. 2: something could not be changed or cleaned
+ * up, and a second run may do it. 3: another pass is under way. 4: the pass did all it can, and plain text is still
+ * stored that goes on its own schedule (copies saved before an upgrade, uploads no message carries, rows and folders
+ * the daily sweep deletes). A dry run ends with 0 unless it could not look.
+ *
  * Prints numbers only: never an ID, a name, a key or a word of content.
  */
+/** Copies of the directory and of each Portico's content database saved before an upgrade (backupPath in db.ts). */
+function plainCopies(dbPath: string, dataDir: string): number {
+  const count = (dir: string, file: string) => (existsSync(dir) ? readdirSync(dir).filter((name) => backupOf(name, file) !== null).length : 0);
+  const root = join(dataDir, CONTENT_FOLDER);
+  const folders = existsSync(root) ? readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()) : [];
+  return count(dirname(dbPath), basename(dbPath)) + folders.reduce((sum, entry) => sum + count(join(root, entry.name), "content.db"), 0);
+}
+
 export async function encryptCommand(args: string[], io: CliIo): Promise<number> {
   const unknown = args.find((arg) => arg !== "--dry-run");
   if (unknown !== undefined) {
@@ -64,8 +77,18 @@ export async function encryptCommand(args: string[], io: CliIo): Promise<number>
     const result = await runContentEncryptionPass({ db, content, keys, store: fileStoreFor({ dataDir, files: config.files }), encryptFiles: config.fileEncryption, dryRun, log: logInfo });
     for (const line of passWords(result)) io.out(line);
     if (config.contentEncryption !== config.fileEncryption) io.out(`Files follow PORTICO_FILE_ENCRYPTION, which is ${config.fileEncryption ? "on" : "off"}.`);
+    // What the pass doesn't change and that still holds plain text: said, and it decides how the command ends.
+    const copies = result.direction === "encrypt" ? plainCopies(dbPath, dataDir) : 0;
+    const orphans = result.direction === "encrypt" ? content.orphans().length : 0;
+    if (copies > 0) {
+      io.out(`${copies} copies of the databases saved before an upgrade are beside them (.bak) and may hold plain text. Portico deletes each a week after its upgrade; delete them by hand to be rid of them sooner.`);
+    }
+    if (orphans > 0) io.out(`${orphans} folders of Porticos that no longer exist are still in the data folder, with whatever they held. The server's daily sweep deletes them.`);
     if (result.busy) return 3;
-    return (result.unreadable > 0 && !dryRun) || result.failed > 0 ? 2 : 0;
+    if (result.failed > 0) return 2;
+    if (dryRun) return 0;
+    if (result.unreadable > 0 || result.pending > 0 || result.left > result.skipped) return 2;
+    return result.skipped + result.uploadsLeft + copies + orphans > 0 ? 4 : 0;
   } finally {
     content.close();
     db.close();
