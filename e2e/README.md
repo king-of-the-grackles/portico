@@ -112,8 +112,15 @@ Everything comes from the environment:
 | `DESCOPE_PROJECT_ID` | The Descope project that deployment signs people in with (the dev-only project). |
 | `DESCOPE_MANAGEMENT_KEY` | A management key of that project, to make and delete test users. |
 
-When the two Descope variables are unset, `run.sh` reads them with `jq` from `~/.descope/projects.json`, entry
-`portico-dev` (`E2E_DESCOPE_ENTRY` names another entry). The key is never printed and never written into the repo.
+When the two Descope variables are unset, `run.sh`, `local.sh` and `smoke.sh` read them with `jq`, entry `portico-dev`
+(`E2E_DESCOPE_ENTRY` names another entry), from the first of these that works (`lib/descope-env.sh`):
+
+1. `fleet-secret op://fleet-dev/descope/projects_json`, when `fleet-secret` is on the PATH: the agent computers, with
+   no person needed at the desktop. `fleet-secret --check` tests it.
+2. `~/.descope/projects.json`, when it exists: a computer that still keeps the file from before the keys moved to
+   1Password.
+
+The JSON only passes through a pipe: the key is never printed and never written to a file.
 `e2e/.state/` (git-ignored) holds the run's session cookies and agent tokens until the teardown.
 
 ## The production guard
