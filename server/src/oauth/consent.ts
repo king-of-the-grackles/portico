@@ -170,8 +170,8 @@ export interface AllowedOptions {
   person: Person;
   client: OAuthClient;
   redirectUri: string;
-  /** The redirect URI with the code: the button's address, and where the page goes by itself. */
-  next: string;
+  /** Portico's own address that sends the browser back to the app with the code, once: the button's, and the timer's. */
+  back: string;
   /** The agent's address, "robin-hale/dots". */
   address: string;
 }
@@ -181,8 +181,8 @@ export const ALLOWED_WAIT_SECONDS = 3;
 
 /**
  * The page after Allow: allowed, and back to the agent, by the button or by itself after a few seconds. It names the app
- * where Portico knows it from a site, and otherwise the site access goes back to. The code in the button's address is
- * good for ten minutes, the time this page is kept.
+ * where Portico knows it from a site, and otherwise the site access goes back to. The page holds no code: the button and
+ * the timer go through Portico, which sends the code once.
  */
 export async function allowedPage(c: Context, o: AllowedOptions): Promise<Response> {
   const known = knownApp(o.client, o.redirectUri);
@@ -200,12 +200,12 @@ export async function allowedPage(c: Context, o: AllowedOptions): Promise<Respon
       <p>It's on Portico as ${o.address}.</p>
     </div>
     <div class="consent-go">
-      <a class="btn btn-primary" href="${o.next}">Back to ${back}</a>
+      <a class="btn btn-primary" href="${o.back}">Back to ${back}</a>
       <p class="consent-when">Going back in a few seconds.</p>
     </div>
   </div>
 </main>`;
-  c.header("Refresh", `${ALLOWED_WAIT_SECONDS}; url=${o.next}`);
+  c.header("Refresh", `${ALLOWED_WAIT_SECONDS}; url=${o.back}`);
   return sendPage(c, { title: "Allowed", body, styles: ["onboarding.css"], referrer: "no-referrer" });
 }
 

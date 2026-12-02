@@ -77,7 +77,10 @@ export function connectorKind(client: OAuthClient, redirectUri: string): AgentKi
   return client.documentHost ? "other" : guessKind(client.name);
 }
 
-/** The page after Allow, kept in memory for as long as its code is good: a restart forgets it, and the page says so. */
+/**
+ * The page after Allow, kept in memory for as long as its code is good: a restart forgets it, and the page says so.
+ * The code leaves only through /oauth/allowed/<id>/back, and only once.
+ */
 interface Allowed {
   personId: string;
   client: OAuthClient;
@@ -340,18 +343,36 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     return json ? c.json({ next }) : c.redirect(next, 303);
   });
 
-  route.get("/oauth/allowed/:id", loadPerson(core), (c) => {
-    const id = c.req.param("id");
+  /** The page after Allow while it can still send its code: its own person's, in date, and the code unused. */
+  const livePage = (id: string, personId: string | undefined): Allowed | null => {
     const page = allowed.get(id);
-    const person = c.get("person");
-    if (!page || !person || page.personId !== person.id) return allowedGonePage(c);
-    // Once the app has taken the code, or after its ten minutes, the page never sends it again: a code sent in twice
-    // ends the connection it made.
+    if (!page || page.personId !== personId) return null;
     if (page.until <= core.now().getTime() || !store.codeUnused(page.code)) {
       allowed.delete(id);
-      return allowedGonePage(c);
+      return null;
     }
-    return allowedPage(c, { person, client: page.client, redirectUri: page.redirectUri, next: page.next, address: page.address });
+    return page;
+  };
+
+  // The page holds no code: its button and its Refresh both go through /back.
+  route.get("/oauth/allowed/:id", loadPerson(core), (c) => {
+    const id = c.req.param("id");
+    const person = c.get("person");
+    const page = livePage(id, person?.id);
+    if (!page || !person) return allowedGonePage(c);
+    return allowedPage(c, { person, client: page.client, redirectUri: page.redirectUri, back: `/oauth/allowed/${id}/back`, address: page.address });
+  });
+
+  // The one way the code goes back to the app, once: a second press, a second tab, or the page's timer after the
+  // button finds the page gone. A code sent in twice ends the connection it made.
+  route.get("/oauth/allowed/:id/back", loadPerson(core), (c) => {
+    const id = c.req.param("id");
+    const page = livePage(id, c.get("person")?.id);
+    if (!page) return allowedGonePage(c);
+    allowed.delete(id);
+    c.header("Cache-Control", "no-store");
+    c.header("Referrer-Policy", "no-referrer");
+    return c.redirect(page.next, 303);
   });
 
   route.get("/help/apps", (c) => appsHelpPage(c));

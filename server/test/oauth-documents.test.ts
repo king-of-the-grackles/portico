@@ -172,15 +172,20 @@ describe("a client known by a document at its own address", () => {
         headers: { "content-type": "application/json", origin: PUBLIC_URL, host: "portico.example.com", cookie },
         body: JSON.stringify({ ...hidden, redirect_uri: redirectUri, name }),
       });
-      const page = await p.app.request(`${PUBLIC_URL}${((await post.json()) as { next: string }).next}`, { headers: { cookie } });
-      return { html: await page.text(), refresh: page.headers.get("refresh") };
+      const next = ((await post.json()) as { next: string }).next;
+      const page = await p.app.request(`${PUBLIC_URL}${next}`, { headers: { cookie } });
+      const back = await p.app.request(`${PUBLIC_URL}${next}/back`, { headers: { cookie } });
+      return { next, html: await page.text(), refresh: page.headers.get("refresh"), location: back.headers.get("location") };
     };
     const chatgpt = await after(CHATGPT, CHATGPT_REDIRECT, "dots");
     expect(chatgpt.html).toContain('<img class="logo logo-lg" src="/assets/icons/dots.svg" alt="">');
     expect(chatgpt.html).toContain('<p class="consent-lead">Go back to your agent in ChatGPT.</p>');
     expect(chatgpt.html).toContain("<p>It's on Portico as chris/dots.</p>");
-    expect(chatgpt.html).toMatch(/<a class="btn btn-primary" href="https:\/\/chatgpt\.com\/connector_platform_oauth_redirect\?code=[^"]+">Back to ChatGPT<\/a>/);
-    expect(chatgpt.refresh).toStartWith("3; url=https://chatgpt.com/connector_platform_oauth_redirect?code=");
+    expect(chatgpt.html).toContain(`<a class="btn btn-primary" href="${chatgpt.next}/back">Back to ChatGPT</a>`);
+    expect(chatgpt.refresh).toBe(`3; url=${chatgpt.next}/back`);
+    // The way back sends the browser to ChatGPT with the code, naming the issuer.
+    expect(chatgpt.location).toStartWith("https://chatgpt.com/connector_platform_oauth_redirect?code=");
+    expect(new URL(chatgpt.location!).searchParams.get("iss")).toBe(PUBLIC_URL);
     expect(copyProblems(visibleCopy(chatgpt.html))).toEqual([]);
     // A site Portico doesn't know: the letter of the site, "your agent", and the site on the button. Never the name the
     // app gave.

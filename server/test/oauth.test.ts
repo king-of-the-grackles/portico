@@ -482,10 +482,12 @@ describe("adding the agent", () => {
   });
 
   test("the page after Allow says where to go back and goes there by itself; only its own person sees it, for ten minutes", async () => {
-    const { p, cookie, next, back } = await authorized();
-    expect(next).toMatch(/^\/oauth\/allowed\//);
-    // The code is never in a Portico address: only on the page, in the button and the Refresh header.
-    expect(next).not.toContain("code");
+    const p = makePortico();
+    const cookie = signIn(p, await addOwner(p));
+    const clientId = await client(p);
+    const allow = async (name: string) => (await json<{ next: string }>(postConsent(p, cookie, consentFields(clientId, pkce().challenge, { name })))).next;
+    const next = await allow("duet");
+    expect(next).toMatch(/^\/oauth\/allowed\/[A-Za-z0-9_-]{24}$/);
     const res = await p.app.request(`${PUBLIC_URL}${next}`, { headers: { cookie } });
     expect(res.status).toBe(200);
     const html = await res.text();
@@ -493,34 +495,59 @@ describe("adding the agent", () => {
     expect(html).toContain('<p class="consent-lead">Go back to your agent.</p>');
     expect(html).toContain("<p>It's on Portico as chris/duet.</p>");
     // An app on this computer, with nothing checked: no site to name.
-    expect(html).toContain(">Back to the app</a>");
+    expect(html).toContain(`<a class="btn btn-primary" href="${next}/back">Back to the app</a>`);
     expect(html).toContain("Going back in a few seconds.");
-    expect(res.headers.get("refresh")).toBe(`3; url=${back}`);
+    // The page holds no code: the button and the timer both go through Portico.
+    expect(html).not.toContain("code=");
+    expect(res.headers.get("refresh")).toBe(`3; url=${next}/back`);
     expect(res.headers.get("referrer-policy")).toBe("no-referrer");
     expect(copyProblems(visibleCopy(html))).toEqual([]);
-    // Someone else, signed out, a made-up page, or after the code's ten minutes: the page is gone.
-    const gone = async (cookie?: string, path = next) => {
+    // Someone else, signed out, or a made-up page: the page is gone, and so is the way back.
+    const gone = async (cookie: string | undefined, path: string) => {
       const res = await p.app.request(`${PUBLIC_URL}${path}`, { headers: cookie ? { cookie } : {} });
       expect(res.status).toBe(404);
+      expect(res.headers.get("location")).toBeNull();
       const html = await res.text();
       expect(html).toContain("<h1>Page gone</h1>");
       expect(html).not.toContain("code=");
       expect(copyProblems(visibleCopy(html))).toEqual([]);
     };
-    await gone(signIn(p, await addMember(p, "Priya")));
-    await gone();
-    await gone(cookie, "/oauth/allowed/nope");
+    const priya = signIn(p, await addMember(p, "Priya"));
+    for (const path of [next, `${next}/back`]) {
+      await gone(priya, path);
+      await gone(undefined, path);
+    }
+    await gone(cookie, "/oauth/allowed/nope/back");
+    // The way back sends the code once. The button opened in a second tab, then the first tab's timer: the second
+    // finds the page gone, so the app never gets the code twice.
+    const back = await p.app.request(`${PUBLIC_URL}${next}/back`, { headers: { cookie } });
+    expect(back.status).toBe(303);
+    expect(new URL(back.headers.get("location")!).searchParams.get("code")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(back.headers.get("referrer-policy")).toBe("no-referrer");
+    await gone(cookie, `${next}/back`);
+    await gone(cookie, next);
+    // After the code's ten minutes, an unused page is gone too.
+    const later = await allow("duet-2");
     p.clock.advance(10 * MINUTE);
-    await gone(cookie);
+    await gone(cookie, later);
+    await gone(cookie, `${later}/back`);
   });
 
   test("once the app has taken the code, the page after Allow never sends it again: a code sent twice would end the connection", async () => {
-    const { p, cookie, clientId, verifier, code, next } = await authorized();
-    expect((await exchange(p, clientId, code, verifier)).status).toBe(200);
-    const again = await p.app.request(`${PUBLIC_URL}${next}`, { headers: { cookie } });
-    expect(again.status).toBe(404);
-    expect(again.headers.get("refresh")).toBeNull();
-    expect(await again.text()).not.toContain(code);
+    const p = makePortico();
+    const cookie = signIn(p, await addOwner(p));
+    const clientId = await client(p);
+    const { verifier, challenge } = pkce();
+    const { next } = await json<{ next: string }>(postConsent(p, cookie, consentFields(clientId, challenge)));
+    const location = (await p.app.request(`${PUBLIC_URL}${next}/back`, { headers: { cookie } })).headers.get("location")!;
+    expect((await exchange(p, clientId, new URL(location).searchParams.get("code")!, verifier)).status).toBe(200);
+    // Reopened from the browser's history, the page and its way back are gone.
+    for (const path of [next, `${next}/back`]) {
+      const again = await p.app.request(`${PUBLIC_URL}${path}`, { headers: { cookie } });
+      expect(again.status).toBe(404);
+      expect(again.headers.get("refresh")).toBeNull();
+      expect(again.headers.get("location")).toBeNull();
+    }
     // The connection the code made still works.
     expect(p.db.query("SELECT COUNT(*) AS n FROM agent_tokens WHERE kind = 'access'").get()).toEqual({ n: 1 });
   });
