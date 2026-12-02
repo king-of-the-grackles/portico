@@ -57,7 +57,13 @@ export function alertWorthy(level: LogLevel, msg: string): boolean {
 }
 
 const FIELD = /^(?:[a-z0-9_]{1,40}_id|kind|what|error|route|status|path)$/;
-const NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
+/** A run of eight or more letters and digits with a digit in it, as a token has: no event's name has one. */
+const TOKEN_RUN = /(?=[a-z]*[0-9])[a-z0-9]{8,}/;
+
+/** The name an event goes by in the email: the log line's own, unless it isn't shaped like a name or holds what may be a token. */
+export function eventName(msg: string): string {
+  return /^[a-z0-9_]{1,64}$/.test(msg) && !TOKEN_RUN.test(msg) ? msg : "unnamed_event";
+}
 
 /**
  * One line of text someone else may have written, made safe to email: the first line only, with email addresses,
@@ -70,27 +76,28 @@ export function safeText(value: string): string {
     .replace(/[^\s<>"'(),;:]+@[^\s<>"'(),;:]+/g, "[address]")
     .replace(/\b(bearer|basic|dpop)\s+\S+/gi, "$1 [removed]")
     .replace(/\b(sk|pk|rk|re|key|tok|token|secret|whsec|ghp|xox[a-z])[_-][A-Za-z0-9_-]{6,}/gi, "[removed]")
-    .replace(/\b(password|passwd|secret|token|key|authorization|signature|cookie)(\s*[=:]\s*)\S+/gi, "$1$2[removed]")
+    .replace(/\b(password|passwd|secret|token|key|authorization|signature|cookie)(["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|\S+)/gi, "$1$2[removed]")
     .replace(/[0-9a-f]{32,}/gi, "[removed]")
     .replace(/[A-Za-z0-9_+/=-]{24,}/g, (run) => (/[0-9]/.test(run) && /[A-Z]/.test(run) && /[a-z]/.test(run) ? "[removed]" : run))
     .slice(0, 100);
 }
 
 /**
- * The fields of a log line that may go in an email: IDs, the kind, the route, the status, the path and the error. An
- * error that isn't a bare name or code goes through safeText. Every other field is left out, whatever a later log
- * line carries.
+ * The fields of a log line that may go in an email: IDs, the kind, the route, the status, the path and the error.
+ * Every text among them goes through safeText, a bare name or code too: one shaped like a token is taken out, any
+ * other comes through as it was. Every other field is left out, whatever a later log line carries.
  */
 export function safeFields(fields: Record<string, unknown>): Record<string, string | number | boolean> {
   const safe: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(fields)) {
     if (!FIELD.test(key)) continue;
     if (typeof value === "number" || typeof value === "boolean") safe[key] = value;
-    else if (typeof value === "string" && value !== "") safe[key] = NAME.test(value) ? value : safeText(value);
+    else if (typeof value === "string" && value !== "") safe[key] = safeText(value);
   }
   return safe;
 }
 
+/** What was noted of one event since its last email: how often, from when to when, and the first line's fields. */
 interface Pending {
   count: number;
   first: Date;
@@ -125,10 +132,14 @@ export class OperatorAlerts {
   private readonly now: () => Date;
   private readonly schedule: (fn: () => void, ms: number) => void;
   private readonly pending = new Map<string, Pending>();
+  /** What the email now on its way carries. What is noted meanwhile starts anew in `pending`. */
+  private readonly flying = new Map<string, Pending>();
   private readonly quietUntil = new Map<string, number>();
   /** When each email of the last hour left, or was tried. */
   private tries: number[] = [];
   private timerAt: number | null = null;
+  /** After a send that failed, nothing is tried before this. */
+  private retryAt = 0;
   private sending = false;
   private own = false;
   private total = 0;
@@ -150,15 +161,16 @@ export class OperatorAlerts {
       if (this.own || !alertWorthy(level, msg)) return;
       this.total += 1;
       const at = this.now();
-      const name = /^[a-z0-9_]{1,64}$/.test(msg) ? msg : "unnamed_event";
-      const known = this.pending.get(name);
-      if (known) {
-        known.count += 1;
-        known.last = at;
-      } else if (this.pending.size < MAX_NAMES) {
-        this.pending.set(name, { count: 1, first: at, last: at, fields: safeFields(fields) });
+      const name = eventName(msg);
+      let batch = this.pending.get(name);
+      if (batch) {
+        batch.count += 1;
+        batch.last = at;
+      } else if (this.flying.has(name) || this.pending.size + this.flying.size < MAX_NAMES) {
+        batch = { count: 1, first: at, last: at, fields: safeFields(fields) };
+        this.pending.set(name, batch);
       }
-      this.arm(Math.max(at.getTime() + ALERT_GATHER_MS, this.quietUntil.get(name) ?? 0));
+      if (batch) this.arm(this.dueAt(name, batch));
     } catch {
       // An alert that can't be noted is lost; what logged goes on.
     }
@@ -173,17 +185,23 @@ export class OperatorAlerts {
       this.pending.delete(name);
       this.say("operator_alert_dropped", { event: name, count: event.count });
     }
-    const due = [...this.pending].filter(([name]) => (this.quietUntil.get(name) ?? 0) <= at).sort(([a], [b]) => rank(a) - rank(b));
+    if (at < this.retryAt) return this.pending.size > 0 ? this.arm(this.retryAt) : undefined;
+    const due = [...this.pending]
+      .filter(([name, batch]) => this.dueAt(name, batch) <= at)
+      .sort(([a, one], [b, other]) => rank(a) - rank(b) || one.first.getTime() - other.first.getTime());
     if (due.length === 0) return this.armNext();
     this.tries = this.tries.filter((sent) => at - sent < HOUR_MS);
     if (this.tries.length >= ALERT_EMAILS_PER_HOUR) return this.arm(this.tries[0]! + HOUR_MS);
     this.tries.push(at);
     this.sending = true;
-    // What is noted while the email is on its way is for the next one.
-    const sent = due.map(([name, event]) => [name, { ...event }] as const);
+    // What is noted while the email is on its way is a new batch, with its own times and fields, for the next one.
+    for (const [name, batch] of due) {
+      this.pending.delete(name);
+      this.flying.set(name, batch);
+    }
     let status: number | null = null;
     try {
-      const { subject, text } = this.email(sent);
+      const { subject, text } = this.email(due);
       const result = await this.deps.post({
         url: RESEND_URL,
         headers: { authorization: `Bearer ${this.deps.mail.apiKey}`, "content-type": "application/json" },
@@ -195,22 +213,29 @@ export class OperatorAlerts {
     } finally {
       this.sending = false;
     }
-    if (status === null || status < 200 || status >= 300) {
-      this.say("operator_alert_failed", { status, events: sent.length });
-      return this.arm(at + RETRY_MS);
+    const failed = status === null || status < 200 || status >= 300;
+    for (const [name, batch] of due) {
+      this.flying.delete(name);
+      if (!failed) {
+        this.quietUntil.set(name, at + ALERT_QUIET_MS);
+        continue;
+      }
+      // Back to wait, in front of what was noted meanwhile: the first line and its time stay the first.
+      const later = this.pending.get(name);
+      this.pending.set(name, later ? { count: batch.count + later.count, first: batch.first, last: later.last, fields: batch.fields } : batch);
     }
-    for (const [name, event] of sent) {
-      const now = this.pending.get(name);
-      if (now && now.count > event.count) this.pending.set(name, { ...now, count: now.count - event.count, first: now.last });
-      else this.pending.delete(name);
-      this.quietUntil.set(name, at + ALERT_QUIET_MS);
+    if (failed) {
+      this.retryAt = at + RETRY_MS;
+      this.say("operator_alert_failed", { status, events: due.length });
+      return this.arm(this.retryAt);
     }
+    this.retryAt = 0;
     for (const [name, until] of this.quietUntil) if (until <= at && !this.pending.has(name)) this.quietUntil.delete(name);
-    this.say("operator_alert_sent", { events: sent.length });
+    this.say("operator_alert_sent", { events: due.length });
     this.armNext();
   }
 
-  private email(events: (readonly [string, Pending])[]): { subject: string; text: string } {
+  private email(events: [string, Pending][]): { subject: string; text: string } {
     const server = host(this.deps.publicUrl());
     const [worst, first] = events[0]!;
     const others = events.length - 1;
@@ -229,10 +254,15 @@ export class OperatorAlerts {
     return { subject, text };
   }
 
+  /** When a batch may be sent: gathered for its own minute, and past the quiet time of its event. Each batch has its own. */
+  private dueAt(name: string, batch: Pending): number {
+    return Math.max(batch.first.getTime() + ALERT_GATHER_MS, this.quietUntil.get(name) ?? 0);
+  }
+
   /** The next time something waiting may be sent. */
   private armNext(): void {
     let next: number | null = null;
-    for (const name of this.pending.keys()) next = Math.min(next ?? Infinity, this.quietUntil.get(name) ?? 0);
+    for (const [name, batch] of this.pending) next = Math.min(next ?? Infinity, this.dueAt(name, batch));
     if (next !== null) this.arm(Math.max(next, this.now().getTime() + 1000));
   }
 

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConfigError, loadConfig, parseEnv } from "../src/config";
 import { healthLines } from "../src/commands/doctor";
-import { ALERT_EMAILS_PER_HOUR, ALERT_GATHER_MS, ALERT_QUIET_MS, alertWorthy, OperatorAlerts, safeFields, safeText } from "../src/core/operator-alerts";
+import { ALERT_EMAILS_PER_HOUR, ALERT_GATHER_MS, ALERT_QUIET_MS, alertWorthy, eventName, OperatorAlerts, safeFields, safeText } from "../src/core/operator-alerts";
 import type { WebhookRequest, WebhookResult } from "../src/core/webhooks";
 import { log, onLog } from "../src/log";
 import { DAY, HOUR, makePortico, MINUTE, T0, TEST_SECRETS_KEY } from "./helpers";
@@ -90,6 +90,30 @@ describe("what an alert may carry", () => {
     // Through the fields: a named error passes as it is, a hostile one is cleaned, and neither reaches the email whole.
     expect(safeFields({ error: "ECONNRESET" })).toEqual({ error: "ECONNRESET" });
     expect(safeFields({ error: hostile, what: "to chris@example.com" })).toEqual({ error: cleaned, what: "to [address]" });
+  });
+
+  test("a value shaped like a bare name or code is cleaned like any other: a token in any field is taken out, a name stays", async () => {
+    const tokens = ["sk_live_abcdef123456", "tok_live_12345678", "whsec_c2VjcmV0LXZhbHVl", "re_123abcDEF456", "ghp_abcdefghijklmnop", "xoxb-1234-abcdefgh", "key-abcdef123456", "0123456789abcdef0123456789abcdef", "q83vAb9Z0xYt7LmN2pQr5sUw8zC1dEfG"];
+    for (const token of tokens) {
+      // Each is one word with no space: what used to pass as "a name".
+      expect(token).toMatch(/^[A-Za-z_0-9][A-Za-z0-9_.-]*$/);
+      for (const field of ["error", "kind", "what", "route", "path", "status", "agent_id", "client_id"]) expect(safeFields({ [field]: token })).toEqual({ [field]: "[removed]" });
+    }
+    expect(safeText('refused {"token":"abc123","key": \'k9\'}')).not.toMatch(/abc123|k9/);
+    // Names, codes and IDs come through as they were.
+    const names = { error: "TypeError", kind: "person_removed", what: "ECONNRESET", route: "/api/agent/:id", path: "/data/signing.key", agent_id: "id-0007", client_id: "3f2b8c1e-7a4d-4e9b-9c1a-5d6e7f8a9b0c", status: "ERR_HTTP2_STREAM_CANCEL" };
+    expect(safeFields(names)).toEqual(names);
+    // The event's own name: a line whose name holds a token goes out unnamed.
+    for (const name of ["stream_failed", "event_6_failed", "http2_stream_failed", "token_refresh_failed", "oauth_code_reused"]) expect(eventName(name)).toBe(name);
+    for (const name of ["sk_live_abcdef123456", "tok_live_12345678", "0123456789abcdef0123456789abcdef", "Not A Name", "x".repeat(65), ""]) expect(eventName(name)).toBe("unnamed_event");
+    // All the way to the email.
+    const w = alerts();
+    w.alerts.note("error", "tok_live_12345678", { error: "sk_live_abcdef123456", kind: "re_123abcDEF456", agent_id: "whsec_c2VjcmV0LXZhbHVl" });
+    await w.pass(ALERT_GATHER_MS);
+    expect(w.sent).toHaveLength(1);
+    const mail = w.sent[0]!.subject + w.sent[0]!.text;
+    for (const leak of ["tok_live", "12345678", "sk_live", "abcdef123456", "re_123", "whsec", "c2Vjcm"]) expect(mail).not.toContain(leak);
+    expect(w.sent[0]!.subject).toBe("Portico app.portico.example: unnamed_event");
   });
 
   test("the email carries the cleaned fields only, even when a log line carried content", async () => {
@@ -223,6 +247,77 @@ describe("the email to whoever runs Portico", () => {
       "Portico app.portico.example: unhandled_error",
       "Portico app.portico.example: stream_failed",
     ]);
+  });
+
+  test("what is noted while an email is on its way is a batch of its own: its own line, its own times, whether the email arrives or not", async () => {
+    const iso = (ms: number) => new Date(T0.getTime() + ms).toISOString();
+    for (const arrives of [true, false]) {
+      const w = alerts();
+      let release: (result: WebhookResult) => void = () => undefined;
+      w.answer = () => new Promise<WebhookResult>((done) => (release = done));
+      w.alerts.note("error", "file_release_failed", { message_id: "id-000A" });
+      await w.pass(ALERT_GATHER_MS);
+      expect(w.sent).toHaveLength(1);
+      await w.pass(1000);
+      w.alerts.note("error", "file_release_failed", { message_id: "id-000B" });
+      await w.pass(1000);
+      w.alerts.note("error", "file_release_failed", { message_id: "id-000C" });
+      w.answer = () => ({ status: 200, body: "" });
+      release({ status: arrives ? 200 : 503, body: "" });
+      await new Promise((done) => setTimeout(done, 0));
+      await w.pass(ALERT_QUIET_MS);
+      expect(w.sent).toHaveLength(2);
+      const { text } = w.sent[1]!;
+      if (arrives) {
+        // A was emailed: the next email is about B and C only.
+        expect(text).toContain(`file_release_failed: 2 times, from ${iso(ALERT_GATHER_MS + 1000)} to ${iso(ALERT_GATHER_MS + 2000)}`);
+        expect(text).toContain("message_id: id-000B");
+        expect(text).not.toContain("id-000A");
+        expect(w.sent[1]!.at).toBe(T0.getTime() + ALERT_GATHER_MS + ALERT_QUIET_MS);
+      } else {
+        // A was not: the next try carries all three, A's line first.
+        expect(text).toContain(`file_release_failed: 3 times, from ${iso(0)} to ${iso(ALERT_GATHER_MS + 2000)}`);
+        expect(text).toContain("message_id: id-000A");
+        expect(text).not.toContain("id-000B");
+        expect(w.sent[1]!.at).toBe(T0.getTime() + ALERT_GATHER_MS + 5 * MINUTE);
+      }
+      expect(text).not.toContain("id-000C");
+      await w.pass(DAY);
+      expect(w.sent).toHaveLength(2);
+    }
+  });
+
+  test("every event gathers for its own minute: an email leaving for another event, or another event's timer, does not take it early", async () => {
+    const subjects = (w: ReturnType<typeof alerts>) => w.sent.map((m) => `${(m.at - T0.getTime()) / 1000}s ${m.subject.replace("Portico app.portico.example: ", "")}`);
+    // A second event one second before the first one's email.
+    let w = alerts();
+    w.alerts.note("error", "stream_failed", {});
+    await w.pass(ALERT_GATHER_MS - 1000);
+    w.alerts.note("error", "record_check_failed", {});
+    await w.pass(1000);
+    expect(subjects(w)).toEqual(["60s stream_failed"]);
+    await w.pass(ALERT_GATHER_MS - 1001);
+    expect(w.sent).toHaveLength(1);
+    await w.pass(DAY);
+    expect(subjects(w)).toEqual(["60s stream_failed", "119s record_check_failed"]);
+    // A new event one second before the timer for an event whose quiet time ends.
+    w = alerts();
+    w.alerts.note("error", "stream_failed", {});
+    await w.pass(ALERT_GATHER_MS);
+    w.alerts.note("error", "stream_failed", {});
+    await w.pass(ALERT_QUIET_MS - 1000);
+    w.alerts.note("error", "record_check_failed", {});
+    await w.pass(DAY);
+    expect(subjects(w)).toEqual(["60s stream_failed", "960s stream_failed", "1019s record_check_failed"]);
+    // Email down: a new event's timer is not a try before the next one is due, and the new event goes with that try.
+    w = alerts();
+    w.answer = () => ({ status: 503, body: "" });
+    w.alerts.note("error", "stream_failed", {});
+    await w.pass(ALERT_GATHER_MS);
+    w.alerts.note("error", "mail_failed", {});
+    w.answer = () => ({ status: 200, body: "" });
+    await w.pass(DAY);
+    expect(subjects(w)).toEqual(["60s stream_failed", "360s stream_failed and 1 other event"]);
   });
 
   test("noting never throws and never waits, whatever it is given or whatever the sender does", async () => {
