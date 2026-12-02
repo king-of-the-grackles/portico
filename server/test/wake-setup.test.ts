@@ -346,6 +346,43 @@ describe("the latest ending is the one told, and following the note turns wake-u
   });
 });
 
+describe("only message.received's own subscriptions date a stop", () => {
+  const SECRET = `whsec_${Buffer.alloc(32, 1).toString("base64")}`;
+  const echo = (req: { url: string; body: string }) => {
+    const body = JSON.parse(req.body) as { type?: string; challenge?: string };
+    if (body.type === "verification") return { status: 200, body: JSON.stringify({ challenge: body.challenge }) };
+    return { status: req.url.endsWith("/failing") ? 410 : 200, body: "" };
+  };
+  const params = (name: string, url: string, ttlMs?: number) => ({ name, arguments: {}, delivery: { mode: "webhook", url, secret: SECRET }, ...(ttlMs ? { ttlMs } : {}) });
+  const stops = (p: ReturnType<typeof makePortico>) => p.activity.list({ limit: 50 }).filter((e) => e.kind === "wake_stopped");
+
+  test("the last working subscription running out is recorded, though a failing one is still live", async () => {
+    const { p, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    const muse = addAppAgent(p, chris, "muse");
+    await p.events.subscribe(p.agents.require(dot.agent.id), params("message.received", "https://chatgpt.com/mcp-events/failing"));
+    await p.events.subscribe(p.agents.require(dot.agent.id), params("message.received", "https://chatgpt.com/mcp-events/working", HOUR));
+    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    await flush();
+    expect(stops(p)).toEqual([]);
+    p.clock.advance(HOUR);
+    p.sweepMinute();
+    const end = p.clock.now().toISOString();
+    expect(stops(p).map((e) => e.detail)).toEqual([{ via: "events", reason: "ran_out" }]);
+    expect(wakeStateOf(p, p.agents.require(dot.agent.id)).stopped).toMatchObject({ via: "events", at: end });
+  });
+
+  test("a notice subscription failing records nothing about message wake-ups", async () => {
+    const { p, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    await p.events.subscribe(p.agents.require(dot.agent.id), params("notice.waiting", "https://chatgpt.com/mcp-events/failing"));
+    p.events.deliverNotice(dot.agent.id, { agentName: "dots", noticeId: "n-1", kind: "input_answered", waiting: 1 });
+    await flush();
+    expect(p.db.query("SELECT last_status FROM event_subscriptions WHERE name = 'notice.waiting'").get()).toEqual({ last_status: "http_410" });
+    expect(stops(p)).toEqual([]);
+  });
+});
+
 describe("a stop is told apart by its way of waking", () => {
   const SECRET = `whsec_${Buffer.alloc(32, 1).toString("base64")}`;
   const echo = (req: { url: string; body: string }) => {

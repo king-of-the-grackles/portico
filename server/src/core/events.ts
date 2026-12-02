@@ -230,8 +230,9 @@ export class EventSubscriptions {
       .run({ id: subscriptionId, at: this.now().toISOString(), status: SECRET_UNREADABLE }).changes;
     if (changed === 0) return false;
     this.log("event_secret_unreadable", { subscription_id: subscriptionId, reason });
-    const agentId = this.get(subscriptionId)?.agent_id;
-    if (agentId && this.view(agentId)?.healthy === false) this.stopped(agentId, SECRET_UNREADABLE);
+    // Only message.received wakes the agent for messages: a notice subscription's trouble isn't that.
+    const row = this.get(subscriptionId);
+    if (row && row.name === MESSAGE_RECEIVED && this.view(row.agent_id)?.healthy === false) this.stopped(row.agent_id, SECRET_UNREADABLE);
     this.changes.emit("agents");
     return true;
   }
@@ -546,7 +547,7 @@ export class EventSubscriptions {
           const at = sentAt.toISOString();
           this.db.query("UPDATE event_subscriptions SET last_at = $at, last_status = $status WHERE id = $id").run({ id, at, status });
           // The first failure after deliveries went through is when wake-ups stopped, unless another subscription still delivers.
-          if (failed(status) && !failed(before.last_status) && this.view(agentId)?.healthy === false) this.stopped(agentId, status);
+          if (name === MESSAGE_RECEIVED && failed(status) && !failed(before.last_status) && this.view(agentId)?.healthy === false) this.stopped(agentId, status);
           // The page shows the outcome and the minute: refresh it only when either changes.
           if (before.last_status !== status || before.last_at?.slice(0, 16) !== at.slice(0, 16)) this.changes.emit("agents");
         },
@@ -594,7 +595,8 @@ export class EventSubscriptions {
       this.db
         .query("UPDATE event_subscriptions SET secret = '', previous_secret = NULL, previous_until = NULL, url = '' WHERE refresh_before <= $at AND secret != ''")
         .run({ at });
-      for (const row of ran) if (row.name === MESSAGE_RECEIVED && !this.has(row.agent_id)) this.stopped(row.agent_id, "ran_out");
+      // Recorded when no live subscription still delivers: none is left, or only failing ones.
+      for (const row of ran) if (row.name === MESSAGE_RECEIVED && this.view(row.agent_id)?.healthy !== true) this.stopped(row.agent_id, "ran_out");
     }
     // Compared with a time worked out from now, never from refresh_before, which may hold NO_END. A subscription its
     // client stopped stays: it is the person's choice, kept until the client subscribes again or the agent goes.
