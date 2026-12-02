@@ -154,7 +154,7 @@ export function folderName(branch: string, commit: string): string {
 
 /**
  * The files in an output folder that say which run is making a board there: `.shots.lock.<n>`, each holding a run's
- * PID. The one with the highest n is the lock; lower ones are left by runs that are gone.
+ * PID, or nothing once that run let go. The one with the highest n is the lock; lower ones are left by runs that are gone.
  */
 export const LOCK_FILE = ".shots.lock";
 
@@ -162,7 +162,8 @@ export const LOCK_FILE = ".shots.lock";
  * Takes the output folder for the process `pid`, or throws naming the run that holds it: two runs in one folder would
  * delete each other's files. A lock whose run is gone (its PID no longer runs) is taken over by making the next
  * number, which only one run can do: two runs that both find the same gone run can't both take the folder. Returns
- * the release, which removes the lock only while it is still this process's.
+ * the release, which empties the lock while it is still this process's. It never removes it: the highest number only
+ * grows, so no run can take a number again that another run already holds or held.
  */
 export function lockFolder(dir: string, pid: number = process.pid): () => void {
   const file = (n: number) => path.join(dir, `${LOCK_FILE}.${n}`);
@@ -180,7 +181,7 @@ export function lockFolder(dir: string, pid: number = process.pid): () => void {
     }
   };
   const release = (n: number) => () => {
-    if (holder(n) === pid) fs.rmSync(file(n), { force: true });
+    if (holder(n) === pid) fs.writeFileSync(file(n), "");
   };
   // Written whole beside it and then linked into place, which fails when that number is taken: never a lock without a PID.
   const mine = path.join(dir, `${LOCK_FILE}-${pid}`);
