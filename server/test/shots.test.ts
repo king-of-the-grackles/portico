@@ -1,7 +1,7 @@
 // e2e/shots.ts makes a flow board; the parts that need no browser are in e2e/smoke/lib/board.ts: reading the target's
 // lines, checking a board file's steps against them, the folder name, and the board page and captions.md.
 import { describe, expect, test } from "bun:test";
-import { type Target, OUTPUT_FILE, boardHtml, captionsMarkdown, folderName, parseTarget, resolveBoard } from "../../e2e/smoke/lib/board";
+import { type Target, BLOCK_PRODUCTION, OUTPUT_FILE, boardHtml, captionsMarkdown, folderName, parseTarget, resolveBoard } from "../../e2e/smoke/lib/board";
 import example from "../../e2e/smoke/boards/preview.board";
 import { previewLines } from "../scripts/dev-seed";
 import { makePortico } from "./helpers";
@@ -31,8 +31,11 @@ describe("the target's lines (as e2e/preview.sh prints them)", () => {
     expect(() => parseTarget("cookie chris portico_session=x")).toThrow("no url line");
     expect(() => parseTarget("url http://localhost:1\ncookie chris")).toThrow('"cookie <name> <value>"');
     expect(() => parseTarget("url http://localhost:1\ncookie chris token")).toThrow("<name>=<value>");
-    for (const host of ["portico.chat", "app.portico.chat", "WWW.portico.chat"]) expect(() => parseTarget(`url https://${host}`)).toThrow("is production");
+    for (const host of ["portico.chat", "app.portico.chat", "WWW.portico.chat", "app.portico.chat."]) expect(() => parseTarget(`url https://${host}`)).toThrow("is production");
     expect(parseTarget("url https://dev.portico.chat").url).toBe("https://dev.portico.chat");
+    // And the browser can't resolve them, so no link or redirect gets there either.
+    for (const host of ["portico.chat", "www.portico.chat", "app.portico.chat", "app.portico.chat."]) expect(BLOCK_PRODUCTION).toContain(`MAP ${host} ~NOTFOUND`);
+    expect(BLOCK_PRODUCTION).not.toContain("dev.portico.chat");
   });
 });
 

@@ -17,7 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Browser, type BrowserContext, type Page, type Request, type Response, chromium } from "@playwright/test";
-import { type Action, DESKTOP, OUTPUT_FILE, PHONE_SIZE, type ShotStep, type Target, boardHtml, captionsMarkdown, folderName, isProduction, parseTarget, resolveBoard } from "./smoke/lib/board";
+import { type Action, DESKTOP, OUTPUT_FILE, PHONE_SIZE, type ShotStep, type Target, BLOCK_PRODUCTION, boardHtml, captionsMarkdown, folderName, parseTarget, resolveBoard } from "./smoke/lib/board";
 
 const e2e = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.dirname(e2e);
@@ -113,8 +113,9 @@ try {
   const shown = path.relative(repo, boardFile).startsWith("..") ? boardFile : path.relative(repo, boardFile);
   const made = `Made with e2e/shots.ts from ${shown} on ${target.url} at commit ${commit}, ${new Date().toISOString().replace(/\.\d+Z$/, "Z")}. Each step at desktop width ${DESKTOP.width} and phone width ${PHONE_SIZE.width}.`;
 
-  // Playwright's own signal handlers would end the process before the cleanup above: the handlers here close it.
-  browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
+  // Playwright's own signal handlers would end the process before the cleanup above: the handlers here close it. And
+  // the browser can't reach production, through a link, a redirect or anything else: a step that tries fails.
+  browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false, args: [BLOCK_PRODUCTION] });
   const pages = new Map<string | null, Page>();
   for (const step of steps) {
     let page = pages.get(step.as);
@@ -150,8 +151,6 @@ try {
 /** A browser for one person: their cookie for the target, or none for a visitor. */
 async function signedIn(b: Browser, target: Target, as: string | null): Promise<BrowserContext> {
   const context = await b.newContext({ baseURL: target.url, viewport: DESKTOP, deviceScaleFactor: 2 });
-  // Nothing reaches production, not even through a link or a redirect: the step then fails.
-  await context.route(isProduction, (route) => route.abort("blockedbyclient"));
   const cookie = as === null ? undefined : target.cookies.get(as);
   if (cookie) await context.addCookies([{ ...cookie, url: target.url }]);
   return context;
