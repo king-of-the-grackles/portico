@@ -1212,7 +1212,21 @@ function startHome(root: HTMLElement, data: HomeData): void {
       void loadPage();
     },
   });
-  setInterval(() => page.set({ now: Date.now() }), 30_000);
+  // Some wake-ups lines change with time alone (the banner falling due, a schedule's missed checks): no event says so,
+  // so the agents are read again once such a time has passed, once for each time.
+  const rechecked = new Set<string>();
+  const recheckWake = () => {
+    const now = Date.now();
+    const shown = [...s().agents, ...(s().agentPage ? [s().agentPage!.agent] : [])];
+    const due = shown.map((a) => a.wake?.recheckAt).filter((at): at is string => !!at && Date.parse(at) <= now && !rechecked.has(at));
+    if (due.length === 0) return;
+    for (const at of due) rechecked.add(at);
+    refresh(["agents"]);
+  };
+  setInterval(() => {
+    page.set({ now: Date.now() });
+    recheckWake();
+  }, 30_000);
 
   // A person whose invite was just approved arrives with ?welcome.
   if (new URLSearchParams(location.search).has("welcome")) {

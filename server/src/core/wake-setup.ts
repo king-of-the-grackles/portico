@@ -56,6 +56,29 @@ export function bannerDue(stopped: WakeStopped | null, oldestWaiting: string | n
   return oldestWaiting !== null && now - Date.parse(oldestWaiting) >= BANNER_AFTER_WAITING_MS;
 }
 
+/**
+ * The next moment the person's view of the agent's wake-ups changes with time alone, so an open page can read it again
+ * then: the banner falling due, or a schedule's checks counting as missed. Null when only an event can change it.
+ */
+export function wakeRecheckAt(
+  state: WakeState,
+  agent: Pick<Agent, "lastSeenAt" | "createdAt">,
+  oldestWaiting: string | null,
+  now: number,
+): string | null {
+  if (state.stopped) {
+    if (bannerDue(state.stopped, oldestWaiting, now)) return null;
+    const times = [Date.parse(state.stopped.at) + BANNER_AFTER_STOPPED_MS];
+    if (oldestWaiting !== null) times.push(Date.parse(oldestWaiting) + BANNER_AFTER_WAITING_MS);
+    return new Date(Math.min(...times)).toISOString();
+  }
+  if (state.how === "schedule" && state.scheduleMinutes !== null) {
+    // Stopped is "more than" the missed checks: a millisecond past them.
+    return new Date(Date.parse(agent.lastSeenAt ?? agent.createdAt) + SCHEDULE_MISSED_CHECKS * state.scheduleMinutes * MINUTE_MS + 1).toISOString();
+  }
+  return null;
+}
+
 /** What Portico holds about an app's or connector's wake-ups, read in one place. */
 export interface WakeFacts {
   wake: WakeUrlView | null;

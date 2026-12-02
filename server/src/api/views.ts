@@ -9,7 +9,7 @@ import type { AnswerLevel, AnswerVia, Question, Questions, QuestionStatus } from
 import { neverSent, type Task, type TaskOutcome, type TaskReason, type Tasks, type TaskStepKind } from "../core/tasks";
 import type { Workspaces } from "../core/workspaces";
 import type { SigningKey, SigningKeys } from "../core/signing-keys";
-import { bannerDue, type WakeHow, type WakeSources, wakeStateOf } from "../core/wake-setup";
+import { bannerDue, type WakeHow, type WakeSources, wakeRecheckAt, wakeStateOf } from "../core/wake-setup";
 import type {
   Agent,
   AgentKind,
@@ -320,6 +320,8 @@ export interface AgentWakeView {
   /** Wake-ups that worked stopped: which way, since when (the subscription's end, the first failed wake, or the last check before a schedule went quiet), and why. */
   stopped: { via: "wake_url" | "events" | "schedule"; at: string; reason: string | null } | null;
   banner: boolean;
+  /** When this view changes with time alone (the banner falling due, a schedule's checks counting as missed): read it again then. */
+  recheckAt: string | null;
 }
 
 export interface ViewDeps {
@@ -415,12 +417,15 @@ export function personViews(deps: ViewDeps, me: Person) {
     const { wakeUrls, events, activity, now } = deps;
     if (!wakeUrls || !events || !activity || !now) return null;
     const state = wakeStateOf({ wakeUrls, events, activity, agents, now }, a);
+    const oldestWaiting = state.stopped ? messages.oldestWaiting(a.id) : null;
+    const at = now().getTime();
     return {
       on: state.on,
       how: state.how,
       checkMinutes: state.scheduleMinutes,
       stopped: state.stopped,
-      banner: bannerDue(state.stopped, state.stopped ? messages.oldestWaiting(a.id) : null, now().getTime()),
+      banner: bannerDue(state.stopped, oldestWaiting, at),
+      recheckAt: a.type === "session" ? null : wakeRecheckAt(state, a, oldestWaiting, at),
     };
   };
 
