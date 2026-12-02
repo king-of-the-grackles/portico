@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the suite against a deployed Portico (./local.sh runs it against this checkout instead). Credentials come from
-# the environment; when they are unset, the Descope ones are read from ~/.descope/projects.json (entry portico-dev).
-# The management key is never printed.
+# the environment; when they are unset, the Descope ones are read with fleet-secret or from ~/.descope/projects.json
+# (entry portico-dev; see lib/descope-env.sh). The management key is never printed.
 #
 #   ./run.sh                    the whole suite
 #   ./run.sh tests/05-*         one scenario (any Playwright arguments pass through)

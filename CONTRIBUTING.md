@@ -88,7 +88,7 @@ It needs no settings beyond the ones above: the `dev` environment's secrets, and
 
 A change is visible when a user would see or do something differently: a screen, its wording, a flow, an email. Its pull request gets the label `visible` and a line naming the flows to record, `Smoke flows: join`. A change to code, tests or the deploy that leaves every screen and email as it was is not visible.
 
-Each flow is a small file in `e2e/smoke/flows/`. Once the Deploy run has put the commit on dev and is waiting for its approval, record it on a computer with the repository, `ffmpeg` and the dev Descope entry:
+Each flow is a small file in `e2e/smoke/flows/`. Once the Deploy run has put the commit on dev and is waiting for its approval, record it on a computer with the repository, `ffmpeg` and the dev Descope keys (from the environment, `fleet-secret` or `~/.descope/projects.json`: see "What it needs" in `e2e/README.md`):
 
 ```sh
 e2e/smoke.sh --commit <commit> join     # the run's summary page prints this line with the commit and flows filled in

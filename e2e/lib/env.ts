@@ -15,7 +15,7 @@ export function refuseProduction(): void {
 export function descopeCredentials(): { projectId: string; managementKey: string } {
   const projectId = process.env.DESCOPE_PROJECT_ID;
   const managementKey = process.env.DESCOPE_MANAGEMENT_KEY;
-  if (!projectId || !managementKey) throw new Error("DESCOPE_PROJECT_ID and DESCOPE_MANAGEMENT_KEY must be set (./run.sh loads them from ~/.descope/projects.json).");
+  if (!projectId || !managementKey) throw new Error("DESCOPE_PROJECT_ID and DESCOPE_MANAGEMENT_KEY must be set (run.sh, local.sh and smoke.sh fill them in: see lib/descope-env.sh).");
   return { projectId, managementKey };
 }
 
