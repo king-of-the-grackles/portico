@@ -54,7 +54,8 @@ Commands:
                   Read how a question ended that the agent of a folder (default: the current folder) asked its person
                   with request_input. Prints Portico's answer as one line of JSON and exits 0; exits 1 and prints
                   nothing on stdout when there is no such question for that agent or Portico can't be asked. For
-                  scripts: only "status":"answered" with an "answer" is a yes.
+                  scripts: exit 0 and "status":"answered" say only that the person answered, and the answer can be a
+                  no. Check "answer.choice" (or "answer.option") and "answer.text" before going on.
   status          Show the computer, the Portico address and the folders that are off.
   help            Show this message.`;
 

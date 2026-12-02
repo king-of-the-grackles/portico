@@ -322,7 +322,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
                 ended_at: { type: ["string", "null"], format: "date-time", description: "When the question stopped waiting, however it ended. Null while it waits." },
                 answer: {
                   type: ["object", "null"],
-                  description: "The person's answer. Null unless status is answered: a skipped, lapsed or withdrawn question has none, and none of those is a yes.",
+                  description: "The person's answer. Null unless status is answered: a skipped, lapsed or withdrawn question has none. An answer says only that the person answered: it can be a no. Read option, choice and text for what was said.",
                   required: ["option", "choice", "text", "by", "level", "via", "answered_at"],
                   properties: {
                     option: { type: ["integer", "null"], description: "The choice the person pressed: its place in options, from 0. Null for an answer in words alone." },
@@ -732,7 +732,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
             "Only a read, and only of a question this same agent asked: it changes nothing, and reading twice gives the same answer. " +
             "The notice stays the one-time wake-up; this is how a script checks the outcome with Portico directly. " +
             "A question another agent asked, a question asked while another person managed this agent, and an ID that doesn't exist all answer the same 404. " +
-            "A question whose time ran out reads as expired. Only status answered with an answer naming the person is a yes. " +
+            "A question whose time ran out reads as expired. Status answered with an answer naming the person proves only that the person answered, not what was said: \"No\" is an answer too. Check the chosen option or the text before going on. " +
             `An ended question stays readable for ${LIMITS.historyDays} days after it ended, and goes sooner only with its person or its agent. The answer is sent with Cache-Control: no-store.`,
           parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" }, description: "The question's ID, from requestInput or the answer's notice." }],
           responses: {
