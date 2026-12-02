@@ -1,7 +1,10 @@
 // e2e/shots.ts makes a flow board; the parts that need no browser are in e2e/smoke/lib/board.ts: reading the target's
 // lines, checking a board file's steps against them, the folder name, and the board page and captions.md.
 import { describe, expect, test } from "bun:test";
-import { type Target, BLOCK_PRODUCTION, OUTPUT_FILE, boardHtml, captionsMarkdown, folderName, parseTarget, resolveBoard } from "../../e2e/smoke/lib/board";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Target, BLOCK_PRODUCTION, LOCK_FILE, OUTPUT_FILE, boardHtml, lockFolder, captionsMarkdown, folderName, parseTarget, resolveBoard } from "../../e2e/smoke/lib/board";
 import example from "../../e2e/smoke/boards/preview.board";
 import { previewLines } from "../scripts/dev-seed";
 import { makePortico } from "./helpers";
@@ -108,4 +111,86 @@ describe("what a run leaves", () => {
     expect(md).toContain("| 1 held | chris | /held/m1 | 01-held-1280.png | 01-held-390.png | Allow <b>this</b> & \\| that |");
     expect(md.split("\n").filter((l) => l.startsWith("| 2 today"))).toHaveLength(1);
   });
+});
+
+describe("the output folder's lock: one run per folder", () => {
+  const withFolder = async (fn: (dir: string) => void | Promise<void>) => {
+    const dir = mkdtempSync(join(tmpdir(), "portico-shots-"));
+    try {
+      await fn(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const lock = (dir: string, n: number) => join(dir, `${LOCK_FILE}.${n}`);
+  const pidIn = (dir: string, n: number) => readFileSync(lock(dir, n), "utf8").trim();
+  // A PID that ran and has ended, as a run killed outright leaves behind.
+  const gone = () => Bun.spawnSync(["true"]).pid;
+
+  test("a second run is refused while the first runs, naming it, and gets the folder once it is let go", () =>
+    withFolder((dir) => {
+      const release = lockFolder(dir);
+      expect(pidIn(dir, 1)).toBe(String(process.pid));
+      expect(() => lockFolder(dir, process.pid + 1)).toThrow(`another shots run (PID ${process.pid}) is making a board in ${dir}`);
+      release();
+      // Let go, the lock is empty and stays: the next run takes the next number, never one a run held.
+      expect(pidIn(dir, 1)).toBe("");
+      const second = lockFolder(dir, process.pid + 1);
+      expect(readdirSync(dir)).toEqual([`${LOCK_FILE}.2`]);
+      expect(pidIn(dir, 2)).toBe(String(process.pid + 1));
+      second();
+      // Nothing else is left: no half-written lock beside it.
+      expect(readdirSync(dir)).toEqual([`${LOCK_FILE}.2`]);
+    }));
+
+  test("a lock left by a run that is gone is taken over with the next number, and the gone run's release removes nothing", () =>
+    withFolder((dir) => {
+      const dead = gone();
+      writeFileSync(lock(dir, 1), `${dead}\n`);
+      writeFileSync(lock(dir, 2), "");
+      const release = lockFolder(dir);
+      expect(readdirSync(dir)).toEqual([`${LOCK_FILE}.3`]);
+      expect(pidIn(dir, 3)).toBe(String(process.pid));
+      // Only the highest number counts: a lower one with a running PID in it is an old one.
+      writeFileSync(lock(dir, 1), `${process.pid + 1}\n`);
+      expect(() => lockFolder(dir, dead)).toThrow(`(PID ${process.pid})`);
+      release();
+      expect(pidIn(dir, 3)).toBe("");
+    }));
+
+  test("runs that start at once on a gone run's lock and take turns: never two in the folder at once", () =>
+    withFolder(async (dir) => {
+      const board = join(import.meta.dir, "..", "..", "e2e", "smoke", "lib", "board.ts");
+      // Each run tries until it has had the folder once: inside, it makes a marker no other run may have made, holds
+      // the folder a moment, and lets go. A second run inside at the same time finds the marker there.
+      const script = `
+        const fs = await import("node:fs");
+        const { lockFolder } = await import(${JSON.stringify(board)});
+        const marker = ${JSON.stringify(join(dir, "inside"))};
+        await Bun.sleep(Number(process.argv[2]) - Date.now());
+        for (let tries = 0; tries < 400; tries++) {
+          let release;
+          try { release = lockFolder(${JSON.stringify(dir)}); } catch (e) {
+            if (!String(e.message).startsWith("another shots run")) { console.log(e.message); process.exit(1); }
+            await Bun.sleep(5 + Math.random() * 20);
+            continue;
+          }
+          try { fs.writeFileSync(marker, String(process.pid), { flag: "wx" }); } catch { console.log("two runs in the folder"); process.exit(1); }
+          await Bun.sleep(30);
+          fs.rmSync(marker);
+          release();
+          console.log("had it");
+          process.exit(0);
+        }
+        console.log("never had it");`;
+      writeFileSync(lock(dir, 1), `${gone()}\n`);
+      const at = String(Date.now() + 400);
+      const runs = Array.from({ length: 8 }, () => Bun.spawn(["bun", "-e", script, at], { stdout: "pipe" }));
+      const said = await Promise.all(runs.map(async (r) => (await new Response(r.stdout).text()).trim()));
+      expect(said).toEqual(Array(8).fill("had it"));
+      // One lock file is left, empty: the last run's, let go.
+      const left = readdirSync(dir);
+      expect(left).toHaveLength(1);
+      expect(readFileSync(join(dir, left[0]!), "utf8")).toBe("");
+    }), 30_000);
 });

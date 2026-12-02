@@ -1,6 +1,8 @@
 // What e2e/shots.ts makes a flow board from: the board file's steps, the target's lines (as e2e/preview.sh prints
-// them), and the board page that is printed to board.pdf. No browser here: plain functions, unit-tested in
-// server/test/shots.test.ts.
+// them), the board page that is printed to board.pdf, and the lock on the output folder. No browser here: plain
+// functions, unit-tested in server/test/shots.test.ts.
+import fs from "node:fs";
+import path from "node:path";
 import { PHONE } from "./captions";
 
 /** A board file's default export: the steps of one proposed experience, each shot at desktop and at phone width. */
@@ -148,6 +150,80 @@ export function resolveBoard(board: unknown, target: Target): { title: string; s
 export function folderName(branch: string, commit: string): string {
   const name = branch === "HEAD" || !branch ? commit : branch;
   return name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "") || "board";
+}
+
+/**
+ * The files in an output folder that say which run is making a board there: `.shots.lock.<n>`, each holding a run's
+ * PID, or nothing once that run let go. The one with the highest n is the lock; lower ones are left by runs that are gone.
+ */
+export const LOCK_FILE = ".shots.lock";
+
+/**
+ * Takes the output folder for the process `pid`, or throws naming the run that holds it: two runs in one folder would
+ * delete each other's files. A lock whose run is gone (its PID no longer runs) is taken over by making the next
+ * number, which only one run can do: two runs that both find the same gone run can't both take the folder. Returns
+ * the release, which empties the lock while it is still this process's. It never removes it: the highest number only
+ * grows, so no run can take a number again that another run already holds or held.
+ */
+export function lockFolder(dir: string, pid: number = process.pid): () => void {
+  const file = (n: number) => path.join(dir, `${LOCK_FILE}.${n}`);
+  const numbers = () =>
+    fs
+      .readdirSync(dir)
+      .map((name) => (name.startsWith(`${LOCK_FILE}.`) && /^\d+$/.test(name.slice(LOCK_FILE.length + 1)) ? Number(name.slice(LOCK_FILE.length + 1)) : null))
+      .filter((n): n is number => n !== null)
+      .sort((a, b) => a - b);
+  const holder = (n: number) => {
+    try {
+      return Number.parseInt(fs.readFileSync(file(n), "utf8"), 10) || null;
+    } catch {
+      return null;
+    }
+  };
+  const release = (n: number) => () => {
+    if (holder(n) === pid) fs.writeFileSync(file(n), "");
+  };
+  // Written whole beside it and then linked into place, which fails when that number is taken: never a lock without a PID.
+  const mine = path.join(dir, `${LOCK_FILE}-${pid}`);
+  fs.writeFileSync(mine, `${pid}\n`);
+  try {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const seen = numbers();
+      const top = seen.at(-1);
+      if (top !== undefined) {
+        const other = holder(top);
+        if (other === pid) return release(top);
+        if (other !== null && running(other)) throw new Error(`another shots run (PID ${other}) is making a board in ${dir}. Wait for it to finish, or give this run another --out.`);
+      }
+      const next = (top ?? 0) + 1;
+      try {
+        fs.linkSync(mine, file(next));
+      } catch (err) {
+        if ((err as { code?: string }).code === "EEXIST") continue;
+        throw err;
+      }
+      // A run that looked later and took a higher number holds the folder: this number was a stale look.
+      if (numbers().some((n) => n > next)) {
+        fs.rmSync(file(next), { force: true });
+        continue;
+      }
+      for (const n of seen) fs.rmSync(file(n), { force: true });
+      return release(next);
+    }
+    throw new Error(`could not take ${dir} for this run: remove its ${LOCK_FILE}.* files if no shots run is making a board there.`);
+  } finally {
+    fs.rmSync(mine, { force: true });
+  }
+}
+
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: it runs, as someone else.
+    return (err as { code?: string }).code === "EPERM";
+  }
 }
 
 /** What the shots' run leaves in its folder: an earlier run's files are cleared first, so none passes for this run's. */
