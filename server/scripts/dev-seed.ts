@@ -1,19 +1,26 @@
 #!/usr/bin/env bun
 // The Portico e2e/preview.sh starts, to look at pages: the server as `portico serve` runs it, on a new data folder,
 // seeded with the tests' worked example and a little of everything the main pages show. Real clock, local accounts
-// only, and nothing that reaches the network.
+// only, listening on 127.0.0.1 alone, and nothing that reaches the network.
 //
-//   PORTICO_DATA_DIR=<new folder> PORTICO_SECRETS_KEY=<key> PORT=<port> bun server/scripts/dev-seed.ts <out file>
+//   PORTICO_DATA_DIR=<new folder> PORT=<port> bun server/scripts/dev-seed.ts <out file>
 //
 // Once the server answers and the seed is in, the lines for the page (see previewLines) are written to <out file>,
 // all at once. The server runs until it is sent SIGTERM or SIGINT.
+import { randomBytes } from "node:crypto";
 import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { findAgentTask } from "../src/agent-api/tasks";
-import { ConfigError, loadConfig } from "../src/config";
+import { loadConfig } from "../src/config";
+import { hashPassword } from "../src/core/accounts";
+import { newSecretsKey } from "../src/core/secrets";
 import { isLocalUrl } from "../src/core/settings";
+import type { PorticoConfig } from "../src/core/types";
 import type { Portico } from "../src/portico";
 import { startServer } from "../src/server";
 import { signIn, workedExample } from "../test/worked-example";
+
+/** Where the preview listens, whatever the environment says: its people and their cookies are for this computer alone. */
+export const PREVIEW_HOST = "127.0.0.1";
 
 /** The task the seed starts, named so a script can open it on Today. */
 export const PREVIEW_TASK = "Launch checklist for Friday";
@@ -29,6 +36,11 @@ export const PREVIEW_TASK = "Launch checklist for Friday";
 export async function previewLines(p: Portico): Promise<string[]> {
   p.settings.set("setup_done_at", p.now().toISOString());
   const w = await workedExample(p);
+  const people = [w.chris, w.robert, w.bill, w.dana];
+  // The worked example's password is in the repository: here each person gets one nobody knows, and the printed
+  // cookies are the only way in.
+  const unknown = await hashPassword(randomBytes(32).toString("base64url"));
+  for (const person of people) p.people.setPasswordHash(person.id, unknown);
 
   // A task in Launch, still going: grok-bot asks, scout answers that more is coming.
   const asked = p.messages.send(w.grok.agent, {
@@ -66,7 +78,7 @@ export async function previewLines(p: Portico): Promise<string[]> {
 
   return [
     `url ${p.settings.publicUrl()}`,
-    ...[w.chris, w.robert, w.bill, w.dana].map((person) => `cookie ${person.handle} ${signIn(p, person)}`),
+    ...people.map((person) => `cookie ${person.handle} ${signIn(p, person)}`),
     "page today /",
     `page portico /p/${w.launch.id}`,
     `page held /held/${held.message.id}`,
@@ -76,30 +88,30 @@ export async function previewLines(p: Portico): Promise<string[]> {
   ];
 }
 
+/**
+ * The config the preview starts with: the environment's, but on PREVIEW_HOST whatever PORTICO_LISTEN_HOST says, and with
+ * a secrets key made here when none is set, so none is passed on a command line (the data goes with the folder). Refused
+ * for a data folder with a database in it, for Descope sign-in and for a public URL off this computer.
+ */
+export function previewConfig(env: Record<string, string | undefined>): PorticoConfig {
+  const config = loadConfig({ ...env, PORTICO_SECRETS_KEY: env.PORTICO_SECRETS_KEY?.trim() || newSecretsKey(), PORTICO_LISTEN_HOST: PREVIEW_HOST });
+  if (existsSync(config.dbPath)) throw new Error(`${config.dbPath} exists already. The seed only goes into a new data folder.`);
+  if (config.descopeProjectId !== null) throw new Error("The seed makes people with local accounts. Unset PORTICO_DESCOPE_PROJECT_ID.");
+  if (config.publicUrl !== null && !isLocalUrl(config.publicUrl)) throw new Error(`The seed is for a Portico on this computer, not ${config.publicUrl}.`);
+  return config;
+}
+
 if (import.meta.main) {
   const out = process.argv[2];
   if (!out) {
-    console.error("Usage: PORTICO_DATA_DIR=<new folder> PORTICO_SECRETS_KEY=<key> PORT=<port> bun server/scripts/dev-seed.ts <out file>");
+    console.error("Usage: PORTICO_DATA_DIR=<new folder> PORT=<port> bun server/scripts/dev-seed.ts <out file>");
     process.exit(1);
   }
-  let config;
+  let config: PorticoConfig;
   try {
-    config = loadConfig(process.env);
+    config = previewConfig(process.env);
   } catch (err) {
-    if (!(err instanceof ConfigError)) throw err;
-    console.error(err.message);
-    process.exit(1);
-  }
-  if (existsSync(config.dbPath)) {
-    console.error(`${config.dbPath} exists already. The seed only goes into a new data folder.`);
-    process.exit(1);
-  }
-  if (config.descopeProjectId !== null) {
-    console.error("The seed makes people with local accounts. Unset PORTICO_DESCOPE_PROJECT_ID.");
-    process.exit(1);
-  }
-  if (config.publicUrl !== null && !isLocalUrl(config.publicUrl)) {
-    console.error(`The seed is for a Portico on this computer, not ${config.publicUrl}.`);
+    console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
   }
   const running = startServer(config);

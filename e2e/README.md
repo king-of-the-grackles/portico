@@ -22,7 +22,8 @@ is in, waits for `/healthz`, runs the suite, and then stops the server and remov
 or is interrupted. Each run gets:
 
 - a free port (from `free-port` when that command exists), with `PORTICO_PUBLIC_URL=http://localhost:<port>`. The
-  session cookie is `Secure` only on https, so sign-in works on localhost;
+  session cookie is `Secure` only on https, so sign-in works on localhost. The server listens on `127.0.0.1` alone
+  (`PORTICO_LISTEN_HOST`), so nothing off this computer reaches it;
 - a new empty data folder in the temp directory and a secrets key made for the run;
 - the dev-only Descope project for sign-in, the same one `run.sh` uses. The test users the run makes there are the
   only thing it touches outside this computer, and it deletes them at the end;
@@ -48,7 +49,9 @@ e2e/preview.sh stop       # stop it and remove its data folder
 ```
 
 It gets a free port (as `local.sh` does), a new data folder in the temp directory, a clean environment and the real
-clock. Nothing leaves this computer: people have local accounts, so no Descope, and there is no email and no bucket.
+clock. It listens on `127.0.0.1` alone, whatever the environment says, and nothing leaves this computer: people have
+local accounts, so no Descope, and there is no email and no bucket. Their passwords are random and never shown (the
+tests' password is in the repository), so the printed cookies are the only way in.
 `server/scripts/dev-seed.ts` seeds it with the tests' worked example (`server/test/worked-example.ts`): Chris (the
 owner), Robert, Bill and Dana, their agents, Chris's own Portico, "Chris and Robert" and "Launch". On top of that, a
 task in Launch that is still going, a finished one, a question waiting for Chris on that task, a message held for his

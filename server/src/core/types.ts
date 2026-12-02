@@ -256,6 +256,8 @@ export interface AccountSignIn {
 
 export interface PorticoConfig {
   port: number;
+  /** PORTICO_LISTEN_HOST: the one address the server listens on, such as 127.0.0.1. Null: every interface. */
+  listenHost: string | null;
   /** The directory database, `<dataDir>/portico.db`. ":memory:" in tests, where every workspace's content is in memory too. */
   dbPath: string;
   /** PORTICO_DATA_DIR, the data folder: the directory, each workspace's content under `porticos`, the signing key and files live here. */

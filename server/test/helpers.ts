@@ -41,6 +41,7 @@ export function testClock(start: Date = T0) {
 export function testConfig(overrides: Partial<PorticoConfig> = {}): PorticoConfig {
   return {
     port: 8790,
+    listenHost: null,
     dbPath: ":memory:",
     dataDir: ".",
     pluginSource: null,

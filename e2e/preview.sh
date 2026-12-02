@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # A Portico started from this checkout and seeded with a worked example, to look at pages in a browser. Nothing is
-# deployed and nothing outside this computer is touched: local accounts (no Descope), no email, no bucket.
+# deployed and nothing outside this computer is touched: local accounts (no Descope), no email, no bucket. It listens
+# on 127.0.0.1 alone, and its people have passwords nobody knows: the printed cookies are the way in.
 #
 #   ./preview.sh           start one; when this checkout's preview is up already, print its lines again
 #   ./preview.sh status    whether it is up
@@ -64,12 +65,12 @@ start() {
   # Its own session where there is setsid, so the server outlives the shell that started it.
   if command -v setsid >/dev/null; then detach=setsid; else detach=nohup; fi
   # A clean environment: nothing of this shell's PORTICO_*, AWS_* or platform settings reaches the server, so it can't
-  # send email, use a bucket, sign in with Descope or take itself for a deployment.
+  # send email, use a bucket, sign in with Descope or take itself for a deployment. The seed makes its own secrets key,
+  # so no key is ever on a command line, and binds 127.0.0.1 itself.
   env -i PATH="$PATH" HOME="$HOME" \
     PORT="$port" \
     PORTICO_DATA_DIR="$dir/data" \
     PORTICO_PUBLIC_URL="$url" \
-    PORTICO_SECRETS_KEY="$(bun "$repo/server/src/cli.ts" key)" \
     PORTICO_COMMIT="$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo local)" \
     "$detach" bun "$repo/server/scripts/dev-seed.ts" "$dir/preview.txt" </dev/null >"$dir/server.log" 2>&1 &
   pid=$!

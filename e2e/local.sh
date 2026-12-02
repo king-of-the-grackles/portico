@@ -52,9 +52,11 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # A clean environment: nothing of this shell's PORTICO_*, AWS_* or platform settings reaches the server, so it can't
-# send email, use a bucket, or take itself for a deployment.
+# send email, use a bucket, or take itself for a deployment. It listens on 127.0.0.1 alone: nothing off this computer
+# reaches the run's people and agents.
 env -i PATH="$PATH" HOME="$HOME" \
   PORT="$port" \
+  PORTICO_LISTEN_HOST=127.0.0.1 \
   PORTICO_DATA_DIR="$tmp/data" \
   PORTICO_PUBLIC_URL="$E2E_BASE_URL" \
   PORTICO_SECRETS_KEY="$(bun "$repo/server/src/cli.ts" key)" \

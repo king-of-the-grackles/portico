@@ -14,7 +14,8 @@ const USAGE = `Usage: portico <command>
 Commands:
   serve             Run Portico. Needs PORTICO_SECRETS_KEY: the key that encrypts the keys
                     and secrets Portico stores. Every other setting is optional: PORT,
-                    PORTICO_DATA_DIR (the data folder, ./data unless set),
+                    PORTICO_LISTEN_HOST (one address to listen on, such as 127.0.0.1;
+                    every interface unless set), PORTICO_DATA_DIR (the data folder, ./data unless set),
                     PORTICO_PUBLIC_URL and PORTICO_PLUGIN_SOURCE. With PORTICO_DESCOPE_PROJECT_ID, people sign
                     in with Descope and signing in creates the account.
                     Messages, questions, answers and files are stored encrypted under
