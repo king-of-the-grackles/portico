@@ -368,6 +368,7 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
     p.clock.advance(HOUR);
     p.sweepMinute();
     expect(p.events.ended(dot.agent.id)?.why).toBe("ran_out");
+    expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions WHERE last_status = 'unsubscribed'").get()).toEqual({ n: 0 });
     p.clock.advance(MINUTE);
     p.events.unsubscribe(agent(), off("https://chatgpt.com/mcp-events/a"));
     expect(p.events.ended(dot.agent.id)).toEqual({ at: p.clock.now().toISOString(), why: "unsubscribed" });
@@ -377,6 +378,32 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
     p.events.unsubscribe(agent(), off("https://chatgpt.com/mcp-events/never"));
     expect(p.events.ended(dot.agent.id)).toEqual({ at: p.clock.now().toISOString(), why: "unsubscribed" });
     expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions WHERE last_status = 'unsubscribed'").get()).toEqual({ n: 1 });
+  });
+
+  test("an unsubscribe at the very moment another subscription ran out is the one told, before and after the sweep", async () => {
+    const { p, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    const agent = () => p.agents.require(dot.agent.id);
+    await p.events.subscribe(agent(), params("https://chatgpt.com/mcp-events/a", HOUR));
+    await p.events.subscribe(agent(), params("https://chatgpt.com/mcp-events/b", HOUR));
+    p.clock.advance(HOUR);
+    const at = p.clock.now().toISOString();
+    p.events.unsubscribe(agent(), off("https://chatgpt.com/mcp-events/a"));
+    expect(p.events.ended(dot.agent.id)).toEqual({ at, why: "unsubscribed" });
+    p.sweepMinute();
+    expect(wakeStateOf(p, agent())).toMatchObject({ stopped: null, turnedOff: at });
+  });
+
+  test("a delivery answered after its subscription ran out changes nothing: the run-out is still recorded as the stop", async () => {
+    const { p, hooks, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    const muse = addAppAgent(p, chris, "muse");
+    await p.events.subscribe(p.agents.require(dot.agent.id), params("https://chatgpt.com/mcp-events/a", HOUR));
+    hooks.answer = () => (p.clock.advance(HOUR), { status: 410, body: "" });
+    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    await flush();
+    p.sweepMinute();
+    expect(stops(p).map((e) => e.detail)).toEqual([{ via: "events", reason: "ran_out" }]);
   });
 
   test("subscribing again removes the opt-out: once the new subscription runs out and is swept, no old choice resurfaces", async () => {

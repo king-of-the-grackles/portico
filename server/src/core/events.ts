@@ -29,8 +29,8 @@ export const NO_END = "9999-12-31T23:59:59.999Z";
 /**
  * A subscription that ran out is kept this long without its secret or callback, so Portico can tell the agent and its
  * person that wake-ups stopped, and when. It is never delivered to. An unsubscribe is kept as one record for each agent
- * and event, dated at the latest unsubscribe and never swept, so the person's choice is never forgotten; subscribing to the
- * event again removes it.
+ * and event, dated at the latest unsubscribe and kept while it is the latest ending, so the person's choice is never
+ * forgotten; subscribing to the event again, or a subscription running out later, removes it.
  */
 export const ENDED_KEPT_MS = 30 * DAY_MS;
 /** last_status of a subscription its client stopped with events/unsubscribe: the person's choice in that app. */
@@ -268,15 +268,15 @@ export class EventSubscriptions {
 
   /**
    * How the agent's subscription to message.received ended, while none is live: the latest that ran out (kept for
-   * ENDED_KEPT_MS) or that its client stopped (kept). Null while one is live, or when none was kept.
+   * ENDED_KEPT_MS) or that its client stopped (kept; it wins at the same moment). Null while one is live, or when none was kept.
    */
   ended(agentId: string): EventsEnded | null {
     if (this.has(agentId)) return null;
     const row = this.db
       .query(
-        "SELECT refresh_before, last_status FROM event_subscriptions WHERE agent_id = $agentId AND name = $name AND refresh_before <= $now ORDER BY refresh_before DESC LIMIT 1",
+        "SELECT refresh_before, last_status FROM event_subscriptions WHERE agent_id = $agentId AND name = $name AND refresh_before <= $now ORDER BY refresh_before DESC, (last_status = $unsubscribed) DESC LIMIT 1",
       )
-      .get({ agentId, name: MESSAGE_RECEIVED, now: this.now().toISOString() }) as Pick<SubscriptionRow, "refresh_before" | "last_status"> | null;
+      .get({ agentId, name: MESSAGE_RECEIVED, now: this.now().toISOString(), unsubscribed: UNSUBSCRIBED }) as Pick<SubscriptionRow, "refresh_before" | "last_status"> | null;
     return row ? { at: row.refresh_before, why: row.last_status === UNSUBSCRIBED ? "unsubscribed" : "ran_out" } : null;
   }
 
@@ -555,7 +555,8 @@ export class EventSubscriptions {
         onResult: (status, sentAt, tries) => {
           this.log("event_delivered", { subscription_id: id, status, try: tries });
           const before = this.get(id);
-          if (!before || before.secret === "") return;
+          // An answer that comes after the subscription ended changes nothing: how it ended is already settled.
+          if (!before || before.secret === "" || before.refresh_before <= this.now().toISOString()) return;
           const at = sentAt.toISOString();
           this.db.query("UPDATE event_subscriptions SET last_at = $at, last_status = $status WHERE id = $id").run({ id, at, status });
           // The first failure after deliveries went through is when wake-ups stopped, unless another subscription still delivers.
@@ -612,6 +613,11 @@ export class EventSubscriptions {
       const agents = new Set(ran.filter((row) => row.name === MESSAGE_RECEIVED && !failed(row.last_status)).map((row) => row.agent_id));
       for (const agentId of agents) if (this.view(agentId)?.healthy !== true) this.stopped(agentId, "ran_out");
     }
+    // An unsubscribe that a later run-out followed is no longer the latest ending: it goes, so it isn't told again once that row is swept.
+    const later = "later.agent_id = o.agent_id AND later.name = o.name AND later.last_status IS NOT $unsubscribed AND later.refresh_before <= $at AND later.refresh_before > o.refresh_before";
+    this.db
+      .query(`DELETE FROM event_subscriptions AS o WHERE o.last_status IS $unsubscribed AND EXISTS (SELECT 1 FROM event_subscriptions AS later WHERE ${later})`)
+      .run({ at, unsubscribed: UNSUBSCRIBED });
     // Compared with a time worked out from now, never from refresh_before, which may hold NO_END. A subscription its
     // client stopped stays: it is the person's choice, kept until the client subscribes again or the agent goes.
     const removed = this.db
