@@ -151,8 +151,8 @@ function computerRow(s: SettingsState, c: ComputerView): string {
     }</span></div>
     <div class="srow-line comp-allow comp-key"><span class="row-text"><span class="row-title">Signing key</span><span class="row-help">${
       c.signingKey
-        ? `On since ${date(c.signingKey.since, s.now)}, kept ${keyPlace(c.signingKey.storage, "on this computer")}. The computer's token works only together with the key, and messages from here are signed.`
-        : "None. Messages from here show as relayed, not verified. A plugin from 0.16 on registers a key when the computer joins again."
+        ? `On since ${date(c.signingKey.since, s.now)}, kept ${keyPlace(c.signingKey.storage, "on this computer")}. The computer's token works only together with the key.`
+        : "None. The computer's token works on its own. A plugin from 0.16 on adds a key when the computer joins again."
     }</span></span>${when(
       c.signingKey,
       `<span class="actions"><button type="button" class="btn btn-secondary" data-action="computer-key-remove" data-id="${esc(c.id)}"${when(s.busy === `key:${c.id}`, " disabled")}>Remove key</button></span>`,
@@ -286,6 +286,7 @@ export function renderSettings(s: SettingsState): string {
         ${renderPeople(s)}
         ${renderComputers(s)}
         ${renderAccount(s)}
+        <p class="page-foot"><a href="/protection">How Portico protects you</a></p>
       </div>
     </div>
   </main>

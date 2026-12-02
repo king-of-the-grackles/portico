@@ -4,8 +4,8 @@ import { createHash, randomBytes } from "node:crypto";
 // The chained record. Each activity entry and each message written from this version on gets a fingerprint that
 // includes the fingerprint of the one before it in the same chain, so changing or removing an old one stops every
 // later fingerprint from matching. A chain is tamper-evident, not tamper-proof: Portico checks its own record, and
-// someone who can rewrite the whole database can rebuild a chain. What stands against that is a checkpoint kept
-// somewhere else (checkpoints.ts): the record emails carry the newest one.
+// someone who can rewrite the whole database can rebuild a chain. The signed checkpoints (checkpoints.ts) stand against
+// that only for someone without the server's keys; nothing on the server stands against someone with them.
 //
 // Fingerprints are over what was written, as plain text, never over stored bytes: turning content encryption on or
 // off, or changing a key, rewrites stored bytes and must not break a chain.
@@ -45,7 +45,7 @@ export function signDirectoryStart(db: Database, marks: Marks): void {
  * The same for one Portico's content database. The directory keeps a line for each Portico whose start was signed:
  * a content database that turns up made or upgraded anew for a Portico that has such a line was put back to before
  * the chain, and its start is left unsigned, which every check then reports. (With the directory put back too, there
- * is no line: that is the whole folder put back, which only a checkpoint code kept elsewhere shows.)
+ * is no line: that is the whole folder put back, which nothing in the folder shows.)
  */
 export function signContentStart(db: Database, workspaceId: string, marks: Marks, directory: Database | null = null): void {
   if (directory) {

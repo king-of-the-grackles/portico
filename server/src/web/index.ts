@@ -12,6 +12,7 @@ import { joinPage } from "./join-page";
 import { notSetUpPage } from "./layout";
 import { mailPages } from "./mail";
 import { pageMarkdown } from "./markdown";
+import { protectionPage } from "./protection";
 import { settingsPage } from "./settings";
 import { setupPage } from "./setup";
 import { sharePages } from "./share";
@@ -85,6 +86,7 @@ export function webRoutes(core: Core): Hono<PersonEnv> {
   web.route("/", consentPages(core));
   web.route("/", mailPages(core));
   web.route("/", settingsPage(core));
+  web.route("/", protectionPage(core));
   web.route("/", homePage(core));
   return web;
 }

@@ -10,8 +10,8 @@ export type ChainLog = "activity" | "messages";
 
 /**
  * A chain's newest fingerprint at a moment, signed by this server. Held against the chain later, it shows whether
- * anything up to that place was changed since. A copy kept off the server (the record emails carry the newest) is what
- * shows a chain that was rebuilt whole.
+ * anything up to that place was changed since. Nothing here can show a chain rebuilt whole, checkpoints and all, by
+ * someone who holds the server's keys: tamper-evident, not tamper-proof.
  */
 export interface Checkpoint {
   id: string;
@@ -66,14 +66,14 @@ export interface LogCheck {
   ok: boolean;
 }
 
-/** What "Check the record" answers for one Portico, or for the server's own chain. */
+/** What a check of the record finds for one Portico, or for the server's own chain. */
 export interface RecordCheck {
   checkedAt: string;
   logs: LogCheck[];
   ok: boolean;
 }
 
-/** A fingerprint as a person compares it: its first 16 characters in fours. */
+/** A fingerprint as an operator compares it: its first 16 characters in fours. */
 export function checkpointCode(head: string): string {
   return (head.slice(0, 16).match(/.{4}/g) ?? []).join(" ");
 }
@@ -94,12 +94,17 @@ export interface CheckpointsDeps {
   now?: () => Date;
   newId?: () => string;
   log?: (msg: string, fields: Record<string, unknown>) => void;
+  /**
+   * A line at error level, for whoever runs Portico to alert on: a check that found the record changed. Nobody else
+   * is told, and nothing is paused. IDs and counts only.
+   */
+  alarm?: (msg: string, fields: Record<string, unknown>) => void;
 }
 
 /**
- * Checkpoints of the chained record (chain.ts). One is made a day for every chain that moved, signed with a key this
- * server makes for itself once and keeps encrypted under PORTICO_SECRETS_KEY, like the other secrets it stores: no new
- * setting, and a change of that key keeps this one.
+ * Checkpoints of the chained record (chain.ts). One is made as a Portico's chain starts, then one a day for every
+ * chain that moved, signed with a key this server makes for itself once and keeps encrypted under
+ * PORTICO_SECRETS_KEY, like the other secrets it stores: no new setting, and a change of that key keeps this one.
  */
 export class Checkpoints {
   private readonly db: Database;
@@ -109,6 +114,9 @@ export class Checkpoints {
   private readonly now: () => Date;
   private readonly newId: () => string;
   private readonly log: (msg: string, fields: Record<string, unknown>) => void;
+  private readonly alarm: (msg: string, fields: Record<string, unknown>) => void;
+  /** Chains known to have a checkpoint, so first() costs nothing after a chain's first. In memory only. */
+  private readonly started = new Set<string>();
 
   constructor(deps: CheckpointsDeps) {
     this.db = deps.db;
@@ -118,6 +126,7 @@ export class Checkpoints {
     this.now = deps.now ?? (() => new Date());
     this.newId = deps.newId ?? (() => crypto.randomUUID());
     this.log = deps.log ?? (() => {});
+    this.alarm = deps.alarm ?? (() => {});
   }
 
   /**
@@ -243,8 +252,7 @@ export class Checkpoints {
   make(): number {
     let made = 0;
     // Each chain on its own: one that can't be read is passed over and logged, and the rest get their checkpoints.
-    // And only of a chain that checks clean, as when its owner asks: nothing here signs a checkpoint over a record
-    // that was changed, so a code that goes out by email never vouches for one.
+    // And only of a chain that checks clean: nothing here signs a checkpoint over a record that was changed.
     const clean = (workspaceId: string | null): Set<ChainLog> => {
       try {
         const found = this.check(workspaceId, { quiet: true });
@@ -278,67 +286,30 @@ export class Checkpoints {
     return made;
   }
 
+  /**
+   * A Portico chain's first checkpoint, made as the chain starts (its first entry or first message) instead of at the
+   * next daily pass. Only of a chain that checks clean, as the daily pass does. One try per chain while the server
+   * runs, whatever it found: after that the daily pass makes the rest, and raises any alarm. Never throws.
+   */
+  first(workspaceId: string, log: ChainLog): void {
+    const chain = `${workspaceId}:${log}`;
+    if (this.started.has(chain)) return;
+    this.started.add(chain);
+    try {
+      if (this.newest(workspaceId, log) !== null) return;
+      if (this.check(workspaceId, { quiet: true }).logs.find((found) => found.log === log)?.ok) this.makeOne(workspaceId, log);
+    } catch (err) {
+      this.log("checkpoint_skipped", { workspace_id: workspaceId, log, error: err instanceof Error ? err.name : typeof err });
+    }
+  }
+
   /** A chain's checkpoints, newest first. */
   list(workspaceId: string | null, limit = 30): Checkpoint[] {
     return this.listOrThrow(workspaceId, limit);
   }
 
-  /** The same for a page that only shows them: none, and `unreadable`, when the table they are kept in can't be read. */
-  shown(workspaceId: string | null, limit = 10): { checkpoints: Checkpoint[]; unreadable: boolean } {
-    try {
-      return { checkpoints: this.listOrThrow(workspaceId, limit), unreadable: false };
-    } catch {
-      return { checkpoints: [], unreadable: true };
-    }
-  }
-
   private listOrThrow(workspaceId: string | null, limit: number): Checkpoint[] {
     return (this.db.query(`SELECT * FROM log_checkpoints WHERE ${where(workspaceId)} ORDER BY at DESC, seq DESC LIMIT $limit`).all({ ...bind(workspaceId), limit }) as Row[]).map(toCheckpoint);
-  }
-
-  /**
-   * The newest checkpoint of each of a Portico's chains, made now if the chain moved since the last: what a record
-   * email carries, so a copy of where the record stood leaves the server with it.
-   */
-  current(workspaceId: string | null): Checkpoint[] {
-    const logs: ChainLog[] = workspaceId === null ? ["activity"] : ["activity", "messages"];
-    return logs.flatMap((log) => {
-      this.makeOne(workspaceId, log);
-      try {
-        const newest = this.newest(workspaceId, log);
-        return newest ? [newest] : [];
-      } catch {
-        return [];
-      }
-    });
-  }
-
-  /**
-   * "Check the record", as its owner asks for it: the check first, and a new checkpoint only of a record that checked
-   * clean, so none is ever put over damage. `checkpointed` says whether one could be made.
-   */
-  checkAndMark(workspaceId: string): RecordCheck & { checkpointed: boolean } {
-    const found = this.check(workspaceId);
-    if (!found.ok) return { ...found, checkpointed: false };
-    this.current(workspaceId);
-    // Once more, so the checkpoint just made is among those held against the chain.
-    return { ...this.check(workspaceId), checkpointed: true };
-  }
-
-  /** The sentence a record email ends with, `place` naming the Portico. Fingerprints and counts only. Null when nothing is chained yet. */
-  line(workspaceId: string, place: string): string | null {
-    // Only of a record that reads whole: an email never carries a checkpoint made over damage. It says so instead.
-    let whole = false;
-    try {
-      whole = this.check(workspaceId).ok;
-    } catch {
-      whole = false;
-    }
-    if (!whole) return `No checkpoint of the record of ${place} goes with this email: the record did not check clean. Its owner sees what was found on that page, under Record.`;
-    const current = this.current(workspaceId);
-    if (current.length === 0) return null;
-    const parts = current.map((c) => `${c.log === "activity" ? "record" : "messages"} entry ${c.seq}, code ${checkpointCode(c.head)}`);
-    return `Checkpoint of the record of ${place}, to compare later with the codes that page lists under Record: ${parts.join("; ")}.`;
   }
 
   private stateOf(c: Checkpoint, hashAt: (seq: number) => string | null, prunedThrough: number): CheckpointState {
@@ -412,6 +383,19 @@ export class Checkpoints {
     const ok = logs.every((log) => log.ok) && !checkpointsGone;
     if (checkpointsGone) for (const log of logs) log.ok = false;
     if (!opts.quiet) this.log("record_checked", { workspace_id: workspaceId, ok });
+    // The alarm: one line per chain that didn't check, whoever asked. The daily pass is what asks on a running server.
+    for (const log of logs.filter((found) => !found.ok)) {
+      const { chain } = log;
+      this.alarm("record_check_failed", {
+        workspace_id: workspaceId,
+        log: log.log,
+        broken: chain.broken.length + (chain.anchorAhead ? 1 : 0),
+        changed: chain.changed.length,
+        missing: chain.missing.length + chain.unlinked,
+        checkpoints_differ: log.checkpoints.filter((c) => c.state === "differs" || c.state === "unsigned").length,
+        checkpoints_unreadable: checkpointsGone,
+      });
+    }
     return { checkedAt: this.now().toISOString(), logs, ok };
   }
 }

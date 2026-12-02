@@ -214,11 +214,13 @@ describe("Settings renders every board state", () => {
     const html = render(settings({ computers: [keyed, filed] }));
     const t = text(html);
     expect(t).toContain("Signing key On since");
-    expect(t).toContain("kept in the keychain on this computer. The computer's token works only together with the key, and messages from here are signed.");
+    expect(t).toContain("kept in the keychain on this computer. The computer's token works only together with the key.");
+    for (const word of ["signed", "verified", "relayed"]) expect(t).not.toContain(word);
+    expect(html).toContain('<p class="page-foot"><a href="/protection">How Portico protects you</a></p>');
     expect(t).toContain("kept in a private file on this computer.");
     expect(html).toContain('data-action="computer-key-remove" data-id="c-macbook"');
     const none = render(settings({ computers: COMPUTERS.slice(0, 1) }));
-    expect(text(none)).toContain("Signing key None. Messages from here show as relayed, not verified. A plugin from 0.16 on registers a key when the computer joins again.");
+    expect(text(none)).toContain("Signing key None. The computer's token works on its own. A plugin from 0.16 on adds a key when the computer joins again.");
     expect(none).not.toContain("computer-key-remove");
   });
 
