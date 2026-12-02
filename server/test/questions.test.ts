@@ -353,22 +353,26 @@ describe("input needed: only the owner's signed-in browser can answer", () => {
     }
     stillWaiting();
 
-    // The agent API has one route about questions, and it only asks.
+    // The agent API asks, and reads back the asker's own question: no route of it writes.
     for (const [method, path] of [
       ["POST", `/api/agent/questions/${id}`],
       ["PUT", `/api/agent/questions/${id}`],
       ["PATCH", `/api/agent/questions/${id}`],
       ["DELETE", `/api/agent/questions/${id}`],
       ["POST", `/api/agent/questions/${id}/answer`],
-      ["GET", `/api/agent/questions/${id}`],
+      ["GET", `/api/agent/questions/${id}/answer`],
       ["POST", `/api/agent/portico-tools/answer_input`],
       ["POST", `/api/agent/portico-tools/request_input`],
     ] as const) {
       expect(`${method} ${path}: ${(await callAs(p, muse, method, path, answer)).status}`).toBe(`${method} ${path}: 404`);
     }
     const paths = openApiDocument(PUBLIC_URL).paths;
-    expect(Object.keys(paths).filter((path) => /question/.test(path))).toEqual(["/api/agent/questions"]);
+    expect(Object.keys(paths).filter((path) => /question/.test(path))).toEqual(["/api/agent/questions", "/api/agent/questions/{id}"]);
     expect(Object.keys(paths["/api/agent/questions"]!)).toEqual(["post"]);
+    expect(Object.keys(paths["/api/agent/questions/{id}"]!)).toEqual(["get"]);
+    // The read, with the same body sent along, answers and changes nothing; the agent of another person reads nothing.
+    expect((await callAs(p, muse, "GET", `/api/agent/questions/${id}`)).status).toBe(200);
+    expect((await callAs(p, scout, "GET", `/api/agent/questions/${id}`)).status).toBe(404);
     stillWaiting();
 
     // No tool answers: none is offered, a made-up one is unknown, and asking again with an answer in it only asks.

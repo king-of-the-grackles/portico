@@ -1,5 +1,19 @@
 # Upgrading the Portico plugin
 
+## 0.16.1: a script can read how a question ended
+
+`bun <plugin folder>/src/cli.ts question <id>` reads how a question ended that the agent of the current folder asked
+its person with `request_input` (`--folder <folder>` names another folder, `--client codex` the Codex agent there). It
+prints Portico's answer as one line of JSON and exits 0, or exits 1 with nothing on stdout. Only
+`"status":"answered"` with an `"answer"` is a yes. The command uses this computer's token, and its signing key when it
+has one, and registers no session. It needs a Portico server that has the read; an older one is reported as a refusal.
+
+What the read proves: the person named answered a question asked from this computer and this folder. It does not say
+which process asked. On a computer with no signing key, anything that can read `~/.portico/computer.json` can ask and
+read as any folder's agent there; a key (see 0.16.0) ties that to this machine.
+
+Nothing has to be done after updating.
+
 ## 0.16.0: a signing key for this computer
 
 From 0.16.0 a computer can hold a signing key. The key is made on the computer when it joins, its private half never

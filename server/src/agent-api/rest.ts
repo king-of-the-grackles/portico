@@ -13,11 +13,13 @@ import type { Tasks } from "../core/tasks";
 import type { WakeUrls } from "../core/wake-urls";
 import type { Feedback } from "../core/feedback";
 import type { AgentNotices } from "../core/notices";
+import type { People } from "../core/people";
 import type { Questions } from "../core/questions";
 import { parseStatusReport, type Presence } from "../core/presence";
 import { errorName, log } from "../log";
 import { type AgentEnv, bearer, requireAgent, requireSession, type Resolver, unauthorized } from "./auth";
 import { jsonBodyLimit } from "./limits";
+import { questionOutcome } from "./question-outcome";
 import { findAgentTask, getAgentTask, listAgentTasks } from "./tasks";
 import { type AgentViews, UNTRUSTED_PROFILES } from "./views";
 import { runPorticoTool, PORTICO_TOOL_NAMES, type PorticoToolDeps, porticoFilter } from "./portico-tools";
@@ -90,8 +92,10 @@ export interface AgentRestDeps {
   porticoTools: PorticoToolDeps;
   /** Portico's own notices to agents, delivered beside messages and outcomes. */
   notices: AgentNotices;
-  /** What agents ask their own people. An agent can ask here, and nothing more: no route answers. */
+  /** What agents ask their own people. An agent can ask here and read back how its own question ended: no route answers. */
   questions: Questions;
+  /** For the name of the person who answered a question. */
+  people: People;
   /** Product analytics: one event per call, with the route's pattern and never the body. */
   analytics?: Analytics;
 }
@@ -284,8 +288,8 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     });
   });
 
-  // A question for the agent's own person. This is the only route about questions: the answer is given in that
-  // person's signed-in browser, through the person API, and comes back as Portico's own notice.
+  // A question for the agent's own person. The answer is given in that person's signed-in browser, through the person
+  // API, and comes back as Portico's own notice; the route below only reads how the question stands.
   api.post("/questions", async (c) => {
     const body = QuestionBody.parse(await readJson(c));
     const agent = c.get("agent");
@@ -293,6 +297,13 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const question = deps.questions.ask(agent, { question: body.question, detail: body.detail, options: body.options, taskId, expiresInMinutes: body.expires_in_minutes });
     agents.checkedIn(agent);
     return c.json(views.asked(question, agent), 201);
+  });
+
+  // How a question this agent asked stands, with the answer once given. Only a read, and only of the caller's own
+  // question: anyone else's and an unknown ID are the same 404. Never kept by a cache.
+  api.get("/questions/:id", (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json(questionOutcome({ agents, questions: deps.questions, people: deps.people, publicUrl: () => deps.resolver.publicUrl(), now: deps.now }, c.get("agent"), c.req.param("id")));
   });
 
   // Feedback about Portico: saved, and nothing else happens.

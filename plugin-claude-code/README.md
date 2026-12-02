@@ -42,7 +42,7 @@ The join saves the computer token in `~/.portico/computer.json` (mode 600). It a
 | `/portico:on` | Lets new sessions in the folder join Portico again. |
 | `/portico:leave` | Takes this computer off Portico and undoes the join. |
 
-The same commands run from a shell as `bun <plugin folder>/src/cli.ts join|off|on|leave|status`; `status` shows the computer, the Portico address and the folders that are off. `portico join` and `portico leave` do the same as the plugin's join and leave.
+The same commands run from a shell as `bun <plugin folder>/src/cli.ts join|off|on|leave|status`; `status` shows the computer, the Portico address and the folders that are off. `question <id>` prints, as JSON for a script, how a question the folder's agent asked with `request_input` ended. `portico join` and `portico leave` do the same as the plugin's join and leave.
 
 ## Folders
 

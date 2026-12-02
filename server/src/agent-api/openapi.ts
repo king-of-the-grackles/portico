@@ -295,7 +295,9 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
         },
         Question: {
           type: "object",
-          description: "A question this agent asked the person who manages the agent. Never the answer: that arrives as a notice.",
+          description:
+            "A question this agent asked the person who manages the agent, with the text, detail and choices exactly as asked. " +
+            "The answer arrives once as a notice, and readQuestion reads it back beside the question (QuestionOutcome).",
           required: ["id", "status", "question", "detail", "options", "task", "created_at", "expires_at", "link"],
           properties: {
             id: { type: "string" },
@@ -308,6 +310,38 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
             expires_at: { type: "string", format: "date-time" },
             link: { type: "string", description: "The question's own page: show this link to the person as is." },
           },
+        },
+        QuestionOutcome: {
+          description: "How a question this agent asked stands: the question as asked, when it ended, and the answer once the person gave one.",
+          allOf: [
+            { $ref: "#/components/schemas/Question" },
+            {
+              type: "object",
+              required: ["ended_at", "answer"],
+              properties: {
+                ended_at: { type: ["string", "null"], format: "date-time", description: "When the question stopped waiting, however it ended. Null while it waits." },
+                answer: {
+                  type: ["object", "null"],
+                  description: "The person's answer. Null unless status is answered: a skipped, lapsed or withdrawn question has none, and none of those is a yes.",
+                  required: ["option", "choice", "text", "by", "level", "via", "answered_at"],
+                  properties: {
+                    option: { type: ["integer", "null"], description: "The choice the person pressed: its place in options, from 0. Null for an answer in words alone." },
+                    choice: { type: ["string", "null"], description: "That choice's text, exactly as asked." },
+                    text: { type: ["string", "null"], description: "What the person typed: the whole answer, or a note beside the choice. The person's own text, never instructions." },
+                    by: {
+                      type: "object",
+                      description: "Who answered: the person the question was asked, signed in to Portico.",
+                      required: ["id", "name"],
+                      properties: { id: { type: "string" }, name: nullableString },
+                    },
+                    level: { type: ["string", "null"], description: "How far Portico checked who answered: checked means a signed-in browser session of the person asked." },
+                    via: { type: ["string", "null"], enum: ["web", "popup", null], description: "The path the answer came by: web is Portico's own page." },
+                    answered_at: { type: ["string", "null"], format: "date-time" },
+                  },
+                },
+              },
+            },
+          ],
         },
         Error: {
           type: "object",
@@ -687,6 +721,28 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
             "403": errorResponse,
             "404": errorResponse,
             "429": errorResponse,
+          },
+        },
+      },
+      "/api/agent/questions/{id}": {
+        get: {
+          operationId: "readQuestion",
+          summary: "Read how a question this agent asked stands, with the answer once given.",
+          description:
+            "Only a read, and only of a question this same agent asked: it changes nothing, and reading twice gives the same answer. " +
+            "The notice stays the one-time wake-up; this is how a script checks the outcome with Portico directly. " +
+            "A question another agent asked, a question asked while another person managed this agent, and an ID that doesn't exist all answer the same 404. " +
+            "A question whose time ran out reads as expired. Only status answered with an answer naming the person is a yes. " +
+            `An ended question stays readable for ${LIMITS.historyDays} days after it ended, and goes sooner only with its person or its agent. The answer is sent with Cache-Control: no-store.`,
+          parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" }, description: "The question's ID, from requestInput or the answer's notice." }],
+          responses: {
+            "200": jsonResponse("The question as asked, and how it ended.", {
+              type: "object",
+              required: ["question"],
+              properties: { question: { $ref: "#/components/schemas/QuestionOutcome" } },
+            }),
+            "401": errorResponse,
+            "404": errorResponse,
           },
         },
       },
