@@ -28,8 +28,8 @@ const MAX_TTL_MS = 30 * DAY_MS;
 export const NO_END = "9999-12-31T23:59:59.999Z";
 /**
  * A subscription that ran out is kept this long without its secret or callback, so Portico can tell the agent and its
- * person that wake-ups stopped, and when. It is never delivered to. One its client stopped is kept until the client
- * subscribes again or the agent goes: the latest for each agent and event, so the person's choice is never forgotten.
+ * person that wake-ups stopped, and when. It is never delivered to. An unsubscribe is kept as one record for each agent
+ * and event, dated at the latest unsubscribe and never swept, so the person's choice is never forgotten.
  */
 export const ENDED_KEPT_MS = 30 * DAY_MS;
 /** last_status of a subscription its client stopped with events/unsubscribe: the person's choice in that app. */
@@ -226,7 +226,9 @@ export class EventSubscriptions {
    */
   unreadable(subscriptionId: string, reason: string): boolean {
     const changed = this.db
-      .query("UPDATE event_subscriptions SET last_at = $at, last_status = $status WHERE id = $id AND last_status IS NOT $status")
+      .query(
+        "UPDATE event_subscriptions SET last_at = $at, last_status = $status WHERE id = $id AND last_status IS NOT $status AND secret != '' AND refresh_before > $at",
+      )
       .run({ id: subscriptionId, at: this.now().toISOString(), status: SECRET_UNREADABLE }).changes;
     if (changed === 0) return false;
     this.log("event_secret_unreadable", { subscription_id: subscriptionId, reason });
@@ -414,10 +416,13 @@ export class EventSubscriptions {
     this.changes.about({ agents: [agent.id] }, "agents");
     const result: Record<string, unknown> = { id, refreshBefore, cursor: null, truncated: false };
     if (existing) {
+      // A secret Portico couldn't read is said, so the client knows why it had to subscribe again. Otherwise the
+      // subscription as it stands now: one whose failure the new challenge cleared reports no error.
+      const now = lost ? existing : this.get(id);
       result.deliveryStatus = {
         active: true,
-        lastDeliveryAt: existing.last_at,
-        lastError: existing.last_status && existing.last_status !== "ok" ? existing.last_status : null,
+        lastDeliveryAt: now?.last_at ?? null,
+        lastError: failed(now?.last_status ?? null) ? now!.last_status : null,
       };
     }
     return result;
@@ -460,9 +465,8 @@ export class EventSubscriptions {
   }
 
   /**
-   * events/unsubscribe: stops the matching subscription. Asking again, or for one that doesn't exist, also succeeds. The
-   * row is kept without its secret or callback, only to say that wake-ups are off by choice; it ends at the moment of
-   * the unsubscribe, so the latest ending is always the one told.
+   * events/unsubscribe: stops the matching subscription. Asking again, or for one that doesn't exist, also succeeds, and
+   * each time records the person's choice for the agent and event, dated now, so the latest ending is the one told.
    */
   unsubscribe(agent: Agent, params: Record<string, unknown>): void {
     const name = this.checkName(params.name);
@@ -471,21 +475,23 @@ export class EventSubscriptions {
     const url = this.checkUrl(delivery);
     const id = this.subscriptionId(agent.id, url, name, args);
     const at = this.now().toISOString();
-    const stopped = this.db
+    const removed = this.db.query("DELETE FROM event_subscriptions WHERE id = $id").run({ id }).changes > 0;
+    // The person's choice, kept as one record for the agent and event, at the time of the latest unsubscribe, whatever
+    // became of the subscription before: no secret, no callback, never delivered to and never swept.
+    this.db
       .query(
-        `UPDATE event_subscriptions SET secret = '', previous_secret = NULL, previous_until = NULL, url = '',
-           refresh_before = $at, last_at = $at, last_status = $status
-         WHERE id = $id AND last_status IS NOT $status`,
+        `INSERT INTO event_subscriptions (id, agent_id, name, arguments, url, secret, refresh_before, verified_at, created_at, last_at, last_status)
+         VALUES ($marker, $agentId, $name, '{}', '', '', $at, $at, $at, $at, $status)
+         ON CONFLICT (id) DO UPDATE SET refresh_before = $at, last_at = $at`,
       )
-      .run({ id, at, status: UNSUBSCRIBED });
-    if (stopped.changes > 0) {
-      // One opt-out is kept for each agent and event, the latest: the person's choice, never swept away.
-      this.db
-        .query("DELETE FROM event_subscriptions WHERE agent_id = $agentId AND name = $name AND id != $id AND last_status = $status")
-        .run({ agentId: agent.id, name, id, status: UNSUBSCRIBED });
-      this.log("event_unsubscribed", { agent_id: agent.id, subscription_id: id });
-      this.changes.about({ agents: [agent.id] }, "agents");
-    }
+      .run({ marker: EventSubscriptions.optOutId(agent.id, name), agentId: agent.id, name, at, status: UNSUBSCRIBED });
+    if (removed) this.log("event_unsubscribed", { agent_id: agent.id, subscription_id: id });
+    this.changes.about({ agents: [agent.id] }, "agents");
+  }
+
+  /** The one record of an agent's latest unsubscribe from an event. Never a subscription's own ID ("sub_…"). */
+  static optOutId(agentId: string, name: string): string {
+    return `optout_${createHash("sha256").update(`${agentId}\n${name}`).digest("hex").slice(0, 32)}`;
   }
 
   /** Sends message.received to each of the agent's live subscriptions to that event. */
@@ -587,16 +593,18 @@ export class EventSubscriptions {
     const now = this.now().getTime();
     const at = this.now().toISOString();
     for (const [agentId, times] of this.verified) if (times.every((t) => now - t >= HOUR_MS)) this.verified.delete(agentId);
-    const ran = this.db.query("SELECT DISTINCT agent_id, name FROM event_subscriptions WHERE refresh_before <= $at AND secret != ''").all({ at }) as Pick<
+    const ran = this.db.query("SELECT agent_id, name, last_status FROM event_subscriptions WHERE refresh_before <= $at AND secret != ''").all({ at }) as Pick<
       SubscriptionRow,
-      "agent_id" | "name"
+      "agent_id" | "name" | "last_status"
     >[];
     if (ran.length > 0) {
       this.db
         .query("UPDATE event_subscriptions SET secret = '', previous_secret = NULL, previous_until = NULL, url = '' WHERE refresh_before <= $at AND secret != ''")
         .run({ at });
-      // Recorded when no live subscription still delivers: none is left, or only failing ones.
-      for (const row of ran) if (row.name === MESSAGE_RECEIVED && this.view(row.agent_id)?.healthy !== true) this.stopped(row.agent_id, "ran_out");
+      // Recorded when a subscription that still delivered ran out and no live one still delivers: none is left, or only
+      // failing ones. Wake-ups that were failing already stopped then, and were recorded then.
+      const agents = new Set(ran.filter((row) => row.name === MESSAGE_RECEIVED && !failed(row.last_status)).map((row) => row.agent_id));
+      for (const agentId of agents) if (this.view(agentId)?.healthy !== true) this.stopped(agentId, "ran_out");
     }
     // Compared with a time worked out from now, never from refresh_before, which may hold NO_END. A subscription its
     // client stopped stays: it is the person's choice, kept until the client subscribes again or the agent goes.

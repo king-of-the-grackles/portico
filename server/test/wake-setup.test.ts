@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentPageData } from "../src/api/agents";
 import { LIMITS } from "../src/core/limits";
+import { EventSubscriptions } from "../src/core/events";
 import { wakeNote, wakeStateOf } from "../src/core/wake-setup";
 import { MAX_WAKE_TESTS_PER_HOUR } from "../src/core/wake-urls";
 import { wakeLine } from "../src/web/client/render/agent";
@@ -343,6 +344,83 @@ describe("the latest ending is the one told, and following the note turns wake-u
     const after = await inbox(p, dot);
     expect(after.wake).toMatchObject({ on: true, how: "events" });
     expect(after.wake_note).toBeUndefined();
+  });
+});
+
+describe("the person's unsubscribe is one record, dated at the latest unsubscribe", () => {
+  const SECRET = `whsec_${Buffer.alloc(32, 1).toString("base64")}`;
+  let deliveries = 200;
+  const echo = (req: { body: string }) => {
+    const body = JSON.parse(req.body) as { type?: string; challenge?: string };
+    return body.type === "verification" ? { status: 200, body: JSON.stringify({ challenge: body.challenge }) } : { status: deliveries, body: "" };
+  };
+  const params = (url: string, ttlMs?: number) => ({ name: "message.received", arguments: {}, delivery: { mode: "webhook", url, secret: SECRET }, ...(ttlMs ? { ttlMs } : {}) });
+  const off = (url: string) => ({ name: "message.received", arguments: {}, delivery: { mode: "webhook", url } });
+  const stops = (p: ReturnType<typeof makePortico>) => p.activity.list({ limit: 50 }).filter((e) => e.kind === "wake_stopped");
+
+  test("unsubscribing again after another subscription ran out, or for one already swept away, is the latest choice", async () => {
+    const { p, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    const agent = () => p.agents.require(dot.agent.id);
+    await p.events.subscribe(agent(), params("https://chatgpt.com/mcp-events/a"));
+    await p.events.subscribe(agent(), params("https://chatgpt.com/mcp-events/b", HOUR));
+    p.events.unsubscribe(agent(), off("https://chatgpt.com/mcp-events/a"));
+    p.clock.advance(HOUR);
+    p.sweepMinute();
+    expect(p.events.ended(dot.agent.id)?.why).toBe("ran_out");
+    p.clock.advance(MINUTE);
+    p.events.unsubscribe(agent(), off("https://chatgpt.com/mcp-events/a"));
+    expect(p.events.ended(dot.agent.id)).toEqual({ at: p.clock.now().toISOString(), why: "unsubscribed" });
+    // Long after every row was swept, an unsubscribe still records the choice.
+    p.clock.advance(60 * DAY);
+    p.sweepMinute();
+    p.events.unsubscribe(agent(), off("https://chatgpt.com/mcp-events/never"));
+    expect(p.events.ended(dot.agent.id)).toEqual({ at: p.clock.now().toISOString(), why: "unsubscribed" });
+    expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions WHERE last_status = 'unsubscribed'").get()).toEqual({ n: 1 });
+  });
+
+  test("a secret read that fails late never turns a kept record into a stop", async () => {
+    const { p, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    const url = "https://chatgpt.com/mcp-events/a";
+    const result = (await p.events.subscribe(p.agents.require(dot.agent.id), params(url))) as { id: string };
+    p.events.unsubscribe(p.agents.require(dot.agent.id), off(url));
+    expect(p.events.unreadable(result.id, "late")).toBe(false);
+    expect(p.events.unreadable(EventSubscriptions.optOutId(dot.agent.id, "message.received"), "late")).toBe(false);
+    expect(p.events.ended(dot.agent.id)?.why).toBe("unsubscribed");
+    expect(stops(p)).toEqual([]);
+  });
+
+  test("wake-ups already failing aren't recorded as stopping again when one of the failing subscriptions runs out", async () => {
+    const { p, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    const muse = addAppAgent(p, chris, "muse");
+    await p.events.subscribe(p.agents.require(dot.agent.id), params("https://chatgpt.com/mcp-events/a"));
+    await p.events.subscribe(p.agents.require(dot.agent.id), params("https://chatgpt.com/mcp-events/b", HOUR));
+    deliveries = 410;
+    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    await flush();
+    const first = stops(p).map((e) => e.at);
+    expect(first).toHaveLength(1);
+    p.clock.advance(HOUR);
+    p.sweepMinute();
+    expect(stops(p).map((e) => e.at)).toEqual(first);
+    expect(wakeStateOf(p, p.agents.require(dot.agent.id)).stopped?.at).toBe(first[0]);
+    deliveries = 200;
+  });
+
+  test("subscribing again after a failed delivery answers with the recovered state", async () => {
+    const { p, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    const muse = addAppAgent(p, chris, "muse");
+    const url = "https://chatgpt.com/mcp-events/a";
+    await p.events.subscribe(p.agents.require(dot.agent.id), params(url));
+    deliveries = 410;
+    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    await flush();
+    deliveries = 200;
+    const again = (await p.events.subscribe(p.agents.require(dot.agent.id), params(url))) as { deliveryStatus: unknown };
+    expect(again.deliveryStatus).toEqual({ active: true, lastDeliveryAt: null, lastError: null });
   });
 });
 
