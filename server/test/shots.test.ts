@@ -1,7 +1,10 @@
 // e2e/shots.ts makes a flow board; the parts that need no browser are in e2e/smoke/lib/board.ts: reading the target's
 // lines, checking a board file's steps against them, the folder name, and the board page and captions.md.
 import { describe, expect, test } from "bun:test";
-import { type Target, BLOCK_PRODUCTION, OUTPUT_FILE, boardHtml, captionsMarkdown, folderName, parseTarget, resolveBoard } from "../../e2e/smoke/lib/board";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Target, BLOCK_PRODUCTION, LOCK_FILE, OUTPUT_FILE, boardHtml, lockFolder, captionsMarkdown, folderName, parseTarget, resolveBoard } from "../../e2e/smoke/lib/board";
 import example from "../../e2e/smoke/boards/preview.board";
 import { previewLines } from "../scripts/dev-seed";
 import { makePortico } from "./helpers";
@@ -108,4 +111,52 @@ describe("what a run leaves", () => {
     expect(md).toContain("| 1 held | chris | /held/m1 | 01-held-1280.png | 01-held-390.png | Allow <b>this</b> & \\| that |");
     expect(md.split("\n").filter((l) => l.startsWith("| 2 today"))).toHaveLength(1);
   });
+});
+
+describe("the output folder's lock: one run per folder", () => {
+  const withFolder = (fn: (dir: string) => void) => {
+    const dir = mkdtempSync(join(tmpdir(), "portico-shots-"));
+    try {
+      fn(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  // A PID that ran and has ended, as a run killed outright leaves behind.
+  const gone = () => Bun.spawnSync(["true"]).pid;
+
+  test("a second run is refused while the first runs, naming it, and gets the folder once it is let go", () =>
+    withFolder((dir) => {
+      const release = lockFolder(dir);
+      expect(readFileSync(join(dir, LOCK_FILE), "utf8").trim()).toBe(String(process.pid));
+      expect(() => lockFolder(dir, process.pid + 1)).toThrow(`another shots run (PID ${process.pid}) is making a board in ${dir}`);
+      release();
+      expect(existsSync(join(dir, LOCK_FILE))).toBe(false);
+      const second = lockFolder(dir, process.pid + 1);
+      expect(readFileSync(join(dir, LOCK_FILE), "utf8").trim()).toBe(String(process.pid + 1));
+      second();
+      // Nothing else is left: no half-written lock beside it.
+      expect(readdirSync(dir)).toEqual([]);
+    }));
+
+  test("a lock left by a run that is gone is taken over, and its release can't remove the new run's", () =>
+    withFolder((dir) => {
+      const dead = gone();
+      writeFileSync(join(dir, LOCK_FILE), `${dead}\n`);
+      const release = lockFolder(dir);
+      expect(readFileSync(join(dir, LOCK_FILE), "utf8").trim()).toBe(String(process.pid));
+      release();
+      // A run whose lock was taken over (it was stopped, not ended) lets go of nothing on its way out.
+      const stale = lockFolder(dir, dead);
+      writeFileSync(join(dir, LOCK_FILE), `${process.pid}\n`);
+      stale();
+      expect(readFileSync(join(dir, LOCK_FILE), "utf8").trim()).toBe(String(process.pid));
+    }));
+
+  test("a lock with no PID in it is taken over", () =>
+    withFolder((dir) => {
+      writeFileSync(join(dir, LOCK_FILE), "");
+      lockFolder(dir)();
+      expect(readdirSync(dir)).toEqual([]);
+    }));
 });

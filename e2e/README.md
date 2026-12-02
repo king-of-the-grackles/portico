@@ -89,6 +89,8 @@ bun e2e/shots.ts --base-url http://localhost:4100 --cookie 'chris portico_sessio
 - It writes `NN-<step>-1280.png`, `NN-<step>-390.png`, `captions.md` and `board.pdf` (one A4 page per step, desktop
   and phone side by side, the caption beneath, printed by the same browser) to `--out`, by default
   `~/portico-smoke/boards/<branch>/`, never inside the repository. An earlier run's files there are removed first.
+  One run at a time per folder: while one runs, another with the same `--out` stops and names its PID
+  (`.shots.lock`; a lock whose run is gone is taken over).
 - A step that fails (nothing to click, a page that doesn't answer 200) stops the run with the step's name and leaves
   only `failed-NN-<step>.png`, the page as it was: no `captions.md` or `board.pdf`.
 

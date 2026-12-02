@@ -1,6 +1,8 @@
 // What e2e/shots.ts makes a flow board from: the board file's steps, the target's lines (as e2e/preview.sh prints
-// them), and the board page that is printed to board.pdf. No browser here: plain functions, unit-tested in
-// server/test/shots.test.ts.
+// them), the board page that is printed to board.pdf, and the lock on the output folder. No browser here: plain
+// functions, unit-tested in server/test/shots.test.ts.
+import fs from "node:fs";
+import path from "node:path";
 import { PHONE } from "./captions";
 
 /** A board file's default export: the steps of one proposed experience, each shot at desktop and at phone width. */
@@ -148,6 +150,58 @@ export function resolveBoard(board: unknown, target: Target): { title: string; s
 export function folderName(branch: string, commit: string): string {
   const name = branch === "HEAD" || !branch ? commit : branch;
   return name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "") || "board";
+}
+
+/** The file in an output folder that says which run is making a board there: that run's PID. */
+export const LOCK_FILE = ".shots.lock";
+
+/**
+ * Takes the output folder for the process `pid`, or throws naming the run that holds it: two runs in one folder would
+ * delete each other's files. A lock whose run is gone (its PID no longer runs) is taken over. Returns the release,
+ * which removes the lock only while it is still this process's.
+ */
+export function lockFolder(dir: string, pid: number = process.pid): () => void {
+  const lock = path.join(dir, LOCK_FILE);
+  const holder = () => {
+    try {
+      return Number.parseInt(fs.readFileSync(lock, "utf8"), 10) || null;
+    } catch {
+      return null;
+    }
+  };
+  const release = () => {
+    if (holder() === pid) fs.rmSync(lock, { force: true });
+  };
+  // Written whole beside it and then linked into place, which fails when the lock is there: never a lock without a PID.
+  const mine = `${lock}.${pid}`;
+  fs.writeFileSync(mine, `${pid}\n`);
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        fs.linkSync(mine, lock);
+        return release;
+      } catch (err) {
+        if ((err as { code?: string }).code !== "EEXIST") throw err;
+      }
+      const other = holder();
+      if (other === pid) return release;
+      if (other !== null && running(other)) throw new Error(`another shots run (PID ${other}) is making a board in ${dir}. Wait for it to finish, or give this run another --out.`);
+      fs.rmSync(lock, { force: true });
+    }
+    throw new Error(`could not take ${lock}: remove it if no shots run is making a board in ${dir}.`);
+  } finally {
+    fs.rmSync(mine, { force: true });
+  }
+}
+
+function running(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: it runs, as someone else.
+    return (err as { code?: string }).code === "EPERM";
+  }
 }
 
 /** What the shots' run leaves in its folder: an earlier run's files are cleared first, so none passes for this run's. */

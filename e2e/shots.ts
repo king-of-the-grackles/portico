@@ -17,7 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { type Browser, type BrowserContext, type Page, type Request, type Response, chromium } from "@playwright/test";
-import { type Action, DESKTOP, OUTPUT_FILE, PHONE_SIZE, type ShotStep, type Target, BLOCK_PRODUCTION, boardHtml, captionsMarkdown, folderName, parseTarget, resolveBoard } from "./smoke/lib/board";
+import { type Action, DESKTOP, OUTPUT_FILE, PHONE_SIZE, type ShotStep, type Target, BLOCK_PRODUCTION, boardHtml, captionsMarkdown, folderName, lockFolder, parseTarget, resolveBoard } from "./smoke/lib/board";
 
 const e2e = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.dirname(e2e);
@@ -61,9 +61,11 @@ fs.mkdirSync(out, { recursive: true });
 out = fs.realpathSync(out);
 if (inRepo(out)) usage(`boards never go inside the repository (${out}). Pick another --out.`);
 
-// What runs at the end whatever happens: the browser closed, the half-made folder removed, a preview this run started stopped.
+// What runs at the end whatever happens: the browser closed, the half-made folder removed, a preview this run started
+// stopped, and the output folder let go.
 let browser: Browser | undefined;
 let staging = "";
+let unlock: (() => void) | undefined;
 let stopPreview = false;
 let interrupted = false;
 async function cleanup(): Promise<void> {
@@ -72,6 +74,8 @@ async function cleanup(): Promise<void> {
   await Promise.race([closing, new Promise((done) => setTimeout(done, 5000))]);
   if (staging) fs.rmSync(staging, { recursive: true, force: true });
   staging = "";
+  unlock?.();
+  unlock = undefined;
   if (stopPreview) {
     stopPreview = false;
     spawnSync(path.join(e2e, "preview.sh"), ["stop"], { stdio: ["ignore", "ignore", "inherit"] });
@@ -86,6 +90,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 try {
+  // One run per output folder: a second one says which run holds it and stops, before it starts a preview.
+  unlock = lockFolder(out);
   const board = (await import(boardFile)).default;
   if (usePreview) {
     // Started here only when its state file changes: a preview that was up already is used and left running.
@@ -100,7 +106,8 @@ try {
   const target = parseTarget(lines.join("\n"));
   const { title, steps } = resolveBoard(board, target);
 
-  // An earlier run's files go first, so a board in this folder is always this run's whole board.
+  // An earlier run's files go first, so a board in this folder is always this run's whole board. A .partial- folder
+  // here is a run's that was killed outright: with the folder locked, no other run is using it.
   for (const name of fs.readdirSync(out)) {
     if (OUTPUT_FILE.test(name) || name.startsWith(".partial-")) fs.rmSync(path.join(out, name), { recursive: true, force: true });
   }
