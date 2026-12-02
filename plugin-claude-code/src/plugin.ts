@@ -13,7 +13,7 @@ import { PORTICO_TOOLS } from "./portico-tools";
 import { type PorticoSkills, SKILLS_CAPABILITIES, serveSkills } from "./skills";
 
 export const SERVER_NAME = "portico";
-export const SERVER_VERSION = "0.16.0";
+export const SERVER_VERSION = "0.16.1";
 
 /**
  * A Codex conversation whose status Codex doesn't report shows available after this long with no Portico tool call, in

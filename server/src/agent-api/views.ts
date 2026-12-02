@@ -115,7 +115,7 @@ export interface NoticeView {
   wake?: true;
 }
 
-/** A question this agent asked its own person, as the agent reads it back. Never an answer: that comes as a notice. */
+/** A question this agent asked its own person, as the agent reads it back. The answer is beside it only in `questionOutcome`. */
 export interface QuestionOutView {
   id: string;
   status: string;
@@ -128,6 +128,21 @@ export interface QuestionOutView {
   expires_at: string;
   /** The question's own page: the link to show the person as is. */
   link: string;
+}
+
+/** A question as the agent that asked reads it: the text, detail and choices exactly as asked. */
+export function questionView(q: Question, publicUrl: string): QuestionOutView {
+  return {
+    id: q.id,
+    status: q.status,
+    question: q.question,
+    detail: q.detail,
+    options: q.options,
+    task: q.taskId,
+    created_at: q.createdAt,
+    expires_at: q.expiresAt,
+    link: `${publicUrl}/q/${q.id}`,
+  };
 }
 
 export interface UpdateView {
@@ -292,17 +307,7 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
     return name ? quote(name) : "the person who manages this agent";
   };
 
-  const question = (q: Question): QuestionOutView => ({
-    id: q.id,
-    status: q.status,
-    question: q.question,
-    detail: q.detail,
-    options: q.options,
-    task: q.taskId,
-    created_at: q.createdAt,
-    expires_at: q.expiresAt,
-    link: `${publicUrl()}/q/${q.id}`,
-  });
+  const question = (q: Question): QuestionOutView => questionView(q, publicUrl());
 
   /** What request_input answers: the question, the line to show the person, and what happens next. */
   const asked = (q: Question, viewer: Agent) => {

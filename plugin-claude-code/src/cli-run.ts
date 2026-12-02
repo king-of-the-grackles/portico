@@ -10,6 +10,7 @@ import { notJoined, switchFolder } from "./folders";
 import { type JoinDeps, joinComputer, JoinWaiting } from "./join";
 import { storageWords } from "./keystore";
 import { findOnPath, LEFT, leaveComputer, type LeaveDeps } from "./leave";
+import { QUESTION_CLIENTS, QUESTION_ID, readQuestion } from "./question";
 
 /** What a command needs from the outside world, so tests can run commands without a real process. */
 export interface CliIo {
@@ -36,6 +37,8 @@ export interface CliDeps extends Pick<LeaveDeps, "findClaude" | "uninstall"> {
 export const JOIN_USAGE = "join <address> [--name <computer>] [--replace] [--no-allow] [--wait <seconds>] | join --code <4 digits> [--no-allow]";
 const JOIN_OPTIONS = ["--name", "--replace", "--no-allow", "--wait", "--code"];
 
+const QUESTION_USAGE = "question <id> [--folder <folder>] [--client claude-code|codex]";
+
 const USAGE = `Usage: bun src/cli.ts <command>
 
 Commands:
@@ -47,6 +50,11 @@ Commands:
   off [folder]    Keep new sessions in a folder (default: the current folder) off Portico.
   on [folder]     Let new sessions in a folder join Portico again.
   leave           Take this computer off Portico: remove the computer there, the computer file and the settings rule, and uninstall the plugin.
+  ${QUESTION_USAGE}
+                  Read how a question ended that the agent of a folder (default: the current folder) asked its person
+                  with request_input. Prints Portico's answer as one line of JSON and exits 0; exits 1 and prints
+                  nothing on stdout when there is no such question for that agent or Portico can't be asked. For
+                  scripts: only "status":"answered" with an "answer" is a yes.
   status          Show the computer, the Portico address and the folders that are off.
   help            Show this message.`;
 
@@ -65,6 +73,8 @@ export async function runCli(argv: string[], io: CliIo, deps: CliDeps = {}): Pro
         return await leave(args, io, deps);
       case "status":
         return status(args, io);
+      case "question":
+        return await question(args, io, deps);
       case undefined:
       case "help":
       case "--help":
@@ -238,5 +248,37 @@ function status(args: string[], io: CliIo): number {
     io.out("Folders off Portico:");
     for (const folder of file.off) io.out(`  ${folder}`);
   }
+  return 0;
+}
+
+/**
+ * Reads a question's outcome for a script. Stdout carries only Portico's JSON, on one line, and only when the question
+ * was read: a script that sees exit 0 has an answer from the Portico in computer.json, and nothing else to parse.
+ */
+async function question(args: string[], io: CliIo, deps: CliDeps): Promise<number> {
+  const words: string[] = [];
+  let folder = ".";
+  let client = "claude-code";
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--folder" || arg === "--client") {
+      const value = args[++i];
+      if (value === undefined || value.startsWith("--")) return usageError(io, `${arg} needs a value.`, QUESTION_USAGE);
+      if (arg === "--folder") folder = value;
+      else client = value;
+    } else if (arg.startsWith("--")) {
+      return usageError(io, `Unknown option: ${arg}.`, QUESTION_USAGE);
+    } else {
+      words.push(arg);
+    }
+  }
+  if (words.length !== 1 || !QUESTION_ID.test(words[0]!)) return usageError(io, "Give the question's ID, as request_input and the answer's notice show it.", QUESTION_USAGE);
+  if (!QUESTION_CLIENTS.includes(client)) return usageError(io, `--client is one of: ${QUESTION_CLIENTS.join(", ")}.`, QUESTION_USAGE);
+  const read = await readQuestion({ configPath: computerConfigPath(io.env), id: words[0]!, folder: resolve(io.cwd, folder), client, fetch: deps.fetch, now: deps.now });
+  if (!read.body) {
+    io.err(`Portico at ${read.url} has no such question asked by the ${client} agent of ${read.folder}. Nothing was read: this is not an answer.`);
+    return 1;
+  }
+  io.out(JSON.stringify(read.body));
   return 0;
 }

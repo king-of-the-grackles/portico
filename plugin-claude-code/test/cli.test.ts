@@ -515,3 +515,90 @@ describe("copy", () => {
     expect(await new Response(missing.stderr).text()).toContain("hasn't joined Portico");
   });
 });
+
+describe("question", () => {
+  const ID = "0b9f6c1e-6c1d-4c3e-9a57-2f1f6f0f7a11";
+  const TOKEN = "pc_secret-token";
+  const OUTCOME = { question: { id: ID, status: "answered", question: "Merge pull request 61?", options: ["Yes", "No"], answer: { option: 0, choice: "Yes", by: { id: "p1", name: "Chris" }, level: "checked", via: "web" } } };
+
+  /** A Portico that answers the read, recording what it was asked. */
+  function reads(answer: (folder: string, client: string) => Response) {
+    const seen: { method: string; url: string; headers: Record<string, string>; redirect?: string }[] = [];
+    const fake = (async (input: string | URL | Request, init?: RequestInit) => {
+      const headers = Object.fromEntries(new Headers(init?.headers).entries());
+      seen.push({ method: init?.method ?? "GET", url: String(input), headers, redirect: init?.redirect });
+      return answer(headers["x-portico-folder"] ?? "", headers["x-portico-client"] ?? "");
+    }) as unknown as typeof globalThis.fetch;
+    return { seen, deps: { fetch: fake } };
+  }
+
+  function joined() {
+    const { dir, path } = computerDir();
+    writeComputerFile(path, { url: "https://portico.example.com", computer: "macbook", token: TOKEN, off: [] });
+    const work = join(dir, "work", "orchestrator");
+    mkdirSync(work, { recursive: true });
+    return { dir, path, work };
+  }
+
+  test("prints Portico's answer as one line of JSON, asked as the current folder's agent with the computer's token, and nothing else", async () => {
+    const { path, work } = joined();
+    const portico = reads(() => Response.json(OUTCOME));
+    const run = await cli(["question", ID], { path, cwd: work, deps: portico.deps });
+    expect(run.code).toBe(0);
+    expect(run.err).toEqual([]);
+    expect(run.out).toEqual([JSON.stringify(OUTCOME)]);
+    expect(portico.seen).toHaveLength(1);
+    expect(portico.seen[0]).toMatchObject({ method: "GET", url: `https://portico.example.com/api/computer/questions/${ID}`, redirect: "manual" });
+    expect(portico.seen[0]!.headers).toMatchObject({ authorization: `Bearer ${TOKEN}`, "x-portico-folder": folderId(TOKEN, work), "x-portico-client": "claude-code" });
+    // No session is registered for the read: no session key goes along.
+    expect(portico.seen[0]!.headers["x-portico-session"]).toBeUndefined();
+    expect(run.lines.join("\n")).not.toContain(TOKEN);
+
+    // Another folder and the Codex agent there, named from anywhere.
+    const other = await cli(["question", ID, "--folder", work, "--client", "codex"], { path, cwd: dirname(work), deps: portico.deps });
+    expect(other.code).toBe(0);
+    expect(portico.seen[1]!.headers).toMatchObject({ "x-portico-folder": folderId(TOKEN, work), "x-portico-client": "codex" });
+  });
+
+  test("no such question, a refusal, a redirect, a server without the read and no Portico at all: exit 1 and nothing on stdout", async () => {
+    const { path, work } = joined();
+    const cases: [Response | null, RegExp][] = [
+      [Response.json({ error: "not_found", message: "No such question among the ones this agent asked." }, { status: 404 }), /has no such question asked by the claude-code agent of .*orchestrator\. Nothing was read: this is not an answer\.$/],
+      [Response.json({ error: "unauthorized", message: "Missing or invalid computer token." }, { status: 401 }), /no longer accepts this computer's token/],
+      [Response.json({ error: "key_required", message: "A proof is needed." }, { status: 401 }), /didn't prove this computer's signing key.* Nothing was read\./],
+      [new Response("Not Found", { status: 404 }), /answered HTTP 404\. Nothing was read\.$/],
+      [new Response(null, { status: 302, headers: { location: "https://evil.example.com/api/computer/questions/x" } }), /answered HTTP 302\. Nothing was read\.$/],
+      [Response.json({ question: null }), /Nothing was read\.$/],
+      [Response.json({ status: "answered" }), /Nothing was read\.$/],
+      [null, /could not be reached\.$/],
+    ];
+    for (const [response, says] of cases) {
+      const portico = reads(() => {
+        if (!response) throw new Error("down");
+        return response;
+      });
+      const run = await cli(["question", ID], { path, cwd: work, deps: portico.deps });
+      expect(run.code).toBe(1);
+      expect(run.out).toEqual([]);
+      expect(run.err.join(" ")).toMatch(says);
+      expect(run.lines.join("\n")).not.toContain(TOKEN);
+      expect(portico.seen).toHaveLength(1);
+    }
+  });
+
+  test("asks nothing when the ID or an option is wrong, or the computer hasn't joined", async () => {
+    const { path, work } = joined();
+    const portico = reads(() => Response.json(OUTCOME));
+    for (const args of [[], [ID, "extra"], ["../../api/computer"], ["a/b/c/d"], ["ab"], [ID, "--client", "other"], [ID, "--folder"], [ID, "--answered"]]) {
+      const run = await cli(["question", ...args], { path, cwd: work, deps: portico.deps });
+      expect(run.code).toBe(1);
+      expect(run.out).toEqual([]);
+      expect(run.err.join(" ")).toContain("Usage: question <id>");
+    }
+    const fresh = computerDir();
+    const run = await cli(["question", ID], { path: fresh.path, cwd: fresh.dir, deps: portico.deps });
+    expect(run.code).toBe(1);
+    expect(run.err.join(" ")).toContain("hasn't joined Portico");
+    expect(portico.seen).toEqual([]);
+  });
+});

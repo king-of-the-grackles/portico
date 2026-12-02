@@ -644,6 +644,18 @@ export class Agents {
     return outcome;
   }
 
+  /**
+   * The session agent a folder on the computer already has, for one client. Null when the folder has none, or the
+   * agent was revoked. Only a read: no agent or run is made, and nothing is marked as seen.
+   */
+  sessionInFolder(computerId: string, folderId: string, client: SessionClient): Agent | null {
+    const row = this.db
+      .query("SELECT id FROM agents WHERE type = 'session' AND computer_id = $computerId AND folder_id = $folderId AND kind = $client")
+      .get({ computerId, folderId, client }) as { id: string } | null;
+    const agent = row ? this.get(row.id) : null;
+    return agent && agent.revokedAt === null ? agent : null;
+  }
+
   /** The session and run behind a computer token and a session key, or null when the key isn't registered there. */
   sessionByKey(computerId: string, key: string): { agent: Agent; runId: string } | null {
     const row = this.db
