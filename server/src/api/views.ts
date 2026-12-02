@@ -49,6 +49,12 @@ export interface AgentRef {
   display: string;
   /** The name people see: "Claude Code (portico)", "Grok Bot". */
   label: string;
+  /**
+   * The app the agent runs in, in Portico's own words, small under `display` where the name stands alone: "Muse",
+   * "Claude Code on studio". From the agent's kind or its session's computer, never from the agent: what it says it
+   * runs in is `app`, on AgentView. Null when Portico doesn't know the app.
+   */
+  runsIn?: string | null;
   kind: AgentKind;
 }
 
@@ -59,6 +65,12 @@ export interface AgentView {
   display: string;
   /** The name people see: "Claude Code (portico)", "Grok Bot". */
   label: string;
+  /**
+   * The app the agent runs in, in Portico's own words, small under `display` where the name stands alone: "Muse",
+   * "Claude Code on studio". From the agent's kind or its session's computer, never from the agent: what it says it
+   * runs in is `app`, on AgentView. Null when Portico doesn't know the app.
+   */
+  runsIn?: string | null;
   kind: AgentKind;
   type: AgentType;
   description: string;
@@ -373,8 +385,8 @@ export function personViews(deps: ViewDeps, me: Person) {
     if (known) return known;
     const agent = agents.get(id);
     const ref: AgentRef = agent
-      ? { id, display: agents.nameFor(agent, me.id), label: agents.label(agent), kind: agent.kind }
-      : { id, display: id, label: id, kind: "other" };
+      ? { id, display: agents.nameFor(agent, me.id), label: agents.label(agent), runsIn: agents.runsIn(agent), kind: agent.kind }
+      : { id, display: id, label: id, runsIn: null, kind: "other" };
     refs.set(id, ref);
     return ref;
   };
@@ -387,6 +399,7 @@ export function personViews(deps: ViewDeps, me: Person) {
       address: entry.address,
       display: entry.display,
       label: agents.label(a),
+      runsIn: agents.runsIn(a),
       kind: a.kind,
       type: a.type,
       description: a.description,

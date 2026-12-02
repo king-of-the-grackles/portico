@@ -128,12 +128,12 @@ describe("input needed: an agent asks its own person, and the answer comes back 
     expect(home).toContain(">Needs a decision</h2>");
     expect(home.indexOf(">Input needed</h2>")).toBeGreaterThan(home.indexOf(">Needs a decision</h2>"));
     expect(home.indexOf(">Input needed</h2>")).toBeLessThan(home.indexOf(">In progress</h2>"));
-    expect(home).toContain("Muse asks you</h3>");
+    expect(home).toContain("muse asks you</h3>");
     expect(home).toContain(`data-action="q-answer" data-id="${id}" data-option="1">Half up (new rule)</button>`);
     // The card carries four things, read and tabbed in this order: who asks, one small grey line, the question with
     // what the agent says about it, and the answers stacked in the agent's order, ending with the way to the page.
     const card = home.slice(home.indexOf(`data-key="di-${id}"`), home.indexOf("</article>", home.indexOf(`data-key="di-${id}"`)));
-    const order = ["Muse asks you", 'class="dcard-note', '<blockquote class="dcard-quote">', QUESTION, DETAIL, 'class="choices"', "Half down (keep old)", "Half up (new rule)", `<a class="btn btn-other" href="/q/${id}">Other answer…</a>`].map((part) => card.indexOf(part));
+    const order = ["muse asks you", 'class="dcard-runs-in">Muse</p>', 'class="dcard-note', '<blockquote class="dcard-quote">', QUESTION, DETAIL, 'class="choices"', "Half down (keep old)", "Half up (new rule)", `<a class="btn btn-other" href="/q/${id}">Other answer…</a>`].map((part) => card.indexOf(part));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(card.match(/class="btn btn-choice"/g)).toHaveLength(2);
@@ -141,7 +141,7 @@ describe("input needed: an agent asks its own person, and the answer comes back 
     expect(card).not.toMatch(/tabindex="[1-9]/);
     // Everything a person reads on it, and nothing more: no Skip, no text box, no sentence about who can answer.
     expect(visibleCopy(card.slice(card.indexOf(">") + 1).replace(/ alt="[^"]*"/g, "")).replace(/\s+/g, " ").trim()).toBe(
-      `Muse asks you Expires Oct 30 at 12:00 PM ${QUESTION} ${DETAIL} Half down (keep old) Half up (new rule) Other answer…`,
+      `muse asks you Muse Expires Oct 30 at 12:00 PM ${QUESTION} ${DETAIL} Half down (keep old) Half up (new rule) Other answer…`,
     );
     expect(card.match(/class="dcard-note/g)).toHaveLength(1);
     expect(card).not.toContain("<textarea");
@@ -207,7 +207,7 @@ describe("input needed: an agent asks its own person, and the answer comes back 
     const page = await callPerson(p, cookie, "GET", `/q/${id}`);
     expect(page.status).toBe(200);
     const html = await page.text();
-    expect(html).toContain("<h1>Muse asks you</h1>");
+    expect(html).toContain("<h1>muse asks you</h1>");
     expect(html).toContain(`data-api="POST /api/questions/${id}"`);
     expect(html).toContain('<blockquote class="quoted q-sheet"><p class="q-asked">Who should be invited to the design review?</p></blockquote>');
     // On Today the card of a question with no choices has one button, to this page, and no text box.
@@ -826,11 +826,11 @@ describe("input needed: the task", () => {
     // Both people's Today draws the pill and the line; only Chris's draws the card.
     const bobHome = await (await callPerson(p, bobCookie, "GET", "/")).text();
     expect(bobHome).toContain('<span class="pill pill-waiting">Waiting on Chris</span>');
-    expect(bobHome).toContain("Muse (muse) asked Chris a question at 12:03 PM. No answer yet.");
+    expect(bobHome).toContain("chris/muse asked Chris a question at 12:03 PM. No answer yet.");
     expect(bobHome).not.toContain("Input needed");
     const chrisHome = await (await callPerson(p, cookie, "GET", "/")).text();
     expect(chrisHome).toContain('<span class="pill pill-waiting">Waiting on Chris</span>');
-    expect(chrisHome).toContain('Muse (muse) asks you<span class="dcard-about">“Update the billing tests”</span></h3>');
+    expect(chrisHome).toContain('muse asks you<span class="dcard-about">“Update the billing tests”</span></h3>');
     expect(copyProblems(visibleCopy(bobHome))).toEqual([]);
     expect(copyProblems(visibleCopy(chrisHome))).toEqual([]);
 

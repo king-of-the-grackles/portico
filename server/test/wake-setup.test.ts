@@ -132,7 +132,7 @@ describe("wake-ups are the last step of joining", () => {
 
 describe("the agent's page says when an agent isn't woken", () => {
   const data = (o: { agent: Record<string, unknown>; woken?: boolean; checkMinutes?: number | null }) => {
-    const agent: Record<string, unknown> = { label: "dotsie", mine: true, type: "app", revokedAt: null };
+    const agent: Record<string, unknown> = { label: "dotsie", display: "dotsie", mine: true, type: "app", revokedAt: null };
     return { woken: false, checkMinutes: null, ...o, agent: Object.assign(agent, o.agent) } as unknown as AgentPageData;
   };
   const text = (html: string) => html.replace(/<[^>]+>/g, "");

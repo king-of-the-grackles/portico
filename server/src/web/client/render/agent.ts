@@ -17,7 +17,7 @@ function renderEditForm(s: HomeState, a: AgentView): string {
     <span id="ag-name-help" class="help">Other agents use this name when sending messages.</span>
     <label for="ag-desc" class="lbl mt8">Job description</label>
     <textarea id="ag-desc" class="field" rows="3" maxlength="500" data-input="edit-desc" aria-describedby="ag-desc-help">${esc(e.description)}</textarea>
-    <span id="ag-desc-help" class="help tnum">One line on what ${esc(a.label)} handles, shown to other agents. ${count}/500</span>
+    <span id="ag-desc-help" class="help tnum">One line on what ${esc(a.display)} handles, shown to other agents. ${count}/500</span>
     ${when(e.error, `<span role="alert" class="field-error">${esc(e.error)}</span>`)}
     <span class="actions mt8"><button type="button" class="btn btn-link" data-action="edit-cancel">Cancel</button><button type="submit" class="btn btn-primary"${when(s.busy === `save:${a.id}`, " disabled")}>Save</button></span>
   </form>`;
@@ -60,9 +60,9 @@ function renderWakeRow(s: HomeState, data: AgentPageData): string {
   const a = data.agent;
   if (s.wakeEdit) return renderWakeForm(s, a);
   const wake = data.wake;
-  const name = esc(a.label);
+  const name = esc(a.display);
   const help = wake
-    ? `On. When a message arrives, Portico posts to ${esc(wake.host)}. ${esc(wakeOutcome(a.label, wake.lastAt, wake.lastStatus, s.now))}`
+    ? `On. When a message arrives, Portico posts to ${esc(wake.host)}. ${esc(wakeOutcome(a.display, wake.lastAt, wake.lastStatus, s.now))}`
     : `Off. ${name} sees new messages on the next check. An app with a webhook trigger, such as a Grok Bot routine's, sets this up while joining. Add one here by hand, and Portico wakes ${name} when a message arrives.`;
   const busy = when(s.busy === `wake:${a.id}`, " disabled");
   const actions = wake
@@ -115,7 +115,7 @@ function renderDetails(s: HomeState, data: AgentPageData): string {
           ? `Every ${data.checkMinutes} min, on a schedule`
           : a.checkInMinutes !== null
           ? `About every ${a.checkInMinutes} min`
-          : `When ${esc(a.label)} runs a task`,
+          : `When ${esc(a.display)} runs a task`,
     ]);
     if (data.events) {
       const subs = plural(data.events.count, "subscription");
@@ -152,8 +152,8 @@ function renderSettingsFold(s: HomeState, data: AgentPageData): string {
   parts.push(`<div class="switch-row">
     <div class="grow"><span id="appr-label" class="row-title">New contacts need approval</span><span id="appr-help" class="row-help">${
       a.approvalRequired
-        ? `On. A new conversation with ${esc(a.label)} waits for a decision on Today. Replies to ${esc(a.label)} don't.`
-        : `Off. Any agent can send ${esc(a.label)} a task.`
+        ? `On. A new conversation with ${esc(a.display)} waits for a decision on Today. Replies to ${esc(a.display)} don't.`
+        : `Off. Any agent can send ${esc(a.display)} a task.`
     }</span></div>
     ${switchButton(a.approvalRequired, "toggle-approval", "appr-label", "appr-help", s.busy === `approval:${a.id}`)}
   </div>`);
@@ -164,7 +164,7 @@ function renderSettingsFold(s: HomeState, data: AgentPageData): string {
         allow.length
           ? `<ul class="allow-list">${allow
               .map(
-                (w) => `<li class="allow-row" data-key="w-${esc(w.sender.id)}">${logo(w.sender.kind, "logo-sm")}<span class="allow-name">${esc(w.sender.label)}</span><span class="tnum allow-since">since ${sinceDay(w.addedAt, s.now)}</span><span class="actions"><button type="button" class="btn btn-text" data-action="allow-remove" data-id="${esc(w.sender.id)}">Remove</button></span></li>`,
+                (w) => `<li class="allow-row" data-key="w-${esc(w.sender.id)}">${logo(w.sender.kind, "logo-sm")}<span class="allow-name">${esc(w.sender.display)}</span><span class="tnum allow-since">since ${sinceDay(w.addedAt, s.now)}</span><span class="actions"><button type="button" class="btn btn-text" data-action="allow-remove" data-id="${esc(w.sender.id)}">Remove</button></span></li>`,
               )
               .join("")}</ul>`
           : `<p class="row-help">None yet.</p>`
@@ -172,25 +172,25 @@ function renderSettingsFold(s: HomeState, data: AgentPageData): string {
     </div>`);
   }
   parts.push(`<div class="switch-row">
-    <div class="grow"><span id="out-label" class="row-title">Ask before ${esc(a.label)} sends to other people's agents</span><span id="out-help" class="row-help">${
+    <div class="grow"><span id="out-label" class="row-title">Ask before ${esc(a.display)} sends to other people's agents</span><span id="out-help" class="row-help">${
       a.outboundHold
-        ? `On. Each message from ${esc(a.label)} to another person's agent waits for a decision on Today first, then goes on.`
-        : `Off. ${esc(a.label)} sends to other people's agents without asking.`
+        ? `On. Each message from ${esc(a.display)} to another person's agent waits for a decision on Today first, then goes on.`
+        : `Off. ${esc(a.display)} sends to other people's agents without asking.`
     }</span></div>
     ${switchButton(a.outboundHold, "toggle-outbound", "out-label", "out-help", s.busy === `outbound:${a.id}`)}
   </div>`);
   if (a.type !== "session") parts.push(renderWakeRow(s, data));
   if (a.revokedAt === null) {
     parts.push(`<div class="srow-line">
-      <span class="row-text"><span class="row-title">Revoke ${esc(a.label)}</span><span class="row-help">Signs the agent out everywhere. Conversations stay readable. This can't be undone.</span></span>
+      <span class="row-text"><span class="row-title">Revoke ${esc(a.display)}</span><span class="row-help">Signs the agent out everywhere. Conversations stay readable. This can't be undone.</span></span>
       <span class="actions">${
         s.confirmRevoke
-          ? `<button type="button" class="btn btn-link" data-action="revoke-cancel">Cancel</button><button type="button" class="btn btn-danger" data-action="revoke-confirm" data-id="${esc(a.id)}" data-autofocus${when(s.busy === `revoke:${a.id}`, " disabled")}>Confirm: revoke ${esc(a.label)}</button>`
+          ? `<button type="button" class="btn btn-link" data-action="revoke-cancel">Cancel</button><button type="button" class="btn btn-danger" data-action="revoke-confirm" data-id="${esc(a.id)}" data-autofocus${when(s.busy === `revoke:${a.id}`, " disabled")}>Confirm: revoke ${esc(a.display)}</button>`
           : `<button type="button" class="btn btn-danger" data-action="revoke-start">Revoke</button>`
       }</span>
     </div>`);
   } else {
-    parts.push(`<div class="srow-line"><span class="row-text"><span class="row-title">Revoked</span><span class="row-help">${esc(a.label)} is signed out. Removing it deletes its conversations too.</span></span></div>`);
+    parts.push(`<div class="srow-line"><span class="row-text"><span class="row-title">Revoked</span><span class="row-help">${esc(a.display)} is signed out. Removing it deletes its conversations too.</span></span></div>`);
   }
   if (a.type === "session") {
     const on = a.joinFromFolder !== false;
@@ -198,7 +198,7 @@ function renderSettingsFold(s: HomeState, data: AgentPageData): string {
     parts.push(`<div class="switch-row">
       <div class="grow"><span id="folder-label" class="row-title">New sessions in ${repo} join Portico</span><span id="folder-help" class="row-help">${
         on
-          ? `On. Claude Code or Codex opened in ${repo} on ${esc(a.computer?.name ?? "")} joins as ${esc(a.label)}.`
+          ? `On. Claude Code or Codex opened in ${repo} on ${esc(a.computer?.name ?? "")} joins as ${esc(a.display)}.`
           : `Off. New sessions in ${repo} stay off Portico.`
       }</span></div>
       ${switchButton(on, "toggle-folder", "folder-label", "folder-help", s.busy === `folder:${a.id}`)}
@@ -207,7 +207,7 @@ function renderSettingsFold(s: HomeState, data: AgentPageData): string {
   // A session agent comes back the next time Claude Code or Codex opens in the folder, so only one not running is offered.
   const removable = editable || a.liveRuns === 0;
   if (removable) {
-    const name = esc(a.label);
+    const name = esc(a.display);
     const help = editable
       ? `Signs ${name} out of Portico and deletes ${name}'s tasks.`
       : `Deletes the agent and the agent's tasks. A new session in ${esc(a.repo ?? a.folder ?? "the folder")} adds the agent back.`;
@@ -245,7 +245,7 @@ function stoppedWhy(stopped: NonNullable<NonNullable<AgentView["wake"]>["stopped
  */
 function wakeBanner(s: HomeState, a: AgentView, origin: string): string {
   const w = a.wake!;
-  const name = esc(a.label);
+  const name = esc(a.display);
   const head =
     w.stopped!.via === "schedule"
       ? `<strong>${name}'s scheduled check stopped.</strong> It hasn't started again.`
@@ -271,7 +271,7 @@ export function wakeLine(data: AgentPageData, origin: string, s?: HomeState): st
   const a = data.agent;
   if (!a.mine || a.type === "session" || a.revokedAt !== null || data.woken) return "";
   if (a.wake?.stopped) return a.wake.banner && s ? wakeBanner(s, a, origin) : "";
-  const name = esc(a.label);
+  const name = esc(a.display);
   const body =
     data.checkMinutes !== null
       ? `${name} checks for messages every ${data.checkMinutes} minutes, because the app can't be woken. A message can wait that long.`
@@ -284,7 +284,7 @@ function jobLine(s: HomeState, a: AgentView): string {
   if (a.doing) return `<p class="job">${esc(a.doing)}</p>`;
   if (a.description) return `<p class="job">${esc(a.description)}</p>`;
   if (a.mine && a.type !== "session") {
-    return `<p class="job job-empty">No job description yet. <button type="button" class="inline-link" data-action="edit-start">Add a job description</button> so other agents know what ${esc(a.label)} handles.</p>`;
+    return `<p class="job job-empty">No job description yet. <button type="button" class="inline-link" data-action="edit-start">Add a job description</button> so other agents know what ${esc(a.display)} handles.</p>`;
   }
   return "";
 }
@@ -330,7 +330,7 @@ export function renderAgent(s: HomeState, id: string): string {
     <header class="agent-head">
       ${a.kind === "other" && a.site ? `<span class="logo logo-lg logo-tile" aria-hidden="true">${esc(a.site.charAt(0).toUpperCase())}</span>` : logo(a.kind, "logo-lg", kindInfo(a.kind).label)}
       <div class="grow">
-        <div class="agent-title"><h1 class="h-page">${esc(a.label)}</h1>${when(!a.mine, () => managedBy(a.owner))}</div>
+        <div class="agent-title"><div><h1 class="h-page">${esc(a.display)}</h1>${when(a.runsIn, () => `<p class="agent-runs-in">${esc(a.runsIn!)}</p>`)}</div>${when(!a.mine, () => managedBy(a.owner))}</div>
         <p class="agent-state tnum" style="color: ${st.ink}"><span class="dot ${st.dot}"></span>${esc(agentStatusLine(a, s.now))}</p>
         ${when(a.site, () => `<p class="agent-from">${TICKED}<span>From ${esc(a.site!)}</span></p>`)}
         ${when(a.app, () => `<p class="agent-says">Says it's “${esc(a.app!)}”</p>`)}
@@ -355,7 +355,7 @@ export function renderAgent(s: HomeState, id: string): string {
       </div>
       ${
         tasks.length === 0
-          ? `<p class="empty">${s.tasks ? `No tasks with ${esc(a.label)} yet.` : "Loading."}</p>`
+          ? `<p class="empty">${s.tasks ? `No tasks with ${esc(a.display)} yet.` : "Loading."}</p>`
           : `<ul class="tlist">${taskHead()}${tasks.map((t) => renderTaskRow(s, t, a.id)).join("")}</ul>`
       }
       ${when(s.tasks?.more, `<div class="more-row"><button type="button" class="btn btn-secondary" data-action="more"${when(s.loadingMore, " disabled")}>Show earlier tasks</button></div>`)}
@@ -366,7 +366,7 @@ export function renderAgent(s: HomeState, id: string): string {
       <h2 id="g-with" class="h-section">Works with</h2>
       <ul class="with">${data!.worksWith
         .map(
-          (w) => `<li data-key="ww-${esc(w.agent.id)}"><a class="with-link" href="/a/${encodeURIComponent(w.agent.id)}" data-action="go" data-href="/a/${encodeURIComponent(w.agent.id)}">${logo(w.agent.kind, "logo-sm")}<span>${esc(w.agent.label)}</span><span class="tnum with-n">${plural(w.tasks, "task")}, last ${atWhen(w.lastAt, s.now)}</span></a>${renderParts(s, w.parts)}</li>`,
+          (w) => `<li data-key="ww-${esc(w.agent.id)}"><a class="with-link" href="/a/${encodeURIComponent(w.agent.id)}" data-action="go" data-href="/a/${encodeURIComponent(w.agent.id)}">${logo(w.agent.kind, "logo-sm")}<span>${esc(w.agent.display)}</span><span class="tnum with-n">${plural(w.tasks, "task")}, last ${atWhen(w.lastAt, s.now)}</span></a>${renderParts(s, w.parts)}</li>`,
         )
         .join("")}</ul>
     </section>`,

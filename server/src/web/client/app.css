@@ -285,6 +285,7 @@ html:has(.sheet-wrap) { overflow: hidden; }
 .dcard-opens .dcard-title, .qcard .dcard-title { font-size: 15px; line-height: 22px; }
 .dcard-about { display: block; font-weight: 400; color: var(--ink); }
 .dcard-note { margin: 2px 0 0; font-size: 13px; line-height: 18px; color: var(--muted); }
+.dcard-runs-in { margin: 0; font-size: 13px; line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
 .dcard-note strong { font-weight: 600; color: #7a3a0e; }
 .dcard-quote { margin: 0; padding-left: 12px; border-left: 3px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
 .dcard-subject { margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; }
@@ -367,6 +368,7 @@ button.trow-main:hover { background: #f5f7f3; }
 /* An agent's page. */
 .agent-page .agent-head { padding-right: 0; align-items: center; }
 .agent-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.agent-runs-in { margin: 2px 0 0; font-size: 14px; line-height: 20px; color: var(--muted); }
 .agent-state { margin: 4px 0 0; display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; font-weight: 600; }
 /* A connector's checked site, with a tick; under it the app the agent says it runs in, in its own words, with none. */
 .agent-from { margin: 4px 0 0; display: flex; align-items: center; gap: 6px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
