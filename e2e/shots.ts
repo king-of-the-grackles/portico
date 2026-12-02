@@ -183,12 +183,21 @@ async function shoot(page: Page, step: ShotStep, dir: string): Promise<void> {
 
 async function act(page: Page, action: Action): Promise<void> {
   if ("click" in action) {
+    // A button (or link, radio, checkbox, tab) with that name comes first, wherever it is; text only when there is none.
     const name = { name: action.click, exact: true };
-    const roles = (["button", "link", "radio", "checkbox", "tab"] as const).map((role) => page.getByRole(role, name));
-    const target = roles.reduce((all, one) => all.or(one)).or(page.getByText(action.click, { exact: true }));
+    const control = (["button", "link", "radio", "checkbox", "tab"] as const)
+      .map((role) => page.getByRole(role, name))
+      .reduce((all, one) => all.or(one))
+      .filter({ visible: true });
+    const text = page.getByText(action.click, { exact: true }).filter({ visible: true });
+    const missing = () => new Error(`no button, link, radio, checkbox, tab or text named "${action.click}" to click within ${ACTION_MS / 1000} s.`);
+    await control.or(text).first().waitFor({ timeout: ACTION_MS }).catch(() => {
+      throw missing();
+    });
+    const target = (await control.count()) > 0 ? control.first() : text.first();
     await finished(page, () =>
-      target.filter({ visible: true }).first().click({ timeout: ACTION_MS }).catch(() => {
-        throw new Error(`no button, link, radio, checkbox, tab or text named "${action.click}" to click within ${ACTION_MS / 1000} s.`);
+      target.click({ timeout: ACTION_MS }).catch(() => {
+        throw missing();
       }),
     );
   } else if ("fill" in action) {
@@ -196,7 +205,7 @@ async function act(page: Page, action: Action): Promise<void> {
       throw new Error(`no box labelled "${action.fill}" to fill within ${ACTION_MS / 1000} s.`);
     });
   } else {
-    await page.getByText(action.waitFor).first().waitFor({ timeout: ACTION_MS }).catch(() => {
+    await page.getByText(action.waitFor).filter({ visible: true }).first().waitFor({ timeout: ACTION_MS }).catch(() => {
       throw new Error(`the text "${action.waitFor}" did not show within ${ACTION_MS / 1000} s.`);
     });
   }
