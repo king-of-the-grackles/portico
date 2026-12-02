@@ -9,16 +9,17 @@ import { clientIp } from "../client-ip";
 import { WindowLimiter } from "../computer-api/limiter";
 import type { Core } from "../core/core";
 import { PorticoError } from "../core/errors";
+import { randomBytes } from "node:crypto";
 import { HOUR_MS, LIMITS } from "../core/limits";
 import type { AgentKind } from "../core/types";
 import { slugify } from "../core/words";
 import { log } from "../log";
 import { notSetUpPage } from "../web/layout";
-import { type AuthorizeRequest, badRequestPage, CONNECTOR_CHOICES, consentPage, siteKind, waitingPage } from "./consent";
+import { allowedGonePage, allowedPage, appsHelpPage, type AuthorizeRequest, badRequestPage, consentPage, knownApp, waitingPage } from "./consent";
 import { readJws } from "../../../plugin-claude-code/src/signing";
 import { safeGet } from "../core/webhooks";
 import { ASSERTION_ALGS, ClientDocuments, isDocumentClientId } from "./client-documents";
-import { OAuthProblem, type OAuthClient, OAuthStore, validChallenge } from "./store";
+import { CODE_MS, OAuthProblem, type OAuthClient, OAuthStore, validChallenge } from "./store";
 
 /**
  * Registrations are open to anyone, so they're capped: this many an hour per address, and at most this many clients
@@ -59,11 +60,31 @@ function redirectWith(redirectUri: string, params: Record<string, string | null 
   return url.href;
 }
 
-/** Dots run in ChatGPT; Claude Duet names itself. Anything else is Other until the person says otherwise. */
+/** Dots run in ChatGPT; Claude Duet names itself. Anything else is Other. */
 export function guessKind(clientName: string): AgentKind {
   if (/\b(dots|chatgpt|openai)\b/i.test(clientName)) return "dots";
   if (/\bduet\b/i.test(clientName)) return "claude-duet";
   return "other";
+}
+
+/**
+ * A connector's kind, which nobody is asked: from the site Portico checked, then the site access goes back to, then
+ * the name the app gave, else Other. A checked site Portico doesn't know stays Other: a name never outranks a site.
+ */
+export function connectorKind(client: OAuthClient, redirectUri: string): AgentKind {
+  const known = knownApp(client, redirectUri);
+  if (known) return known.kind;
+  return client.documentHost ? "other" : guessKind(client.name);
+}
+
+/** The page after Allow, kept in memory for as long as its code is good: a restart forgets it, and the page says so. */
+interface Allowed {
+  personId: string;
+  client: OAuthClient;
+  redirectUri: string;
+  next: string;
+  address: string;
+  until: number;
 }
 
 export interface OAuthRoutesOptions {
@@ -244,21 +265,23 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     // After signing in the browser comes back to this same page, which asks a new person for the handle itself.
     if (!person) return c.redirect(`/sign-in?next=${encodeURIComponent(authorizeReturnPath(c.req.url))}`, 303);
     if (person.status !== "active") return waitingPage(c);
-    // A client verified from its site gets its kind and its suggested name from the site, never from the name it gave.
-    const kind = client.documentHost ? siteKind(client.documentHost) : guessKind(client.name);
+    // A client verified from its site gets its suggested name from the site, never from the name it gave.
+    const kind = connectorKind(client, redirectUri);
     return consentPage(c, {
       person,
       client,
       request: { clientId: client.clientId, redirectUri, ...rest.request },
       name: freeAgentName(core, person.id, defaultName(kind, client.documentHost ?? client.name)),
-      kind,
       requestedAt: core.now(),
       cancelUrl: redirectWith(redirectUri, { error: "access_denied", state, iss: base() }),
       suggestedHandle: person.handle === null ? core.people.suggestHandle(person.name === "New person" ? (person.email?.split("@")[0] ?? "") : person.name, person.id) : null,
     });
   });
 
+  const allowed = new Map<string, Allowed>();
+
   // The consent form: from the page's own script as JSON (answered with `next`), or as a plain form post (redirected).
+  // Either way the browser goes to the page after Allow, which sends it back to the app with the code.
   route.post("/oauth/authorize", loadPerson(core), jsonBodyLimit(), async (c) => {
     if (!core.settings.setupDone()) throw setupRequired();
     if (!sameOrigin(c, core.settings.knownPublicUrl())) throw new PorticoError("not_allowed", "Requests from other sites aren't accepted.");
@@ -272,9 +295,9 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     if ("problem" in checked) throw new PorticoError("bad_request", checked.problem);
     const rest = checkRequest(fields);
     if ("problem" in rest) throw new PorticoError("bad_request", rest.problem);
-    const kind = CONNECTOR_CHOICES.find((choice) => choice.kind === fields.kind)?.kind;
-    if (!kind) throw new PorticoError("bad_request", "Pick Dots, Claude Duet or Other.");
     const { client, redirectUri } = checked;
+    // Portico picks the kind, as on the page: a kind the form sends is ignored.
+    const kind = connectorKind(client, redirectUri);
     const handle = typeof fields.handle === "string" ? fields.handle.trim().toLowerCase() : "";
     if (person.handle === null && handle === "") throw new PorticoError("bad_request", "Pick a handle first.");
     let vouched = true;
@@ -299,9 +322,29 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
       if (person.handle === null) a.capture("welcome_completed", person.id, { via: "connector" });
       a.capture("agent_joined", person.id, { agent_id: agent.id, kind: "connector", agent_kind: agent.kind, vouched });
     });
-    const next = redirectWith(redirectUri, { code, state: rest.request.state, iss: base() });
+    const now = core.now().getTime();
+    for (const [key, page] of allowed) if (page.until <= now) allowed.delete(key);
+    const id = randomBytes(18).toString("base64url");
+    allowed.set(id, {
+      personId: person.id,
+      client,
+      redirectUri,
+      next: redirectWith(redirectUri, { code, state: rest.request.state, iss: base() }),
+      address: `${core.people.require(person.id).handle}/${agent.name}`,
+      until: now + CODE_MS,
+    });
+    const next = `/oauth/allowed/${id}`;
     return json ? c.json({ next }) : c.redirect(next, 303);
   });
+
+  route.get("/oauth/allowed/:id", loadPerson(core), (c) => {
+    const page = allowed.get(c.req.param("id"));
+    const person = c.get("person");
+    if (!page || !person || page.personId !== person.id || page.until <= core.now().getTime()) return allowedGonePage(c);
+    return allowedPage(c, { person, client: page.client, redirectUri: page.redirectUri, next: page.next, address: page.address });
+  });
+
+  route.get("/help/apps", (c) => appsHelpPage(c));
 
   route.post("/oauth/token", jsonBodyLimit(), async (c) => {
     const json = (c.req.header("content-type") ?? "").includes("application/json");
@@ -393,10 +436,10 @@ function sameResourceOrigin(resource: string, publicUrl: string): boolean {
   }
 }
 
-/** The name the consent page suggests: the kind's own name, or else the verified site or the client's name as a slug. */
+/** The name the consent page suggests: the app's own name, or else the verified site or the client's name as a slug. */
 function defaultName(kind: AgentKind, siteOrName: string): string {
   if (kind === "dots") return "dots";
-  if (kind === "claude-duet") return "claude-duet";
+  if (kind === "claude-duet") return "claude";
   return slugify(siteOrName, "connector");
 }
 

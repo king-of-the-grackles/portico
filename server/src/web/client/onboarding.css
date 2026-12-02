@@ -10,25 +10,25 @@
 .consent-head > div { min-width: 0; }
 .narrow .consent h1 { margin: 0; font-size: 28px; line-height: 36px; font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .consent-when { margin: 0; font-size: 14px; line-height: 20px; color: var(--muted); }
-.consent-where { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: var(--ochre-ink); }
-/* A connector verified from its site: where it comes from, with a tick, in plain ink, then the one caution. */
+/* Where a connector comes from: a checked site with a tick, in plain ink, or what can't be checked, in the warning colour. Then the one caution. */
 .consent-site { display: flex; flex-direction: column; gap: 8px; }
 .consent-site p { margin: 0; color: var(--ink-soft); }
 .consent-site .consent-checked { display: flex; align-items: flex-start; gap: 8px; color: var(--ink); overflow-wrap: anywhere; }
+.consent-site .consent-caution { color: var(--ochre-ink); overflow-wrap: anywhere; }
+.consent-site .consent-lead { color: var(--ink); font-weight: 600; }
+/* After Allow: one wide button back to the app, and the line that says the page goes back by itself. */
+.consent-go { display: flex; flex-direction: column; gap: 8px; }
+.consent-go .consent-when { text-align: center; }
 .consent-checked .tick { flex: none; margin-top: 2px; color: var(--teal); }
 /* The agent's name, already filled in, under Details: a change the person can make, not a question. */
 .help + .consent-more { margin-top: 8px; }
 .consent-more .lbl { display: block; margin: 16px 0 8px; }
 .consent-more .help { display: block; margin-top: 8px; }
+.consent-more p { margin: 8px 0 0; color: var(--ink-soft); overflow-wrap: anywhere; }
 .consent form { display: flex; flex-direction: column; gap: 8px; }
 .consent .note { margin: 16px 0 0; color: var(--ink-soft); }
 .consent .actions { margin-top: 16px; }
 .logo-tile { display: inline-flex; align-items: center; justify-content: center; color: var(--teal); font-size: 20px; font-weight: 700; }
-.kinds { margin: 8px 0 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.kinds legend { padding: 0; margin-bottom: 8px; }
-.kind { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; cursor: pointer; transition: background-color 300ms var(--ease), border-color 300ms var(--ease); }
-.kind input { margin: 0; accent-color: var(--teal); }
-.kind:has(input:checked) { border-color: var(--teal); background: var(--teal-wash); color: var(--teal); }
 
 /* The consent page and a held message's page: Portico's own words, with what someone else supplied set apart. */
 .ask { padding: 24px; border-radius: 16px; background: var(--card); display: flex; flex-direction: column; gap: 12px; }
