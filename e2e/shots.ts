@@ -74,12 +74,13 @@ async function cleanup(): Promise<void> {
   await Promise.race([closing, new Promise((done) => setTimeout(done, 5000))]);
   if (staging) fs.rmSync(staging, { recursive: true, force: true });
   staging = "";
-  unlock?.();
-  unlock = undefined;
   if (stopPreview) {
     stopPreview = false;
     spawnSync(path.join(e2e, "preview.sh"), ["stop"], { stdio: ["ignore", "ignore", "inherit"] });
   }
+  // Last: the run that takes the folder next never meets a preview this run is still stopping.
+  unlock?.();
+  unlock = undefined;
 }
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {

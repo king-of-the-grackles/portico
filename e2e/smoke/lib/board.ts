@@ -152,43 +152,64 @@ export function folderName(branch: string, commit: string): string {
   return name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "") || "board";
 }
 
-/** The file in an output folder that says which run is making a board there: that run's PID. */
+/**
+ * The files in an output folder that say which run is making a board there: `.shots.lock.<n>`, each holding a run's
+ * PID. The one with the highest n is the lock; lower ones are left by runs that are gone.
+ */
 export const LOCK_FILE = ".shots.lock";
 
 /**
  * Takes the output folder for the process `pid`, or throws naming the run that holds it: two runs in one folder would
- * delete each other's files. A lock whose run is gone (its PID no longer runs) is taken over. Returns the release,
- * which removes the lock only while it is still this process's.
+ * delete each other's files. A lock whose run is gone (its PID no longer runs) is taken over by making the next
+ * number, which only one run can do: two runs that both find the same gone run can't both take the folder. Returns
+ * the release, which removes the lock only while it is still this process's.
  */
 export function lockFolder(dir: string, pid: number = process.pid): () => void {
-  const lock = path.join(dir, LOCK_FILE);
-  const holder = () => {
+  const file = (n: number) => path.join(dir, `${LOCK_FILE}.${n}`);
+  const numbers = () =>
+    fs
+      .readdirSync(dir)
+      .map((name) => (name.startsWith(`${LOCK_FILE}.`) && /^\d+$/.test(name.slice(LOCK_FILE.length + 1)) ? Number(name.slice(LOCK_FILE.length + 1)) : null))
+      .filter((n): n is number => n !== null)
+      .sort((a, b) => a - b);
+  const holder = (n: number) => {
     try {
-      return Number.parseInt(fs.readFileSync(lock, "utf8"), 10) || null;
+      return Number.parseInt(fs.readFileSync(file(n), "utf8"), 10) || null;
     } catch {
       return null;
     }
   };
-  const release = () => {
-    if (holder() === pid) fs.rmSync(lock, { force: true });
+  const release = (n: number) => () => {
+    if (holder(n) === pid) fs.rmSync(file(n), { force: true });
   };
-  // Written whole beside it and then linked into place, which fails when the lock is there: never a lock without a PID.
-  const mine = `${lock}.${pid}`;
+  // Written whole beside it and then linked into place, which fails when that number is taken: never a lock without a PID.
+  const mine = path.join(dir, `${LOCK_FILE}-${pid}`);
   fs.writeFileSync(mine, `${pid}\n`);
   try {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        fs.linkSync(mine, lock);
-        return release;
-      } catch (err) {
-        if ((err as { code?: string }).code !== "EEXIST") throw err;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const seen = numbers();
+      const top = seen.at(-1);
+      if (top !== undefined) {
+        const other = holder(top);
+        if (other === pid) return release(top);
+        if (other !== null && running(other)) throw new Error(`another shots run (PID ${other}) is making a board in ${dir}. Wait for it to finish, or give this run another --out.`);
       }
-      const other = holder();
-      if (other === pid) return release;
-      if (other !== null && running(other)) throw new Error(`another shots run (PID ${other}) is making a board in ${dir}. Wait for it to finish, or give this run another --out.`);
-      fs.rmSync(lock, { force: true });
+      const next = (top ?? 0) + 1;
+      try {
+        fs.linkSync(mine, file(next));
+      } catch (err) {
+        if ((err as { code?: string }).code === "EEXIST") continue;
+        throw err;
+      }
+      // A run that looked later and took a higher number holds the folder: this number was a stale look.
+      if (numbers().some((n) => n > next)) {
+        fs.rmSync(file(next), { force: true });
+        continue;
+      }
+      for (const n of seen) fs.rmSync(file(n), { force: true });
+      return release(next);
     }
-    throw new Error(`could not take ${lock}: remove it if no shots run is making a board in ${dir}.`);
+    throw new Error(`could not take ${dir} for this run: remove its ${LOCK_FILE}.* files if no shots run is making a board there.`);
   } finally {
     fs.rmSync(mine, { force: true });
   }
