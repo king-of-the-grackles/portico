@@ -379,6 +379,40 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
     expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions WHERE last_status = 'unsubscribed'").get()).toEqual({ n: 1 });
   });
 
+  test("subscribing again removes the opt-out: once the new subscription runs out and is swept, no old choice resurfaces", async () => {
+    const { p, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    const agent = () => p.agents.require(dot.agent.id);
+    const url = "https://chatgpt.com/mcp-events/a";
+    await p.events.subscribe(agent(), params(url));
+    p.events.unsubscribe(agent(), off(url));
+    await p.events.subscribe(agent(), params(url, HOUR));
+    expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions WHERE last_status = 'unsubscribed'").get()).toEqual({ n: 0 });
+    p.clock.advance(HOUR);
+    p.sweepMinute();
+    expect(p.events.ended(dot.agent.id)?.why).toBe("ran_out");
+    p.clock.advance(31 * DAY);
+    p.sweepMinute();
+    expect(p.events.ended(dot.agent.id)).toBeNull();
+  });
+
+  test("a failing subscription renewed just after it ran out, before the sweep, is challenged again", async () => {
+    const { p, hooks, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    const muse = addAppAgent(p, chris, "muse");
+    const url = "https://chatgpt.com/mcp-events/a";
+    await p.events.subscribe(p.agents.require(dot.agent.id), params(url, HOUR));
+    deliveries = 410;
+    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    await flush();
+    p.clock.advance(HOUR);
+    const challenges = () => hooks.sent.filter((req) => JSON.parse(req.body).type === "verification").length;
+    const before = challenges();
+    await p.events.subscribe(p.agents.require(dot.agent.id), params(url, HOUR));
+    expect(challenges()).toBe(before + 1);
+    deliveries = 200;
+  });
+
   test("a secret read that fails late never turns a kept record into a stop", async () => {
     const { p, chris } = await setup(echo);
     const dot = addAppAgent(p, chris, "dots", { kind: "dots" });

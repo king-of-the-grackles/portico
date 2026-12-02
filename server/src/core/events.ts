@@ -29,7 +29,8 @@ export const NO_END = "9999-12-31T23:59:59.999Z";
 /**
  * A subscription that ran out is kept this long without its secret or callback, so Portico can tell the agent and its
  * person that wake-ups stopped, and when. It is never delivered to. An unsubscribe is kept as one record for each agent
- * and event, dated at the latest unsubscribe and never swept, so the person's choice is never forgotten.
+ * and event, dated at the latest unsubscribe and never swept, so the person's choice is never forgotten; subscribing to the
+ * event again removes it.
  */
 export const ENDED_KEPT_MS = 30 * DAY_MS;
 /** last_status of a subscription its client stopped with events/unsubscribe: the person's choice in that app. */
@@ -346,12 +347,15 @@ export class EventSubscriptions {
     const verifiedSince = new Date(now.getTime() - VERIFIED_FOR_MS).toISOString();
     // A subscription whose deliveries fail is challenged again however lately it was checked: a callback that answers
     // now clears the failure, so following the note to subscribe again turns wake-ups back on.
-    const recovering = existing !== null && failed(existing.last_status);
+    // That holds also for one that has just run out and isn't swept yet. Only a live subscription's check counts.
+    const recovering = found !== null && failed(found.last_status);
     const verified = recovering
       ? null
       : this.db
-          .query("SELECT 1 FROM event_subscriptions WHERE agent_id = $agentId AND url = $url AND verified_at > $since AND secret != '' LIMIT 1")
-          .get({ agentId: agent.id, url, since: verifiedSince });
+          .query(
+            "SELECT 1 FROM event_subscriptions WHERE agent_id = $agentId AND url = $url AND verified_at > $since AND secret != '' AND refresh_before > $now LIMIT 1",
+          )
+          .get({ agentId: agent.id, url, since: verifiedSince, now: at });
     if (!verified) {
       this.startVerification(agent.id);
       try {
@@ -413,6 +417,8 @@ export class EventSubscriptions {
       ttl_asked: ttlAsked,
       refresh_before: refreshBefore ?? "none",
     });
+    // Subscribing again is the person's yes again: an earlier opt-out from this event no longer stands.
+    this.db.query("DELETE FROM event_subscriptions WHERE id = $marker").run({ marker: EventSubscriptions.optOutId(agent.id, name) });
     this.changes.about({ agents: [agent.id] }, "agents");
     const result: Record<string, unknown> = { id, refreshBefore, cursor: null, truncated: false };
     if (existing) {
