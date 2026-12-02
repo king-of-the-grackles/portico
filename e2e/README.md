@@ -72,6 +72,53 @@ Give a browser the cookie for `localhost` (or send it as the `Cookie` header) an
 Run again while it is up, it prints the same lines. Each checkout keeps its own preview's PID, folder and address in
 `e2e/.state/preview`, so previews in two worktrees run at once; `stop` stops only that PID.
 
+## A flow board
+
+`shots.ts` shoots each step of a board file at desktop width 1280 and phone width 390 and prints a board: what a UI
+change is shown with, the proposed experience only, a caption per step.
+
+```sh
+bun e2e/shots.ts --preview preview                  # smoke/boards/preview.board.ts, on this checkout's preview
+bun e2e/shots.ts --preview path/to/my.board.ts      # any board file
+bun e2e/shots.ts --base-url http://localhost:4100 --cookie 'chris portico_session=…' --page 'held /held/…' my.board.ts
+```
+
+- `--preview` uses `preview.sh`: the preview that is up for this checkout, left running, or one started for the run
+  and stopped after it. Otherwise `--base-url` names the Portico, and `--cookie` and `--page` each take what
+  `preview.sh` prints after the word `cookie` or `page`. Production is refused.
+- It writes `NN-<step>-1280.png`, `NN-<step>-390.png`, `captions.md` and `board.pdf` (one A4 page per step, desktop
+  and phone side by side, the caption beneath, printed by the same browser) to `--out`, by default
+  `~/portico-smoke/boards/<branch>/`, never inside the repository. An earlier run's files there are removed first.
+- A step that fails (nothing to click, a page that doesn't answer 200) stops the run with the step's name and leaves
+  only `failed-NN-<step>.png`, the page as it was: no `captions.md` or `board.pdf`.
+
+A board file's default export is a title and up to 20 steps. Each step is opened at its path signed in `as` that
+handle (`null`: nobody), its actions are done at desktop width, and the same page is shot at both widths:
+
+```ts
+import type { Board } from "../lib/board";
+
+export default {
+  title: "Answering a question",
+  steps: [
+    {
+      name: "question",                    // the screenshots' name: lower-case words joined by hyphens
+      as: "chris",
+      path: "{question}",                  // {word}: a page line's path, or another line's value ({task})
+      do: [
+        { click: "Something else" },       // a button, link, radio, checkbox or tab with that name, or that exact text
+        { fill: "Your answer to Grok Bot", with: "Ship on Friday." },   // the box with that label
+        { waitFor: "Send answer" },        // text that shows on the page
+      ],
+      says: "He picks Something else and types his answer.",
+    },
+  ],
+} satisfies Board;
+```
+
+Actions run once, so a click that changes something (Allow, Send answer) is shot after it happened at both widths.
+The same preview then has that change: `preview.sh stop` and start again for a fresh seed.
+
 ## Run against dev
 
 ```sh
