@@ -713,7 +713,8 @@ describe("a computer's Joined page", () => {
     expect(confirm.html).toContain("<h1>Remove studio?</h1>");
     expect(visibleCopy(confirm.html)).toContain("Its access stops now. No agent has run there yet.");
     expect(confirm.html).toContain(`data-api="DELETE /api/consents/${asked.id}/computer"`);
-    expect(confirm.html).toContain(`<a class="btn btn-plain" href="/c/${asked.id}">Cancel</a><button type="submit" class="btn btn-danger-solid">Remove studio</button>`);
+    // Stacked, Remove first: a long computer name still fits on a phone.
+    expect(confirm.html).toContain(`<div class="answers"><button type="submit" class="btn btn-danger-solid">Remove studio</button><a class="btn btn-plain" href="/c/${asked.id}">Cancel</a></div>`);
     expect(copyProblems(visibleCopy(confirm.html))).toEqual([]);
     // Nobody else reaches it, and nobody else can remove the computer.
     expect((await page(p, `/c/${asked.id}?remove`, cookies.robert)).status).toBe(404);

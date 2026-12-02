@@ -308,7 +308,7 @@ ${GO_HOME}`,
 <p>${ran ? "Its access stops now. Its agents are signed out, and their conversations deleted." : "Its access stops now. No agent has run there yet."}</p>
 <p class="quiet">To use ${computer.name} with Portico again, run the join there.</p>
 <p class="notice notice-error" data-error role="alert" hidden></p>
-<div class="actions actions-pair"><a class="btn btn-plain" href="/c/${request.id}">Cancel</a><button type="submit" class="btn btn-danger-solid">Remove ${computer.name}</button></div>
+<div class="answers"><button type="submit" class="btn btn-danger-solid">Remove ${computer.name}</button><a class="btn btn-plain" href="/c/${request.id}">Cancel</a></div>
 </form>`,
     });
   };
