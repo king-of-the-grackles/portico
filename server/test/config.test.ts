@@ -34,6 +34,7 @@ describe("config", () => {
       feedbackReviewToken: null,
       joinStartsPerClient: 10,
       commit: "unknown",
+      startWarnings: [],
       files: null,
       mail: null,
       descopeProjectId: null,
@@ -272,6 +273,7 @@ describe("PORTICO_SIGNING_KEY", () => {
     const config = loadConfig({ PORTICO_SECRETS_KEY: TEST_SECRETS_KEY, PORTICO_DATA_DIR: dir, PORTICO_SIGNING_KEY: OTHER_KEY }, () => {});
     expect(existsSync(dir)).toBe(true);
     expect(existsSync(join(dir, "signing.key"))).toBe(false);
+    expect(config.startWarnings).toEqual([]);
     const running = startServer(config, { port: 0 });
     try {
       expect((await fetch(`http://localhost:${running.port}/healthz`)).status).toBe(200);
@@ -286,8 +288,9 @@ describe("PORTICO_SIGNING_KEY", () => {
     const dir = folder();
     const env = { PORTICO_SECRETS_KEY: TEST_SECRETS_KEY, PORTICO_DATA_DIR: dir };
     const { said, notice } = noticed();
-    expect(loadConfig(env, notice)).toMatchObject({ signingKey: FILE_KEY, signingKeyOld: null });
-    expect(loadConfig({ ...env, PORTICO_SIGNING_KEY: FILE_KEY }, notice)).toMatchObject({ signingKey: FILE_KEY, signingKeyOld: null });
+    // Each start keeps the names of its notices, for /healthz.
+    expect(loadConfig(env, notice)).toMatchObject({ signingKey: FILE_KEY, signingKeyOld: null, startWarnings: ["signing_key_in_data_folder"] });
+    expect(loadConfig({ ...env, PORTICO_SIGNING_KEY: FILE_KEY }, notice)).toMatchObject({ signingKey: FILE_KEY, signingKeyOld: null, startWarnings: ["signing_key_file_left"] });
     expect(said.map((s) => s.msg)).toEqual(["signing_key_in_data_folder", "signing_key_file_left"]);
     // Without the secrets key nothing is made, as before.
     const empty = folder(null);

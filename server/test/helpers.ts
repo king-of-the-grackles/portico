@@ -56,6 +56,7 @@ export function testConfig(overrides: Partial<PorticoConfig> = {}): PorticoConfi
     feedbackReviewToken: null,
     joinStartsPerClient: 10,
     commit: "unknown",
+    startWarnings: [],
     mail: null,
     files: null,
     descopeProjectId: null,
