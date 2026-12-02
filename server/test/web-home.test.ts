@@ -532,6 +532,9 @@ describe("an agent's page", () => {
     expect(head(before)).toMatch(/<p class="agent-from"><svg [^>]*aria-label="Checked">[\s\S]*?<\/svg><span>From notes\.example\.org<\/span><\/p>/);
     expect(text(before)).not.toContain("Says it's");
     expect(text(before)).toContain("Connected as A connector from notes.example.org. Portico checked the site. App Not said yet");
+    // Kind is never asked of a connector, and its page doesn't show one.
+    expect(text(before)).not.toContain("Kind Other");
+    expect(text(render(page(grok, {}, { detailsOpen: true })))).not.toMatch(/Kind /);
     // The answer: in quotes, in its own muted line with no tick, and in Details as the agent's own words.
     const after = render(page({ ...notes, app: "Example <b>Notes</b>" }, {}, { detailsOpen: true }));
     expect(head(after)).toContain('<p class="agent-says">Says it\'s “Example &lt;b&gt;Notes&lt;/b&gt;”</p>');

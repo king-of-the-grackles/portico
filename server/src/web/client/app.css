@@ -367,7 +367,7 @@ button.trow-main:hover { background: #f5f7f3; }
 .agent-state { margin: 4px 0 0; display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; font-weight: 600; }
 /* A connector's checked site, with a tick; under it the app the agent says it runs in, in its own words, with none. */
 .agent-from { margin: 4px 0 0; display: flex; align-items: center; gap: 6px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
-.agent-from .tick { flex: none; color: var(--teal); }
+.agent-from .from-tick { flex: none; color: var(--teal); }
 .agent-says { margin: 0; font-size: 14px; line-height: 20px; color: var(--muted); overflow-wrap: anywhere; }
 .agent-head .logo-tile { display: inline-flex; align-items: center; justify-content: center; color: var(--teal); font-size: 20px; font-weight: 700; }
 .job { margin: 6px 0 0; max-width: 70ch; color: var(--ink-soft); overflow-wrap: anywhere; }

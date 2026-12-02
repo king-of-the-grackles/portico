@@ -125,7 +125,8 @@ function renderDetails(s: HomeState, data: AgentPageData): string {
     }
   }
   rows.push(["Name on Portico", `<code>${esc(a.address)}</code>`]);
-  rows.push(["Kind", esc(kindInfo(a.kind).label)]);
+  // A connector's kind is Portico's, from its site, and never asked: the page says where it comes from instead.
+  if (a.type !== "connector") rows.push(["Kind", esc(kindInfo(a.kind).label)]);
   rows.push(["Joined", esc(longDate(a.createdAt, s.now))]);
   const runs =
     a.type === "session" && data.runs.length > 0
@@ -264,7 +265,7 @@ export function renderParts(s: HomeState, parts: AgentPageData["worksWith"][numb
 
 /** A tick in a teal circle: Portico checked what the line beside it says, as on the Allow page. */
 const TICKED =
-  '<svg class="tick" width="16" height="16" viewBox="0 0 20 20" role="img" aria-label="Checked"><circle cx="10" cy="10" r="10" fill="currentColor"></circle><path d="M5.5 10.5 L8.5 13.5 L14.5 7" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
+  '<svg class="from-tick" width="16" height="16" viewBox="0 0 20 20" role="img" aria-label="Checked"><circle cx="10" cy="10" r="10" fill="currentColor"></circle><path d="M5.5 10.5 L8.5 13.5 L14.5 7" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
 
 export function renderAgent(s: HomeState, id: string): string {
   const data = s.agentPage && s.agentPage.agent.id === id ? s.agentPage : null;
