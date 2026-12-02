@@ -112,6 +112,10 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
   const files = bucketConfig(env, problems);
   const mail = mailConfig(env, problems, publicUrl ? `Portico <invites@mail.${new URL(publicUrl).hostname}>` : null);
   const analytics = analyticsConfig(env, problems);
+  const operatorEmail = env.PORTICO_OPERATOR_EMAIL?.trim() || null;
+  if (operatorEmail !== null && !/^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/.test(operatorEmail)) {
+    problems.push("PORTICO_OPERATOR_EMAIL must be one email address, such as ops@portico.example");
+  }
   if (problems.length > 0) throw new ConfigError(problems);
   const dataDir = env.PORTICO_DATA_DIR?.trim() || DEFAULT_DATA_DIR;
   return {
@@ -137,6 +141,7 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
     startWarnings: [],
     files,
     mail,
+    operatorEmail,
     descopeProjectId,
     analytics,
   };
@@ -322,5 +327,10 @@ export function loadConfig(env: Env = process.env, notice: SigningKeyNotice = (m
     if (!startWarnings.includes(msg)) startWarnings.push(msg);
     notice(msg, fields);
   });
+  // An address for alerts and no way to email: said at the start and in /healthz, since no alert will ever say it.
+  if (config.operatorEmail !== null && config.mail === null) {
+    startWarnings.push("operator_email_without_mail");
+    notice("operator_email_without_mail", { next: "PORTICO_OPERATOR_EMAIL is set and PORTICO_RESEND_API_KEY isn't: no alert is emailed until both are." });
+  }
   return { ...config, ...signingKey, startWarnings };
 }

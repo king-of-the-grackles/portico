@@ -180,16 +180,20 @@ function recordCheck(io: CliIo): number {
 }
 
 /**
- * What /healthz says beyond ok and commit: the schema numbers, then the names of the start's warnings. A Portico from
+ * What /healthz says beyond ok and commit: the schema numbers, the names of the start's warnings, and how many
+ * alert events (core/operator-alerts.ts) the log got since the start, when there were any. A Portico from
  * before these fields gives no lines.
  */
 export function healthLines(body: unknown): string[] {
-  const { schema, content_schema, warnings } = (body ?? {}) as { schema?: unknown; content_schema?: unknown; warnings?: unknown };
+  const { schema, content_schema, warnings, alerts } = (body ?? {}) as { schema?: unknown; content_schema?: unknown; warnings?: unknown; alerts?: unknown };
   const lines: string[] = [];
   if (typeof schema === "number" && typeof content_schema === "number") lines.push(`Schema ${schema}, content schema ${content_schema}.`);
   // Only names as Portico writes them reach the terminal, whatever server answered.
   const names = Array.isArray(warnings) ? warnings.filter((w): w is string => typeof w === "string" && /^[a-z0-9_]{1,64}$/.test(w)) : [];
   if (names.length > 0) lines.push(`Warnings at start: ${names.join(", ")}. The server's log says what to do about each.`);
+  if (typeof alerts === "number" && Number.isInteger(alerts) && alerts > 0) {
+    lines.push(`${alerts === 1 ? "1 alert event" : `${alerts} alert events`} since this server started. The email to PORTICO_OPERATOR_EMAIL and the server's log say which.`);
+  }
   return lines;
 }
 

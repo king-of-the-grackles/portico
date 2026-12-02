@@ -338,6 +338,11 @@ export interface PorticoConfig {
   /** Emails share links when set. Null: Share gives the link only. */
   mail: MailConfig | null;
   /**
+   * PORTICO_OPERATOR_EMAIL: where Portico emails whoever runs it about errors and security events in its log (see
+   * core/operator-alerts.ts). Null when unset: no such email. Needs `mail` to send anything.
+   */
+  operatorEmail: string | null;
+  /**
    * PORTICO_DESCOPE_PROJECT_ID: people sign in with Descope, and signing in creates the account (hosted Portico). Null:
    * passwords and passkeys, with a setup link for the first account and invites for the rest (a self-hosted server).
    */

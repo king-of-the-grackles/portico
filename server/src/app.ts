@@ -45,7 +45,7 @@ export function servedOverHttps(publicUrl: string | null, requestUrl: string, fo
  * Every surface over the core. Order matters: the agent, computer and join routes answer before the person
  * API's catch-all middleware under /api, and pages come last.
  */
-export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?: string[]; commit?: string; documentGet?: SafeGet } = {}): Hono {
+export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?: string[]; commit?: string; documentGet?: SafeGet; alerts?: () => number } = {}): Hono {
   const app = new Hono();
 
   // First, so every answer gets it, the retired hosts' and the errors' too.
@@ -98,9 +98,10 @@ export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?
 
   // No sign-in: the commit says which build answers, so a deploy can be checked from outside. The schema numbers say
   // whether its migrations ran, and the warnings name what the start warned about, by the log line's name only.
+  // With alerts to the operator on, how many alert-worthy lines the log got since the start: the number, never a name.
   const schema = (core.db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
   app.get("/healthz", (c) =>
-    c.json({ ok: true, commit: opts.commit ?? "unknown", schema, content_schema: CONTENT_VERSION, warnings: core.config.startWarnings }),
+    c.json({ ok: true, commit: opts.commit ?? "unknown", schema, content_schema: CONTENT_VERSION, warnings: core.config.startWarnings, ...(opts.alerts ? { alerts: opts.alerts() } : {}) }),
   );
   app.get("/api/agent/openapi.json", (c) => c.json(openApiDocument(core.settings.publicUrl())));
   app.route("/api/agent/stream", streamRoutes({ agents, messages, streams: core.agentStreams, resolver, heartbeatMs: opts.heartbeatMs }));

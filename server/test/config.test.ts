@@ -38,6 +38,7 @@ describe("config", () => {
       startWarnings: [],
       files: null,
       mail: null,
+      operatorEmail: null,
       descopeProjectId: null,
       analytics: null,
     });

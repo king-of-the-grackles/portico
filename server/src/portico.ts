@@ -26,6 +26,7 @@ import { InboxWaits } from "./core/inbox-waits";
 import type { Core } from "./core/core";
 import { LIMITS } from "./core/limits";
 import { ShareMail } from "./core/mail";
+import { OperatorAlerts } from "./core/operator-alerts";
 import { Messages } from "./core/messages";
 import { People } from "./core/people";
 import { Presence } from "./core/presence";
@@ -45,7 +46,7 @@ import type { SafeGet } from "./core/webhooks";
 import { ConfigError } from "./config";
 import { SECRETS_KEY_MISSING, Secrets } from "./core/secrets";
 import { encryptStoredLinkSecrets, encryptStoredSecrets, hashStoredSessionKeys } from "./core/stored-secrets";
-import { errorName, log } from "./log";
+import { errorName, log, onLog } from "./log";
 import { DIRECTORY, pruneBackups, openedFrom } from "./db";
 import { oldKeyStillHeld } from "./core/old-signing-key";
 import { endRefreshGrace } from "./oauth/store";
@@ -117,6 +118,8 @@ export interface Portico extends Core {
    * the folder. Also folders a crash left with no workspace. Part of the daily sweep; tests await it.
    */
   sweepArchived(): Promise<number>;
+  /** The emails to whoever runs this server about its log, when PORTICO_OPERATOR_EMAIL and email are both set. Else null. */
+  operatorAlerts: OperatorAlerts | null;
   /** Closes every workspace's content database: the server is stopping. The directory is the caller's to close. */
   close(): void;
 }
@@ -522,17 +525,26 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   // knows the start is the migration's own. Found unsigned at any later start, it is a finding.
   if (openedFrom(db) !== undefined) signDirectoryStart(db, checkpoints.marks);
   const tasks = new Tasks({ content, keys, now, questions: { ofTask: (id) => questions.ofTask(id), byTask: () => questions.byTask() } });
+  const mailPost = opts.mailPost ?? safePost({ timeoutMs: 10_000 });
   const mail = new ShareMail({
     db,
     config: config.mail,
     signingKey: config.signingKey,
     signingKeyOld: config.signingKeyOld,
     publicUrl: () => settings.publicUrl(),
-    post: opts.mailPost ?? safePost({ timeoutMs: 10_000 }),
+    post: mailPost,
     now,
     newId,
     log: logInfo,
   });
+  // Whoever runs this server hears by email about errors and security events in its log. Off without an address.
+  const operatorAlerts =
+    config.operatorEmail !== null && config.mail !== null
+      ? new OperatorAlerts({ to: config.operatorEmail, mail: config.mail, post: mailPost, publicUrl: () => settings.publicUrl(), commit: config.commit, now, schedule: opts.schedule, log })
+      : null;
+  const stopAlerts = operatorAlerts ? onLog((level, msg, fields) => operatorAlerts.note(level, msg, fields)) : () => undefined;
+  // The start's warnings were logged before anything listened.
+  for (const name of config.startWarnings) operatorAlerts?.note("warn", name);
   // What an agent asks about a workspace is answered only in a signed-in browser.
   // A link can be for one address only where the sign-in service verifies addresses: with Portico's own accounts nobody has one.
   const shares = new Shares({ db, workspaces, changes, secrets, bindsEmail: check !== null, now, newId, log: logInfo });
@@ -1063,7 +1075,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     now,
     newId,
   };
-  const app = buildApp(core, { heartbeatMs: opts.heartbeatMs, retiredHosts: config.retiredHosts, commit: config.commit, documentGet: opts.documentGet });
+  const app = buildApp(core, { heartbeatMs: opts.heartbeatMs, retiredHosts: config.retiredHosts, commit: config.commit, documentGet: opts.documentGet, alerts: operatorAlerts ? () => operatorAlerts.count : undefined });
 
   const sweep = (name: string, fn: () => unknown) => {
     try {
@@ -1129,7 +1141,11 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     sweepArchived,
     sweepRecordMail,
     recordLine,
-    close: () => content.close(),
+    operatorAlerts,
+    close: () => {
+      stopAlerts();
+      content.close();
+    },
     sweepMinute() {
       // First: the sweeps below open the databases again only for as long as each needs one.
       sweep("content_idle", () => content.sweepIdle());
