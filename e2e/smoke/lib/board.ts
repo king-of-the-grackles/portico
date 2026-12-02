@@ -45,6 +45,7 @@ export const MAX_STEPS = 20;
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 /** As in e2e/lib/env.ts: the live app. A board's clicks are a person's clicks, so it is never made there. */
 const PRODUCTION_HOSTS = new Set(["portico.chat", "www.portico.chat", "app.portico.chat"]);
+export const isProduction = (url: URL) => PRODUCTION_HOSTS.has(url.hostname.toLowerCase());
 
 /** Reads the lines e2e/preview.sh prints: `url`, `cookie <handle> <name>=<value>`, `page <name> <path>`, `task <subject>`. */
 export function parseTarget(text: string): Target {
@@ -80,7 +81,7 @@ export function parseTarget(text: string): Target {
   } catch {
     throw new Error(`The target's url is not an address: ${target.url}`);
   }
-  if (PRODUCTION_HOSTS.has(url.hostname.toLowerCase())) throw new Error(`${url.hostname} is production. A board clicks as a person would: it is never made there.`);
+  if (isProduction(url)) throw new Error(`${url.hostname} is production. A board clicks as a person would: it is never made there.`);
   return target;
 }
 
@@ -123,7 +124,8 @@ export function resolveBoard(board: unknown, target: Target): { title: string; s
       throw new Error(`${label}: "as" is a handle the target has a cookie for (${[...target.cookies.keys()].join(", ") || "none"}), or null for a visitor.`);
     }
     const path = fill(step.path, "the path");
-    if (!path.startsWith("/")) throw new Error(`${label}: the path starts with "/", not "${path}".`);
+    // "//host/…" is another site's address: a step only opens pages of the target.
+    if (!path.startsWith("/") || new URL(path, target.url).origin !== new URL(target.url).origin) throw new Error(`${label}: the path is one on the target, starting with a single "/", not "${path}".`);
     const actions = (step.do ?? []).map((action, j): Action => {
       const a = action as Record<string, unknown>;
       const what = `action ${j + 1}`;

@@ -15,9 +15,9 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { type Browser, type BrowserContext, type Page, type Response, chromium } from "@playwright/test";
-import { type Action, DESKTOP, OUTPUT_FILE, PHONE_SIZE, type ShotStep, type Target, boardHtml, captionsMarkdown, folderName, parseTarget, resolveBoard } from "./smoke/lib/board";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { type Browser, type BrowserContext, type Page, type Request, type Response, chromium } from "@playwright/test";
+import { type Action, DESKTOP, OUTPUT_FILE, PHONE_SIZE, type ShotStep, type Target, boardHtml, captionsMarkdown, folderName, isProduction, parseTarget, resolveBoard } from "./smoke/lib/board";
 
 const e2e = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.dirname(e2e);
@@ -133,7 +133,7 @@ try {
   // The board: an HTML page beside the shots, printed by the same browser. Only a whole board leaves the staging folder.
   fs.writeFileSync(path.join(staging, "board.html"), boardHtml(title, made, steps));
   const printer = await (await browser.newContext()).newPage();
-  await printer.goto(`file://${path.join(staging, "board.html")}`);
+  await printer.goto(pathToFileURL(path.join(staging, "board.html")).href);
   await printer.waitForFunction(() => Array.from(document.images).every((img) => img.complete && img.naturalWidth > 0), null, { timeout: ACTION_MS });
   await printer.pdf({ path: path.join(staging, "board.pdf"), preferCSSPageSize: true, printBackground: true });
   fs.writeFileSync(path.join(staging, "captions.md"), captionsMarkdown(title, made, steps));
@@ -150,6 +150,8 @@ try {
 /** A browser for one person: their cookie for the target, or none for a visitor. */
 async function signedIn(b: Browser, target: Target, as: string | null): Promise<BrowserContext> {
   const context = await b.newContext({ baseURL: target.url, viewport: DESKTOP, deviceScaleFactor: 2 });
+  // Nothing reaches production, not even through a link or a redirect: the step then fails.
+  await context.route(isProduction, (route) => route.abort("blockedbyclient"));
   const cookie = as === null ? undefined : target.cookies.get(as);
   if (cookie) await context.addCookies([{ ...cookie, url: target.url }]);
   return context;
@@ -185,9 +187,11 @@ async function act(page: Page, action: Action): Promise<void> {
     const name = { name: action.click, exact: true };
     const roles = (["button", "link", "radio", "checkbox", "tab"] as const).map((role) => page.getByRole(role, name));
     const target = roles.reduce((all, one) => all.or(one)).or(page.getByText(action.click, { exact: true }));
-    await target.filter({ visible: true }).first().click({ timeout: ACTION_MS }).catch(() => {
-      throw new Error(`no button, link, radio, checkbox, tab or text named "${action.click}" to click within ${ACTION_MS / 1000} s.`);
-    });
+    await finished(page, () =>
+      target.filter({ visible: true }).first().click({ timeout: ACTION_MS }).catch(() => {
+        throw new Error(`no button, link, radio, checkbox, tab or text named "${action.click}" to click within ${ACTION_MS / 1000} s.`);
+      }),
+    );
   } else if ("fill" in action) {
     await page.getByLabel(action.fill, { exact: true }).filter({ visible: true }).first().fill(action.with, { timeout: ACTION_MS }).catch(() => {
       throw new Error(`no box labelled "${action.fill}" to fill within ${ACTION_MS / 1000} s.`);
@@ -196,6 +200,33 @@ async function act(page: Page, action: Action): Promise<void> {
     await page.getByText(action.waitFor).first().waitFor({ timeout: ACTION_MS }).catch(() => {
       throw new Error(`the text "${action.waitFor}" did not show within ${ACTION_MS / 1000} s.`);
     });
+  }
+}
+
+/**
+ * Does `fn` (a click) and waits until the requests it started have finished, a page it led to included: a form that
+ * sends and then moves on is shot once it has. The app's event stream never finishes and is not waited for.
+ */
+async function finished(page: Page, fn: () => Promise<void>): Promise<void> {
+  const pending = new Set<Request>();
+  const start = (req: Request) => {
+    if (req.resourceType() !== "eventsource") pending.add(req);
+  };
+  const end = (req: Request) => pending.delete(req);
+  page.on("request", start);
+  page.on("requestfinished", end);
+  page.on("requestfailed", end);
+  try {
+    await fn();
+    const until = Date.now() + ACTION_MS;
+    do await page.waitForTimeout(150);
+    while (pending.size > 0 && Date.now() < until);
+    if (pending.size > 0) throw new Error(`${[...pending][0]!.url()} was still loading ${ACTION_MS / 1000} s after the click.`);
+    await page.waitForLoadState("load");
+  } finally {
+    page.off("request", start);
+    page.off("requestfinished", end);
+    page.off("requestfailed", end);
   }
 }
 

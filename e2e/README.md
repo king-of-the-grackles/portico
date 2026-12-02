@@ -85,7 +85,7 @@ bun e2e/shots.ts --base-url http://localhost:4100 --cookie 'chris portico_sessio
 
 - `--preview` uses `preview.sh`: the preview that is up for this checkout, left running, or one started for the run
   and stopped after it. Otherwise `--base-url` names the Portico, and `--cookie` and `--page` each take what
-  `preview.sh` prints after the word `cookie` or `page`. Production is refused.
+  `preview.sh` prints after the word `cookie` or `page`. Production is refused, and the browser can't reach it.
 - It writes `NN-<step>-1280.png`, `NN-<step>-390.png`, `captions.md` and `board.pdf` (one A4 page per step, desktop
   and phone side by side, the caption beneath, printed by the same browser) to `--out`, by default
   `~/portico-smoke/boards/<branch>/`, never inside the repository. An earlier run's files there are removed first.
@@ -116,7 +116,8 @@ export default {
 } satisfies Board;
 ```
 
-Actions run once, so a click that changes something (Allow, Send answer) is shot after it happened at both widths.
+Actions run once, and a click waits for the requests it starts (the page it leads to included), so a click that
+changes something (Allow, Send answer) is shot after it happened, at both widths.
 The same preview then has that change: `preview.sh stop` and start again for a fresh seed.
 
 ## Run against dev

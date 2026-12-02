@@ -65,7 +65,8 @@ describe("a board file's steps", () => {
     expect(wrong([step({ as: "dana" })])).toThrow('"as" is a handle the target has a cookie for (chris, robert)');
     expect(wrong([step({ as: undefined })])).toThrow('"as" is a handle');
     expect(wrong([step({ path: "{question}" })])).toThrow("{question} is not one of the target's words (today, held, task)");
-    expect(wrong([step({ path: "held" })])).toThrow('the path starts with "/"');
+    expect(wrong([step({ path: "held" })])).toThrow('the path is one on the target, starting with a single "/"');
+    expect(wrong([step({ path: "//portico.chat/sign-in" })])).toThrow('not "//portico.chat/sign-in"');
     expect(wrong([step({ says: " " })])).toThrow("the caption (says) is missing");
     expect(wrong([step({ do: [{ fill: "Answer" }] })])).toThrow("action 1 is { click }, { fill, with } or { waitFor }, not { fill }");
     expect(wrong([step({ do: [{ click: "" }] })])).toThrow("action 1 is missing");
