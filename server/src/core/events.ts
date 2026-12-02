@@ -341,9 +341,14 @@ export class EventSubscriptions {
     }
 
     const verifiedSince = new Date(now.getTime() - VERIFIED_FOR_MS).toISOString();
-    const verified = this.db
-      .query("SELECT 1 FROM event_subscriptions WHERE agent_id = $agentId AND url = $url AND verified_at > $since AND secret != '' LIMIT 1")
-      .get({ agentId: agent.id, url, since: verifiedSince });
+    // A subscription whose deliveries fail is challenged again however lately it was checked: a callback that answers
+    // now clears the failure, so following the note to subscribe again turns wake-ups back on.
+    const recovering = existing !== null && failed(existing.last_status);
+    const verified = recovering
+      ? null
+      : this.db
+          .query("SELECT 1 FROM event_subscriptions WHERE agent_id = $agentId AND url = $url AND verified_at > $since AND secret != '' LIMIT 1")
+          .get({ agentId: agent.id, url, since: verifiedSince });
     if (!verified) {
       this.startVerification(agent.id);
       try {
@@ -371,8 +376,8 @@ export class EventSubscriptions {
            secret = $secret,
            previous_secret = CASE WHEN $rotating THEN $previous WHEN $lost OR $fresh THEN NULL ELSE event_subscriptions.previous_secret END,
            previous_until = CASE WHEN $rotating THEN $previousUntil WHEN $lost OR $fresh THEN NULL ELSE event_subscriptions.previous_until END,
-           last_status = CASE WHEN $lost OR $fresh THEN NULL ELSE event_subscriptions.last_status END,
-           last_at = CASE WHEN $fresh THEN NULL ELSE event_subscriptions.last_at END,
+           last_status = CASE WHEN $lost OR $fresh OR $recovering THEN NULL ELSE event_subscriptions.last_status END,
+           last_at = CASE WHEN $fresh OR $recovering THEN NULL ELSE event_subscriptions.last_at END,
            created_at = CASE WHEN $fresh THEN $at ELSE event_subscriptions.created_at END,
            refresh_before = $refreshBefore,
            verified_at = CASE WHEN $verifiedNow THEN $at ELSE event_subscriptions.verified_at END`,
@@ -387,6 +392,7 @@ export class EventSubscriptions {
         previous,
         lost: lost ? 1 : 0,
         fresh: existing ? 0 : 1,
+        recovering: recovering ? 1 : 0,
         refreshBefore: refreshBefore ?? NO_END,
         at,
         rotating: rotating ? 1 : 0,
@@ -454,7 +460,8 @@ export class EventSubscriptions {
 
   /**
    * events/unsubscribe: stops the matching subscription. Asking again, or for one that doesn't exist, also succeeds. The
-   * row is kept without its secret or callback, only to say that wake-ups are off by choice.
+   * row is kept without its secret or callback, only to say that wake-ups are off by choice; it ends at the moment of
+   * the unsubscribe, so the latest ending is always the one told.
    */
   unsubscribe(agent: Agent, params: Record<string, unknown>): void {
     const name = this.checkName(params.name);
@@ -466,7 +473,7 @@ export class EventSubscriptions {
     const stopped = this.db
       .query(
         `UPDATE event_subscriptions SET secret = '', previous_secret = NULL, previous_until = NULL, url = '',
-           refresh_before = CASE WHEN refresh_before > $at THEN $at ELSE refresh_before END, last_at = $at, last_status = $status
+           refresh_before = $at, last_at = $at, last_status = $status
          WHERE id = $id AND last_status IS NOT $status`,
       )
       .run({ id, at, status: UNSUBSCRIBED });
