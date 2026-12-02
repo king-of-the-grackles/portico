@@ -234,6 +234,11 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
       PRIMARY KEY (agent_id, address)
     )`);
   },
+  // 209: which app a connector's agent says it runs in ("Says it's …" on its page), in the agent's own words, through
+  // update_profile. Empty until the agent says; nothing is backfilled.
+  (db) => {
+    db.run("ALTER TABLE agents ADD COLUMN app TEXT");
+  },
 ];
 
 /**

@@ -60,8 +60,9 @@ describe("the two kinds of database", () => {
     // app keys that lapse unused with refresh tokens that forgive a retry.
     // And one more: encryption of content at rest (its own tests are in encryption.test.ts).
     // And one more: signing keys, key-bound tokens and the chained record (signing.test.ts and chain.test.ts).
-    expect(DIRECTORY_MIGRATIONS).toHaveLength(8);
-    expect(SCHEMA_VERSION).toBe(208);
+    // And one more: the app a connector's agent says it runs in (agents.app).
+    expect(DIRECTORY_MIGRATIONS).toHaveLength(9);
+    expect(SCHEMA_VERSION).toBe(209);
     for (const table of ["signing_keys", "activity_chain", "chain_anchors", "log_checkpoints"]) expect(tables).toContain(table);
     expect(tables).toContain("questions");
   });
@@ -311,6 +312,43 @@ describe("migrations, for both kinds", () => {
     const backup = new Database(join(path, "..", backups[0]!), { readonly: true });
     expect(versionOf(backup)).toBe(204);
     expect(tablesOf(backup)).not.toContain("questions");
+    backup.close();
+  });
+
+  test("a directory at version 208 opens at 209 with its data intact, and gains agents.app and nothing else", () => {
+    const path = tempPath("portico.db");
+    const before = new Database(path, { strict: true });
+    before.run("PRAGMA foreign_keys = ON");
+    prepare(before, { migrations: DIRECTORY_MIGRATIONS.slice(0, 8) });
+    expect(versionOf(before)).toBe(208);
+    const at = "2026-12-02T12:00:00.000Z";
+    before.query("INSERT INTO people (id, name, role, status, password_hash, created_at) VALUES ('p1', 'Maya', 'owner', 'active', 'h', $at)").run({ at });
+    before.query("INSERT INTO agents (id, owner_id, name, kind, type, description, created_at) VALUES ('a1', 'p1', 'notes-example-org', 'other', 'connector', '', $at)").run({ at });
+    const schemaBefore = before.query("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string; sql: string }[];
+    const agentsBefore = before.query("SELECT * FROM agents").all() as Record<string, unknown>[];
+    const peopleBefore = before.query("SELECT * FROM people").all();
+    before.close();
+
+    const db = new Database(path, { strict: true });
+    db.run("PRAGMA foreign_keys = ON");
+    prepare(db, { path, migrations: DIRECTORY_MIGRATIONS.slice(0, 9) });
+    expect(versionOf(db)).toBe(209);
+    // Every row is still there: an agent that was there says nothing yet.
+    expect(db.query("SELECT * FROM people").all()).toEqual(peopleBefore);
+    expect(db.query("SELECT * FROM agents").all()).toEqual(agentsBefore.map((row) => ({ ...row, app: null })));
+    // One nullable text column on agents, with no default; every other table and index is as it was.
+    const schemaAfter = db.query("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string; sql: string }[];
+    expect(schemaAfter.filter((item) => item.name !== "agents")).toEqual(schemaBefore.filter((item) => item.name !== "agents"));
+    expect(schemaAfter.map((item) => item.name)).toEqual(schemaBefore.map((item) => item.name));
+    const app = (db.query("PRAGMA table_info(agents)").all() as { name: string; type: string; notnull: number; dflt_value: unknown }[]).find((column) => column.name === "app");
+    expect(app).toMatchObject({ type: "TEXT", notnull: 0, dflt_value: null });
+    db.close();
+    // The copy made before the upgrade is the database as it was.
+    const backups = readdirSync(join(path, "..")).filter((file) => file.endsWith(".bak"));
+    expect(backups).toHaveLength(1);
+    const backup = new Database(join(path, "..", backups[0]!), { readonly: true });
+    expect(versionOf(backup)).toBe(208);
+    expect((backup.query("PRAGMA table_info(agents)").all() as { name: string }[]).map((column) => column.name)).not.toContain("app");
     backup.close();
   });
 
