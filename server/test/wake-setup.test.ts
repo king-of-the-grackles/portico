@@ -286,3 +286,40 @@ describe("a session is woken only when Portico can start it", () => {
     await plain.events.cancel();
   });
 });
+
+describe("a stop is told apart by its way of waking", () => {
+  const SECRET = `whsec_${Buffer.alloc(32, 1).toString("base64")}`;
+  const echo = (req: { url: string; body: string }) => {
+    const body = JSON.parse(req.body) as { type?: string; challenge?: string };
+    if (body.type === "verification") return { status: 200, body: JSON.stringify({ challenge: body.challenge }) };
+    return { status: req.url.endsWith("/b") || req.url.includes("api.x.ai") ? 410 : 200, body: "" };
+  };
+  const subscribe = (p: ReturnType<typeof makePortico>, agentId: string, url: string, ttlMs?: number) =>
+    p.events.subscribe(p.agents.require(agentId), { name: "message.received", arguments: {}, delivery: { mode: "webhook", url, secret: SECRET }, ...(ttlMs ? { ttlMs } : {}) });
+
+  test("one subscription failing while another still delivers: still woken, and nothing is recorded as stopped", async () => {
+    const { p, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    const muse = addAppAgent(p, chris, "muse");
+    await subscribe(p, dot.agent.id, "https://chatgpt.com/mcp-events/a");
+    await subscribe(p, dot.agent.id, "https://chatgpt.com/mcp-events/b");
+    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    await flush();
+    expect(p.events.view(dot.agent.id)).toMatchObject({ count: 2, healthy: true });
+    expect(wakeStateOf(p, p.agents.require(dot.agent.id))).toMatchObject({ on: true, how: "events", stopped: null });
+    expect(p.activity.list({ limit: 50 }).filter((e) => e.kind === "wake_stopped")).toEqual([]);
+  });
+
+  test("a subscription running out never dates a wake URL whose test failed: that URL never worked", async () => {
+    const { p, chris } = await setup(echo);
+    const grok = addAppAgent(p, chris, "grok", { kind: "grok-bot" });
+    await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: "k_1" });
+    await subscribe(p, grok.agent.id, "https://chatgpt.com/mcp-events/a", HOUR);
+    p.clock.advance(HOUR);
+    p.sweepMinute();
+    expect(p.activity.list({ limit: 50 }).filter((e) => e.kind === "wake_stopped").map((e) => e.detail.via)).toEqual(["events"]);
+    const state = wakeStateOf(p, p.agents.require(grok.agent.id));
+    expect(state).toMatchObject({ on: false, problem: "http_410", stopped: null });
+    expect(wakeNote(state, { publicUrl: PUBLIC_URL, kind: "grok-bot", type: "app" })).toStartWith("Wake-ups are off for this agent");
+  });
+});

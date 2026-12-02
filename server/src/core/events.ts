@@ -124,6 +124,10 @@ export interface EventsView {
   count: number;
   lastAt: string | null;
   lastStatus: string | null;
+  /** Some live subscription's last delivery went through, or none was tried yet: Portico still wakes the agent this way. */
+  healthy: boolean;
+  /** When the oldest live subscription started: a stop recorded before then belongs to an earlier one. */
+  since: string;
 }
 
 /** How an agent's last subscription to message.received ended, while it has no live one: it ran out, or was stopped. */
@@ -226,7 +230,7 @@ export class EventSubscriptions {
     if (changed === 0) return false;
     this.log("event_secret_unreadable", { subscription_id: subscriptionId, reason });
     const agentId = this.get(subscriptionId)?.agent_id;
-    if (agentId && failed(this.view(agentId)?.lastStatus ?? null)) this.stopped(agentId, SECRET_UNREADABLE);
+    if (agentId && this.view(agentId)?.healthy === false) this.stopped(agentId, SECRET_UNREADABLE);
     this.changes.emit("agents");
     return true;
   }
@@ -248,7 +252,13 @@ export class EventSubscriptions {
     const rows = this.active(agentId, MESSAGE_RECEIVED);
     if (rows.length === 0) return null;
     const latest = rows.filter((r) => r.last_at).sort((a, b) => (a.last_at! < b.last_at! ? 1 : -1))[0];
-    return { count: rows.length, lastAt: latest?.last_at ?? null, lastStatus: latest?.last_status ?? null };
+    return {
+      count: rows.length,
+      lastAt: latest?.last_at ?? null,
+      lastStatus: latest?.last_status ?? null,
+      healthy: rows.some((r) => !failed(r.last_status)),
+      since: rows.map((r) => r.created_at).sort()[0]!,
+    };
   }
 
   /**
@@ -362,6 +372,7 @@ export class EventSubscriptions {
            previous_until = CASE WHEN $rotating THEN $previousUntil WHEN $lost OR $fresh THEN NULL ELSE event_subscriptions.previous_until END,
            last_status = CASE WHEN $lost OR $fresh THEN NULL ELSE event_subscriptions.last_status END,
            last_at = CASE WHEN $fresh THEN NULL ELSE event_subscriptions.last_at END,
+           created_at = CASE WHEN $fresh THEN $at ELSE event_subscriptions.created_at END,
            refresh_before = $refreshBefore,
            verified_at = CASE WHEN $verifiedNow THEN $at ELSE event_subscriptions.verified_at END`,
       )
@@ -523,7 +534,7 @@ export class EventSubscriptions {
           const at = sentAt.toISOString();
           this.db.query("UPDATE event_subscriptions SET last_at = $at, last_status = $status WHERE id = $id").run({ id, at, status });
           // The first failure after deliveries went through is when wake-ups stopped, unless another subscription still delivers.
-          if (failed(status) && !failed(before.last_status) && failed(this.view(agentId)?.lastStatus ?? null)) this.stopped(agentId, status);
+          if (failed(status) && !failed(before.last_status) && this.view(agentId)?.healthy === false) this.stopped(agentId, status);
           // The page shows the outcome and the minute: refresh it only when either changes.
           if (before.last_status !== status || before.last_at?.slice(0, 16) !== at.slice(0, 16)) this.changes.emit("agents");
         },

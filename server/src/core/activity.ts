@@ -175,11 +175,16 @@ export class Activity {
     this.changes.about({ people: [fields.personId, fields.subjectId], agents: [fields.agentId, fields.otherId], workspaces: [fields.workspaceId] }, "activity");
   }
 
-  /** When the newest entry of this kind about the agent was written, or null when there is none. */
-  lastAt(kind: ActivityKind, agentId: string): string | null {
-    const row = this.db.query("SELECT at FROM activity WHERE agent_id = $agentId AND kind = $kind ORDER BY seq DESC LIMIT 1").get({ agentId, kind }) as {
-      at: string;
-    } | null;
+  /**
+   * When the newest entry of this kind about the agent was written, or null when there is none. With `via`, only
+   * entries whose detail names that way, such as a wake_stopped entry for the wake URL alone.
+   */
+  lastAt(kind: ActivityKind, agentId: string, via?: string): string | null {
+    const row = this.db
+      .query(
+        `SELECT at FROM activity WHERE agent_id = $agentId AND kind = $kind ${via === undefined ? "" : "AND json_extract(detail, '$.via') = $via"} ORDER BY seq DESC LIMIT 1`,
+      )
+      .get(via === undefined ? { agentId, kind } : { agentId, kind, via }) as { at: string } | null;
     return row?.at ?? null;
   }
 

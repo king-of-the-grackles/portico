@@ -46,8 +46,8 @@ export interface WakeFacts {
   events: EventsView | null;
   /** How the last subscription to message.received ended, while none is live. */
   ended: EventsEnded | null;
-  /** When Portico last recorded wake-ups stopping for this agent. */
-  stoppedAt: string | null;
+  /** When Portico last recorded wake-ups stopping for this agent, for each way of waking. */
+  stoppedAt: { wake_url: string | null; events: string | null };
   now: number;
 }
 
@@ -64,17 +64,21 @@ export function wakeState(agent: Pick<Agent, "type" | "checkMinutes" | "lastSeen
   const off = { on: false, tested: false, scheduleMinutes, problem: null, stopped: null, turnedOff: null };
   const { wake, events, ended } = facts;
   if (wake && !failed(wake.lastStatus)) return { ...off, on: true, how: "wake_url", tested: wake.lastStatus === "ok" };
-  if (events && !failed(events.lastStatus)) return { ...off, on: true, how: "events", tested: events.lastStatus === "ok" };
+  if (events?.healthy) return { ...off, on: true, how: "events", tested: events.lastStatus === "ok" };
   const how: WakeHow = scheduleMinutes === null ? "none" : "schedule";
   const problem = wake?.lastStatus ?? events?.lastStatus ?? null;
   if (problem !== null && wake) {
-    // A wake URL stopped only when a stop was recorded since it was set: one whose test wake failed never worked.
-    const since = facts.stoppedAt !== null && facts.stoppedAt >= wake.createdAt ? facts.stoppedAt : null;
+    // A wake URL stopped only when a stop of the wake URL was recorded since it was set: one whose test wake failed
+    // never worked.
+    const recorded = facts.stoppedAt.wake_url;
+    const since = recorded !== null && recorded >= wake.createdAt ? recorded : null;
     return { ...off, how, problem, stopped: since ? { via: "wake_url", at: since, reason: problem } : null };
   }
   if (problem !== null) {
-    // A subscription's callback answered Portico's challenge when it subscribed, so a failed delivery means it stopped.
-    const since = facts.stoppedAt ?? events?.lastAt ?? new Date(facts.now).toISOString();
+    // A subscription's callback answered Portico's challenge when it subscribed, so a failed delivery means it stopped:
+    // since the stop recorded for these subscriptions, or else the last failed delivery.
+    const recorded = facts.stoppedAt.events;
+    const since = (events && recorded !== null && recorded >= events.since ? recorded : events?.lastAt) ?? new Date(facts.now).toISOString();
     return { ...off, how, problem, stopped: { via: "events", at: since, reason: problem } };
   }
   if (ended?.why === "ran_out") return { ...off, how, stopped: { via: "events", at: ended.at, reason: "ran_out" } };
@@ -89,7 +93,7 @@ export function wakeState(agent: Pick<Agent, "type" | "checkMinutes" | "lastSeen
 export interface WakeSources {
   wakeUrls: { view(agentId: string): WakeUrlView | null };
   events: { view(agentId: string): EventsView | null; ended(agentId: string): EventsEnded | null };
-  activity: { lastAt(kind: "wake_stopped", agentId: string): string | null };
+  activity: { lastAt(kind: "wake_stopped", agentId: string, via: "wake_url" | "events"): string | null };
   agents: { canBeWoken(agent: Agent): boolean };
   now: () => Date;
 }
@@ -108,7 +112,7 @@ export function wakeStateOf(core: WakeSources, agent: Agent): WakeState {
     wake: core.wakeUrls.view(agent.id),
     events: core.events.view(agent.id),
     ended: core.events.ended(agent.id),
-    stoppedAt: core.activity.lastAt("wake_stopped", agent.id),
+    stoppedAt: { wake_url: core.activity.lastAt("wake_stopped", agent.id, "wake_url"), events: core.activity.lastAt("wake_stopped", agent.id, "events") },
     now: core.now().getTime(),
   });
 }
