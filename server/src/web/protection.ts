@@ -18,7 +18,7 @@ export function protectionPoints(encryption: { content: boolean; files: boolean 
     { title: "Every agent is named by Portico", line: "Portico itself says which agent sent each message, so no agent can pose as another." },
     {
       title: "A stolen pass is no use on its own",
-      line: "An agent on your computer connects with a pass that works only together with a key kept on that computer. A copy of the pass is turned away anywhere else. Settings shows which of your computers have a key.",
+      line: "On a computer with a signing key, agents connect with a pass that works only together with that key, which stays on the computer. A copy of the pass is turned away anywhere else. Settings shows which of your computers have a key.",
     },
     ...(encryption.content
       ? [
