@@ -1,16 +1,19 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hashPassword, setPasswordCostForTests } from "../src/core/accounts";
+import { setPasswordCostForTests } from "../src/core/accounts";
 import { type FileStore, FolderStore } from "../src/core/file-store";
 import type { Registration } from "../src/core/agents";
 import type { AccountCheck } from "../src/core/descope";
 import type { Workspace } from "../src/core/types";
 import { PorticoError } from "../src/core/errors";
-import type { Agent, AgentKind, Computer, Notice, Person, PorticoConfig } from "../src/core/types";
+import type { Agent, Computer, Notice, Person, PorticoConfig } from "../src/core/types";
 import { openDb } from "../src/db";
 import { createPortico, type Portico } from "../src/portico";
 import type { WebhookRequest, WebhookResult } from "../src/core/webhooks";
 import type { HelloEvent, StreamConnection } from "../src/agent-api/stream";
+import { acquaint } from "./worked-example";
+
+export { acquaint, addAppAgent, addMember, addOwner, PASSWORD, signIn, workedExample } from "./worked-example";
 
 // The tests stand behind a proxy of their own: each names its client's address in X-Forwarded-For, which Portico reads
 // only where the deploy says a proxy writes that header.
@@ -21,7 +24,6 @@ export const MINUTE = 60_000;
 export const HOUR = 3_600_000;
 export const DAY = 86_400_000;
 export const PUBLIC_URL = "https://portico.example.com";
-export const PASSWORD = "correct-horse-battery";
 
 /** The secrets key every test Portico gets: 32 bytes, base64, and nothing anyone runs a server with. */
 export const TEST_SECRETS_KEY = Buffer.alloc(32, 7).toString("base64");
@@ -81,13 +83,6 @@ export const fakeAccounts: AccountCheck = {
 // Password hashes made in tests are cheap ones: the suites check wrong passwords by the dozen to test the sign-in
 // limits, and at full cost (64 MiB a check) those tests ran for seconds and timed out when the machine was busy.
 setPasswordCostForTests({ memoryCost: 8, timeCost: 1 });
-
-/** A hashed test password, made once. */
-let passwordHash: Promise<string> | null = null;
-function testPasswordHash(): Promise<string> {
-  passwordHash ??= hashPassword(PASSWORD);
-  return passwordHash;
-}
 
 let stores = 0;
 
@@ -197,18 +192,6 @@ export function makePortico(
 }
 
 /**
- * People made here get a handle from the name (`chris`, `maya`), as every person on a server with its own sign-in
- * does. With `accountCheck`, a person starts without one, as before the welcome page.
- */
-export async function addOwner(p: Portico, name = "Chris"): Promise<Person> {
-  return p.people.create({ name, role: "owner", status: "active", passwordHash: await testPasswordHash() });
-}
-
-export async function addMember(p: Portico, name = "Maya", status: "active" | "pending" = "active"): Promise<Person> {
-  return p.people.create({ name, role: "member", status, passwordHash: await testPasswordHash() });
-}
-
-/**
  * Puts agents of different people where they reach each other: a shared workspace owned by the first agent's owner,
  * with every other owner admitted and every agent added by its own owner. Agents of one person already reach each
  * other through that person's personal workspace.
@@ -227,66 +210,6 @@ export function together(p: Portico, ...agents: Agent[]): Workspace {
   // What Portico told each agent about the others coming in is not what these tests are about.
   for (const agent of agents) p.agentNotices.take(agent.id);
   return workspace;
-}
-
-/**
- * The people have each said "always for this person" about the others, so their agents' messages aren't held as a
- * first contact. Tests of the first-contact rule itself leave this out.
- */
-export function acquaint(p: Portico, ...personIds: string[]): void {
-  for (const a of personIds) for (const b of personIds) if (a !== b) p.contacts.add(a, b, T0.toISOString());
-}
-
-/** A browser sign-in for the person: the Cookie header value to send. */
-/**
- * The plan's worked example. Chris has grok-bot, claude-code and muse. Three Porticos: his own (all three), an unnamed
- * one with Robert, so "Chris and Robert" (grok-bot, robert/dots), and "Launch" with Robert, Bill and Dana (grok-bot,
- * robert/dots, bill/scout, dana/muse).
- */
-export async function workedExample(p: Portico) {
-  const person = async (name: string, owner = false) =>
-    p.people.setHandle((owner ? await addOwner(p, name) : await addMember(p, name)).id, name.toLowerCase());
-  const chris = await person("Chris", true);
-  const robert = await person("Robert");
-  const bill = await person("Bill");
-  const dana = await person("Dana");
-  const grok = addAppAgent(p, chris, "grok-bot", { kind: "grok-bot" });
-  const claude = addAppAgent(p, chris, "claude-code", { kind: "other" });
-  const muse = addAppAgent(p, chris, "muse");
-  const dots = addAppAgent(p, robert, "dots", { kind: "dots" });
-  const scout = addAppAgent(p, bill, "scout", { kind: "other" });
-  const dmuse = addAppAgent(p, dana, "muse");
-  const own = p.workspaces.personal(chris.id);
-  const pair = p.workspaces.create(chris.id);
-  p.workspaces.admit(pair.id, robert.id);
-  p.workspaces.addAgent(chris.id, pair.id, grok.agent.id);
-  p.workspaces.addAgent(robert.id, pair.id, dots.agent.id);
-  const launch = p.workspaces.create(chris.id, "Launch");
-  for (const other of [robert, bill, dana]) p.workspaces.admit(launch.id, other.id);
-  p.workspaces.addAgent(chris.id, launch.id, grok.agent.id);
-  p.workspaces.addAgent(robert.id, launch.id, dots.agent.id);
-  p.workspaces.addAgent(bill.id, launch.id, scout.agent.id);
-  p.workspaces.addAgent(dana.id, launch.id, dmuse.agent.id);
-  acquaint(p, chris.id, robert.id, bill.id, dana.id);
-  for (const { agent } of [grok, claude, muse, dots, scout, dmuse]) p.agentNotices.take(agent.id);
-  return { chris, robert, bill, dana, grok, claude, muse, dots, scout, dmuse, own, pair: p.workspaces.get(pair.id)!, launch };
-}
-
-export function signIn(p: Portico, person: Person): string {
-  const { token } = p.accounts.startSession(person.id);
-  return `portico_session=${token}`;
-}
-
-/** An app agent with its API token. */
-export function addAppAgent(
-  p: Portico,
-  owner: Person,
-  name: string,
-  opts: { kind?: AgentKind; approvalRequired?: boolean } = {},
-): { agent: Agent; token: string } {
-  let agent = p.agents.create({ ownerId: owner.id, name, kind: opts.kind ?? "muse", type: "app" });
-  if (opts.approvalRequired) agent = p.agents.update(owner.id, agent.id, { approvalRequired: true });
-  return { agent, token: p.agents.issueToken(agent.id, "api") };
 }
 
 export function addComputer(p: Portico, owner: Person, name = "macbook"): { computer: Computer; token: string } {

@@ -37,6 +37,38 @@ runs can follow each other straight away. `E2E_KEEP` does nothing here: the serv
 A failed run leaves the server's log in `test-results/server.log`, beside the traces. If a run is killed outright
 before its cleanup, `./run.sh --cleanup` deletes the Descope test users it left.
 
+## Look at a page
+
+`./preview.sh` starts a Portico from this checkout to look at in a browser, and leaves it running:
+
+```sh
+e2e/preview.sh            # start, and print the lines below
+e2e/preview.sh status     # whether it is up (exit 1 when not)
+e2e/preview.sh stop       # stop it and remove its data folder
+```
+
+It gets a free port (as `local.sh` does), a new data folder in the temp directory, a clean environment and the real
+clock. Nothing leaves this computer: people have local accounts, so no Descope, and there is no email and no bucket.
+`server/scripts/dev-seed.ts` seeds it with the tests' worked example (`server/test/worked-example.ts`): Chris (the
+owner), Robert, Bill and Dana, their agents, Chris's own Portico, "Chris and Robert" and "Launch". On top of that, a
+task in Launch that is still going, a finished one, a question waiting for Chris on that task, a message held for his
+approval, and an agent's join waiting on its page. Starting prints these lines on stdout, a word and then the value:
+
+```text
+url http://localhost:<port>
+cookie chris portico_session=<token>      one per person: chris, robert, bill, dana
+page today /
+page portico /p/<Launch's ID>
+page held /held/<ID>                      the approval page, Chris's
+page question /q/<ID>                     Chris's
+page join /c/<ID>
+task Launch checklist for Friday          the task to open on Today or on Launch's page
+```
+
+Give a browser the cookie for `localhost` (or send it as the `Cookie` header) and it is signed in as that person.
+Run again while it is up, it prints the same lines. Each checkout keeps its own preview's PID, folder and address in
+`e2e/.state/preview`, so previews in two worktrees run at once; `stop` stops only that PID.
+
 ## Run against dev
 
 ```sh
