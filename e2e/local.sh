@@ -14,16 +14,13 @@ cd "$(dirname "$0")"
 repo="$(cd .. && pwd)"
 
 . lib/descope-env.sh
+. lib/free-port.sh
 
 for dir in "$repo" "$repo/e2e"; do
   [ -d "$dir/node_modules" ] || (cd "$dir" && bun install --frozen-lockfile >&2)
 done
 
-if command -v free-port >/dev/null; then
-  port="$(free-port)"
-else
-  port="$(bun -e 'const s = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } }); console.log(s.port); s.stop();')"
-fi
+port="$(free_port)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/portico-local.XXXXXX")"
 server_pid=""
 
@@ -55,9 +52,11 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 # A clean environment: nothing of this shell's PORTICO_*, AWS_* or platform settings reaches the server, so it can't
-# send email, use a bucket, or take itself for a deployment.
+# send email, use a bucket, or take itself for a deployment. It listens on 127.0.0.1 alone: nothing off this computer
+# reaches the run's people and agents.
 env -i PATH="$PATH" HOME="$HOME" \
   PORT="$port" \
+  PORTICO_LISTEN_HOST=127.0.0.1 \
   PORTICO_DATA_DIR="$tmp/data" \
   PORTICO_PUBLIC_URL="$E2E_BASE_URL" \
   PORTICO_SECRETS_KEY="$(bun "$repo/server/src/cli.ts" key)" \

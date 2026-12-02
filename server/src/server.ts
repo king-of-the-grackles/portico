@@ -26,6 +26,8 @@ export function startServer(config: PorticoConfig, opts: { port?: number } = {})
   try {
     server = Bun.serve({
       port: opts.port ?? config.port,
+      // Every interface unless PORTICO_LISTEN_HOST names one address.
+      ...(config.listenHost !== null ? { hostname: config.listenHost } : {}),
       fetch: portico.app.fetch,
       // A backstop above jsonBodyLimit. With files in the data folder, uploads come through Portico, so the backstop
       // rises to the file limit and every route but /files keeps the old one (see buildApp).

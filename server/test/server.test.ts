@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config";
 import { CONTENT_VERSION, SCHEMA_VERSION } from "../src/db";
@@ -44,6 +44,25 @@ describe("server", () => {
       expect(JSON.stringify(body)).not.toContain(config.signingKey);
     } finally {
       running.stop();
+    }
+  });
+
+  // An address of this computer's that isn't loopback, where there is one: what another computer on the network reaches.
+  const outside = Object.values(networkInterfaces()).flat().find((a) => a?.family === "IPv4" && !a.internal)?.address;
+  const answers = (host: string, port: number) =>
+    fetch(`http://${host}:${port}/healthz`, { signal: AbortSignal.timeout(2000) }).then((res) => res.status === 200, () => false);
+
+  test.skipIf(!outside)("by default every interface answers; with PORTICO_LISTEN_HOST=127.0.0.1 only this computer does", async () => {
+    for (const listenHost of [null, "127.0.0.1"]) {
+      const dir = mkdtempSync(join(tmpdir(), "portico-server-"));
+      const running = startServer(testConfig({ dbPath: join(dir, "portico.db"), dataDir: dir, listenHost }), { port: 0 });
+      try {
+        expect(await answers("127.0.0.1", running.port)).toBe(true);
+        expect(await answers("localhost", running.port)).toBe(true);
+        expect(await answers(outside!, running.port)).toBe(listenHost === null);
+      } finally {
+        running.stop();
+      }
     }
   });
 });

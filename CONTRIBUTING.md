@@ -14,14 +14,9 @@ export PORTICO_SECRETS_KEY="$(bun server/src/cli.ts key)"   # once per data fold
 bun server/src/cli.ts serve       # http://localhost:8790; prints the setup link at first start
 ```
 
-To skip the setup page, seed a database first, then serve that database:
-
-```sh
-mkdir -p dev && bun server/scripts/dev-seed.ts ./dev/portico.db
-PORTICO_DATA_DIR=./dev bun server/src/cli.ts serve
-```
-
-The seed script prints a sign-in cookie for the owner and the password.
+To skip the setup page and start with something on every page, run `e2e/preview.sh`: a Portico from this checkout on a
+free port and a throwaway data folder, seeded by `server/scripts/dev-seed.ts`. It prints the address and a sign-in
+cookie for each person; `e2e/preview.sh stop` stops it and removes the folder (see `e2e/README.md`).
 
 `e2e/local.sh` runs the browser suite against a server started from the current checkout, on a free port with a throwaway data folder: how a branch is tested before it is merged (see `e2e/README.md`).
 

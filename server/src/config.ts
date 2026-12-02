@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { isIP } from "node:net";
 import { join } from "node:path";
 import { SECRETS_KEY_HELP, SECRETS_KEY_MISSING, secretsKeyBytes } from "./core/secrets";
 import { log } from "./log";
@@ -36,7 +37,7 @@ const RETIRED: Record<string, string> = {
 export const JOIN_STARTS_MAX = 1000;
 
 /**
- * Everything is optional: PORT, PORTICO_DATA_DIR (default ./data), PORTICO_PUBLIC_URL, PORTICO_PLUGIN_SOURCE,
+ * Everything is optional: PORT, PORTICO_LISTEN_HOST (every interface unless set), PORTICO_DATA_DIR (default ./data), PORTICO_PUBLIC_URL, PORTICO_PLUGIN_SOURCE,
  * PORTICO_WEBHOOKS_ALLOW_PRIVATE, PORTICO_SECRETS_KEY (optional here, required to serve: see loadConfig), the bucket for files, email through Resend, and PORTICO_DESCOPE_PROJECT_ID, which
  * switches sign-in from this server's own passwords to Descope, and PORTICO_POSTHOG_KEY, which turns product analytics on. PORTICO_SIGNING_KEY is checked here; the data
  * folder's signing key, when that setting is missing, is passed in, so this stays free of file access (see loadConfig).
@@ -46,6 +47,9 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
   for (const [name, problem] of Object.entries(RETIRED)) if (env[name]?.trim()) problems.push(problem);
   const port = env.PORT?.trim() ? Number(env.PORT) : DEFAULT_PORT;
   if (!Number.isInteger(port) || port < 1 || port > 65535) problems.push(`PORT "${env.PORT}" is not a valid port`);
+  // An address, not a name: Bun listens on only one of the addresses a name has (localhost: ::1 alone, here).
+  const listenHost = env.PORTICO_LISTEN_HOST?.trim() || null;
+  if (listenHost !== null && isIP(listenHost) === 0) problems.push(`PORTICO_LISTEN_HOST "${listenHost}" must be an IP address, such as 127.0.0.1`);
   let publicUrl: string | null = null;
   const rawUrl = env.PORTICO_PUBLIC_URL?.trim();
   if (rawUrl) {
@@ -112,6 +116,7 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
   const dataDir = env.PORTICO_DATA_DIR?.trim() || DEFAULT_DATA_DIR;
   return {
     port,
+    listenHost,
     dbPath: join(dataDir, DB_FILE),
     dataDir,
     pluginSource: env.PORTICO_PLUGIN_SOURCE?.trim() || null,

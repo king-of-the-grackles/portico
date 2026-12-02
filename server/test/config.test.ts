@@ -17,6 +17,7 @@ describe("config", () => {
   test("every setting is optional", () => {
     expect(parseEnv({}, "k")).toEqual({
       port: 8790,
+      listenHost: null,
       dbPath: "data/portico.db",
       dataDir: "./data",
       pluginSource: null,
@@ -69,6 +70,19 @@ describe("config", () => {
     expect(readFileSync(join(root, "fly.dev.toml"), "utf8")).toContain('PORTICO_POSTHOG_ENV = "dev"');
     expect(readFileSync(join(root, "fly.hosted.toml"), "utf8")).toContain('PORTICO_POSTHOG_ENV = "prod"');
     for (const file of ["fly.dev.toml", "fly.hosted.toml", "fly.toml", "render.yaml", "Dockerfile"]) expect(readFileSync(join(root, file), "utf8")).not.toMatch(/PORTICO_POSTHOG_KEY\s*=/);
+  });
+
+  test("PORTICO_LISTEN_HOST is one IP address, and no deployment file sets it", () => {
+    expect(parseEnv({ PORTICO_LISTEN_HOST: " 127.0.0.1 " }, "k").listenHost).toBe("127.0.0.1");
+    expect(parseEnv({ PORTICO_LISTEN_HOST: "::1" }, "k").listenHost).toBe("::1");
+    expect(parseEnv({ PORTICO_LISTEN_HOST: "" }, "k").listenHost).toBeNull();
+    // A name is refused: Bun would listen on only one of its addresses (localhost: ::1 alone on some computers).
+    for (const bad of ["localhost", "example.com", "127.0.0.1:8790", "0.0.0.0 ::"]) {
+      expect(() => parseEnv({ PORTICO_LISTEN_HOST: bad }, "k")).toThrow(`PORTICO_LISTEN_HOST "${bad}" must be an IP address, such as 127.0.0.1`);
+    }
+    // A deployment listens on every interface: its proxy reaches it from outside.
+    const root = join(import.meta.dir, "..", "..");
+    for (const file of ["fly.dev.toml", "fly.hosted.toml", "fly.toml", "render.yaml", "Dockerfile"]) expect(readFileSync(join(root, file), "utf8")).not.toContain("PORTICO_LISTEN_HOST");
   });
 
   test("PORTICO_JOIN_STARTS_PER_ADDRESS is a whole number from 1 to 1000, and no deployment file but dev's sets it", () => {

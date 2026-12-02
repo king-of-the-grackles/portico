@@ -6,9 +6,10 @@ Checks before a pull request: `bun run typecheck`, `bun test`, and `bun run type
 
 - **A branch is tested on this computer first.** `e2e/local.sh` starts Portico from the current
   checkout on a free port with a new empty data folder, runs the browser suite against it (`e2e/local.sh tests/05-*`
-  for one scenario), and stops the server and removes the folder afterwards. To look at a page yourself, start
-  `bun server/src/cli.ts serve` on a free port with a temporary `PORTICO_DATA_DIR` and use the headless browser.
-  See `e2e/README.md`.
+  for one scenario), and stops the server and removes the folder afterwards. To look at a page yourself, run
+  `e2e/preview.sh`: a Portico from this checkout, seeded with people, agents, a task, a held message, a question and a
+  join, that prints its address and a sign-in cookie per person for the headless browser. `e2e/preview.sh stop` when
+  done. See `e2e/README.md`.
 - **`dev.portico.chat` and `app.portico.chat` are deployed only by workflows.** The Deploy workflow
   (`.github/workflows/deploy.yml`) deploys both from `main`, after CI passes. Production always waits there for one approval by a person; agents never approve it.
   A branch never goes to production. A branch goes on dev only through the workflow "Deploy a branch to dev"
