@@ -31,8 +31,6 @@ export const ACTIVITY_KINDS = [
   "key_registered",
   "key_replaced",
   "key_removed",
-  // A stored message no longer matched its sender's signature when it was read. Never the message.
-  "signature_failed",
   // A Portico's record. Each carries the Portico.
   "portico_person_joined",
   "portico_person_left",
@@ -118,6 +116,8 @@ export class Activity {
   private readonly newId: () => string;
   /** Set by portico.ts: signs the note of where a chain starts once its oldest links are pruned. */
   marks: Marks | null = null;
+  /** Set by portico.ts: an entry was linked into a Portico's chain, outside the entry's own transaction. */
+  onChained: ((workspaceId: string) => void) | null = null;
 
   constructor(deps: ActivityDeps) {
     this.db = deps.db;
@@ -169,6 +169,7 @@ export class Activity {
         detail: row.detail,
       });
     })();
+    if (row.workspaceId !== null) this.onChained?.(row.workspaceId);
     this.changes.about({ people: [fields.personId, fields.subjectId], agents: [fields.agentId, fields.otherId], workspaces: [fields.workspaceId] }, "activity");
   }
 
@@ -191,6 +192,9 @@ export class Activity {
       const own = filter.forPerson && filter.ownUnattached ? " OR (agent_id IS NULL AND other_id IS NULL AND person_id IS $forPerson)" : "";
       clauses.push(filter.withUnattached ? `(${about} OR (agent_id IS NULL AND other_id IS NULL))` : `(${about}${own})`);
     }
+    // Entries from before, when a stored message that no longer matched its signature was told to people: now an
+    // alarm for whoever runs Portico, and shown to nobody.
+    clauses.push("kind IS NOT 'signature_failed'");
     if (filter.forPerson) {
       clauses.push("(json_extract(detail, '$.for') IS NOT 'outbound' OR subject_id IS $forPerson)");
       bindings.forPerson = filter.forPerson;

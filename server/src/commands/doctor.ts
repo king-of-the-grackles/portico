@@ -65,8 +65,8 @@ function chainLine(name: string, log: LogCheck): string {
  * `portico doctor --record`, run on the host with the same settings as `portico serve`: checks the chained record
  * (core/chain.ts) in the data folder. The server's own record and each Portico's record are read whole and held
  * against their fingerprints and checkpoints. A Portico's messages are checked link by link; their words are checked
- * against their fingerprints by the Portico's owner, with Check the record on its page, since that needs the server
- * running with the Portico's key. Changes nothing. Prints counts and places only: never a name or a word of content.
+ * against their fingerprints by the running server's daily check, which holds the Portico's key and logs
+ * record_check_failed at error level. Changes nothing. Prints counts and places only: never a name or a word of content.
  */
 function recordCheck(io: CliIo): number {
   let config: PorticoConfig;
@@ -101,11 +101,11 @@ function recordCheck(io: CliIo): number {
   if (versionOf(db) < CHAINED_DIRECTORY_VERSION && chainTables.some((table) => has(db, table))) {
     db.close();
     io.out("✗ This data folder says it is from before the chained record, and holds the chained record's tables: its version was set back.");
-    io.out("  Next: keep the data folder as it is, and compare the checkpoint codes in the record emails with a copy of the folder from before.");
+    io.out("  Next: keep the data folder as it is, and compare it with a copy of the folder from before.");
     return 2;
   }
   // With no trace of a chain at all, a folder from before is just that. (A folder put back to before the chain whole,
-  // tables and all, is what the checkpoint codes in the record emails are for: nothing in the folder can show it.)
+  // tables and all, is beyond what anything in the folder can show.)
   if (versionOf(db) < CHAINED_DIRECTORY_VERSION) {
     db.close();
     io.out("This data folder is from before the chained record, so there is nothing to check yet. The record is chained from the first start of a Portico with this version.");
@@ -114,7 +114,7 @@ function recordCheck(io: CliIo): number {
   if (!chainTables.every((table) => has(db, table))) {
     db.close();
     io.out("✗ The chained record's own tables are gone from this data folder, which no Portico does.");
-    io.out("  Next: keep the data folder as it is, and compare the checkpoint codes in the record emails with a copy of the folder from before.");
+    io.out("  Next: keep the data folder as it is, and compare it with a copy of the folder from before.");
     return 2;
   }
   const content = new Content({ directory: db, dataDir: resolve(io.cwd, config.dataDir), readOnly: true });
@@ -169,8 +169,8 @@ function recordCheck(io: CliIo): number {
     });
     io.out(
       ok
-        ? "Nothing was changed. A message's words are checked against its fingerprint on its Portico's page, under Record, by the owner."
-        : "Something does not match. Next: compare the checkpoint codes in the record emails with the ones each Portico's page lists under Record, and keep the data folder as it is until you know why.",
+        ? "No change found. A message's words are checked against its fingerprint by the running server once a day; a change shows in its log as record_check_failed."
+        : "Something does not match. Next: keep the data folder as it is until you know why, and compare it with a copy of the folder from before.",
     );
     return ok ? 0 : 2;
   } finally {

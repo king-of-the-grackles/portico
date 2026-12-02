@@ -66,8 +66,6 @@ export function recordWords(entry: ActivityEntry, names: RecordNames): string | 
       return `A send by ${agent}${entry.otherId ? ` to ${other}` : ""} was refused: ${REFUSED[String(d.reason)] ?? "Portico's rules didn't allow the send"}.`;
     case "portico_burst":
       return `${other} sent ${typeof d.count === "string" ? d.count : "many"} messages to ${who}'s agents within ${LIMITS.burstMinutes} minutes.`;
-    case "signature_failed":
-      return `A stored message from ${other} to ${agent} no longer matched its sender's signature when it was read.`;
     case "portico_refusals":
       return `${agent} had ${typeof d.count === "string" ? d.count : "many"} sends refused within ${LIMITS.refusedMinutes} minutes.`;
     default:

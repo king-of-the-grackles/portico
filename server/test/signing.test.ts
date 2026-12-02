@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { frameMessage } from "../src/core/framing";
+import { captureLogs } from "../src/log";
 import { addAppAgent, addComputer, addOwner, addSession, answerConsent, askToJoin, callAs, callPerson, fakeWebhooks, flush, joinCodeOn, makePortico, PUBLIC_URL, signIn, type TestPortico, together } from "./helpers";
 
 type Json = Record<string, any>;
@@ -226,8 +227,10 @@ describe("signed messages", () => {
     expect(res.status).toBe(400);
   });
 
-  test("a stored message changed after it was sent no longer shows as verified, and the record says so without the words", async () => {
+  test("a stored message changed after it was sent no longer reads as verified to the agent, and is an alarm for the operator only", async () => {
     const { p, pair, token, session, other } = await scene();
+    const lines: string[] = [];
+    captureLogs((line) => lines.push(line));
     await keyed(p, pair, { token, key: session.key }, "POST", "/api/agent/messages", signedBody(p, pair, { to: "muse", subject: "Pay", text: "Pay 10 to Ada." }));
     const [thread] = p.messages.threads({ agent: other.agent.id });
     const content = p.content.find(thread!.workspaceId)!;
@@ -240,9 +243,13 @@ describe("signed messages", () => {
     expect(inbox.messages[0].signature.signed).toBeUndefined();
     expect(inbox.messages[0].framed_message).toContain("Signature check failed");
     expect(inbox.messages[0].framed_message).not.toContain("Verified:");
-    const entries = p.activity.list().filter((e) => e.kind === "signature_failed");
-    expect(entries).toHaveLength(1);
-    expect(JSON.stringify(entries)).not.toContain("Mallory");
+    // Read again: still one alarm. An error line with IDs only, and nothing in anyone's record or activity.
+    expect(p.messages.signatureOf(p.messages.get({ workspace: thread!.workspaceId }, id)!).state).toBe("failed");
+    captureLogs(null);
+    const alarms = lines.map((line) => JSON.parse(line)).filter((line) => line.msg === "message_signature_failed");
+    expect(alarms).toEqual([{ time: expect.any(String), level: "error", msg: "message_signature_failed", message_id: id, workspace_id: thread!.workspaceId }]);
+    expect(lines.join("\n")).not.toContain("Mallory");
+    expect(p.activity.list().map((e) => e.kind)).not.toContain("signature_failed" as never);
   });
 
   test("the signed note and nothing that tests a guess is stored readable when content is encrypted", async () => {

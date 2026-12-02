@@ -11,7 +11,6 @@ import type {
   AddState,
   AgentKind,
   ConsentCard,
-  RecordCheckView,
   ShareView,
   WorkspaceForm,
   WorkspacePageData,
@@ -589,7 +588,6 @@ function startHome(root: HTMLElement, data: HomeData): void {
       wsForm: same ? s().wsForm : null,
       wsConfirm: null,
       peopleOpen: same ? s().peopleOpen : false,
-      recordCheck: same ? s().recordCheck : null,
       workspacePage: route.page === "workspace" && s().workspacePage?.workspace.id === route.id ? s().workspacePage : null,
       notice: same ? s().notice : null,
       ...(same
@@ -1021,11 +1019,6 @@ function startHome(root: HTMLElement, data: HomeData): void {
         }
         case "ws-contact-remove":
           return void wsRun(`ws-contact:${id}`, async () => void (await api("DELETE", `/api/contacts/${encodeURIComponent(id)}`)));
-        case "ws-record-check": {
-          const w = pageWorkspace();
-          if (w) void wsRun("ws-record-check", async () => void page.set({ recordCheck: (await api<{ check: RecordCheckView }>("POST", `/api/porticos/${encodeURIComponent(w.id)}/record/check`)).check }));
-          return;
-        }
         case "ws-people-toggle":
           return page.set({ peopleOpen: !s().peopleOpen });
         case "ws-agents-open":

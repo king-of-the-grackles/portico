@@ -88,6 +88,9 @@ a.homemark:hover { background: #e3e8e1; }
 .row-card .row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .row-list { display: flex; flex-direction: column; gap: 8px; }
 .narrow h2 { margin: 0 0 8px; font-size: 20px; line-height: 28px; font-weight: 700; }
+/* How Portico protects you: a heading and its line or two. */
+.point h2 { margin: 0 0 4px; }
+.point p { margin: 0; }
 .notice { margin: 0; padding: 12px 16px; border-radius: 8px; background: var(--ochre-wash); color: var(--ochre-ink); font-size: 14px; line-height: 20px; }
 .notice[hidden] { display: none; }
 .notice-error { background: #f8ecea; color: var(--danger); }

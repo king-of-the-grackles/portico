@@ -1,11 +1,11 @@
-// An agent that joins with a signing key: the token is no use without the key, what it sends shows as verified, and
-// the owner checks the Portico's chained record.
+// An agent that joins with a signing key: the token is no use without the key, and the receiving agent reads what it
+// sends as verified. People's pages show no security marks; they link to "How Portico protects you".
 import { allowOnConsentPage, finishKeyedJoin, type KeyedAgent, startKeyedJoin } from "../lib/agent";
 import { BASE_URL } from "../lib/env";
 import { expect, test, unique } from "../lib/fixtures";
 import { signMessage } from "../lib/signing-key";
 
-test("an agent joins with a signing key: its token alone is refused, its messages are verified, and the record checks", async ({ world, browserAs }) => {
+test("an agent joins with a signing key: its token alone is refused, its messages are verified for agents, and pages stay quiet", async ({ world, browserAs }) => {
   const alice = await world.person("alice");
   const helper = await world.agent("alice", "helper");
   const page = await browserAs(alice);
@@ -44,12 +44,12 @@ test("an agent joins with a signing key: its token alone is refused, its message
   const forged = await signer.call("POST", "/api/agent/messages", { to: "helper", subject, text: "Other words.", signed: signedOnly(signer, subject) });
   expect(forged.status).toBe(400);
 
-  // The task on Today shows which message was verified and which only relayed.
+  // The task on Today shows both messages and no mark on either: that is for the agents.
   await page.goto("/");
   const task = page.getByRole("listitem").filter({ hasText: subject }).first();
   await task.getByText(subject, { exact: true }).first().click();
-  await expect(task.getByText("Verified", { exact: true })).toBeVisible();
-  await expect(task.getByText("Relayed", { exact: true })).toBeVisible();
+  await expect(task.getByText("Thanks.")).toBeVisible();
+  for (const mark of ["Verified", "Relayed", "Signature failed"]) await expect(task.getByText(mark, { exact: true })).toHaveCount(0);
 
   // Settings lists the agent's key, and Remove key puts the agent back on its token alone.
   await page.goto("/settings#computers");
@@ -59,12 +59,15 @@ test("an agent joins with a signing key: its token alone is refused, its message
   await expect(page.getByText(/^Signing key removed from /)).toBeVisible();
   expect((await signer.callWithoutKey("GET", "/api/agent/agents")).status).toBe(200);
 
-  // The owner checks the record of the Portico the two agents share.
+  // The Portico the two agents share: its record, no check button and no codes, and the link to the plain page.
   const porticos = (await (await page.request.get("/api/porticos")).json()).workspaces as { id: string; kind: string }[];
   await page.goto(`/p/${porticos.find((w) => w.kind === "personal")!.id}`);
-  await page.getByRole("button", { name: "Check the record" }).click();
-  await expect(page.getByText("Nothing was changed.")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Checkpoints" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Record" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check the record" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Checkpoints" })).toHaveCount(0);
+  await page.getByRole("link", { name: "How Portico protects you" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "How Portico protects you" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "A stolen pass is no use on its own" })).toBeVisible();
 });
 
 /** The signature of the message as first written, to send with other words. */

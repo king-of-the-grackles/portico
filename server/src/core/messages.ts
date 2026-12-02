@@ -529,6 +529,7 @@ export class Messages {
     })();
     if (attachments.length > 0) this.files!.attached(message, attachments);
     if (signature) this.signedSeen.set(`${signature.keyId}:${signature.jti}`, this.now().getTime() + 2 * SIGNED_WINDOW_MS);
+    this.onChained?.(workspace.id);
 
     const delivery: DeliveryTier = message.status === "held" ? "held" : this.agents.tier(receiver);
     this.log("message_sent", { message_id: message.id, workspace_id: workspace.id, from: caller.id, to: receiver.id, delivery, moved, signed: signature !== null });
@@ -1159,7 +1160,8 @@ export class Messages {
 
   /**
    * Whether the message's sender signed it, checked now against the message as stored: a message changed in the
-   * database after it was sent no longer matches. A failed check is logged once, never with the message's words.
+   * database after it was sent no longer matches. A failed check is reported once (onSignatureFailed), never with the
+   * message's words.
    */
   signatureOf(message: Message): MessageSignature {
     let row: ReturnType<Messages["signatureRow"]>;
@@ -1186,7 +1188,6 @@ export class Messages {
     const failed = (): MessageSignature => {
       if (!this.failedReported.has(message.id)) {
         this.failedReported.add(message.id);
-        this.log("message_signature_failed", { message_id: message.id, workspace_id: message.workspaceId });
         this.onSignatureFailed?.(message);
       }
       return { state: "failed", keyId: row.key_id };
@@ -1217,8 +1218,10 @@ export class Messages {
     return { state: "verified", keyId: row.key_id, publicKey: key.publicKey, envelope, holder: key.computerId ? "computer" : "agent", moved: row.moved === 1 };
   }
 
-  /** Set by portico.ts: a stored message stopped matching its signature. For the record and the owner. Never the message. */
+  /** Set by portico.ts: a stored message stopped matching its signature. An alarm for whoever runs Portico. Never the message. */
   onSignatureFailed: ((message: Message) => void) | null = null;
+  /** Set by portico.ts: a message was linked into its Portico's chain, outside the send's transaction. */
+  onChained: ((workspaceId: string) => void) | null = null;
 
   /**
    * Checks one Portico's message chain against its messages as they are now. Null for a Portico with no content yet.

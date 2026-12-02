@@ -98,7 +98,6 @@ const ref = (a: AgentView) => ({ id: a.id, display: a.display, label: a.label, k
 function message(o: Partial<MessageView> & { id: string; from: AgentView; to: AgentView }): MessageView {
   return {
     files: [],
-    signature: "relayed",
     threadId: "t1",
     subject: "A subject",
     text: "The text",
@@ -626,66 +625,34 @@ describe("the navigation", () => {
   });
 });
 
-const bad0 = () => ({ checkedAt: at(11, 30), ok: false, logs: [{ log: "messages" as const, entries: 0, removed: 0, broken: 1, changed: 0, missing: 0, checkpoints: 1, checkpointsDiffer: 1, ok: false }] });
-
-describe("the chained record on a Portico's page", () => {
+describe("security on a Portico's page and on messages: running quietly, nothing on screen", () => {
   const launch: WorkspaceView = { ...PERSONAL, id: "w-launch", name: "Launch", kind: "shared", phrase: "the Portico “Launch”", people: [inPortico(CHRIS), inPortico(MAYA)] };
-  const page = (o: Partial<HomeState> = {}, isOwner = true) =>
-    state({
-      workspaces: [PERSONAL, { ...launch, isOwner }],
-      route: { page: "workspace", id: "w-launch" },
-      tasks: TASKS,
-      workspacePage: {
-        workspace: { ...launch, isOwner },
-        shares: [],
-        record: [],
-        asks: [],
-        checkpoints: isOwner ? [{ log: "activity", seq: 12, at: at(9, 0), code: "3f9a 22c1 8d04 e7b6" }, { log: "messages", seq: 40, at: at(9, 0), code: "91ab 0c2d 77e1 5a60" }] : [],
-      },
-      ...o,
-    });
+  const page = (isOwner: boolean) =>
+    render(
+      state({
+        workspaces: [PERSONAL, { ...launch, isOwner }],
+        route: { page: "workspace", id: "w-launch" },
+        tasks: TASKS,
+        workspacePage: { workspace: { ...launch, isOwner }, shares: [], record: [], asks: [] },
+      }),
+    );
 
-  test("the owner sees Check the record and the checkpoints with their codes; a member sees neither", () => {
-    const html = render(page());
-    const t = text(html);
-    expect(html).toContain('data-action="ws-record-check"');
-    expect(t).toContain("Checkpoints The record, entry 12: code 3f9a 22c1 8d04 e7b6");
-    expect(t).toContain("Messages, entry 40: code 91ab 0c2d 77e1 5a60");
-    const member = render(page({}, false));
-    expect(member).not.toContain("ws-record-check");
-    expect(text(member)).not.toContain("Checkpoints");
+  test("the owner and a member see the record, no check button, no codes, and the link to How Portico protects you", () => {
+    for (const html of [page(true), page(false)]) {
+      const t = text(html);
+      expect(t).toContain("Record Joins, shares and held messages. Never what a message says.");
+      for (const word of ["Check the record", "Checkpoints", "code", "Nothing was changed", "Something does not match"]) expect(t).not.toContain(word);
+      expect(html).not.toContain("ws-record-check");
+      expect(html).toContain('<p class="page-foot"><a href="/protection">How Portico protects you</a></p>');
+    }
   });
 
-  test("a check that found nothing says so in numbers, and one that found something says what, never a name or a word of content", () => {
-    const clean = { checkedAt: at(11, 30), ok: true, logs: [{ log: "activity" as const, entries: 12, removed: 0, broken: 0, changed: 0, missing: 0, checkpoints: 1, checkpointsDiffer: 0, ok: true }, { log: "messages" as const, entries: 40, removed: 3, broken: 0, changed: 0, missing: 0, checkpoints: 1, checkpointsDiffer: 0, ok: true }] };
-    const t = text(render(page({ recordCheck: clean })));
-    expect(t).toContain("Nothing was changed.");
-    expect(t).toContain("The record: 12 entries in order and unchanged, and 1 checkpoint matches.");
-    expect(t).toContain("Messages: 40 entries in order and unchanged, and 1 checkpoint matches. 3 messages went with an agent that was removed, which is expected.");
-    // A check that found something makes no checkpoint, and says so; checkpoints that can't be read are said on the page.
-    expect(text(render(page({ recordCheck: { ...bad0(), checkpointed: false } })))).toContain("No new checkpoint was made, since a checkpoint is only made of a record that checked clean.");
-    const unreadable = page();
-    unreadable.workspacePage = { ...unreadable.workspacePage!, checkpoints: [], checkpointsUnreadable: true };
-    expect(text(render(unreadable))).toContain("The checkpoints can't be read. Press Check the record to see what else is affected.");
-    const empty = { checkedAt: at(11, 30), ok: true, logs: [{ log: "activity" as const, entries: 0, removed: 0, broken: 0, changed: 0, missing: 0, checkpoints: 0, checkpointsDiffer: 0, ok: true }] };
-    expect(text(render(page({ recordCheck: empty })))).toContain("The record: nothing to check yet. Entries are chained from the first one written from now on.");
-    const bad = { checkedAt: at(11, 30), ok: false, logs: [{ log: "activity" as const, entries: 12, removed: 0, broken: 1, changed: 2, missing: 1, checkpoints: 3, checkpointsDiffer: 1, ok: false }] };
-    const found = text(render(page({ recordCheck: bad })));
-    expect(found).toContain("Something does not match.");
-    expect(found).toContain("The record: 1 link out of order, 2 entries changed after being written, 1 entry gone that Portico did not remove, 1 checkpoint that no longer matches.");
-  });
-});
-
-describe("a message's signature mark", () => {
-  test("verified, relayed and a failed signature each show beside the sender", () => {
-    const one = (signature: MessageView["signature"]) => {
-      const m = message({ id: "m-sig", from: grok, to: codex, signature });
-      const task = { ...REVIEW, id: "t-sig" };
-      return text(render(state({ today: { ...TODAY, done: [task] }, openTasks: { "t-sig": { task, messages: [m] } } })));
-    };
-    expect(one("verified")).toContain("Grok Bot Verified");
-    expect(one("relayed")).toContain("Grok Bot Relayed");
-    expect(one("failed")).toContain("Grok Bot Signature failed");
+  test("a message carries no Verified, Relayed or Signature failed mark", () => {
+    const m = message({ id: "m-sig", from: grok, to: codex });
+    const task = { ...REVIEW, id: "t-sig" };
+    const t = text(render(state({ today: { ...TODAY, done: [task] }, openTasks: { "t-sig": { task, messages: [m] } } })));
+    expect(t).toContain("Grok Bot");
+    for (const word of ["Verified", "Relayed", "Signature failed"]) expect(t).not.toContain(word);
   });
 });
 
@@ -781,7 +748,7 @@ describe("rendering rules", () => {
     const t = text(html);
     inOrder(t, "In progress", "FYI: standup notes", "No reply needed. Queued until Codex checks for messages.", "Done today", "FYI: deploy window moved to Thursday", "No reply needed. Picked up at 6:02 PM.");
     // Sent, not Asked, and no Answered step; the plain task keeps Asked.
-    expect(t).toContain("Sent 6:02 PM Picked up by Codex 6:02 PM Grok Bot No reply needed Relayed 6:02 PM");
+    expect(t).toContain("Sent 6:02 PM Picked up by Codex 6:02 PM Grok Bot No reply needed 6:02 PM");
     expect(t).toContain("Asked 9:09 AM Picked up by Codex 9:09 AM Answered 9:17 AM");
     // The When column: no duration for a task that ended at pickup.
     expect(html).toContain('<span class="trow-when tnum">6:02 PM</span>');

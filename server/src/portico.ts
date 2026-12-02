@@ -503,19 +503,21 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     notify,
     log: logInfo,
   });
-  // A stored message that stopped matching its sender's signature goes in the record, for the person it was sent to.
-  messages.onSignatureFailed = (m) => {
-    const receiver = agents.get(m.toId);
-    activity.record("signature_failed", { agentId: m.toId, otherId: m.fromId, workspaceId: m.workspaceId, subjectId: receiver?.ownerId ?? null, detail: { message: m.id } });
-  };
+  // A stored message that stopped matching its sender's signature means a break-in or a bug: an alarm for whoever runs
+  // Portico, at error level. Nothing on anyone's screen and nothing paused. IDs only.
+  messages.onSignatureFailed = (m) => log("error", "message_signature_failed", { message_id: m.id, workspace_id: m.workspaceId });
   messages.extraUnread = (agentId) => agentNotices.count(agentId);
   // The chained record's checkpoints: signed by a key of this server's own, kept encrypted like its other secrets.
-  const checkpoints = new Checkpoints({ db, secrets, messages, publicUrl: () => settings.publicUrl(), now, newId, log: logInfo });
+  // A check that finds the record changed is the same kind of alarm: record_check_failed, at error level.
+  const checkpoints = new Checkpoints({ db, secrets, messages, publicUrl: () => settings.publicUrl(), now, newId, log: logInfo, alarm: (msg, fields) => log("error", msg, fields) });
   // After a change of PORTICO_SECRETS_KEY, the checkpoint key moves under the new one at this start, with the rest.
   checkpoints.reseal();
   // The marks Portico leaves when it removes a message or lets its files go are signed with the same key.
   content.marks = checkpoints.marks;
   activity.marks = checkpoints.marks;
+  // A Portico's record and its messages each get a first checkpoint as the chain starts, not at the next daily pass.
+  activity.onChained = (workspaceId) => checkpoints.first(workspaceId, "activity");
+  messages.onChained = (workspaceId) => checkpoints.first(workspaceId, "messages");
   // A directory this process just made or upgraded: where its chains begin is signed now, by the one process that
   // knows the start is the migration's own. Found unsigned at any later start, it is a finding.
   if (openedFrom(db) !== undefined) signDirectoryStart(db, checkpoints.marks);
@@ -997,8 +999,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
           subject: "Who came into or left a Portico",
           lines: [`In ${placeWords(workspace)}:`, ...shown, ...(lines.length > shown.length ? [`And ${lines.length - shown.length} more.`] : []), "The Portico's page shows the whole record:"],
           link: porticoPage(workspace.id),
-          // Where the record stood when this was sent: a copy off the server, to hold against the page later.
-          after: [checkpoints.line(workspace.id, placeWords(workspace))].filter((line): line is string => line !== null),
+          after: [],
           stop: {
             line: owner
               ? "On that page the owner pauses the Portico, or takes a person or an agent out, in one step:"

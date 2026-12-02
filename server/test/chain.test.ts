@@ -12,6 +12,7 @@ import { CONTENT_MIGRATIONS, DIRECTORY_MIGRATIONS } from "../src/migrations";
 import { doctorCommand } from "../src/commands/doctor";
 import { encryptCommand } from "../src/commands/encrypt";
 import { setupCommand } from "../src/commands/setup";
+import { captureLogs } from "../src/log";
 import { addAppAgent, addComputer, addMember, addOwner, addSession, callAs, callPerson, DAY, fakeWebhooks, flush, makePortico, PUBLIC_URL, signIn, TEST_SECRETS_KEY, together, type TestPortico } from "./helpers";
 
 type Json = Record<string, any>;
@@ -418,7 +419,8 @@ describe("checkpoints", () => {
     content().query("DELETE FROM message_chain WHERE message_id = $id").run({ id: sent[2]!.id });
     const found = log(p, launch.id, "messages");
     expect(found.chain).toMatchObject({ ok: true, entries: 2 });
-    expect(found.checkpoints.map((c) => c.state)).toEqual(["differs"]);
+    // Newest first: the day's checkpoint, and the first one, made as the chain started, which still holds.
+    expect(found.checkpoints.map((c) => c.state)).toEqual(["differs", "matches"]);
     expect(found.ok).toBe(false);
     expect(check(p, launch.id).ok).toBe(false);
     // The same for the record: its newest entry and link removed.
@@ -426,7 +428,7 @@ describe("checkpoints", () => {
     p.db.query("DELETE FROM activity WHERE seq = $seq").run({ seq: last });
     p.db.query("DELETE FROM activity_chain WHERE seq = $seq").run({ seq: last });
     expect(log(p, launch.id, "activity")).toMatchObject({ ok: false, chain: { ok: true } });
-    expect(log(p, launch.id, "activity").checkpoints.map((c) => c.state)).toEqual(["differs"]);
+    expect(log(p, launch.id, "activity").checkpoints.map((c) => c.state)).toEqual(["differs", "matches"]);
   });
 
   test("a checkpoint whose place the history sweep really pruned is called pruned, and is no finding", async () => {
@@ -438,7 +440,7 @@ describe("checkpoints", () => {
     // The history sweep alone, before the pass that makes the next checkpoint and lets the old one go.
     p.messages.prune();
     const found = log(p, launch.id, "messages");
-    expect(found.checkpoints.map((c) => c.state)).toEqual(["pruned"]);
+    expect(found.checkpoints.map((c) => c.state)).toEqual(["pruned", "pruned"]);
     expect(found.ok).toBe(true);
     p.sweepDaily();
     expect(log(p, launch.id, "messages").checkpoints.map((c) => c.state)).toEqual(["matches"]);
@@ -447,14 +449,15 @@ describe("checkpoints", () => {
   test("the daily sweep makes one for every chain that moved, signed, and none for a chain that stood still", async () => {
     const { p, launch } = await scene();
     p.sweepDaily();
+    // Each chain's first, made as it started, and the day's.
     const made = p.checkpoints.list(launch.id);
-    expect(made.map((c) => c.log).sort()).toEqual(["activity", "messages"]);
+    expect(made.map((c) => c.log).sort()).toEqual(["activity", "activity", "messages", "messages"]);
     expect(p.checkpoints.list(null)).toHaveLength(1);
     p.sweepDaily();
-    expect(p.checkpoints.list(launch.id)).toHaveLength(2);
+    expect(p.checkpoints.list(launch.id)).toHaveLength(4);
     const found = check(p, launch.id);
     expect(found.ok).toBe(true);
-    expect(found.logs.flatMap((l) => l.checkpoints.map((c) => c.state))).toEqual(["matches", "matches"]);
+    expect(found.logs.flatMap((l) => l.checkpoints.map((c) => c.state))).toEqual(Array(4).fill("matches"));
     // A checkpoint holds counts and fingerprints: nothing of what a message or an entry says.
     const everything = JSON.stringify(p.db.query("SELECT * FROM log_checkpoints").all());
     for (const word of ["Revenue", "Numbers", "muse", "dots", "Chris", "Maya"]) expect(everything).not.toContain(word);
@@ -473,7 +476,7 @@ describe("checkpoints", () => {
     }
     const found = log(p, launch.id, "activity");
     expect(found.chain.broken).toEqual([]);
-    expect(found.checkpoints.map((c) => c.state)).toEqual(["differs"]);
+    expect(found.checkpoints.map((c) => c.state)).toEqual(["differs", "differs"]);
     expect(found.ok).toBe(false);
   });
 
@@ -482,7 +485,7 @@ describe("checkpoints", () => {
     p.sweepDaily();
     const head = (p.db.query("SELECT hash FROM activity_chain WHERE workspace_id = $id ORDER BY seq DESC LIMIT 1").get({ id: launch.id }) as { hash: string }).hash;
     p.db.query("UPDATE log_checkpoints SET seq = seq - 1 WHERE workspace_id = $id AND log = 'activity'").run({ id: launch.id });
-    expect(log(p, launch.id, "activity").checkpoints.map((c) => c.state)).toEqual(["unsigned"]);
+    expect(log(p, launch.id, "activity").checkpoints.map((c) => c.state)).toEqual(["unsigned", "unsigned"]);
     void head;
   });
 
@@ -536,31 +539,48 @@ describe("checkpoints", () => {
     after.db.close();
   });
 
-  test("the owner checks the record on the Portico's page and sees the checkpoints; nobody else does", async () => {
-    const { p, chris, maya, launch } = await scene();
-    const owner = signIn(p, chris);
-    const member = signIn(p, maya);
-    const res = await callPerson(p, owner, "POST", `/api/porticos/${launch.id}/record/check`);
-    expect(res.status).toBe(200);
-    const { check: found } = (await res.json()) as Json;
-    expect(found.ok).toBe(true);
-    expect(found.logs.map((l: Json) => [l.log, l.broken, l.changed, l.missing, l.checkpoints])).toEqual([
-      ["activity", 0, 0, 0, 1],
-      ["messages", 0, 0, 0, 1],
+  test("a Portico's record and its messages each get a first checkpoint as the chain starts, before any daily pass", async () => {
+    const { p, launch } = await scene();
+    const first = p.checkpoints.list(launch.id);
+    expect(first.map((c) => [c.log, c.seq === Math.min(...first.filter((o) => o.log === c.log).map((o) => o.seq))]).sort()).toEqual([
+      ["activity", true],
+      ["messages", true],
     ]);
-    const page = (await (await callPerson(p, owner, "GET", `/api/porticos/${launch.id}`)).json()) as Json;
-    expect(page.checkpoints.map((c: Json) => c.log).sort()).toEqual(["activity", "messages"]);
-    expect(page.checkpoints[0].code).toMatch(/^[0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4} [0-9a-f]{4}$/);
-    expect((await callPerson(p, member, "POST", `/api/porticos/${launch.id}/record/check`)).status).toBe(403);
-    expect(((await (await callPerson(p, member, "GET", `/api/porticos/${launch.id}`)).json()) as Json).checkpoints).toEqual([]);
-    // After a change in the database, the same button says so, in numbers.
-    p.db.query("UPDATE activity SET detail = '{}' WHERE workspace_id = $id").run({ id: launch.id });
-    const bad = ((await (await callPerson(p, owner, "POST", `/api/porticos/${launch.id}/record/check`)).json()) as Json).check;
-    expect(bad.ok).toBe(false);
-    expect(bad.logs[0].changed).toBeGreaterThan(0);
+    expect(first.find((c) => c.log === "messages")!.seq).toBe(1);
+    // After that, nothing more until the daily pass: one more message makes no checkpoint.
+    p.messages.send(p.agents.all().find((a) => a.name === "muse")!, { to: "maya/dots", subject: "More", text: "One more." });
+    expect(p.checkpoints.list(launch.id)).toHaveLength(2);
+    expect(check(p, launch.id).ok).toBe(true);
   });
 
-  test("a record email ends with the newest checkpoint: a copy off the server, with no word of content", async () => {
+  test("the Portico's page shows no check and no codes, and a change found is an error line for the operator only", async () => {
+    const { p, chris, maya, launch } = await scene();
+    const owner = signIn(p, chris);
+    const page = (await (await callPerson(p, owner, "GET", `/api/porticos/${launch.id}`)).json()) as Json;
+    expect(Object.keys(page).sort()).toEqual(["asks", "record", "shares", "workspace"]);
+    expect((await callPerson(p, owner, "POST", `/api/porticos/${launch.id}/record/check`)).status).toBe(404);
+    const lines: string[] = [];
+    captureLogs((line) => lines.push(line));
+    try {
+      p.db.query("UPDATE activity SET detail = '{}' WHERE workspace_id = $id").run({ id: launch.id });
+      p.clock.advance(DAY);
+      p.sweepDaily();
+    } finally {
+      captureLogs(null);
+    }
+    const alarms = lines.map((line) => JSON.parse(line)).filter((line) => line.msg === "record_check_failed");
+    expect(alarms).toHaveLength(1);
+    expect(alarms[0]).toMatchObject({ level: "error", workspace_id: launch.id, log: "activity", broken: 0, missing: 0, checkpoints_unreadable: false });
+    expect(alarms[0].changed).toBeGreaterThan(0);
+    // Nobody is told and nothing stops: the Portico isn't paused, and its people's pages and record say nothing of it.
+    expect(p.workspaces.get(launch.id)!.pausedAt).toBeNull();
+    for (const person of [chris, maya]) {
+      const seen = JSON.stringify(await (await callPerson(p, signIn(p, person), "GET", `/api/porticos/${launch.id}`)).json());
+      for (const word of ["check", "changed", "match", "checkpoint"]) expect(seen.toLowerCase()).not.toContain(word);
+    }
+  });
+
+  test("a record email carries no checkpoint code, and no word of content", async () => {
     const hooks = fakeWebhooks();
     const { p, chris, maya, launch } = await scene({ config: { mail: { apiKey: "re_test", from: "Portico <notices@mail.portico.example>", webhookSecret: null } }, mailPost: hooks.post });
     p.db.query("UPDATE people SET email = 'chris@example.com' WHERE id = $id").run({ id: chris.id });
@@ -570,20 +590,11 @@ describe("checkpoints", () => {
     expect(await p.sweepRecordMail()).toBe(1);
     const mail = JSON.parse(hooks.sent[0]!.body) as { to: string[]; text: string; html: string };
     expect(mail.to).toEqual(["chris@example.com"]);
-    expect(mail.text).toMatch(/Checkpoint of the record of the Portico “Together”, to compare later with the codes that page lists under Record: record entry \d+, code ([0-9a-f]{4} ?){4}; messages entry 3, code ([0-9a-f]{4} ?){4}\./);
-    expect(mail.html).toContain("Checkpoint of the record of");
-    for (const word of ["Revenue", "41 thousand", "Numbers"]) expect(mail.text).not.toContain(word);
-    // The code in the email is the one the page lists for the same entry.
-    const code = /record entry (\d+), code ((?:[0-9a-f]{4} ?){4})/.exec(mail.text)!;
-    const page = (await (await callPerson(p, signIn(p, chris), "GET", `/api/porticos/${launch.id}`)).json()) as Json;
-    expect(page.checkpoints.find((c: Json) => c.log === "activity" && c.seq === Number(code[1])).code).toBe(code[2]!.trim());
-  });
-
-  test("the checkpoint sentence names the Portico and carries the code of each chain", async () => {
-    const { p, launch } = await scene();
-    const line = p.checkpoints.line(launch.id, "the Portico “Together”")!;
-    expect(line).toMatch(/^Checkpoint of the record of the Portico “Together”, to compare later with the codes that page lists under Record: record entry \d+, code ([0-9a-f]{4} ?){4}; messages entry 3, code ([0-9a-f]{4} ?){4}\.$/);
-    expect(p.checkpoints.list(launch.id)).toHaveLength(2);
+    expect(mail.text).toContain("The Portico's page shows the whole record:");
+    for (const word of ["Checkpoint", "checkpoint", "code", "Revenue", "41 thousand", "Numbers"]) {
+      expect(mail.text).not.toContain(word);
+      expect(mail.html).not.toContain(word);
+    }
   });
 });
 
@@ -604,8 +615,8 @@ describe("portico doctor --record", () => {
     expect(await doctorCommand(["--record"], clean.io as never)).toBe(0);
     const said = clean.out.join("\n");
     expect(said).toContain("✓ The server's own record, record:");
-    expect(said).toMatch(/✓ Portico \d of \d, message links: 3 entries in order, 1 checkpoint matches\./);
-    expect(said).toContain("Nothing was changed.");
+    expect(said).toMatch(/✓ Portico \d of \d, message links: 3 entries in order, 2 checkpoints match\./);
+    expect(said).toContain("No change found.");
     for (const word of ["Revenue", "Numbers", "muse", "Maya", launch.id]) expect(said).not.toContain(word);
 
     const db = new Database(join(dataDir, "portico.db"), { strict: true });
@@ -878,6 +889,8 @@ describe("existing data", () => {
     // And the directory as the version before left it too: with no line saying this Portico's chain was ever begun.
     const directory = new Database(join(dataDir, "portico.db"), { strict: true });
     directory.run("DELETE FROM content_chain_starts");
+    // Nor any checkpoint of a chain of its messages, which that version never had.
+    directory.run("DELETE FROM log_checkpoints WHERE log = 'messages'");
     directory.close();
     expect(CONTENT_MIGRATIONS).toHaveLength(CONTENT_VERSION - CONTENT.baseVersion);
 

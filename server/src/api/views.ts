@@ -134,11 +134,6 @@ export interface MessageView {
   /** The sender said no reply is needed: the "No reply needed" tag. */
   noReplyNeeded: boolean;
   files: FileView[];
-  /**
-   * Whether the sender signed the message: `verified` (signed with a key the sender's person allowed, and unchanged
-   * since), `relayed` (not signed: Portico passed the words on) or `failed` (signed, and no longer matching).
-   */
-  signature: "verified" | "relayed" | "failed";
 }
 
 /** A held message as its approval card shows it, with the facts Portico checks itself (managedBy: the sender's manager). */
@@ -327,8 +322,6 @@ function clipText(text: string, max = QUOTE_MAX): string {
   return chars.length > max ? `${chars.slice(0, max).join("")}…` : chars.join("");
 }
 
-const signatureWord = (state: "verified" | "unsigned" | "failed"): MessageView["signature"] => (state === "unsigned" ? "relayed" : state);
-
 /** View builders for one signed-in person. */
 export function personViews(deps: ViewDeps, me: Person) {
   const { agents, people, messages, approvals, files, workspaces, questions } = deps;
@@ -417,7 +410,6 @@ export function personViews(deps: ViewDeps, me: Person) {
       decidedBy: m.decidedBy ? personRef(m.decidedBy) : null,
       noReplyNeeded: m.noReplyNeeded,
       files: files.of(m).map((f) => ({ id: f.id, name: f.name, type: f.type, size: f.size })),
-      signature: signatureWord(messages.signatureOf(m).state),
     };
   };
 

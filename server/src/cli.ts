@@ -46,7 +46,8 @@ Commands:
   doctor            Check that Portico answers at the public URL and that setup is done.
   doctor --record   On the host: check the chained record in the data folder. Each entry of
                     the record and each message carries a fingerprint of the one before, so a
-                    change or a removal after the fact shows. Changes nothing; prints counts.
+                    change or a removal after the fact shows, short of a rebuild of the whole
+                    record. Changes nothing; prints counts.
   join <address>    Ask to join this computer to a Portico server: prints a link for a person
                     to allow on one page, then asks for the 4-digit code that page shows.
                     Outside a terminal, join --code <4 digits> hands the code in.

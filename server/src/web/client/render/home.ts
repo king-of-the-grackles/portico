@@ -49,7 +49,6 @@ export function homeState(data: Omit<HomeData, "page"> & { now: number }): HomeS
     workspacePage: data.workspacePage ?? null,
     wsForm: null,
     peopleOpen: false,
-    recordCheck: null,
     wsConfirm: null,
     wsCopied: {},
     wsMail: {},

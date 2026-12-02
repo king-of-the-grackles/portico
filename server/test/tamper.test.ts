@@ -4,8 +4,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { newKeyPair, signMessage } from "../../plugin-claude-code/src/signing";
-import { type RecordCheckView, workspacePageData } from "../src/api/workspaces";
+import { workspacePageData } from "../src/api/workspaces";
 import { doctorCommand } from "../src/commands/doctor";
+import { captureLogs } from "../src/log";
 import { homeState, renderHome } from "../src/web/client/render/home";
 import type { HomeState } from "../src/web/client/render/types";
 import { addAppAgent, addComputer, addMember, addOwner, addSession, callPerson, DAY, fakeWebhooks, flush, makePortico, PUBLIC_URL, signIn, TEST_SECRETS_KEY, type TestPortico, together } from "./helpers";
@@ -50,7 +51,9 @@ async function world(opts: { dataDir?: string; checkpoints?: boolean; portico?: 
   p.messages.inbox(dots.agent);
   // One message nobody signed, from an agent with no key: only the chain stands for its words.
   const plain = p.messages.send(dots.agent, { to: p.agents.nameFor(session.agent, maya.id), subject: "Plain", text: "Words nobody signed." }).message;
+  // Without checkpoints: as a data folder from before any was made, not even the first ones made as a chain starts.
   if (opts.checkpoints !== false) p.sweepDaily();
+  else p.db.run("DELETE FROM log_checkpoints");
   const content = () => p.content.find(launch.id)!.db;
   const seal = (table: string, column: string, row: string, value: string) => (p.keys.on ? p.keys.seal({ portico: launch.id, table, column, row }, value) : value);
   const open = (table: string, column: string, row: string, stored: string) => (p.keys.on ? p.keys.open({ portico: launch.id, table, column, row }, stored) : stored);
@@ -325,7 +328,8 @@ describe("a stored signed message, with each thing its verification rests on edi
     const found = again.checkpoints.check(launch);
     expect(found.ok).toBe(false);
     const messages = found.logs.find((log) => log.log === "messages")!;
-    expect(messages.checkpoints.map((c) => c.state)).toEqual(["differs"]);
+    // The first checkpoint, made as the chain started, and the day's: neither has anything left to hold against.
+    expect(messages.checkpoints.map((c) => c.state)).toEqual(["differs", "differs"]);
     again.close();
     again.db.close();
   });
@@ -407,7 +411,7 @@ describe("the same damage, through everything a person or a job touches", () => 
   };
 
   for (const [name, damage] of Object.entries(DAMAGE)) {
-    test(`${name}: the owner's check, the page, the daily job, the record email and portico doctor all answer, and none says all is well`, async () => {
+    test(`${name}: the daily job raises the operator's alarm and goes on, the page and the record email say nothing, and portico doctor fails`, async () => {
       const dataDir = mkdtempSync(join(tmpdir(), "po-surface-"));
       cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
       const hooks = fakeWebhooks();
@@ -422,34 +426,26 @@ describe("the same damage, through everything a person or a job touches", () => 
       const cookie = signIn(p, chris);
       damage(w, dataDir);
 
-      // The owner's check: an answer, a finding, and no checkpoint made over the damage.
-      const res = await callPerson(p, cookie, "POST", `/api/porticos/${launch.id}/record/check`);
-      expect(res.status).toBe(200);
-      const { check } = (await res.json()) as { check: { ok: boolean; checkpointed: boolean } };
-      expect([check.ok, check.checkpointed]).toEqual([false, false]);
-      // The page and its data still open.
+      expect(p.checkpoints.check(launch.id).ok).toBe(false);
+      // The page and its data still open, and say nothing of it.
       expect((await callPerson(p, cookie, "GET", `/api/porticos/${launch.id}`)).status).toBe(200);
       expect((await p.app.request(`${PUBLIC_URL}/p/${launch.id}`, { headers: { cookie, host: "portico.example.com" } })).status).toBe(200);
-      expect(text(renderHome(pageState(p, launch.id, { ...check, checkedAt: p.clock.now().toISOString(), logs: [] })))).toContain("Something does not match.");
-      // The daily job passes over what it can't read and goes on: the untouched Portico gets its checkpoint.
+      expect(quiet(text(renderHome(pageState(p, launch.id))))).toBe(true);
+      // The daily job raises the alarm, passes over what it can't read and goes on: the untouched Portico gets its checkpoint.
       p.clock.advance(DAY);
-      expect(() => p.sweepDaily()).not.toThrow();
-      // (With the server's own key or its checkpoints gone, nothing anywhere checks clean, and nothing is checkpointed.)
+      expect(alarmsOf(() => expect(() => p.sweepDaily()).not.toThrow()).some((line) => line.workspace_id === launch.id)).toBe(true);
+      // (With the server's own key or its checkpoints gone, nothing anywhere checks clean, and the day's job makes no checkpoint.)
       const local = name === "the table of a Portico's message links dropped" || name === "a Portico's content database gone";
       if (local) expect(p.checkpoints.list(well.id).some((c) => c.log === "messages")).toBe(true);
-      else if (name === "the server's checkpoint key unreadable") expect(p.checkpoints.list(well.id)).toEqual([]);
-      // The record email goes out, and says it carries no checkpoint.
+      else if (name === "the server's checkpoint key unreadable") expect(p.checkpoints.list(well.id).filter((c) => c.at === p.clock.now().toISOString())).toEqual([]);
+      // The record email goes out as on any day: it says nothing of checkpoints or of the damage.
       const pilot = addAppAgent(p, maya, "pilot");
       p.workspaces.addAgent(maya.id, launch.id, pilot.agent.id);
       hooks.sent.length = 0;
       expect(await p.sweepRecordMail()).toBeGreaterThan(0);
       const mails = hooks.sent.map((sent) => JSON.parse(sent.body) as { text: string });
-      const mail = mails.find((m) => m.text.includes(`/p/${launch.id}`))!;
-      expect(mail.text).toContain("No checkpoint of the record of");
-      expect(mail.text).not.toMatch(/Checkpoint of the record of .* code/);
-      // Damage to one Portico's own chain leaves the other's email as it would be: with its checkpoint.
-      const other = mails.find((m) => m.text.includes(`/p/${well.id}`));
-      if (other && (name === "the table of a Portico's message links dropped" || name === "a Portico's content database gone")) expect(other.text).toMatch(/Checkpoint of the record of .* code/);
+      expect(mails.find((m) => m.text.includes(`/p/${launch.id}`))!.text).toContain("The Portico's page shows the whole record:");
+      for (const mail of mails) expect(quiet(mail.text)).toBe(true);
       // And on the host: portico doctor --record finishes and fails.
       p.close();
       p.db.close();
@@ -457,7 +453,7 @@ describe("the same damage, through everything a person or a job touches", () => 
       const io = { env: { PORTICO_DATA_DIR: dataDir, PORTICO_SECRETS_KEY: TEST_SECRETS_KEY }, cwd: dataDir, out: (line: string) => void out.push(line), err: (line: string) => void out.push(line) };
       expect(await doctorCommand(["--record"], io as never)).toBe(2);
       expect(out.join("\n")).toContain("✗");
-      expect(out.join("\n")).not.toContain("Nothing was changed.");
+      expect(out.join("\n")).not.toContain("No change found.");
     });
   }
 });
@@ -474,7 +470,7 @@ describe("before any checkpoint exists: a Portico's content database, the direct
   const EXPECTED: Record<Removed, { found: boolean }> = { "the content database": { found: true }, "the directory's line": { found: false }, both: { found: false } };
 
   for (const removed of Object.keys(EXPECTED) as Removed[]) {
-    test(`${removed}: the owner's check, the page, the daily job, the record email and portico doctor each give the one stated answer`, async () => {
+    test(`${removed}: the check, the daily job's alarm and portico doctor each give the one stated answer; the page and the record email say nothing`, async () => {
       const dataDir = mkdtempSync(join(tmpdir(), "po-early-"));
       cleanup.push(() => rmSync(dataDir, { recursive: true, force: true }));
       const first = await world({ dataDir, checkpoints: false, portico: { config: { mail: MAIL } } });
@@ -498,18 +494,16 @@ describe("before any checkpoint exists: a Portico's content database, the direct
       const cookie = signIn(p, chris);
       const { found } = EXPECTED[removed];
 
-      const res = await callPerson(p, cookie, "POST", `/api/porticos/${launchId}/record/check`);
-      expect(res.status).toBe(200);
-      const { check } = (await res.json()) as { check: RecordCheckView & { checkpointed: boolean } };
-      expect([check.ok, check.checkpointed]).toEqual([!found, !found]);
+      const check = p.checkpoints.check(launchId);
+      expect(check.ok).toBe(!found);
       // The messages' own line of the answer: a finding, a clean chain, or (both gone) no line at all.
       expect(check.logs.find((log) => log.log === "messages")?.ok).toBe(removed === "the content database" ? false : removed === "both" ? undefined : true);
       expect((await callPerson(p, cookie, "GET", `/api/porticos/${launchId}`)).status).toBe(200);
       expect((await p.app.request(`${PUBLIC_URL}/p/${launchId}`, { headers: { cookie, host: "portico.example.com" } })).status).toBe(200);
-      expect(text(renderHome(pageState(p, launchId, { ...check, checkedAt: p.clock.now().toISOString() })))).toContain(found ? "Something does not match." : "Nothing was changed.");
-      // The daily job: no checkpoint of messages that are gone, and it goes on.
+      expect(quiet(text(renderHome(pageState(p, launchId))))).toBe(true);
+      // The daily job: the alarm only where something was found, no checkpoint of messages that are gone, and it goes on.
       p.clock.advance(DAY);
-      expect(() => p.sweepDaily()).not.toThrow();
+      expect(alarmsOf(() => expect(() => p.sweepDaily()).not.toThrow()).some((line) => line.workspace_id === launchId)).toBe(found);
       expect(p.checkpoints.list(launchId).some((c) => c.log === "messages")).toBe(removed === "the directory's line");
       // The record email. (The test's counter of IDs began again with the restart, so a step that meets an ID from
       // before the restart is simply taken again: each try uses up the next ID.)
@@ -527,8 +521,7 @@ describe("before any checkpoint exists: a Portico's content database, the direct
       hooks.sent.length = 0;
       expect(await p.sweepRecordMail()).toBeGreaterThan(0);
       const mail = hooks.sent.map((sent) => JSON.parse(sent.body) as { text: string }).find((m) => m.text.includes(`/p/${launchId}`))!;
-      if (found) expect(mail.text).toContain("No checkpoint of the record of");
-      else expect(mail.text).toMatch(/Checkpoint of the record of .* code/);
+      expect(quiet(mail.text)).toBe(true);
       // portico doctor --record, on the host.
       p.close();
       p.db.close();
@@ -540,8 +533,8 @@ describe("before any checkpoint exists: a Portico's content database, the direct
   }
 });
 
-/** The Portico's page as the browser draws it, with the answer to Check the record. */
-function pageState(p: TestPortico, workspaceId: string, check: RecordCheckView): HomeState {
+/** The Portico's page as the browser draws it, for its owner. */
+function pageState(p: TestPortico, workspaceId: string): HomeState {
   const me = p.people.list().find((person) => person.role === "owner")!;
   const data = workspacePageData(p, me, workspaceId);
   const base = homeState({
@@ -557,7 +550,26 @@ function pageState(p: TestPortico, workspaceId: string, check: RecordCheckView):
     agentPage: null,
     now: p.clock.now().getTime(),
   });
-  return { ...base, recordCheck: check };
+  return base;
+}
+
+/** Says nothing of a check, a checkpoint or a change: what a person's page and email are, whatever the record holds. */
+function quiet(said: string): boolean {
+  return !/checkpoint|check the record|does not match|nothing was changed|did not check|tamper/i.test(said);
+}
+
+/** The operator's alarm lines while `run` runs: record_check_failed, at error level. */
+function alarmsOf(run: () => void): Record<string, unknown>[] {
+  const lines: string[] = [];
+  captureLogs((line) => lines.push(line));
+  try {
+    run();
+  } finally {
+    captureLogs(null);
+  }
+  const alarms = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line.msg === "record_check_failed");
+  for (const alarm of alarms) expect(alarm.level).toBe("error");
+  return alarms;
 }
 
 function text(html: string): string {
