@@ -180,6 +180,20 @@ function recordCheck(io: CliIo): number {
 }
 
 /**
+ * What /healthz says beyond ok and commit: the schema numbers, then the names of the start's warnings. A Portico from
+ * before these fields gives no lines.
+ */
+export function healthLines(body: unknown): string[] {
+  const { schema, content_schema, warnings } = (body ?? {}) as { schema?: unknown; content_schema?: unknown; warnings?: unknown };
+  const lines: string[] = [];
+  if (typeof schema === "number" && typeof content_schema === "number") lines.push(`Schema ${schema}, content schema ${content_schema}.`);
+  // Only names as Portico writes them reach the terminal, whatever server answered.
+  const names = Array.isArray(warnings) ? warnings.filter((w): w is string => typeof w === "string" && /^[a-z0-9_]{1,64}$/.test(w)) : [];
+  if (names.length > 0) lines.push(`Warnings at start: ${names.join(", ")}. The server's log says what to do about each.`);
+  return lines;
+}
+
+/**
  * `portico doctor`: checks that Portico answers at its public URL (/healthz) and that setup is done (before setup, a
  * signed-out GET /api/me answers 503 setup_required; after, 401). Each failure ends with the next step.
  */
@@ -211,6 +225,7 @@ export async function doctorCommand(args: string[], io: CliIo, deps: DoctorDeps 
     const res = await get("/healthz");
     if (res.status !== 200) throw res;
     io.out(`✓ Portico answers at ${base}.`);
+    for (const line of healthLines(await res.json().catch(() => null))) io.out(`  ${line}`);
   } catch (err) {
     io.out(`✗ Portico didn't answer at ${base}/healthz (${reason(err)}).`);
     io.out(

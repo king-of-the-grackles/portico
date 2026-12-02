@@ -326,6 +326,11 @@ export interface PorticoConfig {
   joinStartsPerClient: number;
   /** PORTICO_COMMIT: the git commit this build was made from, set by the image build. "unknown" when unset. */
   commit: string;
+  /**
+   * The names of the warnings this start logged (loadConfig), such as signing_key_in_data_folder: names only, since
+   * GET /healthz answers them without sign-in. Empty when there were none.
+   */
+  startWarnings: string[];
   /** Where files' bytes live: a bucket when one is configured, otherwise the data folder. */
   files: BucketConfig | null;
   /** Emails share links when set. Null: Share gives the link only. */

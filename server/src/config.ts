@@ -129,6 +129,7 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
     feedbackReviewToken,
     joinStartsPerClient,
     commit: env.PORTICO_COMMIT?.trim() || "unknown",
+    startWarnings: [],
     files,
     mail,
     descopeProjectId,
@@ -303,7 +304,7 @@ export function hostUrl(config: Pick<PorticoConfig, "publicUrl" | "port">, env: 
 /**
  * The config a server starts with, from the environment, with the data folder, made if missing, and the signing key:
  * PORTICO_SIGNING_KEY, or else the data folder's signing.key, made if missing (see resolveSigningKey). Refused without
- * PORTICO_SECRETS_KEY, before anything is made.
+ * PORTICO_SECRETS_KEY, before anything is made. The names of the notices it gave are kept as startWarnings.
  */
 export function loadConfig(env: Env = process.env, notice: SigningKeyNotice = (msg, fields) => log("warn", msg, fields)): PorticoConfig {
   const config = parseEnv(env, "");
@@ -311,5 +312,10 @@ export function loadConfig(env: Env = process.env, notice: SigningKeyNotice = (m
   // The data folder is made here, whatever the signing key comes from: a new install with PORTICO_SIGNING_KEY makes no
   // signing.key, and the database is opened in this folder next.
   mkdirSync(config.dataDir, { recursive: true });
-  return { ...config, ...resolveSigningKey(config.dataDir, config.signingKeySetting, notice) };
+  const startWarnings: string[] = [];
+  const signingKey = resolveSigningKey(config.dataDir, config.signingKeySetting, (msg, fields) => {
+    if (!startWarnings.includes(msg)) startWarnings.push(msg);
+    notice(msg, fields);
+  });
+  return { ...config, ...signingKey, startWarnings };
 }

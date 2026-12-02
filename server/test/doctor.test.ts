@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { doctorCommand } from "../src/commands/doctor";
 import type { CliIo } from "../src/commands/io";
-import { openDb } from "../src/db";
+import { CONTENT_VERSION, openDb, SCHEMA_VERSION } from "../src/db";
 import { copyProblems, makePortico, PUBLIC_URL } from "./helpers";
 
 function testIo(env: Record<string, string | undefined>) {
@@ -31,13 +31,34 @@ describe("portico doctor", () => {
     const { io, out } = testIo(env);
     expect(await doctorCommand([], io, { fetch: fetchFrom(p, asked) })).toBe(0);
     expect(asked).toEqual([`${PUBLIC_URL}/healthz`, `${PUBLIC_URL}/api/me`]);
-    expect(out).toEqual([`Checking Portico at ${PUBLIC_URL}.`, `✓ Portico answers at ${PUBLIC_URL}.`, "✓ Setup is done."]);
+    expect(out).toEqual([
+      `Checking Portico at ${PUBLIC_URL}.`,
+      `✓ Portico answers at ${PUBLIC_URL}.`,
+      `  Schema ${SCHEMA_VERSION}, content schema ${CONTENT_VERSION}.`,
+      "✓ Setup is done.",
+    ]);
+  });
+
+  test("the start's warnings are named under the answer; a Portico without the schema fields adds no lines", async () => {
+    const warned = makePortico({ config: { startWarnings: ["signing_key_in_data_folder"] } });
+    const { io, out } = testIo(env);
+    expect(await doctorCommand([], io, { fetch: fetchFrom(warned) })).toBe(0);
+    expect(out.slice(1, 4)).toEqual([
+      `✓ Portico answers at ${PUBLIC_URL}.`,
+      `  Schema ${SCHEMA_VERSION}, content schema ${CONTENT_VERSION}.`,
+      "  Warnings at start: signing_key_in_data_folder. The server's log says what to do about each.",
+    ]);
+    const older = async (url: string) =>
+      url.endsWith("/healthz") ? Response.json({ ok: true, commit: "abc", warnings: ["\u001b[2Jx", 7] }) : Response.json({ error: "unauthorized" }, { status: 401 });
+    const second = testIo(env);
+    expect(await doctorCommand([], second.io, { fetch: older })).toBe(0);
+    expect(second.out).toEqual([`Checking Portico at ${PUBLIC_URL}.`, `✓ Portico answers at ${PUBLIC_URL}.`, "✓ Setup is done."]);
   });
 
   test("before setup: the next step is portico setup", async () => {
     const { io, out } = testIo(env);
     expect(await doctorCommand([], io, { fetch: fetchFrom(makePortico({ setup: false })) })).toBe(1);
-    expect(out.slice(2)).toEqual(["✗ Setup isn't done.", "  Next: run portico setup on the host and open the printed link."]);
+    expect(out.slice(3)).toEqual(["✗ Setup isn't done.", "  Next: run portico setup on the host and open the printed link."]);
   });
 
   test("no answer: the next step is to start Portico or fix the address, and setup isn't checked", async () => {
@@ -83,7 +104,8 @@ describe("portico doctor", () => {
 
   test("output follows the copy rules; a bad option or setting fails plainly", async () => {
     const lines: string[] = [];
-    for (const fetch of [fetchFrom(makePortico()), fetchFrom(makePortico({ setup: false })), async () => new Response("", { status: 502 })]) {
+    const warned = makePortico({ config: { startWarnings: ["signing_key_in_data_folder"] } });
+    for (const fetch of [fetchFrom(makePortico()), fetchFrom(warned), fetchFrom(makePortico({ setup: false })), async () => new Response("", { status: 502 })]) {
       const { io, out } = testIo(env);
       await doctorCommand([], io, { fetch });
       lines.push(...out);

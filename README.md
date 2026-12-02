@@ -205,7 +205,7 @@ Ask which one to use, unless the request already says.
 7. **Volume.** `fly volumes create portico_data --size 1 --region iad -a <app> --yes`. For a different region, change `primary_region` in `fly.toml` to match.
 8. **Secrets key.** `fly secrets set PORTICO_SECRETS_KEY="$(openssl rand -base64 32)" -a <app>`. Portico doesn't start without it. Don't print the key or write it into a file; see [the secrets key](#the-secrets-key).
 9. **Deploy.** `fly deploy -a <app> --ha=false`. Fly builds the image remotely, so you don't need Docker. Portico keeps its database on one volume, so it runs on one machine.
-10. **Check.** `curl -fsS https://<app>.fly.dev/healthz` should answer `{"ok":true,"commit":"..."}`.
+10. **Check.** `curl -fsS https://<app>.fly.dev/healthz` should answer `{"ok":true,"commit":"...","schema":...,"content_schema":...,"warnings":[...]}`. `schema` and `content_schema` are the versions of the directory database and of the content databases this build runs. `warnings` names what the start warned about, by the name of its line in the server's log, which says what to do; it is empty when there was nothing.
 11. **Setup link.** `fly ssh console -a <app> -C "portico setup"`. Then go to [step 3](#3-finish-up-together).
 
 ### 2b. Render
@@ -219,7 +219,7 @@ Ask which one to use, unless the request already says.
      - Codex: `codex mcp add render --url https://mcp.render.com/mcp --oauth-client-id codex`.
      - Then pick where on Render the service goes, with a prompt like `Set my Render workspace to <name>`.
    - **Render CLI.** `brew update && brew install render`, or `curl -fsSL https://raw.githubusercontent.com/render-oss/cli/refs/heads/main/bin/install.sh | sh`. Then `render login` (a browser opens for the person) and `render workspace set`. In scripts, set `RENDER_API_KEY` and add `-o json --confirm`.
-4. **Wait until it's live.** With MCP, list the services and the `portico` service's deploys. With the CLI, use `render services` and `render deploys list <service id>`. Then `curl -fsS https://<service>.onrender.com/healthz` should answer `{"ok":true,"commit":"..."}`.
+4. **Wait until it's live.** With MCP, list the services and the `portico` service's deploys. With the CLI, use `render services` and `render deploys list <service id>`. Then `curl -fsS https://<service>.onrender.com/healthz` should answer `{"ok":true,"commit":"...",...}`, with the fields described in [Fly's step 10](#2a-fly).
 5. **Setup link.** Ask the person to open the service's **Shell** tab in the Render dashboard and run `portico setup`. If their Render account has an SSH key, you can run `render ssh <service> --output text -- portico setup` from the terminal instead.
 
 ### 3. Finish up together
@@ -438,7 +438,7 @@ Apps hand Portico two kinds of secret that Portico has to use again later: the k
 | `portico key` | Prints a new key for `PORTICO_SECRETS_KEY`. |
 | `portico setup` | Prints a one-time setup link. Run it on the server, against the same database as `serve`. |
 | `portico setup --reset` | Prints a new link. Before setup, a fresh setup link. After setup, a link that sets a new owner password, removes the owner's passkeys and signs out the owner's computers and agents. |
-| `portico doctor` | Checks that Portico answers at its public address and that setup is done. |
+| `portico doctor` | Checks that Portico answers at its public address and that setup is done, and prints the schema versions and the names of any warnings from the start. |
 | `portico join <address>` | Asks to join this computer to the Portico server at the address, like `/portico:join` in Claude Code: prints a link to allow on one page, then asks for the 4-digit code that page shows. An agent whose shell can't prompt hands the code in with `portico join --code <4 digits>`. |
 | `portico leave` | Takes this computer off Portico and undoes the join. |
 

@@ -22,6 +22,7 @@ import { ANALYTICS_ON, narrowPage } from "./web/layout";
 import { html } from "hono/html";
 import { bodyLimit } from "hono/body-limit";
 import { MAX_BODY_BYTES } from "./core/limits";
+import { CONTENT_VERSION } from "./db";
 
 /** One year, this host only: a self-hoster's other names under the same domain are theirs to decide. */
 export const HSTS = "max-age=31536000";
@@ -95,8 +96,12 @@ export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?
   });
   app.use("*", (c, next) => (c.req.path.startsWith("/files/") ? next() : backstop(c, next)));
 
-  // No sign-in: the commit says which build answers, so a deploy can be checked from outside.
-  app.get("/healthz", (c) => c.json({ ok: true, commit: opts.commit ?? "unknown" }));
+  // No sign-in: the commit says which build answers, so a deploy can be checked from outside. The schema numbers say
+  // whether its migrations ran, and the warnings name what the start warned about, by the log line's name only.
+  const schema = (core.db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+  app.get("/healthz", (c) =>
+    c.json({ ok: true, commit: opts.commit ?? "unknown", schema, content_schema: CONTENT_VERSION, warnings: core.config.startWarnings }),
+  );
   app.get("/api/agent/openapi.json", (c) => c.json(openApiDocument(core.settings.publicUrl())));
   app.route("/api/agent/stream", streamRoutes({ agents, messages, streams: core.agentStreams, resolver, heartbeatMs: opts.heartbeatMs }));
   app.route(

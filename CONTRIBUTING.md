@@ -44,6 +44,8 @@ This is how the hosted app (`app.portico.chat`) and its dev copy (`dev.portico.c
 6. **Production.** After the approval. With a migration, the volume is snapshotted first. Then it checks, with GETs only, that `/healthz` answers with the commit and that the sign-in page and `/api/agent/openapi.json` answer 200.
 7. **If that check fails.** Without a migration, the previous image is deployed again and the run fails. With one, nothing is rolled back, because the old code would run on a changed database: the run fails and its summary names the snapshot, for a person to decide.
 
+After a deploy, `/healthz` says more than the commit: `schema` and `content_schema` are the database versions the build runs, so they show whether its migrations ran, and `warnings` names what the start warned about (such as `signing_key_in_data_folder`). Read them there: Fly's log gives only its last 100 lines, and the start's lines are often gone.
+
 One deploy runs at a time, and a run waiting for its approval counts as running. A commit merged meanwhile waits behind it, and doesn't reach dev until the waiting run is approved or rejected; of several waiting, GitHub keeps the newest. GitHub drops a run that nobody approves after 30 days.
 
 On dev and on production the image is built and pushed first (`scripts/deploy/build-image.sh`), and released from that image in a second step. The build changes nothing that runs, so one that hangs is cut off after 8 minutes and tried once more, on Fly's own builder instead of Depot. The release is never tried again by itself; one that takes over 10 minutes is stopped and counts as failed, so the rollback that follows always has its time.
