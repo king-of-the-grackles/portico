@@ -49,6 +49,8 @@ function agent(o: Partial<AgentView> & { id: string; name: string }): AgentView 
     joinFromFolder: null,
     status: null,
     doing: null,
+    site: null,
+    app: null,
     repo: null,
     branch: null,
     lastSeen: at(11, 56),
@@ -518,6 +520,32 @@ describe("an agent's page", () => {
     const t = text(render(page(grok, { woken: true, events }, { detailsOpen: true })));
     expect(t).toContain("Checks for messages When a message arrives Event subscriptions 1 subscription to message.received, last event sent at 11:05 AM");
     expect(text(render(page(claude, {}, { settingsOpen: true })))).not.toContain("Wake URL");
+  });
+
+  test("a connector's checked site has a tick; the app the agent says it runs in has none, and never brings a logo", () => {
+    const head = (html: string) => html.slice(html.indexOf('<header class="agent-head">'), html.indexOf("</header>", html.indexOf('<header class="agent-head">')));
+    const notes = agent({ id: "a-notes", name: "notes-example-org", label: "notes-example-org", kind: "other", type: "connector", site: "notes.example.org" });
+    // Before the agent answers: its site's letter, the ticked site, and Details says the app isn't said yet.
+    const before = render(page(notes, {}, { detailsOpen: true }));
+    expect(head(before)).toContain('<span class="logo logo-lg logo-tile" aria-hidden="true">N</span>');
+    expect(head(before)).not.toContain("/assets/icons/");
+    expect(head(before)).toMatch(/<p class="agent-from"><svg [^>]*aria-label="Checked">[\s\S]*?<\/svg><span>From notes\.example\.org<\/span><\/p>/);
+    expect(text(before)).not.toContain("Says it's");
+    expect(text(before)).toContain("Connected as A connector from notes.example.org. Portico checked the site. App Not said yet");
+    // The answer: in quotes, in its own muted line with no tick, and in Details as the agent's own words.
+    const after = render(page({ ...notes, app: "Example <b>Notes</b>" }, {}, { detailsOpen: true }));
+    expect(head(after)).toContain('<p class="agent-says">Says it\'s “Example &lt;b&gt;Notes&lt;/b&gt;”</p>');
+    expect(head(after).match(/aria-label="Checked"/g)).toHaveLength(1);
+    expect(head(after)).not.toContain("/assets/icons/");
+    expect(text(after)).toContain("App “Example &lt;b&gt;Notes&lt;/b&gt;”, in the agent's own words. Portico can't check it.");
+    // An app Portico knows from its site keeps its logo and asks nothing; a connector with no document has no site line.
+    const dots = render(page(agent({ id: "a-dots", name: "dots", label: "ChatGPT/Dots", kind: "dots", type: "connector", site: "chatgpt.com" }), {}, { detailsOpen: true }));
+    expect(head(dots)).toContain('src="/assets/icons/dots.svg"');
+    expect(text(head(dots))).toContain("From chatgpt.com");
+    expect(text(dots)).not.toContain("App Not said yet");
+    const plain = render(page(agent({ id: "a-desk", name: "desk-notes", label: "desk-notes", kind: "other", type: "connector" }), {}, { detailsOpen: true }));
+    expect(head(plain)).not.toContain("agent-from");
+    expect(text(plain)).toContain("Connected as An MCP connector App Not said yet");
   });
 
   test("a session agent can be removed once no terminal is open in the folder", () => {

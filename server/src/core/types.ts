@@ -97,6 +97,8 @@ export interface Agent {
   doingAt: string | null;
   /** Apps and connectors only: the minutes between inbox checks the agent stated, for an app Portico can't wake. */
   checkMinutes: number | null;
+  /** The app the agent says it runs in, with update_profile: its own words, never checked. One line, defanged. */
+  app: string | null;
 }
 
 /** What a session reports about itself: Claude Code's own status. */

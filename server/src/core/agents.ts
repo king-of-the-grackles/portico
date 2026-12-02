@@ -49,6 +49,7 @@ interface AgentRow {
   doing: string | null;
   doing_at: string | null;
   check_minutes: number | null;
+  app: string | null;
 }
 
 function toAgent(row: AgentRow): Agent {
@@ -72,6 +73,7 @@ function toAgent(row: AgentRow): Agent {
     doing: row.doing,
     doingAt: row.doing_at,
     checkMinutes: row.check_minutes ?? null,
+    app: row.app ?? null,
   };
 }
 
@@ -353,6 +355,22 @@ export class Agents {
 
   address(agent: Agent): string {
     return addressOf(agent);
+  }
+
+  /**
+   * The site Portico checked for a connector: the host of the identity document of the app it was allowed for, through
+   * its code or its tokens. Null for an app with no document, and for every other agent.
+   */
+  connectorSite(agent: Pick<Agent, "id" | "type">): string | null {
+    if (agent.type !== "connector") return null;
+    const row = this.db
+      .query(
+        `SELECT c.metadata_url AS url FROM oauth_clients c
+         WHERE c.metadata_url IS NOT NULL AND c.client_id IN (SELECT client_id FROM agent_tokens WHERE agent_id = $id UNION SELECT client_id FROM oauth_codes WHERE agent_id = $id)
+         LIMIT 1`,
+      )
+      .get({ id: agent.id }) as { url: string } | null;
+    return row ? new URL(row.url).host : null;
   }
 
   /** The handle of the person who manages the agent, which other people's agents put in front of its name. Null when that person has none. */
@@ -985,7 +1003,7 @@ export class Agents {
     return this.require(agent.id);
   }
 
-  updateOwn(agent: Agent, changes: { description?: unknown; doing?: unknown }): Agent {
+  updateOwn(agent: Agent, changes: { description?: unknown; doing?: unknown; app?: unknown }): Agent {
     const sets: string[] = [];
     const bindings: Bindings = { id: agent.id };
     let described = false;
@@ -1002,10 +1020,19 @@ export class Agents {
       bindings.doingAt = doing === "" ? null : this.iso();
       sets.push("doing = $doing", "doing_at = $doingAt");
     }
-    if (sets.length === 0) throw new PorticoError("bad_request", "Give a description, a doing line, or both.");
+    // The app the agent says it runs in: one line, its own words, shown as such and never checked. "" clears it.
+    if (changes.app !== undefined && changes.app !== null) {
+      if (agent.type === "session") throw new PorticoError("bad_request", "A session runs in its coding agent: app is for apps and connectors.");
+      if (typeof changes.app !== "string") throw new PorticoError("bad_request", "app must be a string.");
+      const app = defang(changes.app).replace(/\s+/g, " ").trim();
+      checkLength("app", app, LIMITS.maxAppChars);
+      bindings.app = app === "" ? null : app;
+      sets.push("app = $app");
+    }
+    if (sets.length === 0) throw new PorticoError("bad_request", "Give a description, a doing line, an app, or more than one.");
     this.db.query(`UPDATE agents SET ${sets.join(", ")} WHERE id = $id`).run(bindings);
     if (described) this.activity?.record("description_changed", { agentId: agent.id, detail: { by: "agent" } });
-    this.log("agent_profile_updated", { agent_id: agent.id, description: described, doing: changes.doing !== undefined });
+    this.log("agent_profile_updated", { agent_id: agent.id, description: described, doing: changes.doing !== undefined, app: changes.app !== undefined });
     this.changes.about({ agents: [agent.id] }, "agents");
     return this.require(agent.id);
   }
@@ -1102,7 +1129,7 @@ export class Agents {
     );
   }
 
-  private insert(a: Omit<Agent, "computer" | "approvalRequired" | "outboundHold" | "unproven" | "revokedAt" | "doing" | "doingAt" | "checkMinutes">): void {
+  private insert(a: Omit<Agent, "computer" | "approvalRequired" | "outboundHold" | "unproven" | "revokedAt" | "doing" | "doingAt" | "checkMinutes" | "app">): void {
     this.db
       .query(
         `INSERT INTO agents (id, owner_id, name, kind, type, description, computer_id, folder, folder_id,

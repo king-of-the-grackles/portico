@@ -5,6 +5,8 @@ export const LIMITS = {
   maxDescriptionChars: 500,
   /** An agent's doing line, as status reports clip theirs. */
   maxDoingChars: 120,
+  /** The app an agent says it runs in, with update_profile. */
+  maxAppChars: 40,
   maxNameChars: 40,
   /** A Portico's name. */
   maxWorkspaceNameChars: 60,

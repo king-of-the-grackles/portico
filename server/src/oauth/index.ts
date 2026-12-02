@@ -272,6 +272,7 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
       client,
       request: { clientId: client.clientId, redirectUri, ...rest.request },
       name: freeAgentName(core, person.id, defaultName(kind, client.documentHost ?? client.name)),
+      asksApp: kind === "other",
       requestedAt: core.now(),
       cancelUrl: redirectWith(redirectUri, { error: "access_denied", state, iss: base() }),
       suggestedHandle: person.handle === null ? core.people.suggestHandle(person.name === "New person" ? (person.email?.split("@")[0] ?? "") : person.name, person.id) : null,

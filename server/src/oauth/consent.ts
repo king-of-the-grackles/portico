@@ -20,6 +20,8 @@ export interface ConsentOptions {
   client: OAuthClient;
   request: AuthorizeRequest;
   name: string;
+  /** Portico can't name the app from a site: once the agent joins, Portico asks the agent which app it runs in. */
+  asksApp: boolean;
   requestedAt: Date;
   cancelUrl: string;
   /** For a person with no handle yet: the one to offer. The page asks for the handle itself, like the consent page. */
@@ -142,6 +144,7 @@ export async function consentPage(c: Context, o: ConsentOptions): Promise<Respon
       ${handle}
       <details class="stuck consent-more"><summary>Details</summary>
       ${site ? html`<p>Portico checked the site, ${site}. ${accessHost === site ? "Access goes back there only." : accessTo}</p>` : ""}
+      ${o.asksApp ? html`<p>Once it joins, Portico asks the agent which app it is.</p>` : ""}
       <label for="c-name" class="lbl">Agent name</label>
       <input id="c-name" name="name" class="field" value="${o.name}" aria-describedby="c-name-help" required maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false">
       <span id="c-name-help" class="help">Lowercase letters, digits and hyphens. Change it if you like.</span>
@@ -229,6 +232,7 @@ export function appsHelpPage(c: Context): Response | Promise<Response> {
   <p>Some apps also sign each request with a key of the app's own, so a copied code is no use without that key.</p>
   <h2>The name an app gives</h2>
   <p>Any app can give any name, so a name is never ticked. Where Portico checked a site, the site names the agent.</p>
+  <p>Once an agent joins, Portico asks it which app it runs in. Its page shows the answer as “Says it's …”, with no tick: the agent's own words.</p>
   <h2>No description</h2>
   <p>An app with no description can't be checked. The Allow page says where access goes, in brown. Only allow one if you just added Portico to that app.</p>
 </main>`,

@@ -135,6 +135,8 @@ describe("a client known by a document at its own address", () => {
     expect(html).not.toContain("consent-where");
     expect(html).toContain('<details class="stuck consent-more"><summary>Details</summary>');
     expect(html).toContain("<p>Portico checked the site, chatgpt.com. Access goes back there only.</p>");
+    // ChatGPT is named from its site: Portico never asks its agent which app it runs in.
+    expect(html).not.toContain("Portico asks the agent which app it is");
     // The rest of the detail is behind the general help link: no Kind, nothing the app says about itself.
     expect(html).not.toContain("<li>");
     expect(html).not.toContain("signs its requests");
@@ -183,6 +185,9 @@ describe("a client known by a document at its own address", () => {
     // A site Portico doesn't know: the letter of the site, "your agent", and the site on the button. Never the name the
     // app gave.
     const notes = await after("https://notes.example/c.json", "https://notes.example/cb", "notes-example");
+    // The agent's page says where it comes from: the site Portico checked, found through the agent's code.
+    expect(p.agents.connectorSite(p.agents.byAddress("notes-example")!)).toBe("notes.example");
+    expect(p.agents.connectorSite(p.agents.byAddress("dots")!)).toBe("chatgpt.com");
     expect(notes.html).toContain('<span class="logo logo-lg logo-tile" aria-hidden="true">N</span>');
     expect(notes.html).toContain('<p class="consent-lead">Go back to your agent.</p>');
     expect(notes.html).toContain(">Back to notes.example</a>");
@@ -369,6 +374,7 @@ describe("a client known by a document at its own address", () => {
     expect(lookalike).not.toContain("/assets/icons/");
     expect(lookalike).toContain("<span>This request comes from <strong>lookalike.example</strong>.</span>");
     expect(lookalike).toContain("<p>Portico checked the site, lookalike.example. Access goes back there only.</p>");
+    expect(lookalike).toContain("<p>Once it joins, Portico asks the agent which app it is.</p>");
     expect(lookalike).toContain('id="c-name" name="name" class="field" value="lookalike-example"');
     expect(lookalike).not.toContain("ChatGPT");
     expect(await (await authorize("https://lookalike.example/c.json", "http://localhost:3334/cb")).text()).toContain(

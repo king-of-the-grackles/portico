@@ -341,6 +341,10 @@ describe("the consent page", () => {
     expect(html).not.toContain("Kind");
     expect(html).toMatch(/<details class="stuck consent-more"><summary>Details<\/summary>[\s\S]*value="claude" aria-describedby="c-name-help"[\s\S]*<a href="\/help\/apps" target="_blank" rel="noopener">How Portico checks apps<\/a>[\s\S]*<\/details>/);
     expect(html.indexOf("Only allow if")).toBeLessThan(html.indexOf("<summary>Details</summary>"));
+    // Claude Duet is named from the name the app gave; an app Portico can't name is asked once it joins.
+    expect(html).not.toContain("Portico asks the agent which app it is");
+    const cursor = await (await getAuthorize(p, authorizeQuery(await client(p, "Cursor"), pkce().challenge), cookie)).text();
+    expect(cursor).toContain("<p>Once it joins, Portico asks the agent which app it is.</p>");
     // No handle step for a person who has one.
     expect(html).not.toContain('name="handle"');
     expect(html.indexOf(">Don't allow</a>")).toBeLessThan(html.indexOf(">Allow</button>"));
@@ -437,7 +441,9 @@ describe("adding the agent", () => {
     // RFC 9207: the issuer, exactly as the authorization server metadata names it.
     const { issuer } = await json<{ issuer: string }>(p.app.request("/.well-known/oauth-authorization-server"));
     expect(back.searchParams.get("iss")).toBe(issuer);
-    expect(p.agents.byAddress("duet")).toMatchObject({ type: "connector", kind: "claude-duet", ownerId: chris.id });
+    expect(p.agents.byAddress("duet")).toMatchObject({ type: "connector", kind: "claude-duet", ownerId: chris.id, app: null });
+    // An app with no identity document has no checked site.
+    expect(p.agents.connectorSite(p.agents.byAddress("duet")!)).toBeNull();
   });
 
   test("another site, a signed-out browser, a taken name and an unknown redirect are refused; a kind the form sends is ignored", async () => {

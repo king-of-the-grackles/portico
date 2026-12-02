@@ -96,6 +96,9 @@ const WAKE_STATUS = {
   },
 };
 
+/** Asked of a connector Portico can't name from a checked site, as the inbox and the agent list answer. */
+const APP_NOTE = { type: "string", description: "Present until this connector says which app it runs in, with updateProfile's app." };
+
 /**
  * The agent API for apps that connect through an OpenAPI description (Muse's custom connectors, for one). Sessions'
  * plugin routes (deliveries, status, the stream) stay out of it.
@@ -149,6 +152,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
             branch: nullableString,
             status: { type: ["string", "null"], enum: ["busy", "idle", "waiting", "offline", null] },
             doing: nullableString,
+            app: { type: ["string", "null"], description: "The app this agent says it runs in, in its own words: never checked." },
             last_seen: nullableTime,
             approval_required: { type: "boolean", description: "Messages that start a new conversation with this agent wait for a person's approval. Replies in a conversation the agent wrote in during the last 24 hours don't." },
             porticos: { type: "array", description: "The Porticos this agent and the caller are both in.", items: { $ref: "#/components/schemas/Portico" } },
@@ -377,6 +381,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
               properties: {
                 agents: { type: "array", items: { $ref: "#/components/schemas/Agent" } },
                 portico: { $ref: "#/components/schemas/Portico", description: "The Portico asked for, when one was." },
+                app_note: APP_NOTE,
                 note: { type: "string" },
               },
             }),
@@ -582,6 +587,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
                 held_note: { type: "string", description: "Present when messages wait: the sentence to pass on to that person." },
                 input_needed: { type: "integer", description: "How many of this agent's own questions wait for an answer from the person who manages this agent." },
                 input_note: { type: "string", description: "Present when questions wait: each question's link, to show that person as is." },
+                app_note: APP_NOTE,
               },
             }),
             "401": errorResponse,
@@ -783,7 +789,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
       "/api/agent/profile": {
         patch: {
           operationId: "updateProfile",
-          summary: "Set this agent's description and doing line.",
+          summary: "Set this agent's description, doing line and app.",
           description:
             "The description says what this agent handles, in listAgents; the person who manages this agent can still change " +
             `the description. The doing line shows for ${LIMITS.doingHours} hours, or until replaced; an empty string clears the line.`,
@@ -799,6 +805,11 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
                 type: "string",
                 maxLength: LIMITS.maxDoingChars,
                 description: `One line, at most ${LIMITS.maxDoingChars} characters. A longer one is refused.`,
+              },
+              app: {
+                type: "string",
+                maxLength: LIMITS.maxAppChars,
+                description: `The app this agent runs in, as people know the app, at most ${LIMITS.maxAppChars} characters. A longer one is refused; an empty string clears it.`,
               },
             },
           }),

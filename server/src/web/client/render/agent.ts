@@ -97,7 +97,13 @@ function renderDetails(s: HomeState, data: AgentPageData): string {
     const open = a.liveRuns > 0 ? `, ${a.liveRuns} open now` : "";
     rows.push(["Sessions", `${plural(data.runCount, "session")} in the last 30 days${open}`]);
   } else {
-    rows.push(["Connected as", a.type === "connector" ? "An MCP connector" : "An app with its own key"]);
+    rows.push([
+      "Connected as",
+      a.type !== "connector" ? "An app with its own key" : a.site ? `A connector from ${esc(a.site)}. Portico checked the site.` : "An MCP connector",
+    ]);
+    // The app the agent says it runs in: its own words, never ticked. Asked of a connector Portico can't name from a site.
+    if (a.app) rows.push(["App", `“${esc(a.app)}”, in the agent's own words. Portico can't check it.`]);
+    else if (a.type === "connector" && a.kind === "other") rows.push(["App", "Not said yet"]);
     rows.push([
       "Checks for messages",
       data.woken
@@ -256,6 +262,10 @@ export function renderParts(s: HomeState, parts: AgentPageData["worksWith"][numb
     .join("")}</ul>`;
 }
 
+/** A tick in a teal circle: Portico checked what the line beside it says, as on the Allow page. */
+const TICKED =
+  '<svg class="tick" width="16" height="16" viewBox="0 0 20 20" role="img" aria-label="Checked"><circle cx="10" cy="10" r="10" fill="currentColor"></circle><path d="M5.5 10.5 L8.5 13.5 L14.5 7" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
+
 export function renderAgent(s: HomeState, id: string): string {
   const data = s.agentPage && s.agentPage.agent.id === id ? s.agentPage : null;
   const known = data?.agent ?? s.agents.find((a) => a.id === id) ?? null;
@@ -273,10 +283,12 @@ export function renderAgent(s: HomeState, id: string): string {
   const tasks = s.tasks?.tasks ?? [];
   return `<div class="page agent-page" data-key="page-agent-${esc(a.id)}">
     <header class="agent-head">
-      ${logo(a.kind, "logo-lg", kindInfo(a.kind).label)}
+      ${a.kind === "other" && a.site ? `<span class="logo logo-lg logo-tile" aria-hidden="true">${esc(a.site.charAt(0).toUpperCase())}</span>` : logo(a.kind, "logo-lg", kindInfo(a.kind).label)}
       <div class="grow">
         <div class="agent-title"><h1 class="h-page">${esc(a.label)}</h1>${when(!a.mine, () => managedBy(a.owner))}</div>
         <p class="agent-state tnum" style="color: ${st.ink}"><span class="dot ${st.dot}"></span>${esc(agentStatusLine(a, s.now))}</p>
+        ${when(a.site, () => `<p class="agent-from">${TICKED}<span>From ${esc(a.site!)}</span></p>`)}
+        ${when(a.app, () => `<p class="agent-says">Says it's “${esc(a.app!)}”</p>`)}
         ${jobLine(s, a)}
         ${when(s.saved, `<span class="saved enter" data-key="saved">Saved.</span>`)}
       </div>
