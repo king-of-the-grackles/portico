@@ -593,7 +593,7 @@ describe("the navigation: each Portico opens to show its agents", () => {
   test("an open Portico lists its agents, the person's own first, each opening the agent's page, then Add agent", () => {
     const html = render(state({ workspaces: all, navFold: { "w-launch": true } }));
     const part = list(html, "w-launch");
-    inOrder(text(part), "Launch", grok.label, mayaDot.label, "Maya Okafor", "Add agent");
+    inOrder(text(part), "Launch", grok.display, mayaDot.display, "Maya Okafor", "Add agent");
     expect(part).toContain(`href="/a/${grok.id}" data-action="go"`);
     expect(part).toContain('data-action="ws-add-agent" data-id="w-launch"');
     // What the person chose wins over what is being looked at.
@@ -901,7 +901,7 @@ describe("the pages", () => {
     expect(agentPage.route).toEqual({ page: "agent", id: grokAgent.id });
     expect(agentPage.agentPage).toEqual(await api(`/api/agents/${grokAgent.id}`));
     expect(agentPage.tasks).toEqual(await api(`/api/tasks?agent=${grokAgent.id}`));
-    expect(agentHtml).toContain("<title>Grok Bot on Portico</title>");
+    expect(agentHtml).toContain("<title>grok on Portico</title>");
     expect(copyProblems(visibleCopy(agentHtml))).toEqual([]);
     const unknown = await p.app.request("/a/nobody", { headers: { cookie: owner } });
     expect(unknown.headers.get("location")).toBe("/");
