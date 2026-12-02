@@ -613,6 +613,22 @@ export class Messages {
   }
 
   /** Pending messages and unreported outcomes: what the caller's next check_inbox would pick up. */
+  /**
+   * When the oldest message waiting for the agent became deliverable: sent, or allowed after being held. Null when
+   * nothing waits. Read for the person's banner when the agent's wake-ups stopped.
+   */
+  oldestWaiting(agentId: string): string | null {
+    const now = this.iso();
+    const open = this.deliverable(agentId);
+    let oldest: string | null = null;
+    for (const { db, workspaceId } of this.content.of({ agent: agentId })) {
+      if (!open.has(workspaceId)) continue;
+      const row = db.query(`SELECT MIN(COALESCE(decided_at, created_at)) AS at FROM messages WHERE ${PENDING}`).get({ agent: agentId, now }) as { at: string | null };
+      if (row.at && (oldest === null || row.at < oldest)) oldest = row.at;
+    }
+    return oldest;
+  }
+
   unreadCount(agentId: string): number {
     const now = this.iso();
     let count = 0;

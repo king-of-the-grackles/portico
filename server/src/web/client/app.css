@@ -135,6 +135,13 @@ html:has(.sheet-wrap) { overflow: hidden; }
 .joined-card { background: var(--teal-wash); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
 .joined-title { display: block; font-size: 18px; line-height: 28px; font-weight: 700; overflow-wrap: anywhere; }
 .joined-sub { display: block; font-size: 14px; line-height: 20px; color: var(--ink-soft); }
+.wake-banner { display: flex; flex-direction: column; gap: 8px; }
+.wake-banner p { margin: 0; }
+.wake-banner .copy-row { background: var(--card); }
+.wake-why { font-size: 14px; line-height: 20px; }
+.wake-why > summary { display: inline; cursor: pointer; color: var(--teal); text-decoration: underline; text-underline-offset: 2px; list-style: none; }
+.wake-why > summary::-webkit-details-marker { display: none; }
+.wake-why p { margin-top: 4px; }
 
 /* Settings. */
 .settings-main { max-width: 1200px; margin: 0 auto; padding: 24px 32px 64px; }

@@ -107,7 +107,9 @@ function renderDetails(s: HomeState, data: AgentPageData): string {
     else if (a.type === "connector" && a.kind === "other") rows.push(["App", "Not said yet"]);
     rows.push([
       "Checks for messages",
-      data.woken
+      data.agent.wake?.stopped
+        ? `Wake-ups stopped ${date(data.agent.wake.stopped.at, s.now)}`
+        : data.woken
         ? "When a message arrives"
         : data.checkMinutes !== null
           ? `Every ${data.checkMinutes} min, on a schedule`
@@ -221,13 +223,54 @@ function renderSettingsFold(s: HomeState, data: AgentPageData): string {
   return parts.join("");
 }
 
+/** Where the person pastes the one link so the agent fixes its wake-ups: "your Dot", "Claude Duet", "Muse". */
+function pasteInto(a: AgentView): string {
+  if (a.kind === "dots") return "your Dot";
+  return a.kind === "other" ? a.label : kindInfo(a.kind).label;
+}
+
+/** What happened, in one line, for "What happened". */
+function stoppedWhy(stopped: NonNullable<NonNullable<AgentView["wake"]>["stopped"]>, minutes: number | null, now: number): string {
+  const day = date(stopped.at, now);
+  if (stopped.via === "schedule") return `The last scheduled check was ${day}, and the agent said every ${minutes} minutes.`;
+  if (stopped.via === "events") {
+    return stopped.reason === "ran_out" ? `On ${day} the watch on new messages ran out, and the app hasn't watched again.` : `On ${day} the app stopped taking Portico's wake-ups (${stopped.reason}).`;
+  }
+  return `On ${day} the app refused Portico's wake (${stopped.reason}): the trigger's key changed or the trigger is gone.`;
+}
+
+/**
+ * Wake-ups that worked stopped, and the agent hasn't turned them back on itself in time (see bannerDue): the person is
+ * asked to step in with the one link. Before that, the agent's status line alone says "Wake-ups stopped".
+ */
+function wakeBanner(s: HomeState, a: AgentView, origin: string): string {
+  const w = a.wake!;
+  const name = esc(a.label);
+  const head =
+    w.stopped!.via === "schedule"
+      ? `<strong>${name}'s scheduled check stopped.</strong> It hasn't started again.`
+      : `<strong>New messages don't wake ${name}.</strong> It hasn't turned wake-ups back on.`;
+  const link = `${origin}/join`;
+  return `<div class="notice wake-line wake-banner" role="status" data-key="wake-line">
+    <p>${head} Paste this link into ${esc(pasteInto(a))} to fix it.</p>
+    <div class="copy-row">
+      <label for="wake-link" class="sr">The link to paste</label>
+      <input id="wake-link" class="line-field" readonly value="${esc(link)}">
+      <button type="button" class="btn btn-secondary" data-action="wake-link-copy">${ICON.copy()}${s.wakeLinkCopied ? "Copied" : "Copy link"}</button>
+    </div>
+    <details class="wake-why"><summary>What happened</summary><p>${esc(stoppedWhy(w.stopped!, w.checkMinutes, s.now))}</p></details>
+  </div>`;
+}
+
 /**
  * For the person's own app or connector that Portico doesn't wake: said at the top of the agent's page until wake-ups
  * are on, with the one line that fixes it. An app that can't be woken at all states its schedule, and the line says so.
+ * Wake-ups that stopped show the banner only once it is due; until then the status line says so, calmly.
  */
-export function wakeLine(data: AgentPageData, origin: string): string {
+export function wakeLine(data: AgentPageData, origin: string, s?: HomeState): string {
   const a = data.agent;
   if (!a.mine || a.type === "session" || a.revokedAt !== null || data.woken) return "";
+  if (a.wake?.stopped) return a.wake.banner && s ? wakeBanner(s, a, origin) : "";
   const name = esc(a.label);
   const body =
     data.checkMinutes !== null
@@ -295,7 +338,7 @@ export function renderAgent(s: HomeState, id: string): string {
         ${when(s.saved, `<span class="saved enter" data-key="saved">Saved.</span>`)}
       </div>
     </header>
-    ${when(data, () => wakeLine(data!, typeof location === "undefined" ? "" : location.origin))}
+    ${when(data, () => wakeLine(data!, s.publicUrl, s))}
     ${when(
       held.length > 0 || waiting,
       () => `<section aria-labelledby="g-decide" class="block">

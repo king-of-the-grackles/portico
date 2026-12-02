@@ -31,6 +31,7 @@ function sessionOn(id: string, computer: { id: string; name: string }, status: A
     signingKey: null,
     site: null,
     app: null,
+    wake: null,
     id,
     name: "dialog-claude",
     address: `dialog-claude@${computer.name}`,

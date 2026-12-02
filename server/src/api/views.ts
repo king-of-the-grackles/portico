@@ -9,6 +9,7 @@ import type { AnswerLevel, AnswerVia, Question, Questions, QuestionStatus } from
 import { neverSent, type Task, type TaskOutcome, type TaskReason, type Tasks, type TaskStepKind } from "../core/tasks";
 import type { Workspaces } from "../core/workspaces";
 import type { SigningKey, SigningKeys } from "../core/signing-keys";
+import { bannerDue, type WakeHow, type WakeSources, wakeStateOf } from "../core/wake-setup";
 import type {
   Agent,
   AgentKind,
@@ -88,6 +89,11 @@ export interface AgentView {
   liveRuns: number;
   /** An app agent's own signing key, said only to the agent's own person. A session signs with its computer's. */
   signingKey: KeyView | null;
+  /**
+   * For the person's own agent: how messages reach it, and since when its wake-ups stopped. `banner` once they stayed
+   * stopped too long for the agent to have fixed them itself (see bannerDue). Null for another person's agent.
+   */
+  wake: AgentWakeView | null;
 }
 
 /**
@@ -306,6 +312,16 @@ export interface PasskeyView {
   lastUsedAt: string | null;
 }
 
+/** How messages reach one of the person's own agents. */
+export interface AgentWakeView {
+  on: boolean;
+  how: WakeHow;
+  checkMinutes: number | null;
+  /** Wake-ups that worked stopped: which way, since when (the subscription's end, the first failed wake, or the last check before a schedule went quiet), and why. */
+  stopped: { via: "wake_url" | "events" | "schedule"; at: string; reason: string | null } | null;
+  banner: boolean;
+}
+
 export interface ViewDeps {
   workspaces: Workspaces;
   agents: Agents;
@@ -316,6 +332,11 @@ export interface ViewDeps {
   questions: Questions;
   tasks: Tasks;
   signingKeys?: SigningKeys;
+  /** Where each agent's wake-ups stand. Without them, no agent view says how messages reach the agent. */
+  wakeUrls?: WakeSources["wakeUrls"];
+  events?: WakeSources["events"];
+  activity?: WakeSources["activity"];
+  now?: () => Date;
 }
 
 /** The longest text a reply quote or a thread's last line carries; the page clips further. */
@@ -386,6 +407,20 @@ export function personViews(deps: ViewDeps, me: Person) {
       createdAt: a.createdAt,
       liveRuns: agents.liveRuns(a.id),
       signingKey: a.ownerId === me.id && a.type === "app" ? keyView(deps.signingKeys?.active({ agentId: a.id }) ?? null) : null,
+      wake: a.ownerId === me.id ? wakeView(a) : null,
+    };
+  };
+
+  const wakeView = (a: Agent): AgentWakeView | null => {
+    const { wakeUrls, events, activity, now } = deps;
+    if (!wakeUrls || !events || !activity || !now) return null;
+    const state = wakeStateOf({ wakeUrls, events, activity, agents, now }, a);
+    return {
+      on: state.on,
+      how: state.how,
+      checkMinutes: state.scheduleMinutes,
+      stopped: state.stopped,
+      banner: bannerDue(state.stopped, state.stopped ? messages.oldestWaiting(a.id) : null, now().getTime()),
     };
   };
 

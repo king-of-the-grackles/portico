@@ -844,6 +844,16 @@ function startHome(root: HTMLElement, data: HomeData): void {
     }
   };
 
+  // The link in an agent's wake-ups banner: copied, then "Copied" for a moment.
+  const copyWakeLink = async () => {
+    const field = document.getElementById("wake-link");
+    if (!(field instanceof HTMLInputElement)) return;
+    if (await copyText(field.value, field.id)) {
+      page.set({ wakeLinkCopied: true });
+      setTimeout(() => page.set({ wakeLinkCopied: false }), 2000);
+    }
+  };
+
   const copyShare = async (id: string) => {
     const link = s().workspacePage?.shares.find((share) => share.id === id)?.link;
     if (!link) return;
@@ -1075,6 +1085,8 @@ function startHome(root: HTMLElement, data: HomeData): void {
           return void mailShare(id);
         case "ws-share-copy":
           return void copyShare(id);
+        case "wake-link-copy":
+          return void copyWakeLink();
         case "go": {
           // A modified click opens a new tab, as any link does.
           const mouse = event as MouseEvent;
