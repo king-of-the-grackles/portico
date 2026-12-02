@@ -551,13 +551,21 @@ export class Agents {
   }
 
   /**
+   * Whether Portico can start this session when a message arrives: Claude Code, or a Codex conversation whose bridge
+   * said it can start turns. The Codex app can't; its conversation gets messages when each turn ends.
+   */
+  canBeWoken(agent: Agent): boolean {
+    return this.isPush(agent) || this.canWake(agent.id);
+  }
+
+  /**
    * How a message that isn't held reaches the agent right now. A session that isn't connected is offline. A Codex
    * conversation Portico can wake counts as pushed: a new turn starts with the message.
    */
   tier(agent: Agent): Exclude<DeliveryTier, "held"> {
     if (agent.type !== "session") return "queued";
     if (!this.isConnected(agent.id)) return "offline";
-    return this.isPush(agent) || this.canWake(agent.id) ? "pushed" : "queued";
+    return this.canBeWoken(agent) ? "pushed" : "queued";
   }
 
   // ---- sessions ----
@@ -981,6 +989,8 @@ export class Agents {
       throw new PorticoError("bad_request", `The minutes between checks must be a whole number from ${SCHEDULE_MINUTES.min} to ${SCHEDULE_MINUTES.max}.`);
     }
     this.db.query("UPDATE agents SET check_minutes = $minutes WHERE id = $id").run({ id: agent.id, minutes });
+    // Stating a schedule counts as a check: a schedule set just now never reads as stopped.
+    this.touch(agent);
     this.changes.about({ agents: [agent.id] }, "agents");
     return this.require(agent.id);
   }

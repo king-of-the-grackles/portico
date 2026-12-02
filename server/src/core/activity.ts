@@ -20,6 +20,8 @@ export const ACTIVITY_KINDS = [
   "allow_removed",
   "wake_set",
   "wake_removed",
+  // Wake-ups that worked stopped: a wake or an event failed, or an event subscription ran out. Never the URL or key.
+  "wake_stopped",
   "outbound_switched",
   "agent_revoked",
   // A question an agent asked its own person with request_input, and how the person ended it. Never the text.
@@ -171,6 +173,14 @@ export class Activity {
     })();
     if (row.workspaceId !== null) this.onChained?.(row.workspaceId);
     this.changes.about({ people: [fields.personId, fields.subjectId], agents: [fields.agentId, fields.otherId], workspaces: [fields.workspaceId] }, "activity");
+  }
+
+  /** When the newest entry of this kind about the agent was written, or null when there is none. */
+  lastAt(kind: ActivityKind, agentId: string): string | null {
+    const row = this.db.query("SELECT at FROM activity WHERE agent_id = $agentId AND kind = $kind ORDER BY seq DESC LIMIT 1").get({ agentId, kind }) as {
+      at: string;
+    } | null;
+    return row?.at ?? null;
   }
 
   /**

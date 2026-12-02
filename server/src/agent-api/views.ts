@@ -156,7 +156,15 @@ export interface UpdateView {
 
 /** Where the reading agent's own wake-ups stand, and what is left to do while they aren't on. Empty for a session. */
 export interface WakeStatusView {
-  wake?: { on: boolean; how: string; tested: boolean; schedule_minutes: number | null; problem?: string };
+  wake?: {
+    on: boolean;
+    how: string;
+    tested: boolean;
+    schedule_minutes: number | null;
+    problem?: string;
+    /** Wake-ups that worked stopped: which way, since when, and why. wake_note says how to turn wake-ups back on. */
+    stopped?: { via: string; since: string; reason: string | null };
+  };
   wake_note?: string;
 }
 
@@ -365,7 +373,14 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
     if (!state || viewer.type === "session") return {};
     const note = wakeNote(state, { publicUrl: publicUrl(), kind: viewer.kind, type: viewer.type });
     return {
-      wake: { on: state.on, how: state.how, tested: state.tested, schedule_minutes: state.scheduleMinutes, ...(state.problem ? { problem: state.problem } : {}) },
+      wake: {
+        on: state.on,
+        how: state.how,
+        tested: state.tested,
+        schedule_minutes: state.scheduleMinutes,
+        ...(state.problem ? { problem: state.problem } : {}),
+        ...(state.stopped ? { stopped: { via: state.stopped.via, since: state.stopped.at, reason: state.stopped.reason } } : {}),
+      },
       ...(note ? { wake_note: note } : {}),
     };
   };

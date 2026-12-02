@@ -3,7 +3,7 @@ import type { Core } from "../core/core";
 import { readJson } from "../agent-api/rest";
 import { PorticoError } from "../core/errors";
 import type { EventsView } from "../core/events";
-import { wakeState } from "../core/wake-setup";
+import { type WakeHow, wakeStateOf } from "../core/wake-setup";
 import type { WakeUrlView } from "../core/wake-urls";
 import { type PersonEnv, currentPerson } from "./context";
 import type { TaskOutcome } from "../core/tasks";
@@ -23,8 +23,13 @@ export interface AgentPageData {
   worksWith: { agent: AgentRef; tasks: number; lastAt: string; parts: (Place & { tasks: number; lastAt: string })[] }[];
   runs: RunView[];
   runCount: number;
-  /** Whether Portico wakes the agent when a message arrives: a wake URL or event subscription whose last try didn't fail. */
+  /**
+   * Whether Portico wakes the agent when a message arrives: a wake URL or event subscription whose last try didn't fail,
+   * or a session Portico can start.
+   */
   woken: boolean;
+  /** How the agent gets messages: a Codex app conversation, for one, gets them when each turn ends. */
+  wakeHow: WakeHow;
   /** The minutes between scheduled inbox checks, as an app Portico can't wake stated them. */
   checkMinutes: number | null;
   /** The wake URL and event subscriptions, for the agent's manager only. */
@@ -46,6 +51,7 @@ export function agentPageData(core: Core, me: Person, id: string): AgentPageData
   const allowList = mine ? approvals.allowListFor(me.id, agent.id).map(views.allowEntry) : null;
   const wake = core.wakeUrls.view(agent.id);
   const events = core.events.view(agent.id);
+  const state = wakeStateOf(core, agent);
   const visible = visibleAgents(core, me);
   const tasks = core.tasks.all({ person: me.id }, { visible, agentId: agent.id });
   const counts: Record<TaskOutcome, number> = { needs_approval: 0, in_progress: 0, done: 0, failed: 0 };
@@ -78,7 +84,8 @@ export function agentPageData(core: Core, me: Person, id: string): AgentPageData
     // Sessions, like tasks and activity, only for the person's own agents (everyone's for the owner).
     runs: visible.includes(agent.id) ? agents.runs(agent.id, 10).map(views.run) : [],
     runCount: visible.includes(agent.id) ? agents.runCount(agent.id) : 0,
-    woken: wakeState(agent, wake, events).on,
+    woken: state.on,
+    wakeHow: state.how,
     checkMinutes: agent.type === "session" ? null : agent.checkMinutes,
     wake: mine ? wake : null,
     events: mine ? events : null,

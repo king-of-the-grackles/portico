@@ -235,6 +235,7 @@ export class WakeUrls {
       .run({ agentId, at: this.now().toISOString(), status: SECRET_UNREADABLE }).changes;
     if (changed === 0) return false;
     this.log("wake_key_unreadable", { agent_id: agentId, reason });
+    this.activity.record("wake_stopped", { agentId, detail: { via: "wake_url", reason: SECRET_UNREADABLE } });
     this.changes.about({ agents: [agentId] }, "agents");
     return true;
   }
@@ -294,6 +295,8 @@ export class WakeUrls {
         const before = this.row(agentId);
         const at = sentAt.toISOString();
         this.db.query("UPDATE wake_urls SET last_at = $at, last_status = $status WHERE agent_id = $agentId").run({ agentId, at, status });
+        // The first failure after a wake went through, or after the wake URL was set, is when wake-ups stopped.
+        if (status !== "ok" && (before?.last_status ?? "ok") === "ok") this.activity.record("wake_stopped", { agentId, detail: { via: "wake_url", reason: status } });
         // The page shows the outcome and the minute: refresh it only when either changes.
         if (before?.last_status !== status || before?.last_at?.slice(0, 16) !== at.slice(0, 16)) this.changes.about({ agents: [agentId] }, "agents");
       },

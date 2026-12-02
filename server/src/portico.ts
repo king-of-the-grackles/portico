@@ -245,7 +245,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   const hooks = { db, post: webhookPost, secrets, changes, allowPrivate: config.webhooksAllowPrivate, now, schedule: opts.schedule, log: logInfo };
   const wakeUrls = new WakeUrls({ ...hooks, activity });
   const feedback = new Feedback({ db, handleOf: (id) => people.get(id)?.handle ?? null, reviewToken: config.feedbackReviewToken, now, newId });
-  const events = new EventSubscriptions(hooks);
+  const events = new EventSubscriptions({ ...hooks, activity });
 
   // Notices are raised as writes commit; their effects (nudges, wake URLs) run in a microtask and never throw.
   const notify = (notice: Notice) => {

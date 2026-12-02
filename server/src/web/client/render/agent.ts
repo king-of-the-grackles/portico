@@ -96,6 +96,7 @@ function renderDetails(s: HomeState, data: AgentPageData): string {
     rows.push(["Computer", esc(a.computer?.name ?? "")]);
     const open = a.liveRuns > 0 ? `, ${a.liveRuns} open now` : "";
     rows.push(["Sessions", `${plural(data.runCount, "session")} in the last 30 days${open}`]);
+    rows.push(["Gets messages", data.wakeHow === "turn_end" ? "When each turn ends" : "Right away"]);
   } else {
     rows.push(["Connected as", a.type === "connector" ? "An MCP connector" : "An app with its own key"]);
     rows.push([
