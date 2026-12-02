@@ -82,6 +82,7 @@ interface Allowed {
   personId: string;
   client: OAuthClient;
   redirectUri: string;
+  code: string;
   next: string;
   address: string;
   until: number;
@@ -330,6 +331,7 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
       personId: person.id,
       client,
       redirectUri,
+      code,
       next: redirectWith(redirectUri, { code, state: rest.request.state, iss: base() }),
       address: `${core.people.require(person.id).handle}/${agent.name}`,
       until: now + CODE_MS,
@@ -339,9 +341,16 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
   });
 
   route.get("/oauth/allowed/:id", loadPerson(core), (c) => {
-    const page = allowed.get(c.req.param("id"));
+    const id = c.req.param("id");
+    const page = allowed.get(id);
     const person = c.get("person");
-    if (!page || !person || page.personId !== person.id || page.until <= core.now().getTime()) return allowedGonePage(c);
+    if (!page || !person || page.personId !== person.id) return allowedGonePage(c);
+    // Once the app has taken the code, or after its ten minutes, the page never sends it again: a code sent in twice
+    // ends the connection it made.
+    if (page.until <= core.now().getTime() || !store.codeUnused(page.code)) {
+      allowed.delete(id);
+      return allowedGonePage(c);
+    }
     return allowedPage(c, { person, client: page.client, redirectUri: page.redirectUri, next: page.next, address: page.address });
   });
 

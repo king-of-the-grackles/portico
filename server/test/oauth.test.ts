@@ -514,6 +514,17 @@ describe("adding the agent", () => {
     await gone(cookie);
   });
 
+  test("once the app has taken the code, the page after Allow never sends it again: a code sent twice would end the connection", async () => {
+    const { p, cookie, clientId, verifier, code, next } = await authorized();
+    expect((await exchange(p, clientId, code, verifier)).status).toBe(200);
+    const again = await p.app.request(`${PUBLIC_URL}${next}`, { headers: { cookie } });
+    expect(again.status).toBe(404);
+    expect(again.headers.get("refresh")).toBeNull();
+    expect(await again.text()).not.toContain(code);
+    // The connection the code made still works.
+    expect(p.db.query("SELECT COUNT(*) AS n FROM agent_tokens WHERE kind = 'access'").get()).toEqual({ n: 1 });
+  });
+
   test("the help page behind every Allow page explains the checks in general, in plain words", async () => {
     const p = makePortico();
     await addOwner(p);

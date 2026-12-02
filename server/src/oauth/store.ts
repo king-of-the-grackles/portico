@@ -373,6 +373,18 @@ export class OAuthStore {
   }
 
   /** The client a code was issued to, for the token endpoint to hold the request against: null for a code that isn't one. */
+  /**
+   * Whether a code can still be exchanged: issued, not used and not expired. The page after Allow asks before it sends
+   * the browser back with the code, since a code sent in twice ends the connection it made.
+   */
+  codeUnused(code: string): boolean {
+    const row = this.deps.db.query("SELECT expires_at, used_at FROM oauth_codes WHERE code_hash = $hash").get({ hash: hashSecret(code) }) as {
+      expires_at: string;
+      used_at: string | null;
+    } | null;
+    return row !== null && row.used_at === null && Date.parse(row.expires_at) > this.deps.now().getTime();
+  }
+
   codeClientId(code: unknown): string | null {
     if (typeof code !== "string" || code === "") return null;
     return (this.deps.db.query("SELECT client_id FROM oauth_codes WHERE code_hash = $hash").get({ hash: hashSecret(code) }) as { client_id: string } | null)?.client_id ?? null;
