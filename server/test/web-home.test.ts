@@ -481,7 +481,8 @@ describe("an agent's page", () => {
     expect(t).toContain("Started 9:00 AM, stopped 9:40 AM");
     expect(t).toContain("New contacts need approval Off. Any agent can send portico-claude a task.");
     expect(t).toContain("New sessions in portico join Portico");
-    expect(t).not.toContain("Remove Claude Code");
+    // A session with a terminal open isn't offered Remove (the page names it as its heading does).
+    expect(t).not.toContain("Remove portico-claude");
   });
 
   test("an app's settings: the approval switch, Always allowed senders, and Remove with a confirmation", () => {
@@ -556,7 +557,7 @@ describe("an agent's page", () => {
   });
 
   test("a session agent can be removed once no terminal is open in the folder", () => {
-    expect(text(render(page(claude, {}, { settingsOpen: true })))).not.toContain("Remove Claude Code");
+    expect(text(render(page(claude, {}, { settingsOpen: true })))).not.toContain("Remove portico-claude");
     const stopped = { ...claude, status: "offline" as const, liveRuns: 0 };
     expect(text(render(page(stopped, {}, { settingsOpen: true })))).toContain(
       "Remove portico-claude Deletes the agent and the agent's tasks. A new session in portico adds the agent back.",
