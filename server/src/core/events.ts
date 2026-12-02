@@ -27,8 +27,9 @@ const MAX_TTL_MS = 30 * DAY_MS;
  */
 export const NO_END = "9999-12-31T23:59:59.999Z";
 /**
- * A subscription that ran out, or that its client stopped, is kept this long without its secret or callback, so Portico
- * can tell the agent and its person that wake-ups stopped, and when. It is never delivered to.
+ * A subscription that ran out is kept this long without its secret or callback, so Portico can tell the agent and its
+ * person that wake-ups stopped, and when. It is never delivered to. One its client stopped is kept until the client
+ * subscribes again or the agent goes: the latest for each agent and event, so the person's choice is never forgotten.
  */
 export const ENDED_KEPT_MS = 30 * DAY_MS;
 /** last_status of a subscription its client stopped with events/unsubscribe: the person's choice in that app. */
@@ -262,8 +263,8 @@ export class EventSubscriptions {
   }
 
   /**
-   * How the agent's subscription to message.received ended, while none is live: the latest that ran out or that its
-   * client stopped, kept for ENDED_KEPT_MS. Null while one is live, or when none was kept.
+   * How the agent's subscription to message.received ended, while none is live: the latest that ran out (kept for
+   * ENDED_KEPT_MS) or that its client stopped (kept). Null while one is live, or when none was kept.
    */
   ended(agentId: string): EventsEnded | null {
     if (this.has(agentId)) return null;
@@ -453,7 +454,7 @@ export class EventSubscriptions {
 
   /**
    * events/unsubscribe: stops the matching subscription. Asking again, or for one that doesn't exist, also succeeds. The
-   * row is kept for ENDED_KEPT_MS without its secret or callback, only to say that wake-ups are off by choice.
+   * row is kept without its secret or callback, only to say that wake-ups are off by choice.
    */
   unsubscribe(agent: Agent, params: Record<string, unknown>): void {
     const name = this.checkName(params.name);
@@ -470,6 +471,10 @@ export class EventSubscriptions {
       )
       .run({ id, at, status: UNSUBSCRIBED });
     if (stopped.changes > 0) {
+      // One opt-out is kept for each agent and event, the latest: the person's choice, never swept away.
+      this.db
+        .query("DELETE FROM event_subscriptions WHERE agent_id = $agentId AND name = $name AND id != $id AND last_status = $status")
+        .run({ agentId: agent.id, name, id, status: UNSUBSCRIBED });
       this.log("event_unsubscribed", { agent_id: agent.id, subscription_id: id });
       this.changes.about({ agents: [agent.id] }, "agents");
     }
@@ -567,7 +572,8 @@ export class EventSubscriptions {
 
   /**
    * A subscription past its refreshBefore keeps neither its secret nor its callback, and the agent's person is told when
-   * that leaves the agent without one. ENDED_KEPT_MS later the row goes. Returns how many rows went.
+   * that leaves the agent without one. ENDED_KEPT_MS later the row goes, unless its client stopped it. Returns how many
+   * rows went.
    */
   sweep(): number {
     const now = this.now().getTime();
@@ -583,10 +589,11 @@ export class EventSubscriptions {
         .run({ at });
       for (const row of ran) if (row.name === MESSAGE_RECEIVED && !this.has(row.agent_id)) this.stopped(row.agent_id, "ran_out");
     }
-    // Compared with a time worked out from now, never from refresh_before, which may hold NO_END.
+    // Compared with a time worked out from now, never from refresh_before, which may hold NO_END. A subscription its
+    // client stopped stays: it is the person's choice, kept until the client subscribes again or the agent goes.
     const removed = this.db
-      .query("DELETE FROM event_subscriptions WHERE refresh_before <= $cutoff")
-      .run({ cutoff: new Date(now - ENDED_KEPT_MS).toISOString() }).changes;
+      .query("DELETE FROM event_subscriptions WHERE refresh_before <= $cutoff AND last_status IS NOT $unsubscribed")
+      .run({ cutoff: new Date(now - ENDED_KEPT_MS).toISOString(), unsubscribed: UNSUBSCRIBED }).changes;
     if (removed > 0 || ran.length > 0) this.changes.emit("agents");
     return removed;
   }

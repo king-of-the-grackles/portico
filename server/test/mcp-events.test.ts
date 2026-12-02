@@ -326,10 +326,19 @@ describe("MCP Events", () => {
     expect(p.db.query("SELECT secret, previous_secret, url, last_status FROM event_subscriptions").all()).toEqual([
       { secret: "", previous_secret: null, url: "", last_status: "unsubscribed" },
     ]);
+    const stoppedAt = p.clock.now().toISOString();
+    expect(p.events.ended(dot.agent.id)).toEqual({ at: stoppedAt, why: "unsubscribed" });
+    // The person's choice outlives the sweep, and only the latest opt-out for the event is kept.
+    p.clock.advance(ENDED_KEPT_MS + DAY);
+    p.sweepMinute();
+    expect(p.events.ended(dot.agent.id)).toEqual({ at: stoppedAt, why: "unsubscribed" });
+    await call(p, dot.token, "events/subscribe", subscribeParams({ delivery: { mode: "webhook", url: `${CALLBACK}/other`, secret: SECRET } }));
+    await call(p, dot.token, "events/unsubscribe", { ...params, delivery: { mode: "webhook", url: `${CALLBACK}/other` } });
+    expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions WHERE last_status = 'unsubscribed'").get()).toEqual({ n: 1 });
     expect(p.events.ended(dot.agent.id)).toEqual({ at: p.clock.now().toISOString(), why: "unsubscribed" });
     // Subscribing again starts afresh: the callback is checked again, the new secret alone signs, and events flow.
     await call(p, dot.token, "events/subscribe", subscribeParams({ delivery: { mode: "webhook", url: CALLBACK, secret: SECRET_2 } }));
-    expect(hooks.sent.map((req) => JSON.parse(req.body).type ?? JSON.parse(req.body).name)).toEqual(["verification", "verification"]);
+    expect(hooks.sent.map((req) => JSON.parse(req.body).type ?? JSON.parse(req.body).name)).toEqual(["verification", "verification", "verification"]);
     expect(p.events.ended(dot.agent.id)).toBeNull();
     send(p, muse, "dot");
     await flush();

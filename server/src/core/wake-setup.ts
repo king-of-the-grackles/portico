@@ -81,7 +81,8 @@ export function wakeState(agent: Pick<Agent, "type" | "checkMinutes" | "lastSeen
     const since = (events && recorded !== null && recorded >= events.since ? recorded : events?.lastAt) ?? new Date(facts.now).toISOString();
     return { ...off, how, problem, stopped: { via: "events", at: since, reason: problem } };
   }
-  if (ended?.why === "ran_out") return { ...off, how, stopped: { via: "events", at: ended.at, reason: "ran_out" } };
+  // A subscription that ran out stopped wake-ups, unless the agent has since said it checks on a schedule instead.
+  if (ended?.why === "ran_out" && scheduleMinutes === null) return { ...off, how, stopped: { via: "events", at: ended.at, reason: "ran_out" } };
   const lastCall = agent.lastSeenAt ?? agent.createdAt;
   if (scheduleMinutes !== null && facts.now - Date.parse(lastCall) > SCHEDULE_MISSED_CHECKS * scheduleMinutes * MINUTE_MS) {
     return { ...off, how, stopped: { via: "schedule", at: lastCall, reason: null } };

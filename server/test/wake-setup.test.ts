@@ -197,6 +197,18 @@ describe("wake-ups that stopped: the agent is told the one step, without asking 
     expect(fixed.wake_note).toBeUndefined();
   });
 
+  test("a subscription that ran out, then a schedule stated: the schedule wins, and nothing asks to watch again", async () => {
+    const { p, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    await subscribe(p, dot.agent.id, HOUR);
+    p.clock.advance(HOUR);
+    p.sweepMinute();
+    expect((await inbox(p, dot)).wake_note).toContain("Watch message.received again now");
+    const said = (await (await callAs(p, dot, "PUT", "/api/agent/wake", { schedule_minutes: 30 })).json()) as Record<string, unknown>;
+    expect(said).toEqual({ wake: { on: false, how: "schedule", tested: false, schedule_minutes: 30 } });
+    expect((await inbox(p, dot)).wake_note).toBeUndefined();
+  });
+
   test("a subscription its app stopped is the person's choice: the agent is not asked to undo it", async () => {
     const { p, chris } = await setup(echo);
     const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
