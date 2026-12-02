@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { newKeyPair } from "../../plugin-claude-code/src/signing";
 import { quote } from "../src/core/consent-words";
 import { LIMITS } from "../src/core/limits";
 import {
@@ -164,13 +165,10 @@ describe("an agent-started join, where signing in creates the account", () => {
     expect((await submitJoinCode(p, asked, code)).status).toBe(409);
     expect(p.consents.get(asked.id)!.code).toBeNull();
     const done = await page(p, `/c/${asked.id}`, cookie);
-    // It says plainly that it worked, asks the one question, and has a real button to go on.
+    // It says plainly what joined and asks the one question; its answers are the way on (see "a computer's Joined page").
     expect(done.html).toContain("<h1>dana-macbook joined</h1>");
-    expect(done.html).toContain("It worked. Each Claude Code or Codex session started on dana-macbook now shows up as one of your agents.");
-    expect(done.html).toContain('<a class="btn btn-secondary" href="/">Open Portico</a>');
-    // The page's one question is a form the page's script sends: without the script the button does nothing.
-    expect(done.html).toContain('<form class="vouch" method="dialog" data-api="PUT /api/computers/');
-    expect(done.html).toContain("Yes, always allow dana-macbook");
+    expect(done.html).toContain("Each Claude Code or Codex session on dana-macbook now shows up as one of your agents.");
+    expect(done.html).toContain(`data-api="PUT /api/computers/${first.computer.id}/always-allow"`);
     expect(done.html).toContain("/assets/forms.js");
     expect(done.html).toContain("/assets/onboarding.css");
     expect(done.html).not.toContain(code);
@@ -672,6 +670,102 @@ describe("what an agent asks its person, through the page", () => {
   });
 });
 
+describe("a computer's Joined page", () => {
+  async function joined() {
+    const w = await world();
+    const asked = await askToJoin(w.p, { kind: "computer", name: "studio", client: "claude-code" });
+    const first = await finishJoin(w.p, w.cookies.chris, asked);
+    return { ...w, asked, first, computerId: first.computer.id as string };
+  }
+
+  test("three answers: Always allow, Ask me about each new agent, or This wasn't me; each choice stays on the page", async () => {
+    const { p, cookies, asked, computerId } = await joined();
+    const ask = await page(p, `/c/${asked.id}`, cookies.chris);
+    const copy = visibleCopy(ask.html).replace(/\s+/g, " ");
+    expect(copy).toContain("Did you start this on studio? Always allow lets its agents send messages without asking you first. Always allow");
+    expect(copy).toContain("You can change this later in Settings.");
+    expect(ask.html).toContain(`data-api="PUT /api/computers/${computerId}/always-allow" data-next="/c/${asked.id}"><button type="submit" class="btn btn-primary">Always allow</button>`);
+    expect(ask.html).toContain(`data-api="PUT /api/consents/${asked.id}/ask-each" data-next="/c/${asked.id}"><button type="submit" class="btn btn-plain">Ask me about each new agent</button>`);
+    expect(ask.html).toContain(`<a class="btn btn-out" href="/c/${asked.id}?remove">This wasn't me, remove it</a>`);
+    // While it asks, the answers are the way on: no Go to Portico yet.
+    expect(ask.html).not.toContain("Go to Portico");
+    expect(copyProblems(visibleCopy(ask.html))).toEqual([]);
+
+    // Ask me about each new agent: nothing changes but the page, which says so from then on.
+    expect((await callPerson(p, cookies.robert, "PUT", `/api/consents/${asked.id}/ask-each`)).status).toBe(404);
+    expect(await (await callPerson(p, cookies.chris, "PUT", `/api/consents/${asked.id}/ask-each`)).json()).toEqual({ next: `/c/${asked.id}` });
+    expect(p.computers.get(computerId)!.unproven).toBe(true);
+    const each = visibleCopy((await page(p, `/c/${asked.id}`, cookies.chris)).html).replace(/\s+/g, " ");
+    expect(each).toContain("You're asked before the first message from each new agent on studio goes out. Change this in Settings");
+    expect(each).toContain("Go to Portico");
+    expect(each).not.toContain("Ask me about each new agent");
+
+    // Always allow, here or later in Settings: the page says what holds now.
+    expect((await callPerson(p, cookies.chris, "PUT", `/api/computers/${computerId}/always-allow`)).status).toBe(200);
+    const always = (await page(p, `/c/${asked.id}`, cookies.chris)).html;
+    expect(visibleCopy(always).replace(/\s+/g, " ")).toContain("Messages from its agents go out without asking you first. Change this in Settings");
+    expect(always).toContain('<div class="actions actions-one"><a class="btn btn-primary" href="/">Go to Portico</a></div>');
+  });
+
+  test("This wasn't me: Remove, asked once more, removes the computer, and the page then says it was removed", async () => {
+    const { p, cookies, asked, first, computerId } = await joined();
+    const confirm = await page(p, `/c/${asked.id}?remove`, cookies.chris);
+    expect(confirm.html).toContain("<h1>Remove studio?</h1>");
+    expect(visibleCopy(confirm.html)).toContain("Its access stops now. No agent has run there yet.");
+    expect(confirm.html).toContain(`data-api="DELETE /api/consents/${asked.id}/computer"`);
+    expect(confirm.html).toContain(`<a class="btn btn-plain" href="/c/${asked.id}">Cancel</a><button type="submit" class="btn btn-danger-solid">Remove studio</button>`);
+    expect(copyProblems(visibleCopy(confirm.html))).toEqual([]);
+    // Nobody else reaches it, and nobody else can remove the computer.
+    expect((await page(p, `/c/${asked.id}?remove`, cookies.robert)).status).toBe(404);
+    expect((await callPerson(p, cookies.robert, "DELETE", `/api/consents/${asked.id}/computer`)).status).toBe(404);
+    expect(p.computers.get(computerId)).not.toBeNull();
+
+    expect(await (await callPerson(p, cookies.chris, "DELETE", `/api/consents/${asked.id}/computer`)).json()).toEqual({ next: `/c/${asked.id}` });
+    expect(p.computers.get(computerId)).toBeNull();
+    expect((await callAs(p, { token: first.token }, "GET", "/api/computer")).status).toBe(401);
+    const removed = await page(p, `/c/${asked.id}`, cookies.chris);
+    expect(removed.html).toContain("<h1>studio was removed</h1>");
+    expect(visibleCopy(removed.html)).toContain("Its access is stopped, and any agents there are signed out.");
+    expect(removed.html).toContain('<a class="btn btn-primary" href="/">Go to Portico</a>');
+    // Asked again, there is nothing left to remove.
+    expect((await page(p, `/c/${asked.id}?remove`, cookies.chris)).html).toContain("<h1>studio was removed</h1>");
+    expect((await callPerson(p, cookies.chris, "DELETE", `/api/consents/${asked.id}/computer`)).status).toBe(404);
+  });
+
+  test("Don't allow on a new key: two next steps, Remove this computer and Go to Portico", async () => {
+    const { p, cookies, first, computerId } = await joined();
+    const rekey = await askToJoin(p, { kind: "computer", name: "studio", public_key: newKeyPair().x, key_storage: "keychain" }, { authorization: `Bearer ${first.token}` });
+    expect((await answerConsent(p, cookies.chris, rekey.id, { decision: "deny" })).status).toBe(200);
+    const refused = await page(p, `/c/${rekey.id}`, cookies.chris);
+    expect(refused.html).toContain("<h1>Not allowed</h1>");
+    expect(visibleCopy(refused.html).replace(/\s+/g, " ")).toMatch(/Nothing changed\. Didn.t start this\? Then someone may have a copy of studio.s access\. Remove studio to stop it\./);
+    expect(refused.html).toContain(`<div class="answers"><a class="btn btn-danger" href="/c/${rekey.id}?remove">Remove this computer</a><a class="btn btn-primary" href="/">Go to Portico</a></div>`);
+    expect(copyProblems(visibleCopy(refused.html))).toEqual([]);
+    // Remove is asked once more, and then says what happened.
+    expect((await page(p, `/c/${rekey.id}?remove`, cookies.chris)).html).toContain("<h1>Remove studio?</h1>");
+    expect((await callPerson(p, cookies.chris, "DELETE", `/api/consents/${rekey.id}/computer`)).status).toBe(200);
+    expect(p.computers.get(computerId)).toBeNull();
+    expect((await page(p, `/c/${rekey.id}`, cookies.chris)).html).toContain("<h1>studio was removed</h1>");
+  });
+
+  test("Don't allow on an app agent's new key points to Sign it out; another request turned down just says Nothing changed", async () => {
+    const { p, cookies, muse } = await world();
+    const pair = newKeyPair();
+    await callAs(p, muse, "PUT", "/api/agent/key", { public_key: pair.x, key_storage: "file" });
+    const rekey = await askToJoin(p, { kind: "agent", name: "muse", public_key: newKeyPair().x, key_storage: "file" }, { authorization: `Bearer ${muse.token}` });
+    await answerConsent(p, cookies.chris, rekey.id, { decision: "deny" });
+    const refused = await page(p, `/c/${rekey.id}`, cookies.chris);
+    expect(visibleCopy(refused.html).replace(/\s+/g, " ")).toMatch(/Didn.t start this\? Then someone may have a copy of muse.s access\. Sign it out to stop it\./);
+    expect(refused.html).toContain(`<a href="/a/${muse.agent.id}">Sign it out</a>`);
+    expect(refused.html).not.toContain("Remove this computer");
+    const share = p.consents.ask(muse.agent, "share", p.workspaces.forPerson(muse.agent.ownerId).find((w) => w.name === "Launch")!.id);
+    await answerConsent(p, cookies.chris, share.id, { decision: "deny" });
+    const plain = await page(p, `/c/${share.id}`, cookies.chris);
+    expect(visibleCopy(plain.html).replace(/\s+/g, " ")).toContain("Not allowed Nothing changed. Go to Portico");
+    expect(plain.html).not.toContain("Didn't start this?");
+  });
+});
+
 describe("consent email", () => {
   async function mailed() {
     const hooks = fakeWebhooks();
@@ -688,9 +782,13 @@ describe("consent email", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]!.to).toEqual(["chris@example.com"]);
     expect(sent[0]!.subject).toBe("Share a Portico: an agent asks");
-    expect(sent[0]!.text).toContain(`${PUBLIC_URL}/c/${request.id}`);
+    expect(sent[0]!.text).toContain(`Review: ${PUBLIC_URL}/c/${request.id}`);
     expect(sent[0]!.text).toContain("The agent “muse” asks to share the Portico “Launch” with “dana@example.com”.");
-    expect(sent[0]!.text).toContain("Only Chris, signed in, can answer on that page.");
+    expect(sent[0]!.text).toContain(`Opens ${new URL(PUBLIC_URL).host}. Only Chris, signed in, can answer there.`);
+    // One button to the page, under the request's own heading, in place of the bare link.
+    expect(sent[0]!.html).toContain(">Share a Portico</p>");
+    expect(sent[0]!.html).toContain(`<a href="${PUBLIC_URL}/c/${request.id}" style="display:inline-block;`);
+    expect(sent[0]!.html).toContain(">Review</a>");
     expect(sent[0]!.text).not.toMatch(/\bcode\b/);
     expect(sent[0]!.text).toContain("Stop emails from Portico to this address:");
     expect(request.code).toBeNull();
@@ -702,6 +800,20 @@ describe("consent email", () => {
     p.consents.ask(muse.agent, "share", request.workspaceId!, { email: "dana@example.com" });
     await flush();
     expect(bodies()).toHaveLength(2);
+  });
+
+  test("a request for a signing key is emailed with the title alone as its subject, one Review button, and no code", async () => {
+    const { p, chris, bodies } = await mailed();
+    const studio = p.computers.create(chris.id, "studio");
+    const asked = await askToJoin(p, { kind: "computer", name: "studio", public_key: newKeyPair().x, key_storage: "keychain" }, { authorization: `Bearer ${studio.token}` });
+    await flush();
+    const sent = bodies().at(-1)!;
+    expect(sent.subject).toBe("Give studio its first signing key?");
+    expect(sent.text).toContain("studio asks for its first signing key. Did you just start this?");
+    expect(sent.text).toContain(`Review: ${PUBLIC_URL}/c/${asked.id}`);
+    expect(sent.text).toContain("Didn't start this? Choose Don't allow there, or ignore this email.");
+    expect(sent.html).toContain(">Review</a>");
+    expect(sent.text).not.toMatch(/\bcode\b/);
   });
 
   test("a new agent or computer on an account: nothing is emailed until it joins, then the person is told at once, with a revoke link that works", async () => {

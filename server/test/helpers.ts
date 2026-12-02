@@ -502,10 +502,10 @@ export { wordProblems };
 export const PRONOUNS = /\b(i|me|my|mine|myself|we|us|our|ours|ourselves|yourself|yourselves|itself|they|them|their|theirs|themselves)\b/i;
 
 /**
- * The phrases the owner chose to keep: the empty-state heading, and the name of a person's own Portico on that person's
- * pages.
+ * The phrases the owner chose to keep: the empty-state heading, the name of a person's own Portico on that person's
+ * pages, and two answers on a computer's Joined page, which are the reader's words, not Portico's.
  */
-const ALLOWED_PHRASES = [/\badd your first agent\b/gi, /\byour portico\b/gi];
+const ALLOWED_PHRASES = [/\badd your first agent\b/gi, /\byour portico\b/gi, /\bask me about each new agent\b/gi, /\bthis wasn.t me, remove it\b/gi];
 
 /** The retired word. */
 export const HUB = /\bhubs?\b/i;

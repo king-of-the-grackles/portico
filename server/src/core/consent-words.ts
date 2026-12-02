@@ -46,11 +46,8 @@ export interface ConsentWords {
   allow: string;
   /** On a join: the app that asked, when it named one Portico knows. */
   app?: string | null;
-  /**
-   * For a request someone else could have sent: a few plain sentences the page puts above the buttons, where Don't
-   * allow is then the main button. What lies behind them is in `then`.
-   */
-  warning?: string[];
+  /** A request for a new key: the one line above the buttons, on who should allow it. What lies behind it is in `then`. */
+  warning?: string;
 }
 
 /**
@@ -82,18 +79,16 @@ function rekeyWords(view: ConsentView): string[] {
 
 /**
  * The token alone is enough to ask for a new key, since a lost key is why one asks. So whoever copied a token can ask
- * too, and gets the key only if the person allows it and hands over the code. Every request for a new key says so up
- * front, in plain words (`rekeyWarning`), and makes Don't allow the main button. One that didn't prove the key held
- * until now says first that it could be such a copy; how Portico knows is under Details.
+ * too, and gets the key only if the person allows it and hands over the code where the request started. The page says
+ * in one line who should allow it (`rekeyWarning`); that a copy of the token could have asked shows after Don't allow,
+ * with the step that stops it. Whether the request proved the key held until now is under Details.
  */
 const unproved = (view: ConsentView) => view.request.detail.rekey?.proved === false && view.hasKey;
 const UNPROVED = "This request came with the token alone, without proof of the key registered now. That is expected when the key was lost.";
-function rekeyWarning(view: ConsentView, name: string, what: "computer" | "agent"): string[] {
-  const only = what === "computer" ? `Only allow if you are at ${name} and just ran the join there.` : `Only allow if you just asked ${name} for a new key.`;
-  return unproved(view)
-    ? [`Someone with a copy of ${name}'s access could send this same request.`, `${only} If you didn't, choose Don't allow.`]
-    : [only, `If you didn't, choose Don't allow: someone else may be trying to use ${name}'s access.`];
-}
+const rekeyWarning = (name: string, what: "computer" | "agent") =>
+  what === "computer" ? `Only allow if you're at ${name} and just ran the join there.` : `Only allow if you just asked ${name} for a new key.`;
+/** "Give studio a new signing key?", or for one that has none yet, "its first". */
+const rekeyTitle = (view: ConsentView, name: string) => `Give ${name} ${view.hasKey ? "a new" : "its first"} signing key?`;
 
 /** The Today card's line and the email's for a request for a new key: what is asked, and the one question. */
 const rekeyAsks = (view: ConsentView, name: string) =>
@@ -110,12 +105,12 @@ function wordsFor(view: ConsentView, me: string, agentName: (agent: Agent) => st
       if (request.detail.rekey) {
         const name = computerSlug(request.name ?? "computer");
         return {
-          title: `Give ${name} a new signing key?`,
+          title: rekeyTitle(view, name),
           asks: rekeyAsks(view, name),
           app,
           then: [...rekeyWords(view), "Each session on this computer signs with the new key."],
           allow: "Allow",
-          warning: rekeyWarning(view, name, "computer"),
+          warning: rekeyWarning(name, "computer"),
         };
       }
       return {
@@ -130,12 +125,12 @@ function wordsFor(view: ConsentView, me: string, agentName: (agent: Agent) => st
       const app = request.agentKind && request.agentKind !== "other" ? KIND_LABELS[request.agentKind] : null;
       if (request.detail.rekey) {
         return {
-          title: `Give ${request.name ?? "an agent"} a new signing key?`,
+          title: rekeyTitle(view, request.name ?? "an agent"),
           asks: rekeyAsks(view, request.name ?? "An agent"),
           app,
           then: rekeyWords(view),
           allow: "Allow",
-          warning: rekeyWarning(view, request.name ?? "this agent", "agent"),
+          warning: rekeyWarning(request.name ?? "this agent", "agent"),
         };
       }
       return {

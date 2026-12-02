@@ -71,6 +71,20 @@ export function consentRoutes(core: Core): Hono<PersonEnv> {
     return c.json({ status: request.status, next: `/c/${id}` });
   });
 
+  // A computer's Joined page: "Ask me about each new agent". (Always allow is the computer's own switch, as in Settings.)
+  route.put("/:id/ask-each", (c) => {
+    core.consents.askEach(currentPerson(c).id, c.req.param("id"));
+    return c.json({ next: `/c/${c.req.param("id")}` });
+  });
+
+  // The computer a join brought, or a refused new key named, removed from that request's page: as in Settings, every
+  // session there is signed out. The page then says the computer was removed.
+  route.delete("/:id/computer", (c) => {
+    const me = currentPerson(c);
+    core.agents.forget(core.consents.removeComputer(me.id, c.req.param("id")));
+    return c.json({ next: `/c/${c.req.param("id")}` });
+  });
+
   route.get("/:id", (c) => {
     const view = core.consents.describe(currentPerson(c), c.req.param("id"));
     if (!view) throw new PorticoError("not_found", "No such request.");

@@ -78,9 +78,13 @@ export interface ConsentRequest {
    * A join that brought a signing key: the key's public half (`key`) and where its holder says the private half is
    * kept (`keyStorage`). `rekey`: the join is a computer or app agent already on the account asking for a new key,
    * and names it; nothing new joins. `proved`: the request came with a proof of the key held until now, so it is
-   * the holder changing its key and not someone with only the token.
+   * the holder changing its key and not someone with only the token. A computer's join, or its request for a new key,
+   * answered afterwards on its page: "Ask me about each new agent" (`askEach`), or the computer removed (`removed`, the
+   * name it had).
    */
   detail: {
+    askEach?: boolean;
+    removed?: string;
     email?: string | null;
     personId?: string;
     agents?: AgentsPolicy;
@@ -606,6 +610,39 @@ export class Consents {
         ? (this.signingKeys?.active(request.detail.rekey.computerId ? { computerId: request.detail.rekey.computerId } : { agentId: request.detail.rekey.agentId ?? "" }) ?? null) !== null
         : false,
     };
+  }
+
+  /**
+   * The computer a join brought, or a request for a new key named, for the person it belongs to, from that request's
+   * page. Anyone else: not found, as for no computer at all.
+   */
+  private ownComputer(personId: string, id: string): { request: ConsentRequest; computer: Computer } {
+    const request = this.get(id);
+    const computerId = request?.kind === "computer" ? (request.computerId ?? request.detail.rekey?.computerId ?? null) : null;
+    const computer = computerId ? this.computers.get(computerId) : null;
+    if (!request || !computer || computer.ownerId !== personId || (request.personId ?? request.decidedBy) !== personId) {
+      throw new PorticoError("not_found", "No such computer.");
+    }
+    return { request, computer };
+  }
+
+  /** "Ask me about each new agent" on a computer's Joined page: nothing changes but the page, which shows the answer. */
+  askEach(personId: string, id: string): void {
+    const { request } = this.ownComputer(personId, id);
+    this.db.query("UPDATE consent_requests SET detail = $detail WHERE id = $id").run({ id, detail: JSON.stringify({ ...request.detail, askEach: true }) });
+  }
+
+  /**
+   * "This wasn't me, remove it", or Remove after Don't allow on a new key: removes the computer as Settings does. The
+   * request is let go of the computer first, so it outlives it and its page can say the computer was removed. Returns
+   * the computer's sessions, as `Computers.remove` does.
+   */
+  removeComputer(personId: string, id: string): string[] {
+    const { request, computer } = this.ownComputer(personId, id);
+    this.db
+      .query("UPDATE consent_requests SET computer_id = NULL, detail = $detail WHERE id = $id")
+      .run({ id, detail: JSON.stringify({ ...request.detail, removed: computer.name }) });
+    return this.computers.remove(computer.id);
   }
 
   /** A signed-in person opened a join's page: the request counts as one somebody is answering. */

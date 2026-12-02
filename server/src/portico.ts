@@ -557,16 +557,20 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
       const view = person ? consents.describe(person, request.id) : null;
       if (!mail.enabled || !person || !view) return;
       const words = consentWords(view, person.name, (agent) => agents.nameFor(agent, person.id), now());
+      // A new key is asked by a computer or an app agent, not by an agent of the person's: the title alone says it.
+      const rekey = request.detail.rekey !== undefined;
+      const owner = request.kind === "admit_agent" ? "the owner of the Portico" : person.name;
       mailed(
         "consent",
         mail.notify("consent", request.id, person, {
-          subject: `${words.title}: an agent asks`,
-          lines: [words.asks, "To answer, open this page and sign in to Portico:"],
+          subject: rekey ? words.title : `${words.title}: an agent asks`,
+          lines: [words.asks],
           link: `${settings.publicUrl()}/c/${request.id}`,
+          button: { heading: words.title, label: "Review", note: `Opens ${new URL(settings.publicUrl()).host}. Only ${owner}, signed in, can answer there.` },
           after:
             request.kind === "admit_agent"
-              ? ["Only the owner of the Portico, signed in, can answer on that page."]
-              : [`Only ${person.name}, signed in, can answer on that page.`, "Didn't ask an agent for this? Open the page and choose Don't allow, or ignore this email."],
+              ? []
+              : [rekey ? "Didn't start this? Choose Don't allow there, or ignore this email." : "Didn't ask an agent for this? Choose Don't allow there, or ignore this email."],
           // The one-step stop that fits: the agent that asked, or for a request from someone else's agent, the Portico.
           stop:
             request.kind === "admit_agent" && request.workspaceId

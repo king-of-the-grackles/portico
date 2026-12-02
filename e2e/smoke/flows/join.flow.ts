@@ -44,9 +44,9 @@ test("A person signs in, an agent joins, and it shows in the app", async ({ worl
   expect((await submitJoinCode(join, code)).status).toBe(200);
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: `${agent} joined` })).toBeVisible();
-  await rec.step("joined", "The agent hands in the code and the page says it worked, with an Open Portico button.", { hold: 5000, shot: false });
+  await rec.step("joined", "The agent hands in the code and the page says it joined, with a Go to Portico button.", { hold: 5000, shot: false });
 
-  await page.getByRole("link", { name: "Open Portico" }).click();
+  await page.getByRole("link", { name: "Go to Portico" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Add your first agent" })).toHaveCount(0);
   await rec.step("today-after", "Back on Today, the 'Add your first agent' card is gone.", { hold: 3500, shot: false });

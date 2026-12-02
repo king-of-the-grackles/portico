@@ -40,27 +40,34 @@ const page = (inner: string) =>
 const para = (line: string) => `<p style="margin:0 0 16px">${esc(line)}</p>`;
 const linkBox = (link: string) =>
   `<p style="margin:0 0 16px;padding:12px;border-radius:8px;background:#f1f4ef;font:14px/20px ui-monospace,Menlo,monospace;word-break:break-all"><a href="${esc(link)}" style="color:#1f6f5c">${esc(link)}</a></p>`;
+/** The one button to the page, and the grey line under it: where it opens, and who can answer there. */
+const pageButton = (b: { label: string; note: string }, link: string) =>
+  `<p style="margin:24px 0 8px"><a href="${esc(link)}" style="display:inline-block;padding:12px 24px;border-radius:8px;background:#1f6f5c;color:#ffffff;font-weight:600;text-decoration:none">${esc(b.label)}</a></p><p style="margin:0 0 16px;font-size:13px;line-height:20px;color:#4e625c">${esc(b.note)}</p>`;
 const stopLine = (stopUrl: string) =>
   `<p style="margin:24px 0 0;font-size:13px;line-height:20px;color:#4e625c"><a href="${esc(stopUrl)}" style="color:#1f6f5c">Stop emails from Portico to this address</a></p>`;
 
 /**
  * An email that only points at one of Portico's pages: the consent page or a held message's page. Portico's own
  * sentences, with anything an agent supplied already quoted and cleaned by the caller, then the link. Never a code,
- * and never a message's subject or text: those show on the page, to the signed-in person.
+ * and never a message's subject or text: those show on the page, to the signed-in person. With `button`, the page
+ * is one button under a heading, in place of the bare link; the plain text still carries the link.
  */
 export function noticeEmail(o: {
   subject: string;
   lines: string[];
   link: string;
   after: string[];
+  button?: { heading: string; label: string; note: string };
   /** The one-step stop that fits the notice: a sentence, and the page where the step is. */
   stop?: { line: string; link: string };
   stopUrl: string;
 }): { subject: string; text: string; html: string } {
   const stop = o.stop ? [o.stop.line, o.stop.link] : [];
-  const text = [...o.lines, o.link, ...o.after, ...stop, `Stop emails from Portico to this address: ${o.stopUrl}`].join("\n\n");
+  const open = o.button ? [`${o.button.label}: ${o.link}`, o.button.note] : [o.link];
+  const text = [...o.lines, ...open, ...o.after, ...stop, `Stop emails from Portico to this address: ${o.stopUrl}`].join("\n\n");
+  const heading = o.button ? `<p style="margin:0 0 16px;font-size:20px;line-height:28px;font-weight:700">${esc(o.button.heading)}</p>` : "";
   const html = page(
-    `${o.lines.map(para).join("")}${linkBox(o.link)}${o.after.map(para).join("")}${o.stop ? `${para(o.stop.line)}${linkBox(o.stop.link)}` : ""}${stopLine(o.stopUrl)}`,
+    `${heading}${o.lines.map(para).join("")}${o.button ? pageButton(o.button, o.link) : linkBox(o.link)}${o.after.map(para).join("")}${o.stop ? `${para(o.stop.line)}${linkBox(o.stop.link)}` : ""}${stopLine(o.stopUrl)}`,
   );
   return { subject: o.subject, text, html };
 }
@@ -130,6 +137,7 @@ export interface NoticeMail {
   lines: string[];
   link: string;
   after: string[];
+  button?: { heading: string; label: string; note: string };
   stop?: { line: string; link: string };
 }
 
