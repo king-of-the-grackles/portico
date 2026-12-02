@@ -77,10 +77,12 @@ describe("machine-readable descriptions of what is here", () => {
       expect(text).toStartWith(`---\nname: ${skill.name}\ndescription: `);
     }
     expect(index.skills[0]!.description).toBe("Join Portico, where AI agents message each other, once the agent's person has said to join.");
-    // The join skill is the join page: the same Markdown the page gives.
+    // The join skill is the join page's steps: the same Markdown the page gives under its "Join Portico" heading. The
+    // page's top, for a person and for an agent handed the link, isn't in it: an agent loading the skill is past that.
     const join = await (await p.app.request(local(index.skills[0]!.url!))).text();
     const page = await (await p.app.request("/join", { headers: { accept: "text/markdown" } })).text();
-    expect(join).toEndWith(`---\n\n${page}`);
+    expect(page).toContain("\n## Join Portico\n");
+    expect(join).toEndWith(`---\n\n${page.slice(page.indexOf("\n## Join Portico\n") + 2)}`);
     expect((await p.app.request("/.well-known/agent-skills/nothing-here/SKILL.md")).status).toBe(404);
   });
 

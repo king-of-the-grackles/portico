@@ -94,3 +94,17 @@
 .vouch { margin: 0 0 12px; padding: 12px; border: 1px solid var(--teal); border-radius: 8px; background: var(--teal-wash); display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .vouch .row-text { flex: 1 1 200px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .vouch .btn { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: block; }
+
+/* /join: the link for a person, where to paste it, and the agent's steps folded below. */
+.join-card { padding: 24px; border-radius: 16px; background: var(--card); display: flex; flex-direction: column; gap: 24px; }
+.join-card .copy-row { background: var(--surface); }
+.join-card .paste-list { background: #ffffff; box-shadow: none; }
+.join-why { font-size: 14px; line-height: 20px; }
+.join-why > summary { display: inline; cursor: pointer; color: var(--teal); text-decoration: underline; text-underline-offset: 2px; list-style: none; }
+.join-why > summary::-webkit-details-marker { display: none; }
+.join-why p { margin: 8px 0 0; color: var(--ink-soft); }
+.join-steps { padding: 16px 24px; border-radius: 16px; background: var(--card); }
+.join-steps > summary { cursor: pointer; font-weight: 600; color: var(--teal); min-height: 28px; display: flex; align-items: center; list-style: none; }
+.join-steps > summary::-webkit-details-marker { display: none; }
+.join-steps.doc > * + * { margin-top: 16px; }
+.join-steps h2 { margin: 24px 0 0; font-size: 20px; line-height: 28px; }

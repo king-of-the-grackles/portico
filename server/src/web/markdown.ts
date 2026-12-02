@@ -1,6 +1,6 @@
 // A page of Portico's own as Markdown, for a reader that asks with `Accept: text/markdown`. The Markdown is made from
 // the page's HTML, so the two never say different things. Only what Portico's pages use is handled: headings,
-// paragraphs, lists, code, links and bold.
+// paragraphs, lists, code, links, bold, and folded parts (details), which are always read open.
 
 interface Node {
   tag: string;
@@ -11,7 +11,7 @@ interface Node {
 const VOID = new Set(["meta", "link", "br", "input", "img", "hr"]);
 /** Elements with nothing to read. */
 const SKIPPED = new Set(["head", "script", "style", "svg", "template", "button", "input", "label", "select", "textarea"]);
-const BLOCKS = new Set(["h1", "h2", "h3", "h4", "p", "pre", "ol", "ul", "li", "div", "main", "section", "header", "form", "body", "html"]);
+const BLOCKS = new Set(["h1", "h2", "h3", "h4", "p", "pre", "ol", "ul", "li", "div", "main", "section", "header", "form", "body", "html", "details", "summary"]);
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
 const decode = (text: string) => text.replace(/&(#?\w+);/g, (all, name: string) => ENTITIES[name] ?? all);
@@ -77,7 +77,7 @@ function blocks(node: Node, base: string): string[] {
     if (/\shidden(\s|=|$)/.test(child.attrs)) continue;
     const heading = /^h([1-4])$/.exec(child.tag);
     if (heading) out.push(`${"#".repeat(Number(heading[1]))} ${inline({ ...child, tag: "span" }, base).trim()}`);
-    else if (child.tag === "p") out.push(inline({ ...child, tag: "span" }, base).trim());
+    else if (child.tag === "p" || child.tag === "summary") out.push(inline({ ...child, tag: "span" }, base).trim());
     else if (child.tag === "pre") out.push(`\`\`\`\n${decode(textOf(child)).replace(/\n+$/, "")}\n\`\`\``);
     else if (child.tag === "ol" || child.tag === "ul") {
       let n = 0;

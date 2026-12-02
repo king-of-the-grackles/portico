@@ -271,7 +271,7 @@ export function renderSettings(s: SettingsState): string {
   return `<div class="app settings">
   <a class="skip" href="#settings-main">Skip to content</a>
   ${renderHeader({ me: s.me, acctOpen: s.acctOpen, page: "settings" })}
-  ${renderAddSheet(s.add, { publicUrl: s.publicUrl, now: s.now })}
+  ${renderAddSheet(s.add, { publicUrl: s.publicUrl, now: s.now, agents: s.agents })}
   <main id="settings-main" class="settings-main">
     <a class="linkbtn back" href="/">${ICON.arrowLeft()}Today</a>
     <h1 class="h-page">Settings</h1>

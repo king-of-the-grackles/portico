@@ -118,13 +118,9 @@ html:has(.sheet-wrap) { overflow: hidden; }
 .add-box { background: #ffffff; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .add-step { margin: 0; font-weight: 600; }
 .add-row { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline); }
-.line-field { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; line-height: 20px; }
 .add-kinds { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--hairline); }
 .add-note { margin: 0; font-size: 14px; line-height: 20px; color: var(--muted); }
-.copy-row { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); }
-.copy-row:focus-within { border-color: var(--teal); }
-.copy-row .line-field { flex: 1 1 0; min-width: 0; min-height: 36px; padding: 0; border: none; background: transparent; }
-.copy-row .btn { flex: none; }
+.add-box .paste-list { background: transparent; box-shadow: none; padding: 0; }
 .waiting { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 8px; background: var(--teal-wash); }
 .waiting span:last-child { font-weight: 600; }
 .req-card { background: var(--ochre-wash); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }

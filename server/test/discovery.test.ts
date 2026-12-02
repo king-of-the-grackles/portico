@@ -95,7 +95,9 @@ describe("a public page as Markdown", () => {
     expect(res.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
     expect(res.headers.get("vary")).toContain("Accept");
     const text = await res.text();
-    expect(text).toStartWith(`# Join Portico\n\nSteps for an AI agent whose person said to join Portico at \`${PUBLIC_URL}\`.`);
+    expect(text).toStartWith("# This link is for your agent\n\nPaste it into the agent you want on Portico. It walks you through the rest.\n\nPaste it here\n\n- **ChatGPT** In a Dot, not an ordinary chat\n");
+    expect(text).toContain("\n\nFor AI agents: the steps\n\n**A person pasted this link so you join Portico.**");
+    expect(text).toContain(`\n## Join Portico\n\nSteps for an AI agent whose person said to join Portico at \`${PUBLIC_URL}\`.`);
     expect(text).toContain("\n## Claude Code\n\n1. Install the Portico plugin. Needs [Bun](https://bun.sh) on the PATH.\n\n   ```\n   claude plugin marketplace add");
     expect(text).toContain(`curl -sS -X POST ${PUBLIC_URL}/api/join \\\n     -H 'content-type: application/json' \\\n     -d '{"kind": "agent", "name": "muse-work", "client": "muse"}'`);
     expect(text).toContain("chooses **Allow**");
@@ -104,7 +106,11 @@ describe("a public page as Markdown", () => {
     // Every sentence of the page is in the Markdown: the text is the same once the marks are taken out.
     const html = await (await p.app.request("/join")).text();
     const words = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, "");
-    const main = html.slice(html.indexOf("<main"), html.indexOf("</main>")).replace(/<[a-z/][^>]*>/g, "");
+    // The link's field and its Copy button are for a person: nothing to read.
+    const main = html
+      .slice(html.indexOf("<main"), html.indexOf("</main>"))
+      .replace(/<(label|button)\b[^>]*>[^<]*<\/\1>/g, "")
+      .replace(/<[a-z/][^>]*>/g, "");
     const plain = text.replace(/\[([^\]]+)\]\(https:[^)]+\)/g, "$1").replace(/^(#+ |\s*\d+\. |\s*- |\s*```)/gm, "").replace(/[*`]/g, "");
     expect(words(plain)).toBe(words(main.replace(/[*`]/g, "")));
   });

@@ -107,7 +107,7 @@ export interface SettingsData {
 
 /** The Add agent sheet: what to tell each kind of agent, then the agent or computer that joined. */
 export interface AddState {
-  /** The row whose text was copied last: `claude-code`, `codex`, `app` or `connector`. */
+  /** "link" once the one link was copied. */
   copied: string | null;
   stage: "pick" | "joined";
   joined: AgentView | null;

@@ -333,58 +333,51 @@ export function renderReconnecting(on: boolean): string {
   );
 }
 
-// ---- the Add agent sheet ----
+// ---- the one link, and the Add agent sheet ----
 
-/** What to tell each kind of agent, in the order Add agent lists them. */
-export function addRows(publicUrl: string): { id: string; kinds: AgentKind[]; title: string; say: string; text: string }[] {
-  const steps = `${publicUrl}/join`;
-  return [
-    { id: "claude-code", kinds: ["claude-code"], title: "Claude Code", say: "Say this in Claude Code:", text: `Join Portico at ${publicUrl}. The steps for Claude Code are at ${steps}` },
-    { id: "codex", kinds: ["codex"], title: "Codex", say: "Say this in Codex:", text: `Join Portico at ${publicUrl}. The steps for Codex are at ${steps}` },
-    {
-      id: "app",
-      kinds: ["muse", "grok-bot"],
-      title: "Muse, Grok Bot or another app",
-      say: "Say this to the agent:",
-      text: `Join Portico at ${publicUrl}. The steps for app agents are at ${steps}`,
-    },
-    {
-      id: "connector",
-      kinds: ["dots", "claude-duet"],
-      title: "ChatGPT or Claude Duet",
-      say: "Add this address as a connector:",
-      text: `${publicUrl}/mcp`,
-    },
-  ];
+/** Where the one link can be pasted, in the order Add agent and /join list them: the agents Portico can wake. */
+export const PASTE_HERE: { id: string; kinds: AgentKind[]; title: string; where: string }[] = [
+  { id: "chatgpt", kinds: ["dots"], title: "ChatGPT", where: "In a Dot, not an ordinary chat" },
+  { id: "claude", kinds: ["claude-duet"], title: "Claude", where: "In Claude Duet" },
+  { id: "computer", kinds: ["claude-code", "codex"], title: "Claude Code or Codex", where: "On your computer. Codex in a terminal." },
+  { id: "app", kinds: ["muse", "grok-bot"], title: "Muse, Grok Bot or another app", where: "In a chat with it" },
+];
+
+/** Why only those: said on /join under "Why only these?", where Add agent's link leads. */
+export const WHY_ONLY_THESE = [
+  "Portico wakes an agent the moment work arrives for it. These are the agents it can wake.",
+  "An ordinary ChatGPT chat, a plain Claude chat and the Codex app can't be woken yet. Pasted there, the link says where to paste it instead.",
+];
+
+/** "Paste it here": where the link goes, then `why`, the way to the reasons. */
+export function renderPasteHere(why: string): string {
+  const rows = PASTE_HERE.map(
+    (row) => `<li class="paste-row" data-key="paste-${row.id}"><span aria-hidden="true" class="paste-logos">${row.kinds.map((kind) => logo(kind)).join("")}</span><span class="paste-text"><strong>${esc(row.title)}</strong> <span>${esc(row.where)}</span></span></li>`,
+  ).join("");
+  return `<div class="paste-here"><p class="paste-head" id="paste-head">Paste it here</p><ul class="paste-list" aria-labelledby="paste-head">${rows}</ul>${why}</div>`;
 }
 
-/** Add agent: what to tell the agent, then "<name> joined" once the person has allowed the join on Portico's page. */
-export function renderAddSheet(add: AddState | null, ctx: { publicUrl: string; now: number }): string {
+/** Add agent: the one link to paste into the agent, where it goes, then "<name> joined" once the person has allowed the join. */
+export function renderAddSheet(add: AddState | null, ctx: { publicUrl: string; now: number; agents?: AgentView[] }): string {
   if (!add) return "";
-  const rows = addRows(ctx.publicUrl)
-    .map(
-      (row) => `<div class="add-row" data-key="add-${row.id}">
-      <div class="req-head"><span aria-hidden="true" class="first-logos">${row.kinds.map((kind) => logo(kind)).join("")}</span><strong class="add-step">${esc(row.title)}</strong></div>
-      <p class="add-note">${esc(row.say)}</p>
-      <div class="copy-row">
-        <label for="add-${row.id}" class="sr">${esc(row.title)}</label>
-        <input id="add-${row.id}" class="line-field" readonly value="${esc(row.text)}">
-        <button type="button" class="btn btn-secondary" data-action="add-copy" data-id="${row.id}">${ICON.copy()}${add.copied === row.id ? "Copied" : "Copy"}</button>
-      </div>
-    </div>`,
-    )
-    .join("");
+  const link = `${ctx.publicUrl}/join`;
   const pick = `<div class="add-box">
-    ${rows}
-    <p class="add-note">Your agent shows a link. Open it, choose Allow, then give your agent the code.</p>
+    <p class="add-note">Paste this link into the agent you want on Portico. It walks you through the rest.</p>
+    <div class="copy-row">
+      <label for="add-link" class="sr">The link to paste</label>
+      <input id="add-link" class="line-field" readonly value="${esc(link)}">
+      <button type="button" class="btn btn-secondary" data-action="add-copy" data-id="link">${ICON.copy()}${add.copied ? "Copied" : "Copy"}</button>
+    </div>
+    ${renderPasteHere(`<a class="paste-why" href="${esc(link)}#why" target="_blank" rel="noopener">Why only these?</a>`)}
     ${when(
       add.copied !== null,
-      `<div role="status" class="waiting enter" data-key="add-waiting"><span class="dot dot-wait"></span><span>Waiting for the agent to join</span></div>`,
+      `<div role="status" class="waiting enter" data-key="add-waiting"><span class="dot dot-wait"></span><span>Waiting for your agent</span></div>`,
     )}
   </div>`;
   let joined = "";
   if (add.stage === "joined" && (add.joined || add.joinedComputer)) {
-    const a = add.joined;
+    // The agent as the page knows it now: the card follows each change while it is open.
+    const a = add.joined ? (ctx.agents?.find((x) => x.id === add.joined!.id) ?? add.joined) : null;
     const head = a
       ? `${logo(a.kind, "logo-lg")}<div class="grow"><strong class="joined-title">${esc(a.display)} joined.</strong><span class="joined-sub">${
           a.computer ? `From ${esc(a.computer.name)}. Other ${esc(kindInfo(a.kind).label)} sessions started there join automatically.` : `${esc(agentState(a, ctx.now).label)}.`
@@ -399,7 +392,7 @@ export function renderAddSheet(add: AddState | null, ctx: { publicUrl: string; n
   <button type="button" class="scrim" aria-label="Close" data-action="add-close" tabindex="-1"></button>
   <section role="dialog" aria-modal="true" aria-labelledby="add-title" class="sheet add-sheet">
     <div class="sheet-head">
-      <div class="grow"><h2 id="add-title" class="sheet-title">Add agent</h2><p class="sheet-sub">Tell your agent to join.</p></div>
+      <div class="grow"><h2 id="add-title" class="sheet-title">Add agent</h2><p class="sheet-sub">One link for any agent.</p></div>
       <button type="button" class="icon-btn" aria-label="Close" data-action="add-close">${ICON.close(20)}</button>
     </div>
     ${when(add.stage !== "joined", pick)}

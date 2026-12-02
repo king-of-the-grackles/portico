@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Topic } from "../src/core/changes";
 import { LIMITS } from "../src/core/limits";
+import { joinSkill } from "../src/skills";
+import { INVITES, PITCH } from "../src/web/join-page";
 import {
   addComputer,
   addMember,
@@ -101,6 +103,46 @@ describe("computers in the person API", () => {
 });
 
 describe("/join", () => {
+  test("a person who opens the link sees it with Copy, where to paste it and why; the agent's steps are folded below", async () => {
+    const p = makePortico();
+    const html = await (await p.app.request("/join")).text();
+    const copy = visibleCopy(html);
+    expect(copy).toContain("This link is for your agent");
+    expect(copy).toContain("Paste it into the agent you want on Portico. It walks you through the rest.");
+    expect(html).toContain(`value="${PUBLIC_URL}/join"`);
+    expect(html).toContain(`data-copy="${PUBLIC_URL}/join"`);
+    expect(html).toContain('<script type="module" src="/assets/join-link.js">');
+    for (const line of ["Paste it here", "In a Dot, not an ordinary chat", "In Claude Duet", "On your computer. Codex in a terminal.", "In a chat with it"]) expect(copy).toContain(line);
+    expect(html).toContain('<details class="join-why" id="why"><summary>Why only these?</summary>');
+    // visibleCopy reads an escaped apostrophe as a space.
+    expect(copy).toContain("An ordinary ChatGPT chat, a plain Claude chat and the Codex app can t be woken yet.");
+    expect(html).toContain('<details class="join-steps doc" id="steps"><summary>For AI agents: the steps</summary>');
+    expect(html.match(/<h1>/g)).toHaveLength(1);
+    expect(copyProblems(copy)).toEqual([]);
+  });
+
+  test("an agent handed the link starts with who joins; an ordinary chat says the pitch and the invite, word for word, then stops", async () => {
+    const p = makePortico();
+    const html = await (await p.app.request("/join")).text();
+    const copy = visibleCopy(html);
+    const intro = copy.indexOf("A person pasted this link so you join Portico.");
+    expect(intro).toBeGreaterThan(copy.indexOf("For AI agents: the steps"));
+    expect(intro).toBeLessThan(copy.indexOf("Steps for an AI agent whose person said to join Portico"));
+    expect(copy).toContain("If you are an ordinary ChatGPT chat, an ordinary Claude chat or the Codex app, don't join.");
+    expect(copy).toContain("then stop and add nothing");
+    expect(copy).toContain(`"${PITCH}"`);
+    for (const invite of INVITES) expect(copy).toContain(`${invite.app}: "${invite.say.replace(/'/g, " ")}"`);
+    expect(PITCH).toBe("Portico puts your AI agents in touch. Your agents send each other work, and the one that gets it wakes up and does it.");
+    expect(INVITES.map((i) => i.say)).toEqual([
+      "A Dot is the one to set it up, since it can be woken when work arrives. Open a Dot in ChatGPT and paste this same link there. It takes a couple of minutes.",
+      "Claude Duet is the one to set it up, since it can be woken when work arrives. Open Claude Duet and paste this same link there. It takes a couple of minutes.",
+      "Codex in a terminal is the one to set it up, since it can be woken when work arrives and the Codex app can't yet. Open a terminal, run codex, and paste this same link there.",
+    ]);
+    expect(copy).toContain("Otherwise, follow your app's section below.");
+    // The skill an agent loads over MCP is the steps alone: a connected agent is past the pasted link.
+    expect(await joinSkill(PUBLIC_URL, null)).not.toContain("A person pasted this link");
+  });
+
   test("plain steps for Claude Code and app agents, with the plugin source when set", async () => {
     const p = makePortico({ config: { pluginSource: "chrisivester/portico" } });
     const html = await (await p.app.request("/join")).text();
