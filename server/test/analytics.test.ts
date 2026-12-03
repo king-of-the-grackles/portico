@@ -4,9 +4,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Analytics } from "../src/core/analytics";
-import { readKept, resolveVisit } from "../src/web/client/visit-id";
+import { hostOf, readKept, resolveVisit, withSource } from "../src/web/client/visit-id";
 import { LIMITS } from "../src/core/limits";
-import { firstMessageKey } from "../src/core/settings";
+import { firstMessageKey, signupAttributionKey } from "../src/core/settings";
 import type { WebhookRequest, WebhookResult } from "../src/core/webhooks";
 import { captureLogs } from "../src/log";
 import {
@@ -437,22 +437,25 @@ describe("server events", () => {
     return (res.headers.get("set-cookie") ?? "").split(";")[0]!;
   };
 
+  /** Where a visit came from: on the sign-in page's events, the sign-up and the person's first message, when known. */
+  const FROM = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "$referring_domain", "anon_distinct_id"];
+
   /** Each event's keys besides the three every event has: the ones always there, and the ones there only sometimes. */
   const SHAPES: Record<string, { always: string[]; sometimes?: string[] }> = {
     $identify: { always: ["$anon_distinct_id"] },
-    signed_up: { always: [] },
+    account_created: { always: [], sometimes: FROM },
     welcome_completed: { always: ["via"] },
     portico_created: { always: ["kind", "portico_id", "via"] },
     join_code_created: { always: ["agent_kind", "kind"] },
     agent_joined: { always: ["agent_kind", "kind", "vouched"], sometimes: ["agent_id", "computer_id"] },
     approval_decided: { always: ["decision", "kind"], sometimes: ["held_for"] },
     message_sent: { always: ["agent_id", "cross_owner", "delivery", "has_files", "is_reply", "no_reply_needed", "portico_id", "to_agent_id"], sometimes: ["held_for"] },
-    first_message_sent: { always: ["agent_id", "cross_owner", "delivery", "has_files", "is_reply", "no_reply_needed", "portico_id", "to_agent_id"], sometimes: ["held_for"] },
+    first_agent_message: { always: ["agent_id", "cross_owner", "delivery", "has_files", "is_reply", "no_reply_needed", "portico_id", "to_agent_id"], sometimes: ["held_for", ...FROM] },
     task_completed: { always: ["by_agent_id", "cross_owner", "minutes", "task_id"] },
     mcp_tool_called: { always: ["agent_id", "agent_kind", "agent_type", "client_name", "client_version", "duration_ms", "outcome", "tool_name"], sometimes: ["error_code"] },
     agent_api_called: { always: ["agent_id", "agent_kind", "agent_type", "duration_ms", "method", "outcome", "route", "status"], sometimes: ["tool_name"] },
-    $pageview: { always: ["$current_url", "$pathname", "signed_in"] },
-    sign_in_viewed: { always: ["$current_url", "$pathname", "signed_in"] },
+    $pageview: { always: ["$current_url", "$pathname", "signed_in"], sometimes: FROM },
+    sign_in_viewed: { always: ["$current_url", "$pathname", "signed_in"], sometimes: FROM },
   };
 
   test("a whole first hour: every event once, with only its documented keys, and nothing anyone wrote", async () => {
@@ -534,10 +537,10 @@ describe("server events", () => {
 
     // The visit before sign-in becomes Ada's, before the sign-up itself.
     const order = all.map((e) => e.event);
-    expect(order.slice(0, 4)).toEqual(["sign_in_viewed", "$pageview", "$identify", "signed_up"]);
+    expect(order.slice(0, 4)).toEqual(["sign_in_viewed", "$pageview", "$identify", "account_created"]);
     expect(all[2]).toMatchObject({ distinct_id: ada.id, properties: { $anon_distinct_id: "anon-visit-0001" } });
     expect(count("$identify")).toBe(2);
-    expect(one("signed_up", (e) => e.distinct_id === ada.id).properties).toMatchObject({ environment: "dev", $lib: "portico-server", $geoip_disable: true });
+    expect(one("account_created", (e) => e.distinct_id === ada.id).properties).toMatchObject({ environment: "dev", $lib: "portico-server", $geoip_disable: true });
     expect(one("welcome_completed").properties.via).toBe("welcome");
     // Ada's own Portico and the shared one she starts with, made for her; then the one she made on the page.
     const porticos = all.filter((e) => e.event === "portico_created" && e.distinct_id === ada.id);
@@ -555,10 +558,11 @@ describe("server events", () => {
       distinct_id: ada.id,
       properties: { to_agent_id: second.agent.id, portico_id: p.workspaces.personal(ada.id).id, delivery: "queued", is_reply: false, cross_owner: false, has_files: true, no_reply_needed: false },
     });
-    expect(one("first_message_sent", (e) => e.distinct_id === ada.id).properties).toEqual(first.properties);
+    // The same, with the visit her sign-up came from.
+    expect(one("first_agent_message", (e) => e.distinct_id === ada.id).properties).toEqual({ ...first.properties, anon_distinct_id: "anon-visit-0001" });
     expect(one("message_sent", (e) => e.properties.agent_id === second.agent.id).properties).toMatchObject({ is_reply: true, has_files: false });
     // The reply came from the same person: no second first message for her. Bob's is his first.
-    expect(count("first_message_sent")).toBe(2);
+    expect(count("first_agent_message")).toBe(2);
     expect(one("message_sent", (e) => e.distinct_id === bob.id).properties).toMatchObject({ delivery: "held", held_for: "first_contact", cross_owner: true });
     expect(one("task_completed")).toMatchObject({ distinct_id: ada.id, properties: { task_id: sent.message.id, by_agent_id: second.agent.id, cross_owner: false, minutes: 7 } });
     expect(one("approval_decided")).toMatchObject({ distinct_id: ada.id, properties: { kind: "held_message", decision: "allow_once", held_for: "first_contact" } });
@@ -593,12 +597,69 @@ describe("server events", () => {
     for (const word of words) expect(`${word}: ${everything.includes(word.toLowerCase())}`).toBe(`${word}: false`);
   });
 
+  test("a site visit, the sign-in page, the new account and its first message say the same campaign and visit", async () => {
+    const { p, events } = start({ accountCheck: fakeAccounts, setup: false });
+    // The marketing site's link carried its visitor's ID and the campaign; the sign-in page reports both.
+    const from = { anon_id: "site-visitor-0001", utm: { source: "newsletter", medium: "email", campaign: "launch-week" }, referrer: "portico.chat" };
+    await report(p, { event: "sign_in_viewed", path: "/sign-in", ...from });
+    await signInWith(p, "account:acct-eve:eve@example.com:Eve", from);
+    const eve = p.people.byExternalId("acct-eve")!;
+    const want = { utm_source: "newsletter", utm_medium: "email", utm_campaign: "launch-week", $referring_domain: "portico.chat", anon_distinct_id: "site-visitor-0001" };
+    expect(JSON.parse(p.settings.get(signupAttributionKey(eve.id))!)).toEqual(want);
+    // A later sign-in from somewhere else changes nothing: the sign-up's source is kept once.
+    await signInWith(p, "account:acct-eve:eve@example.com:Eve", { anon_id: "another-visit-01", utm: { source: "other" }, referrer: "https://elsewhere.example/page?x=1" });
+    expect(JSON.parse(p.settings.get(signupAttributionKey(eve.id))!)).toEqual(want);
+    // Days later, an agent of hers sends the account's first message: no browser, the same source.
+    p.clock.advance(3 * 24 * 60 * 60_000);
+    const one = addAppAgent(p, p.people.setHandle(eve.id, "evehandle"), "one");
+    addAppAgent(p, eve, "two");
+    p.messages.send(one.agent, { to: "two", subject: "s", text: "t" });
+    const all = await events();
+    const of = (name: string) => all.filter((e) => e.event === name);
+    expect(of("sign_in_viewed")[0]).toMatchObject({ distinct_id: "site-visitor-0001", properties: want });
+    // The site's visitor and the account are one person, said before the sign-up itself.
+    expect(all.map((e) => e.event).slice(0, 3)).toEqual(["sign_in_viewed", "$identify", "account_created"]);
+    expect(of("$identify")[0]).toMatchObject({ distinct_id: eve.id, properties: { $anon_distinct_id: "site-visitor-0001" } });
+    expect(of("account_created")).toHaveLength(1);
+    expect(of("account_created")[0]).toMatchObject({ distinct_id: eve.id, properties: want });
+    expect(of("first_agent_message")).toHaveLength(1);
+    expect(of("first_agent_message")[0]).toMatchObject({ distinct_id: eve.id, properties: want });
+    // A message that isn't the first carries none of it.
+    expect(of("message_sent")[0]!.properties).not.toHaveProperty("utm_source");
+  });
+
+  test("only plain campaign words, a host and a real ID are taken; a full address, a secret or a text never is", async () => {
+    const { p, events, keys } = start({ accountCheck: fakeAccounts, setup: false });
+    await signInWith(p, "account:acct-mal:mal@example.com:Mal", {
+      anon_id: "not an id",
+      utm: { source: "ok-source", medium: "<script>alert(1)</script>", campaign: "x".repeat(101), secret: "token-abc" },
+      referrer: "https://news.example/story?token=secret-in-the-address#frag",
+    });
+    const signedUp = (await events()).find((e) => e.event === "account_created")!;
+    expect(keys(signedUp).sort()).toEqual(["$referring_domain", "utm_source"]);
+    expect(signedUp.properties).toMatchObject({ utm_source: "ok-source", $referring_domain: "news.example" });
+    expect(JSON.stringify(signedUp)).not.toContain("secret");
+    // Portico's own host is no referrer, and neither is anything that isn't an address or a host name.
+    await signInWith(p, "account:acct-own:own@example.com:Own", { referrer: `${PUBLIC_URL}/sign-in` });
+    await signInWith(p, "account:acct-odd:odd@example.com:Odd", { referrer: "javascript:alert(1)", utm: "newsletter" });
+    const later = (await events()).filter((e) => e.event === "account_created").slice(1);
+    expect(later.map((e) => keys(e))).toEqual([[], []]);
+    for (const id of ["acct-own", "acct-odd"]) expect(p.settings.get(signupAttributionKey(p.people.byExternalId(id)!.id))).toBeNull();
+  });
+
+  test("a sign-up with Do Not Track keeps nothing about where it came from", async () => {
+    const { p, events } = start({ accountCheck: fakeAccounts, setup: false });
+    await signInWith(p, "account:acct-dnt:dnt@example.com:Dee", { anon_id: "site-visitor-0002", utm: { source: "newsletter" } }, { dnt: "1" });
+    expect(await events()).toEqual([]);
+    expect(p.settings.get(signupAttributionKey(p.people.byExternalId("acct-dnt")!.id))).toBeNull();
+  });
+
   test("only a real anonymous ID is tied to the person", async () => {
     const { p, events } = start({ accountCheck: fakeAccounts, setup: false });
     await signInWith(p, "account:acct-3:three@example.com:Three", { anon_id: "not an id" });
     await signInWith(p, "account:acct-4:four@example.com:Four");
     await signInWith(p, "account:acct-5:five@example.com:Five", { anon_id: "anon-12345678" });
-    expect((await events()).map((e) => e.event)).toEqual(["signed_up", "signed_up", "$identify", "signed_up"]);
+    expect((await events()).map((e) => e.event)).toEqual(["account_created", "account_created", "$identify", "account_created"]);
   });
 
   test("Do Not Track or Global Privacy Control at sign-in leaves the person out of everything, across a restart, until a visit without either", async () => {
@@ -632,7 +693,7 @@ describe("server events", () => {
     // Someone else, with neither header, is counted as ever.
     await signInWith(p, "account:acct-cy:cy@example.com:Cy");
     const cyId = p.people.byExternalId("acct-cy")!.id;
-    expect((await sent(p)).map((e) => [e.event, e.distinct_id])).toEqual([["signed_up", cyId]]);
+    expect((await sent(p)).map((e) => [e.event, e.distinct_id])).toEqual([["account_created", cyId]]);
 
     // A restart: the same data folder, a new process's memory.
     p.close();
@@ -865,7 +926,7 @@ describe("server events", () => {
     expect(last).toMatchObject({ distinct_id: chris.id, properties: { task_id: home.id, by_agent_id: grok.agent.id, cross_owner: false } });
   });
 
-  test("first_message_sent is the message with nothing saved before it, from any of the person's agents", async () => {
+  test("first_agent_message is the message with nothing saved before it, from any of the person's agents", async () => {
     const { p, named } = start();
     const chris = await addOwner(p);
     const grok = addAppAgent(p, chris, "grok-bot");
@@ -875,11 +936,11 @@ describe("server events", () => {
     const second = p.messages.send(muse.agent, { to: "grok-bot", subject: "s", text: "t" }).message;
     expect(p.messages.sentEarlier(chris.id, first)).toBeNull();
     expect(p.messages.sentEarlier(chris.id, second)).toBe(first.createdAt);
-    const counted = await named("first_message_sent");
+    const counted = await named("first_agent_message");
     expect(counted).toHaveLength(1);
     expect(counted[0]!.properties.agent_id).toBe(grok.agent.id);
     p.messages.send(grok.agent, { to: "muse", subject: "s", text: "again" });
-    expect(await named("first_message_sent")).toHaveLength(1);
+    expect(await named("first_agent_message")).toHaveLength(1);
 
     // Another person: nothing of hers is stored, and other people's messages don't count as hers.
     const maya = await addMember(p);
@@ -888,17 +949,17 @@ describe("server events", () => {
     const hers = p.messages.send(scout.agent, { to: "dots", subject: "s", text: "t" }).message;
     expect(p.messages.sentEarlier(maya.id, hers)).toBeNull();
     expect(p.messages.sentEarlier("no-such-person", hers)).toBeNull();
-    expect((await named("first_message_sent")).map((e) => e.distinct_id)).toEqual([chris.id, maya.id]);
+    expect((await named("first_agent_message")).map((e) => e.distinct_id)).toEqual([chris.id, maya.id]);
   });
 
-  test("first_message_sent is counted once across a restart, also when the first two messages were saved in one moment", async () => {
+  test("first_agent_message is counted once across a restart, also when the first two messages were saved in one moment", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "portico-analytics-"));
     const posts = fakeWebhooks();
     const open = () => makePortico({ dataDir, config: { analytics: CONFIG }, analyticsPost: posts.post });
     const firsts = async (p: ReturnType<typeof makePortico>) => {
       await flush();
       await p.analytics.flush();
-      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "first_message_sent");
+      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "first_agent_message");
     };
     let p = open();
     const chris = await addOwner(p);
@@ -916,14 +977,14 @@ describe("server events", () => {
     expect(await firsts(p)).toHaveLength(1);
   });
 
-  test("first_message_sent is not counted again once the person's messages are pruned, in the same process or after a restart", async () => {
+  test("first_agent_message is not counted again once the person's messages are pruned, in the same process or after a restart", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "portico-analytics-"));
     const posts = fakeWebhooks();
     const open = () => makePortico({ dataDir, config: { analytics: CONFIG }, analyticsPost: posts.post });
     const firsts = async (p: ReturnType<typeof makePortico>) => {
       await flush();
       await p.analytics.flush();
-      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "first_message_sent");
+      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "first_agent_message");
     };
     /** What the history window does in the end: nothing of anyone's messages is stored any more. */
     const prune = (p: ReturnType<typeof makePortico>) => p.content.each(({ db }) => db.run("DELETE FROM messages"));
@@ -952,7 +1013,7 @@ describe("server events", () => {
     const firsts = async (p: ReturnType<typeof makePortico>) => {
       await flush();
       await p.analytics.flush();
-      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "first_message_sent");
+      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "first_agent_message");
     };
     // Analytics off: nothing is counted and nothing is noted.
     let p = makePortico({ dataDir });
@@ -1009,7 +1070,7 @@ describe("server events", () => {
     await p.analytics.flush();
     const sent = posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch);
     expect(sent.filter((e) => e.event === "message_sent")).toHaveLength(1);
-    expect(sent.filter((e) => e.event === "first_message_sent")).toHaveLength(0);
+    expect(sent.filter((e) => e.event === "first_agent_message")).toHaveLength(0);
   });
 
   test("a note picked up is completed once: an answer to it later, also after a restart, completes nothing more", async () => {
@@ -1322,6 +1383,30 @@ describe("the visit ID (web/client/visit-id.ts)", () => {
     expect(resolveVisit("kept-visit-id", kept, 5000, fresh)).toEqual(kept);
     expect(resolveVisit("no", kept, 5000, fresh)).toEqual(kept);
     expect(resolveVisit("<script>", null, 5000, fresh)).toEqual({ id: "new-visit-id", at: 5000 });
+  });
+
+  test("where a visit came from is set by the page load that starts it and kept through a sign-in elsewhere", () => {
+    const load = { utm: { source: "newsletter", campaign: "launch-week", other: "x" }, carriedRef: null, referrer: "https://portico.chat/pricing?x=1", ownHost: "app.portico.chat" };
+    const started = withSource(resolveVisit("site-visitor-0001", null, 1000, fresh), null, load);
+    expect(started).toEqual({ id: "site-visitor-0001", at: 1000, utm: { source: "newsletter", campaign: "launch-week" }, ref: "portico.chat" });
+    // Back from Google's page: no tags in the address, and the referrer is Google's. The kept visit says what it said.
+    const kept = readKept(JSON.stringify(started), 60_000)!;
+    expect(kept).toEqual(started);
+    const back = resolveVisit(null, kept, 60_000, fresh);
+    expect(withSource(back, kept, { utm: {}, carriedRef: null, referrer: "https://accounts.google.com/", ownHost: "app.portico.chat" })).toBe(kept);
+    // A link with another visitor's ID starts a new visit, with its own source; a host the link carries comes first.
+    const next = resolveVisit("site-visitor-0002", kept, 90_000, fresh);
+    expect(withSource(next, kept, { utm: {}, carriedRef: "news.example", referrer: "https://portico.chat/", ownHost: "app.portico.chat" })).toEqual({ id: "site-visitor-0002", at: 90_000, ref: "news.example" });
+    // Nothing known: nothing kept beside the ID.
+    expect(withSource(resolveVisit(null, null, 5, fresh), null, { utm: {}, carriedRef: null, referrer: "", ownHost: "app.portico.chat" })).toEqual({ id: "new-visit-id", at: 5 });
+  });
+
+  test("a referring host is a host name that isn't Portico's own", () => {
+    expect(hostOf("https://News.Example/a?b=c", "app.portico.chat")).toBe("news.example");
+    expect(hostOf("news.example", "app.portico.chat")).toBe("news.example");
+    for (const raw of [null, "", "https://app.portico.chat/sign-in", "not a host", "a".repeat(3000)]) expect(hostOf(raw, "app.portico.chat")).toBeUndefined();
+    // What was kept is read back with the same care.
+    expect(readKept(JSON.stringify({ id: "kept-visit-id", at: 1, utm: { source: 5, medium: "email" }, ref: "<b>" }), 10)).toEqual({ id: "kept-visit-id", at: 1, utm: { medium: "email" } });
   });
 
   test("what is kept is read only when it is a visit ID with a time that makes sense", () => {

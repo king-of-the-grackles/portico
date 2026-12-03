@@ -38,6 +38,57 @@ export function optedOut(header: (name: string) => string | undefined): boolean 
   return header("dnt") === "1" || header("sec-gpc") === "1";
 }
 
+const UTM = ["source", "medium", "campaign", "term", "content"] as const;
+const UTM_VALUE = /^[\w .\-]{1,100}$/;
+const HOST = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
+/** Every property an attribution can hold: campaign tags, the referring site's host, and the site visit's ID. */
+export const ATTRIBUTION_KEYS = [...UTM.map((name) => `utm_${name}` as const), "$referring_domain", "anon_distinct_id"] as const;
+
+/** The host of a referring address, or of a bare host name as a link carries one (`ph_ref`). Null for anything else. */
+function hostOf(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw === "" || raw.length > 2048) return null;
+  try {
+    const url = new URL(raw);
+    if (url.protocol === "https:" || url.protocol === "http:") return url.hostname.toLowerCase();
+    return null;
+  } catch {
+    const host = raw.toLowerCase();
+    return HOST.test(host) ? host : null;
+  }
+}
+
+/**
+ * Where a visit came from, as a browser reports it: campaign tags (`utm`, by short name), the referring address or
+ * host, and the anonymous ID of the visit (the marketing site's own, when its link carried one). Reduced to what may
+ * be sent on: tags of plain words, a host that isn't Portico's own, a well-formed ID. Anything else is left out.
+ */
+export function attributionOf(input: { utm?: unknown; referrer?: unknown; anonId?: unknown }, ownHost: string | null): AnalyticsProperties {
+  const out: AnalyticsProperties = {};
+  if (typeof input.utm === "object" && input.utm !== null) {
+    for (const name of UTM) {
+      const value = (input.utm as Record<string, unknown>)[name];
+      if (typeof value === "string" && UTM_VALUE.test(value)) out[`utm_${name}`] = value;
+    }
+  }
+  const host = hostOf(input.referrer);
+  if (host !== null && host !== ownHost) out.$referring_domain = host;
+  if (typeof input.anonId === "string" && ANON_ID.test(input.anonId)) out.anon_distinct_id = input.anonId;
+  return out;
+}
+
+/** An attribution as it was kept (JSON), checked again on the way out. Empty for nothing kept or nothing readable. */
+export function keptAttribution(raw: string | null): AnalyticsProperties {
+  try {
+    const kept = JSON.parse(raw ?? "null") as Record<string, unknown> | null;
+    if (typeof kept !== "object" || kept === null) return {};
+    const utm: Record<string, unknown> = {};
+    for (const name of UTM) utm[name] = kept[`utm_${name}`];
+    return attributionOf({ utm, referrer: kept.$referring_domain, anonId: kept.anon_distinct_id }, null);
+  } catch {
+    return {};
+  }
+}
+
 const BATCH = 50;
 const FLUSH_AFTER_MS = 10_000;
 const QUEUE_MAX = 1000;

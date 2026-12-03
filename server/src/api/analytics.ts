@@ -3,7 +3,7 @@ import { getCookie } from "hono/cookie";
 import { clientIp } from "../client-ip";
 import { WindowLimiter } from "../computer-api/limiter";
 import { SESSION_COOKIE } from "../core/accounts";
-import { ANON_ID, type AnalyticsProperties, optedOut } from "../core/analytics";
+import { ANON_ID, type AnalyticsProperties, attributionOf, optedOut } from "../core/analytics";
 import type { Core } from "../core/core";
 import { HOUR_MS } from "../core/limits";
 
@@ -20,8 +20,6 @@ const SHAPES: [RegExp, string][] = [
   [/^\/a\/[^/?#]+\/?$/, "/a/:id"],
   [/^\/p\/[^/?#]+\/?$/, "/p/:id"],
 ];
-const UTM = ["source", "medium", "campaign", "term", "content"] as const;
-const UTM_VALUE = /^[\w .\-]{1,100}$/;
 
 /** The page's path as one of the known shapes, or "other": an ID, a query or anything unexpected never leaves. */
 export function pathShape(path: unknown): string {
@@ -61,21 +59,11 @@ function forward(core: Core, c: Context, body: unknown): void {
   if (distinctId === null) return;
   const publicUrl = core.settings.publicUrl();
   const shape = pathShape(path);
-  const properties: AnalyticsProperties = { $pathname: shape, $current_url: `${publicUrl}${shape === "other" ? "" : shape}`, signed_in: person !== null };
-  try {
-    const from = new URL(String(referrer));
-    if ((from.protocol === "https:" || from.protocol === "http:") && from.hostname !== new URL(publicUrl).hostname) properties.$referring_domain = from.hostname;
-  } catch {
-    // No referrer, or not an address.
-  }
+  // Where the visit came from: campaign tags, the referring site's host, and on the sign-in page the visit's own ID,
+  // which is the marketing site's when its link carried one.
+  const from = attributionOf({ utm, referrer, anonId: event === "sign_in_viewed" ? anonId : null }, new URL(publicUrl).hostname);
+  const properties: AnalyticsProperties = { $pathname: shape, $current_url: `${publicUrl}${shape === "other" ? "" : shape}`, signed_in: person !== null, ...from };
   const first: AnalyticsProperties = {};
-  if (typeof utm === "object" && utm !== null) {
-    for (const name of UTM) {
-      const value = (utm as Record<string, unknown>)[name];
-      if (typeof value !== "string" || !UTM_VALUE.test(value)) continue;
-      properties[`utm_${name}`] = value;
-      first[`initial_utm_${name}`] = value;
-    }
-  }
+  for (const [name, value] of Object.entries(from)) if (name.startsWith("utm_")) first[`initial_${name}`] = value;
   core.analytics.capture(event === "pageview" ? "$pageview" : "sign_in_viewed", distinctId, properties, first);
 }

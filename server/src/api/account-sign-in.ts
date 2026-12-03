@@ -1,9 +1,10 @@
 import { type Context, Hono } from "hono";
 import type { Core } from "../core/core";
 import { NO_PASSWORD } from "../core/accounts";
-import { ANON_ID, optedOut } from "../core/analytics";
+import { ANON_ID, attributionOf, optedOut } from "../core/analytics";
 import { PorticoError } from "../core/errors";
 import { checkHandle, cleanPersonName } from "../core/people";
+import { signupAttributionKey } from "../core/settings";
 import type { Account, AccountSignIn, Person } from "../core/types";
 import { log } from "../log";
 import { safeNext } from "../web/layout";
@@ -79,7 +80,13 @@ export function accountSignInRoutes(core: Core, signIn: AccountSignIn): Hono<Per
       // The browser's anonymous ID, when the page sent one: the visit before sign-in becomes this person's.
       const anonId = body.anon_id;
       if (typeof anonId === "string" && ANON_ID.test(anonId)) a.identify(personId, anonId);
-      if (signedUp) a.capture("signed_up", personId);
+      if (signedUp) {
+        // Where the sign-up came from, as the sign-in page kept it through the sign-in: on this event, and kept for
+        // the person's first message. A person left out has nothing captured and nothing kept.
+        const from = attributionOf({ utm: body.utm, referrer: body.referrer, anonId }, new URL(core.settings.publicUrl()).hostname);
+        if (!optedOut((name) => c.req.header(name)) && Object.keys(from).length > 0) core.settings.setOnce(signupAttributionKey(personId), JSON.stringify(from));
+        a.capture("account_created", personId, from);
+      }
     });
     return c.json({ next: afterAccountSignIn(person, body.next) });
   });
