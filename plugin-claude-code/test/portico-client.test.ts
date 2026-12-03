@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { addSession } from "../../server/test/helpers";
-import { ApiError, PorticoClient } from "../src/portico-client";
+import { type AgentEntry, ApiError, PorticoClient } from "../src/portico-client";
 import { appAgent, joinTestComputer, startPortico, type TestPortico, computerNamed } from "./helpers";
 
 let p: TestPortico;
@@ -29,11 +29,15 @@ describe("PorticoClient", () => {
   test("lists the other agents", async () => {
     appAgent(p, "grok", { kind: "grok-bot" });
     appAgent(p, "muse", { approvalRequired: true });
-    const { agents } = await session().listAgents();
-    expect(agents.map((a) => [a.name, a.type, a.approval_required]).sort()).toEqual([
+    const { agents } = await session().listAgents(undefined, true);
+    expect((agents as AgentEntry[]).map((a) => [a.name, a.type, a.approval_required]).sort()).toEqual([
       ["grok", "app", false],
       ["muse", "app", true],
     ]);
+    // One line each unless asked for detail.
+    const short = await session().listAgents();
+    expect(short.agents.every((a) => typeof a === "string")).toBe(true);
+    expect(short.agents.join("\n")).toContain("muse");
   });
 
   test("a full exchange: send, the other agent checks the inbox and replies, the reply is waiting here", async () => {

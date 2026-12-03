@@ -68,6 +68,9 @@ describe("status line add-on", () => {
     expect(switchStatusLine(settings, folder, false)).toEqual({ ok: true, text: `Portico's status line add-on is off: Claude Code runs ${own.command} again.` });
     expect(read()).toEqual({ theme: "dark", statusLine: own });
     expect(existsSync(join(folder, "status-line.ts"))).toBe(false);
+    // The saved line goes too: nothing updates it now, and a session would keep reporting its frozen percent.
+    expect(existsSync(join(folder, "state", "s-1.line.json"))).toBe(false);
+    expect(readLine(join(folder, "state"), "s-1")).toBeNull();
     expect(switchStatusLine(settings, folder, false)).toEqual({ ok: true, text: null });
   });
 

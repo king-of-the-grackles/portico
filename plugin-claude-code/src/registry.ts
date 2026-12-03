@@ -10,6 +10,8 @@ export interface OwnSession {
   status: string;
   name: string | null;
   messagingSocketPath: string | null;
+  /** Claude Code's version, as the registry file gives it. */
+  version?: string | null;
 }
 
 export interface RegistryDeps {
@@ -50,6 +52,7 @@ export function readSessionFile(path: string): OwnSession | null {
     status: text(record.status) ?? "unknown",
     name: text(record.name),
     messagingSocketPath: text(record.messagingSocketPath),
+    version: text(record.version),
   };
 }
 

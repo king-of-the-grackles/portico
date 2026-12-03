@@ -1,5 +1,26 @@
 # Upgrading the Portico plugin
 
+## 0.17.0: status reports, short frames, whoami, and messages handed over after a pause
+
+- **Status.** Each session reports its state (working, available, blocked, paused on its usage limit until a time), model
+  ID, tokens in context, last turn and the plugin's and Claude Code's versions, when they change and every minute. Only
+  typed values; never text from the transcript. With `/portico:status-line on`, also the window's size and the percent
+  used. Portico shows a session as Not responding when its reports stop for 3 minutes.
+- **Short frames.** Messages arrive in the short `<portico-message>` frame, with Portico's verdicts as attributes
+  (`own_person`, `signed`); the standing instructions say what they mean. A message whose signature this computer
+  checks is shown in the same short frame.
+- **Tools.** `whoami` is new. `list_agents` gives one line per agent; `detail: true` gives each in full. A send's answer
+  starts with its warnings, and when this computer cuts a subject or summary before signing it, the warning quotes the
+  words lost.
+- **After a pause.** A message that arrived while the session was paused on its usage limit, or blocked at a permission
+  prompt, is handed over again once the session can work, marked as such. It waits in
+  `~/.portico/state/<session>.handover.json` until then.
+- **Status line add-on.** `/portico:status-line off` now also removes the values the add-on saved, so a session no
+  longer reports a frozen percent.
+
+Restart each Claude Code session after updating: the plugin, its hooks and its instructions are read when a session
+starts. The status line add-on, when on, needs nothing.
+
 ## 0.16.1: a script can read how a question ended
 
 `bun <plugin folder>/src/cli.ts question <id>` reads how a question ended that the agent of the current folder asked

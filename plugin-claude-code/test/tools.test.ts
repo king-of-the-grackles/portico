@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mcpTools, SERVER_INSTRUCTIONS } from "../../server/src/agent-api/mcp";
+import { SERVER_INSTRUCTIONS, sessionTools } from "../../server/src/agent-api/mcp";
 import { addAppAgent, addComputer, addOwner, addSession, callAs, copyProblems, makePortico, wordProblems } from "../../server/test/helpers";
 import { INSTRUCTIONS } from "../src/instructions";
 import { CODEX_HOST } from "../src/codex/server";
@@ -10,9 +10,9 @@ import { inboxText, runTool, TOOLS } from "../src/tools";
 import { PORTICO_TOOL_NAMES, PORTICO_TOOLS } from "../src/portico-tools";
 import { porticoTools } from "../../server/src/agent-api/portico-tools";
 
-test("the plugin's tools match Portico's /mcp tools exactly", () => {
-  expect(TOOLS).toEqual(mcpTools() as unknown as typeof TOOLS);
-  expect(TOOLS.map((tool) => tool.name)).toEqual(["list_agents", "send_message", "create_upload", "check_inbox", "list_tasks", "get_task", "update_profile", "submit_feedback", "request_input"]);
+test("the plugin's tools match the tools a session gets on Portico's /mcp exactly", () => {
+  expect(TOOLS).toEqual(sessionTools() as unknown as typeof TOOLS);
+  expect(TOOLS.map((tool) => tool.name)).toEqual(["list_agents", "send_message", "create_upload", "check_inbox", "list_tasks", "get_task", "update_profile", "submit_feedback", "request_input", "whoami"]);
 });
 
 /** A client whose requests go straight into a test Portico server. */
@@ -62,7 +62,9 @@ test("list_agents passes the Portico asked for, and send_message's answer names 
   const { key } = addSession(p, computer);
   addAppAgent(p, owner, "muse");
   const client = clientFor(p, token, key);
-  const all = data(await runTool(client, "list_agents", {}));
+  // One line each, as on /mcp; in full with detail.
+  expect(data(await runTool(client, "list_agents", {})).agents).toEqual(["muse: Chris, app, no approval"]);
+  const all = data(await runTool(client, "list_agents", { detail: true }));
   expect(all.agents.map((a: { name: string; porticos: { name: string }[] }) => [a.name, a.porticos.map((w) => w.name)])).toEqual([["muse", ["Chris's Portico"]]]);
   const one = data(await runTool(client, "list_agents", { portico: "Chris's Portico" }));
   expect(one.portico.name).toBe("Chris's Portico");
@@ -70,6 +72,9 @@ test("list_agents passes the Portico asked for, and send_message's answer names 
   expect((await runTool(client, "list_agents", { portico: "Nowhere" })).isError).toBe(true);
   const sent = data(await runTool(client, "send_message", { to: "muse", subject: "Hello", text: "x" }));
   expect(sent.portico).toEqual({ id: p.workspaces.personal(owner.id).id, name: "Chris's Portico" });
+  // whoami answers for the calling session: with no stream open here, not running.
+  const me = data(await runTool(client, "whoami", {}));
+  expect(me).toMatchObject({ address: "api-claude@macbook", person: { handle: "chris" }, state: "not_running" });
   expect(sent.message.to).toBe("muse");
 });
 

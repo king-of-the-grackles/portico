@@ -98,14 +98,18 @@ describe("the plugin's MCP server", () => {
   test("lists the agent tools and the Portico tools", async () => {
     const { host } = await session();
     const { tools } = await host.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["list_agents", "send_message", "create_upload", "check_inbox", "list_tasks", "get_task", "update_profile", "submit_feedback", "request_input", "list_porticos", "create_portico", "add_to_portico", "remove_from_portico", "rename_portico", "delete_portico", "share_portico", "join_portico"]);
+    expect(tools.map((t) => t.name)).toEqual(["list_agents", "send_message", "create_upload", "check_inbox", "list_tasks", "get_task", "update_profile", "submit_feedback", "request_input", "whoami", "list_porticos", "create_portico", "add_to_portico", "remove_from_portico", "rename_portico", "delete_portico", "share_portico", "join_portico"]);
   });
 
   test("list_agents shows the other agents", async () => {
     appAgent(p, "grok", { kind: "grok-bot" });
     appAgent(p, "muse", { approvalRequired: true });
     const { host } = await registered();
-    const listed = await host.callTool({ name: "list_agents", arguments: {} });
+    // One line each by default; detail: true gives each in full.
+    const lines = JSON.parse(text(await host.callTool({ name: "list_agents", arguments: {} }))) as { agents: string[] };
+    expect(lines.agents).toHaveLength(2);
+    expect(lines.agents.find((line) => line.startsWith("muse"))).toContain("approval");
+    const listed = await host.callTool({ name: "list_agents", arguments: { detail: true } });
     expect(listed.isError).toBeFalsy();
     const { agents } = JSON.parse(text(listed)) as { agents: { name: string; approval_required: boolean; owner: string }[] };
     expect(agents.map((a) => [a.name, a.approval_required, a.owner])).toEqual(
@@ -144,14 +148,14 @@ describe("the plugin's MCP server", () => {
     await waitFor(() => p.messages.get({ person: p.owner.id }, question.message.id)?.status === "delivered");
   });
 
-  test("a message to an agent that requires approval comes back held, with the note as a second line", async () => {
+  test("a message to an agent that requires approval comes back held, with the note first", async () => {
     appAgent(p, "muse", { approvalRequired: true });
     const { host } = await registered();
     const sent = await host.callTool({ name: "send_message", arguments: { to: "muse", subject: "Read the inbox", text: "x" } });
     const content = sent.content as { type: string; text: string }[];
-    expect(JSON.parse(content[0]!.text)).toMatchObject({ message: { status: "held" }, delivery: "held" });
+    expect(JSON.parse(content[1]!.text)).toMatchObject({ message: { status: "held" }, delivery: "held" });
     expect(content).toHaveLength(2);
-    expect(content[1]!.text).not.toBe("");
+    expect(content[0]!.text).toStartWith("Held:");
   });
 
   test("Portico's errors and missing fields come back as tool errors", async () => {
@@ -199,7 +203,7 @@ describe("the plugin's MCP server", () => {
       arguments: { reply_to: ask.id, subject: "On it", text: "Looking", done: false, key: "fix-export-1" },
     });
     // The repeat comes back with the first message, and a note that nothing new was sent.
-    const firstBlock = (result: unknown) => (result as { content: { text: string }[] }).content[0]!.text;
+    const firstBlock = (result: unknown) => (result as { content: { text: string }[] }).content.at(-1)!.text;
     expect((JSON.parse(firstBlock(again)) as { message: { id: string } }).message.id).toBe(
       (JSON.parse(firstBlock(update)) as { message: { id: string } }).message.id,
     );
@@ -286,7 +290,7 @@ describe("a folder that is off Portico", () => {
     await waitFor(() => recorded.length === 1);
     expect(recorded).toEqual([false]);
     await waitFor(() => s.toolListChanges() === 1);
-    expect((await s.host.listTools()).tools).toHaveLength(17);
+    expect((await s.host.listTools()).tools).toHaveLength(18);
   });
 
   test("while quiet, a tool call gets the note", async () => {
@@ -351,7 +355,7 @@ describe("a computer that hasn't joined", () => {
     plugin.start(); // the handshake happened before the takeover, so the session starts the stream itself
     await waitFor(() => connected(p, ADDRESS));
     await waitFor(() => host.toolListChanges() === 1);
-    expect((await host.host.listTools()).tools).toHaveLength(17);
+    expect((await host.host.listTools()).tools).toHaveLength(18);
     await waitFor(() => sock.posts.length === 1);
     expect(sock.posts[0]!.content).toBe(`<portico-notice>\n${joinedNotice("api-claude")}\n</portico-notice>`);
     expect(copyProblems(joinedNotice("api-claude"))).toEqual([]);

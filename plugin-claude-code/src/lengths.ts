@@ -6,6 +6,8 @@
 export const SUBJECT_LIMIT = 120;
 
 const ELLIPSIS = "…";
+/** The most characters of what a cut lost that a warning quotes, as Portico quotes them. */
+const MAX_QUOTED_TAIL = 200;
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 export function charCount(text: string): number {
@@ -33,4 +35,10 @@ export function trimToLimit(text: string, limit: number): { text: string; origin
     if (lastSpace >= 0 && charCount(head.slice(0, lastSpace)) >= room / 2) head = head.slice(0, lastSpace);
   }
   return { text: head.trimEnd() + ELLIPSIS, originalLength: length };
+}
+
+/** What a cut lost, as Portico's warning quotes it: the end of the text after what was kept, at most 200 characters. */
+export function lostEnd(text: string, kept: string): string {
+  const lost = text.slice(kept.length - ELLIPSIS.length).trim();
+  return charCount(lost) > MAX_QUOTED_TAIL ? `${Array.from(lost).slice(0, MAX_QUOTED_TAIL).join("")}…` : lost;
 }

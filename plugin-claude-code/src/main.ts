@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { existsSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -15,7 +15,8 @@ import {
 } from "./computer";
 import { type PluginConfig, PluginConfigError, parsePluginConfig } from "./config";
 import { errorName, stderrLog as log } from "./log";
-import { createPorticoPlugin, createWaitingServer, type PorticoPlugin } from "./plugin";
+import { HandOver } from "./handover";
+import { createPorticoPlugin, createWaitingServer, type PorticoPlugin, SERVER_VERSION } from "./plugin";
 import { PorticoClient, type StreamRegistration } from "./portico-client";
 import { SessionLocator } from "./registry";
 import { keyNotice, keyTrouble, sessionSigner } from "./session-key";
@@ -52,7 +53,19 @@ function joinedPlugin(config: PluginConfig, file: ComputerFile, opts: { server?:
   // The computer's signing key, when it registered one: every request proves it, and every message is signed with it.
   const signer = sessionSigner(configPath, file, log);
   // Each verified message is checked again here, against the key this computer remembers for its sender.
-  const client = new PorticoClient({ url: config.url, token: config.token, sessionKey, signer, check: (m, self) => checkAndFrame(m, { configPath, server: config.url, self }), keyTrouble: () => keyTrouble(configPath, file) });
+  // Short frames: Claude Code's standing instructions (instructions.ts) say what their attributes mean.
+  const client = new PorticoClient({
+    url: config.url,
+    token: config.token,
+    sessionKey,
+    signer,
+    shortFrames: true,
+    check: (m, self) => checkAndFrame(m, { configPath, server: config.url, self, short: true }),
+    keyTrouble: () => keyTrouble(configPath, file),
+  });
+  // CLAUDE_CODE_MESSAGING_SOCKET names the inbox socket; without it, the session's registry file does.
+  const socket = new InboxSocket(socketTarget(env, () => locator.current()));
+  const handover = new HandOver({ dir: stateDir(env), post: (text) => socket.post(text), log });
   const watcher = new SessionWatcher({
     locate: () => locator.current(),
     cwd,
@@ -61,6 +74,10 @@ function joinedPlugin(config: PluginConfig, file: ComputerFile, opts: { server?:
     report: (r) => client.reportStatus(r),
     log,
     stateDir: stateDir(env),
+    // The add-on's copy is there only while it is on (status-line-setup.ts).
+    lineOn: () => existsSync(join(dirname(configPath), "status-line.ts")),
+    pluginVersion: SERVER_VERSION,
+    onFacts: (facts, hooks, sessionId) => handover.observe(facts, hooks, sessionId),
   });
   const token = config.token;
   let registration: Promise<StreamRegistration> | null = null;
@@ -81,8 +98,8 @@ function joinedPlugin(config: PluginConfig, file: ComputerFile, opts: { server?:
         }
       },
     },
-    // CLAUDE_CODE_MESSAGING_SOCKET names the inbox socket; without it, the session's registry file does.
-    socket: new InboxSocket(socketTarget(env, () => locator.current())),
+    socket,
+    posted: (id, frame) => handover.posted(id, frame),
     skills: new PorticoSkills({ url: config.url, log }),
     registration: () =>
       (registration ??= gitInfo(cwd).then(({ repo }) => ({ repo: repo ?? basename(cwd), folderId: folderId(token, cwd) }))),

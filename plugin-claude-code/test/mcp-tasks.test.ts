@@ -122,19 +122,19 @@ describe("MCP Tasks in a session", () => {
     appAgent(p, "scout");
     const { host } = await registered();
     /** The answer with its message's ID written the same way, so the answers to two sends compare. */
-    const same = (sent: Record<string, any>) => JSON.parse(JSON.stringify(sent).replaceAll(JSON.parse(sent.content[0].text).message.id, "<id>"));
+    const same = (sent: Record<string, any>) => JSON.parse(JSON.stringify(sent).replaceAll(JSON.parse(sent.content[1].text).message.id, "<id>"));
     const sendBoth = async (args: Record<string, unknown>) => {
       const declared = await callTool(host, "send_message", args, DECLARED);
       const undeclared = await callTool(host, "send_message", args);
       for (const sent of [declared, undeclared]) {
         expect(sent).not.toHaveProperty("resultType");
         expect(sent).not.toHaveProperty("taskId");
-        expect(JSON.parse(sent.content[0].text)).toMatchObject({ delivery: "held" });
+        expect(JSON.parse(sent.content[1].text)).toMatchObject({ delivery: "held" });
       }
       expect(same(declared)).toEqual(same(undeclared));
-      // Portico's note, and no word about waiting for a reply.
+      // Portico's note first, and no word about waiting for a reply.
       expect(declared.content).toHaveLength(2);
-      return { id: JSON.parse(declared.content[0].text).message.id as string, note: declared.content[1].text as string };
+      return { id: JSON.parse(declared.content[1].text).message.id as string, note: declared.content[0].text as string };
     };
 
     // The receiver requires approval.

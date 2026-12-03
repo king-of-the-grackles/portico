@@ -27,7 +27,7 @@ test("the plugin's request_input is Portico's own, word for word, and nothing in
   const mine = TOOLS.find((tool) => tool.name === "request_input");
   expect(mine).toBeDefined();
   expect(mine).toEqual(mcpTools().find((tool) => tool.name === "request_input") as unknown as typeof mine);
-  expect(TOOLS.at(-1)!.name).toBe("request_input");
+  expect(TOOLS.at(-2)!.name).toBe("request_input");
   expect([...TOOLS, ...PORTICO_TOOLS].filter((tool) => /input|question|answer/.test(tool.name)).map((tool) => tool.name)).toEqual(["request_input"]);
   expect(copyProblems(JSON.stringify(mine))).toEqual([]);
 });
@@ -41,7 +41,7 @@ test("the plugin's instructions name the tool and the frame the answer arrives i
   );
   expect(wordProblems(INSTRUCTIONS)).toEqual([]);
   expect(copyProblems(INSTRUCTIONS)).toEqual([]);
-  expect(joinedNotice("api-claude")).toContain("update_profile, submit_feedback and request_input.");
+  expect(joinedNotice("api-claude")).toContain("update_profile, submit_feedback, request_input and whoami.");
 });
 
 test("a session asks through the plugin, shows the link, and gets the framed answer its person gave in a browser", async () => {

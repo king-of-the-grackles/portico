@@ -1,5 +1,6 @@
 import type { Checked, DeliveredSignature } from "./checks";
-import { charCount, SUBJECT_LIMIT, trimToLimit } from "./lengths";
+import { SHORT_FRAMES_HEADER } from "./framing";
+import { charCount, lostEnd, SUBJECT_LIMIT, trimToLimit } from "./lengths";
 import { type KeyPair, makeProof, signMessage } from "./signing";
 import { CLIENT_CAPABILITIES, TASKS_EXTENSION } from "./mcp-tasks";
 
@@ -213,12 +214,24 @@ export interface StreamRegistration {
   client?: "claude-code" | "codex";
 }
 
-/** This session's live status, for `POST /api/agent/status`. */
+/**
+ * This session's live status, for `POST /api/agent/status`. The typed fields are what the plugin knows of the session
+ * (session-state.ts), each null when not known: times in ISO form, never any text from the transcript.
+ */
 export interface StatusReport {
   status: "busy" | "idle" | "waiting";
   doing: string | null;
   repo: string | null;
   branch: string | null;
+  state?: "working" | "available" | "blocked" | "paused";
+  until?: string | null;
+  model?: string | null;
+  context_tokens?: number | null;
+  context_window?: number | null;
+  context_percent?: number | null;
+  last_turn_at?: string | null;
+  plugin_version?: string | null;
+  claude_code_version?: string | null;
 }
 
 /** A failed call to Portico. `status` 0 means Portico couldn't be reached. */
@@ -259,6 +272,11 @@ export interface PorticoClientOptions {
    * Portico refuses a request for the key. Its words then stand in place of Portico's, which can't know the cause.
    */
   keyTrouble?: () => string | null;
+  /**
+   * Asks Portico for the short message frame (SHORT_FRAMES_HEADER): only for a host whose standing instructions say
+   * what the frame's attributes mean. Then `check` builds the short frame too.
+   */
+  shortFrames?: boolean;
 }
 
 /** The agent API under `/api/agent`, as this session: the computer token plus the session key. */
@@ -271,9 +289,20 @@ export class PorticoClient {
     this.timeoutMs = opts.timeoutMs ?? 15_000;
   }
 
-  /** The agents this one reaches. With `portico` (an ID or name), only those in that one Portico. Sent as given: Portico checks it. */
-  listAgents(portico?: string): Promise<{ agents: AgentEntry[]; portico?: PorticoRef; note?: string }> {
-    return this.call("GET", `/api/agent/agents${portico ? `?portico=${encodeURIComponent(portico)}` : ""}`);
+  /**
+   * The agents this one reaches: one line each, or each in full with `detail`. With `portico` (an ID or name), only
+   * those in that one Portico. Sent as given: Portico checks it. A Portico older than the one-line list sends it in full.
+   */
+  listAgents(portico?: string, detail = false): Promise<{ agents: (AgentEntry | string)[]; portico?: PorticoRef; note?: string }> {
+    const query = new URLSearchParams();
+    if (portico) query.set("portico", portico);
+    if (!detail) query.set("detail", "false");
+    return this.call("GET", `/api/agent/agents?${query}`);
+  }
+
+  /** Who this agent is on Portico, and this session's own state and what its plugin reported. */
+  whoami(): Promise<Record<string, unknown>> {
+    return this.call("GET", "/api/agent/whoami");
   }
 
   async sendMessage(body: {
@@ -295,9 +324,10 @@ export class PorticoClient {
     // The key was taken off on Portico (Remove key in Settings): the message went unsigned, Portico's note says so
     // once, and this session signs nothing more. The key itself stays where it is kept, and no new one is made here:
     // a person registers a key again by running the join.
-    if (answer.signing_key === "none") this.keyRemoved = true;
-    // What was cut here to fit is said the way Portico says it when Portico cuts.
-    return notes.length > 0 ? { ...answer, note: [...notes, ...(answer.note ? [answer.note] : [])].join(" ") } : answer;
+    const { signing_key: signingKey, ...rest } = answer;
+    if (signingKey === "none") this.keyRemoved = true;
+    // What was cut here to fit is said the way Portico says it when Portico cuts, first.
+    return notes.length > 0 ? { ...rest, note: [...notes, ...(rest.note ? [rest.note] : [])].join(" ") } : rest;
   }
 
   /** Who Portico said this session is, at its last hello or rename: what it signs as, and what a message for it is addressed to. */
@@ -346,7 +376,12 @@ export class PorticoClient {
     const notes: string[] = [];
     const fit = (field: string, text: string) => {
       const cut = trimToLimit(text, SUBJECT_LIMIT);
-      if (cut.originalLength !== null) notes.push(`The ${field} was ${cut.originalLength} characters and the limit is ${SUBJECT_LIMIT}, so the ${field} was sent trimmed to ${charCount(cut.text)} characters.`);
+      if (cut.originalLength !== null) {
+        notes.push(
+          `Warning: the ${field} was ${cut.originalLength} characters and the limit is ${SUBJECT_LIMIT}, so this computer cut the end off ` +
+            `before signing and sent ${charCount(cut.text)} characters. Lost: "${lostEnd(text, cut.text)}". Put what matters first in the ${field}.`,
+        );
+      }
       return cut.text;
     };
     const subject = fit("subject", body.subject.trim());
@@ -519,6 +554,7 @@ export class PorticoClient {
   private headers(accept: string, method: string, path: string): Record<string, string> {
     const headers: Record<string, string> = { authorization: `Bearer ${this.opts.token}`, accept };
     if (this.opts.sessionKey) headers["x-portico-session"] = this.opts.sessionKey;
+    if (this.opts.shortFrames) headers[SHORT_FRAMES_HEADER] = "short";
     if (this.opts.signer) headers.dpop = makeProof(this.opts.signer, { method, url: `${this.opts.url}${path}`, token: this.opts.token, now: this.opts.now?.() });
     return headers;
   }

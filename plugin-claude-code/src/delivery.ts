@@ -27,6 +27,8 @@ export interface InboxDeliveryDeps {
   log: Logger;
   /** Called when a call to Portico fails. The plugin reconnects, and Portico nudges on connect if messages are still waiting. */
   onFailure: () => void;
+  /** Told of each item the socket took, once per post. */
+  onPosted?: (item: DeliveryItem) => void;
   /** Pauses before retrying after the socket didn't take a post. The last one repeats. */
   retryMs?: number[];
   now?: () => number;
@@ -105,6 +107,7 @@ export class InboxDelivery {
         }
         this.posted.set(key, this.now() + HOUR_MS);
         log("info", `${item.kind}_delivered`, { message_id: item.id });
+        this.deps.onPosted?.(item);
       }
       (ack[`${item.kind}s` as const] ??= []).push(item.id);
       keys.push(key);

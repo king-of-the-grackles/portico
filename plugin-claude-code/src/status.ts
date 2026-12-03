@@ -3,7 +3,7 @@ import { basename, resolve } from "node:path";
 import { errorName, type Logger } from "./log";
 import type { StatusReport } from "./portico-client";
 import type { OwnSession } from "./registry";
-import { readHookState, readLine, type SessionFacts, sessionFacts } from "./session-state";
+import { type HookState, readHookState, readLine, type SessionFacts, sessionFacts } from "./session-state";
 import { TranscriptTail } from "./transcript";
 
 /** Claude Code's registry status as Portico's: `busy` and `shell` are busy, `idle` and `waiting` stay, anything else is idle. */
@@ -59,8 +59,39 @@ export interface SessionWatcherDeps {
   /** An unchanged status is reported again after this long. Default 60 s. */
   heartbeatMs?: number;
   tail?: TranscriptTail;
-  /** Where the hooks and the status line add-on keep their state (`~/.portico/state`). Read, not reported yet. */
+  /** Where the hooks and the status line add-on keep their state (`~/.portico/state`). */
   stateDir?: string;
+  /** Whether the status line add-on is on: only then are its saved lines read. Default: on. */
+  lineOn?: () => boolean;
+  /** This plugin's version, reported beside Claude Code's. */
+  pluginVersion?: string;
+  /** Told the facts after each poll, with the hooks' own times and the session's ID: the hand-over (handover.ts) reads them. */
+  onFacts?: (facts: SessionFacts, hooks: HookState | null, sessionId: string | null) => void;
+}
+
+/** The bounds Portico checks each typed field against (POST /api/agent/status). A value outside them goes as null. */
+const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,99}$/;
+const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+][0-9A-Za-z.-]{1,40})?$/;
+const MAX_TOKENS = 10_000_000;
+
+const iso = (ms: number | null) => (ms !== null && Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null);
+const within = (n: number | null, min: number, max: number, whole = true) =>
+  n !== null && Number.isFinite(n) && n >= min && n <= max && (!whole || Number.isInteger(n)) ? n : null;
+const version = (v: string | null | undefined) => (v && VERSION.test(v) ? v : null);
+
+/** The typed fields of a status report: what the plugin knows of the session, in Portico's bounds. Never any text. */
+export function factsReport(f: SessionFacts, versions: { plugin: string | null; claudeCode: string | null }): Omit<StatusReport, "status" | "doing" | "repo" | "branch"> {
+  return {
+    state: f.state,
+    until: f.state === "paused" ? iso(f.until) : null,
+    model: f.model && MODEL.test(f.model) ? f.model : null,
+    context_tokens: within(f.contextTokens, 0, MAX_TOKENS),
+    context_window: within(f.contextWindow, 1_000, MAX_TOKENS),
+    context_percent: within(f.contextPercent, 0, 100, false),
+    last_turn_at: iso(f.lastTurnAt),
+    plugin_version: version(versions.plugin),
+    claude_code_version: version(versions.claudeCode),
+  };
 }
 
 const POLL_MS = 5_000;
@@ -69,7 +100,8 @@ const HEARTBEAT_MS = 60_000;
 const TRANSCRIPT_RETRY_MS = 30_000;
 
 /**
- * Reports this session's status to Portico: when it changes, checked every poll, and as a heartbeat.
+ * Reports this session's status to Portico: when it changes, checked every poll, and as a heartbeat every 60 s, which
+ * Portico counts on: a session whose plugin sent the typed fields and then nothing for 3 minutes is Not responding.
  * Nothing it reads or reports is logged.
  */
 export class SessionWatcher {
@@ -83,6 +115,7 @@ export class SessionWatcher {
   private task: string | null = null;
   private repo: string | null = null;
   private branch: string | null = null;
+  private claudeCode: string | null = null;
   private lastGitAt = Number.NEGATIVE_INFINITY;
   /** The last transcript lookup: a found path is kept; a miss is retried after TRANSCRIPT_RETRY_MS. */
   private transcript: { sessionId: string; path: string | null; at: number } | null = null;
@@ -116,13 +149,20 @@ export class SessionWatcher {
     void this.tick(true);
   }
 
-  /** The session's state, model and context use, as of the last poll. Kept in the plugin: nothing of it is reported. */
+  /** The session's state, model and context use, as of the last poll. */
   facts(): SessionFacts {
     return this.latest;
   }
 
+  /** What is reported: Claude Code's status and the doing line, and the typed fields (factsReport). */
   current(): StatusReport {
-    return { status: this.status, doing: composeDoing(this.title, this.task), repo: this.repo, branch: this.branch };
+    return {
+      status: this.status,
+      doing: composeDoing(this.title, this.task),
+      repo: this.repo,
+      branch: this.branch,
+      ...factsReport(this.latest, { plugin: this.deps.pluginVersion ?? null, claudeCode: this.claudeCode }),
+    };
   }
 
   private async tick(force: boolean): Promise<void> {
@@ -179,14 +219,18 @@ export class SessionWatcher {
     const state = path ? this.tail.read(path) : null;
     this.title = state?.title ?? null;
     this.task = state?.task ?? null;
+    this.claudeCode = session?.version ?? null;
     const dir = this.deps.stateDir;
+    const hooks = dir && session ? readHookState(dir, session.sessionId) : null;
     this.latest = sessionFacts({
       registry: session?.status ?? null,
-      hooks: dir && session ? readHookState(dir, session.sessionId) : null,
-      line: dir && session ? readLine(dir, session.sessionId) : null,
+      hooks,
+      // A line saved while the add-on was on says nothing once it is off: its numbers would stay as they were.
+      line: dir && session && (this.deps.lineOn?.() ?? true) ? readLine(dir, session.sessionId) : null,
       transcript: state,
       now,
     });
+    this.deps.onFacts?.(this.latest, hooks, session?.sessionId ?? null);
   }
 
   private transcriptPath(sessionId: string, now: number): string | null {

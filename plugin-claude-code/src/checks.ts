@@ -144,9 +144,10 @@ const WHAT_WAS_CHECKED =
 
 /**
  * The check, and for a valid signature the frame to show: Portico's frame for the same message, built here from the
- * delivered fields the signature was just checked against.
+ * delivered fields the signature was just checked against. With `short`, the short frame, as Portico sends it to a
+ * client that asked for one.
  */
-export function checkAndFrame(m: CheckedMessage, opts: { configPath: string; server: string; self?: CheckSelf | null; now?: () => Date }): Checked | null {
+export function checkAndFrame(m: CheckedMessage, opts: { configPath: string; server: string; self?: CheckSelf | null; now?: () => Date; short?: boolean }): Checked | null {
   const line = checkLine(m, opts);
   if (line === null) return null;
   const valid = /^<portico-check result="(ok|key_changed|signer_changed|other_recipient)">/.test(line);
@@ -174,6 +175,8 @@ export function checkAndFrame(m: CheckedMessage, opts: { configPath: string; ser
       portico: sig.frame?.portico ?? "a Portico",
       signature: { state: "verified", holder: sig.frame?.holder === "computer" ? "computer" : "agent", computer: sig.frame?.computer ?? null },
     },
+    // The short frame, as Portico sends a client that asked for it (SHORT_FRAMES_HEADER).
+    short: opts.short === true,
   });
   return { valid, frame, line: line.replace("\n</portico-check>", `${WHAT_WAS_CHECKED}\n</portico-check>`) };
 }

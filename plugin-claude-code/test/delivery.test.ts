@@ -103,7 +103,7 @@ describe("inbox socket delivery", () => {
     const { host, sock } = await connect();
     await waitFor(() => connected(p, ADDRESS));
     const sent = await host.callTool({ name: "send_message", arguments: { to: "muse", subject: "Read the inbox", text: "x" } });
-    const { message } = JSON.parse((sent.content as { text: string }[])[0]!.text) as { message: { id: string } };
+    const { message } = JSON.parse((sent.content as { text: string }[]).at(-1)!.text) as { message: { id: string } };
     expect(status(message.id)).toBe("held");
     p.approvals.decide(p.owner.id, message.id, "deny");
     await waitFor(() => sock.posts.length === 1);

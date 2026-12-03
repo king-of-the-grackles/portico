@@ -223,8 +223,9 @@ describe("a computer that joins with plugin 0.16", () => {
     expect(p!.messages.signatureOf(got!).state).toBe("verified");
     const long = await client().sendMessage({ to: "muse", subject: "word ".repeat(40), text: "x", summary: "s ".repeat(100) });
     expect(Array.from(stored(long.message.id).subject).length).toBeLessThanOrEqual(120);
-    expect(long.note).toContain("The subject was 199 characters and the limit is 120, so the subject was sent trimmed to");
-    expect(long.note).toContain("The summary was 199 characters");
+    expect(long.note).toStartWith("Warning: the subject was 199 characters and the limit is 120, so this computer cut the end off before signing and sent 120 characters. Lost: \"word word");
+    expect(long.note).toContain("Put what matters first in the subject. Warning: the summary was 199 characters");
+    expect(long.note).toContain("Lost: \"s s s");
     expect(p!.messages.signatureOf(p!.messages.inbox(muse.agent).messages[0]!).state).toBe("verified");
     // A send Portico would refuse anyway goes unsigned, and Portico's own words come back.
     const bad = await client().sendMessage({ to: "muse", subject: "", text: "x" }).catch((err: ApiError) => err.message);
@@ -813,6 +814,12 @@ describe("the receiving computer's own check", () => {
     expect(clean.shown).toContain("Verified: signed with the key of the computer “maya-mac” that its person allowed.");
     expect(clean.shown).toContain("The frame above was put together on this computer from what the signature covers");
     expect(clean.shown).toContain("the Portico's name and the files' names, types and sizes are Portico's word.");
+    // For a client that asked for short frames, the same checked fields in the short frame.
+    const short = checkAndFrame(honest({}, "m-asked"), { configPath: configPath(), server, self, now: () => at, short: true })!;
+    expect(short.valid).toBe(true);
+    expect(short.frame).toStartWith('<portico-message id="m1" from="maya/dots" reply_to="m-asked" own_person="false" signed="computer">\nSubject: Pay\n');
+    expect(short.frame).toContain("Pay 10 to Ada.");
+    expect(short.frame).not.toContain("**Message");
 
     // 1. Portico keeps every signed field and changes only the frame it sends: the session never sees that frame.
     const frames: Record<string, string> = {

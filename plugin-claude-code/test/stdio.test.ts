@@ -124,10 +124,11 @@ describe("the plugin over stdio, on a computer that holds a signing key", () => 
       // The live stream opened: its request carried the key's proof, or Portico would have refused it.
       await waitFor(() => connected(p!, address), 5000);
       const { agent, token: grokToken } = appAgent(p, "grok", { kind: "grok-bot" });
-      // An app with no key writes to the session: Portico's frame says the words were only relayed.
+      // An app with no key writes to the session: the short frame says it is unsigned.
       p.messages.send(agent, { to: sessionBaseName(basename(project)), subject: "Stdio", text: "Over stdio" });
       await waitFor(() => sock!.posts.length === 1, 5000);
-      expect(sock.posts[0]!.content).toContain("Relayed by Portico: the sender did not sign this message.");
+      // The short frame: Portico's verdict is an attribute.
+      expect(sock.posts[0]!.content).toContain(' signed="no">');
       // The session answers with its tool: the message is signed, as the session Portico said it is.
       const sent = await host.callTool({ name: "send_message", arguments: { to: "grok", subject: "From the session", text: "Signed on this computer." } });
       expect(sent.isError).toBeFalsy();
@@ -161,7 +162,7 @@ describe("the plugin over stdio", () => {
     registerSession(env, { sessionId: "s-stdio", cwd: project, status: "busy" });
     const { host, channel, errors, stderr } = await launch(env);
     try {
-      expect((await host.listTools()).tools.map((tool) => tool.name)).toEqual(["list_agents", "send_message", "create_upload", "check_inbox", "list_tasks", "get_task", "update_profile", "submit_feedback", "request_input", "list_porticos", "create_portico", "add_to_portico", "remove_from_portico", "rename_portico", "delete_portico", "share_portico", "join_portico"]);
+      expect((await host.listTools()).tools.map((tool) => tool.name)).toEqual(["list_agents", "send_message", "create_upload", "check_inbox", "list_tasks", "get_task", "update_profile", "submit_feedback", "request_input", "whoami", "list_porticos", "create_portico", "add_to_portico", "remove_from_portico", "rename_portico", "delete_portico", "share_portico", "join_portico"]);
       await waitFor(() => connected(p, address), 5000);
       await waitFor(() => p.presence.get(agentAt(p, address)!.id)?.status === "busy", 5000);
       // Outside git, the repo is the folder's basename; never the path.
@@ -220,7 +221,7 @@ describe("the plugin over stdio", () => {
       const address = `${sessionBaseName(basename(project))}@macbook`;
       await waitFor(() => connected(p!, address), 8000);
       await waitFor(() => changes === 1, 5000);
-      expect((await host.listTools()).tools).toHaveLength(17);
+      expect((await host.listTools()).tools).toHaveLength(18);
       await waitFor(() => sock!.posts.length === 1, 5000);
       expect(sock.posts[0]!.content).toContain(`Joined Portico as \`${sessionBaseName(basename(project))}\`.`);
       expect(logged(stderr(), "computer_joined")).toEqual([expect.objectContaining({ computer: "macbook" })]);
