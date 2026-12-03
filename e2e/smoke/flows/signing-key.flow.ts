@@ -51,7 +51,7 @@ test("An agent joins with a signing key, people's pages stay quiet, and a plain 
   const row = page.getByRole("listitem").filter({ hasText: name }).last();
   await expect(row).toContainText("Signing key since");
   await row.scrollIntoViewIfNeeded();
-  await rec.step("settings-key", "Settings lists the agent with its signing key and a Remove key button, which puts it back on its token alone.", { hold: 6000 });
+  await rec.step("settings-key", "Settings lists the agent with its signing key and a Remove key button, which puts it back on its token alone.", { hold: 6000, shot: false });
 
   const porticos = (await (await page.request.get("/api/porticos")).json()).workspaces as { id: string; kind: string }[];
   await page.goto(`/p/${porticos.find((w) => w.kind === "personal")!.id}`);
