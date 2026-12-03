@@ -520,13 +520,14 @@ export class Agents {
     };
   }
 
-  /** Each open session (run) with its own state and report: oldest first, with start times when there are several. */
+  /** Each session whose stream is open, oldest first, with its own state and report: available until its first report. */
   private sessionReports(agentId: string, now: number): SessionReport[] {
-    const open = this.presence.openRuns(agentId);
-    const starts = new Map(open.length > 1 ? this.runs(agentId).map((run) => [run.id, run.startedAt]) : []);
+    const reports = new Map(this.presence.openRuns(agentId));
+    const open = this.db.query("SELECT id, started_at FROM agent_runs WHERE agent_id = $agentId AND ended_at IS NULL ORDER BY started_at, id").all({ agentId }) as { id: string; started_at: string }[];
     return open
-      .map(([runId, r]) => ({ runId, startedAt: starts.get(runId) ?? null, at: r.at, ...liveState(true, r, now), facts: r.facts ?? null }))
-      .sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
+      .filter((run) => this.isRunLive(run.id))
+      .map((run) => ({ r: reports.get(run.id) ?? null, run }))
+      .map(({ r, run }) => ({ runId: run.id, startedAt: run.started_at, at: r?.at ?? run.started_at, ...liveState(true, r, now), facts: r?.facts ?? null }));
   }
 
   /**

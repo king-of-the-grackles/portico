@@ -153,7 +153,7 @@ export interface PluginFacts {
  */
 export interface SessionReport {
   runId: string;
-  /** When the session started: known when the agent has several, to tell them apart. */
+  /** When the session started, to tell several apart: null only for whoami's own. */
   startedAt: string | null;
   at: string;
   state: AgentStateWord;

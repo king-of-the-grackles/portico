@@ -342,6 +342,7 @@ export function reportedBlocks(s: HomeState, a: AgentView): string {
       const work = [r.model && `Model ${r.model}`, contextWords(r), r.lastTurnAt && `Last turn finished ${atWhen(r.lastTurnAt, s.now)}`];
       const versions = [r.pluginVersion && `Plugin ${r.pluginVersion}${r.newerPlugin ? ` (${r.newerPlugin} is out: restart the session)` : ""}`, r.claudeCodeVersion && `Claude Code ${r.claudeCodeVersion}`];
       const lines = [state, work.filter(Boolean).join(" · "), versions.filter(Boolean).join(" · ")].filter(Boolean) as string[];
+      if (lines.length === 0) return "";
       // Several sessions in the folder: a block each, told apart by when each started.
       const head = several && r.startedAt ? `Session started ${timeOf(r.startedAt, s.now)}, reported by the plugin${where}` : `Reported by the plugin${where}`;
       return `<div class="reported tnum" role="group" aria-labelledby="rep-h-${i}" data-key="reported-${i}"><p id="rep-h-${i}" class="reported-head">${esc(head)}</p>${lines.map((line) => `<p>${esc(line)}</p>`).join("")}</div>`;

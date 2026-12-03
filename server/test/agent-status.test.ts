@@ -214,6 +214,13 @@ describe("who reads the plugin's report", () => {
     expect(heard).toContainEqual(["agents"]);
     const own = (await (await callPerson(p, signIn(p, chris), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] };
     expect((own.agents.find((a) => a.id === kit.id)!.reported as any[]).map((t) => [t.state, t.contextPercent, typeof t.startedAt])).toEqual([["working", 10, "string"], ["available", 95, "string"]]);
+    // A third session, open but not reported yet (or on an older plugin): counted, available, with no values.
+    p.clock.advance(1000);
+    const third = await openSessionStream(p, session.token, { key: "key-000003", repo: "kit" });
+    expect((await list(grok.token, false)).agents.find((l: string) => l.startsWith("kit-claude"))).toContain("3 sessions: working, available, available,");
+    const again = (await (await callPerson(p, signIn(p, chris), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] };
+    expect(again.agents.find((a) => a.id === kit.id)!.reported[2]).toMatchObject({ state: "available", model: null, contextPercent: null });
+    await third.events.cancel();
     await other.events.cancel();
     await events.cancel();
   });
@@ -223,7 +230,7 @@ describe("who reads the plugin's report", () => {
     await report({ status: "waiting", state: "blocked", model: "claude-fable-5-2", context_tokens: 9_000 });
     const own = (await (await callPerson(p, signIn(p, chris), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] };
     const mine = own.agents.find((a) => a.id === kit.id)!;
-    expect(mine).toMatchObject({ state: "blocked", reported: [{ state: "blocked", startedAt: null, model: "claude-fable-5-2", contextTokens: 9_000, contextWindow: null, contextPercent: null, until: null }] });
+    expect(mine).toMatchObject({ state: "blocked", reported: [{ state: "blocked", startedAt: expect.any(String), model: "claude-fable-5-2", contextTokens: 9_000, contextWindow: null, contextPercent: null, until: null }] });
     const other = (await (await callPerson(p, signIn(p, dana), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] };
     const theirs = other.agents.find((a) => a.id === kit.id)!;
     expect(theirs).toMatchObject({ state: "blocked", reported: [] });
