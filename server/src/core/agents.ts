@@ -14,7 +14,7 @@ import { liveState, type Presence } from "./presence";
 import { hashSecret, newToken, sessionKeyHash } from "./tokens";
 import { endWakeUps, SCHEDULE_MINUTES, scheduleRunsUntil } from "./wake-setup";
 import { AGENT_KINDS } from "./types";
-import type { Agent, AgentKind, AgentType, Computer, DeliveryTier, DirectoryEntry, LiveStatus, TerminalReport } from "./types";
+import type { Agent, AgentKind, AgentType, Computer, DeliveryTier, DirectoryEntry, LiveStatus, SessionReport } from "./types";
 import { slugify } from "./words";
 import type { Workspaces } from "./workspaces";
 
@@ -484,7 +484,7 @@ export class Agents {
 
   /**
    * A session shows its reported status while its stream is open (idle until the first report), otherwise offline.
-   * Presence keeps the last report after the stream closes, so `doing` and the plugin's facts show only while connected;
+   * Presence keeps the last report after the stream closes, so `doing` and the sessions show only while connected;
    * repo and branch stay the last known. The state is liveState's. Apps and connectors show when they last checked in.
    */
   entry(agent: Agent): DirectoryEntry {
@@ -496,9 +496,7 @@ export class Agents {
         status: null,
         state: null,
         until: null,
-        facts: null,
-        reportedAt: null,
-        terminals: [],
+        sessions: [],
         doing: this.ownDoing(agent),
         repo: null,
         branch: null,
@@ -513,9 +511,7 @@ export class Agents {
       ...base,
       status: connected ? (report?.status ?? "idle") : "offline",
       ...liveState(connected, report, now),
-      facts: connected ? (report?.facts ?? null) : null,
-      reportedAt: connected && report?.facts ? report.at : null,
-      terminals: connected ? this.terminals(agent.id, now) : [],
+      sessions: connected ? this.sessionReports(agent.id, now) : [],
       doing: connected ? (report?.doing ?? this.ownDoing(agent)) : null,
       repo: report?.repo ?? agent.folder,
       branch: report?.branch ?? null,
@@ -524,24 +520,25 @@ export class Agents {
     };
   }
 
-  /** Each open run whose plugin sent its fields, with its own state: oldest first, with start times when there are several. */
-  private terminals(agentId: string, now: number): TerminalReport[] {
-    const open = this.presence.openRuns(agentId).filter(([, r]) => r.facts);
+  /** Each open session (run) with its own state and report: oldest first, with start times when there are several. */
+  private sessionReports(agentId: string, now: number): SessionReport[] {
+    const open = this.presence.openRuns(agentId);
     const starts = new Map(open.length > 1 ? this.runs(agentId).map((run) => [run.id, run.startedAt]) : []);
     return open
-      .map(([runId, r]) => ({ runId, startedAt: starts.get(runId) ?? null, at: r.at, ...liveState(true, r, now), facts: r.facts! }))
+      .map(([runId, r]) => ({ runId, startedAt: starts.get(runId) ?? null, at: r.at, ...liveState(true, r, now), facts: r.facts ?? null }))
       .sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
   }
 
   /**
-   * One run's own state and report, as that terminal itself last said: for whoami, so that a terminal reads its own
-   * context and not another terminal's in the same folder. `runId` is null for an agent without runs.
+   * The calling session's own state and report, for whoami: a session reads its own context, never another session's
+   * in the same folder. `runId` is null for an agent without runs.
    */
-  runReport(agent: Agent, runId: string | null): Pick<DirectoryEntry, "state" | "until" | "facts" | "reportedAt" | "terminals"> {
+  runReport(agent: Agent, runId: string | null): Pick<DirectoryEntry, "state" | "until" | "sessions"> {
     const now = this.now().getTime();
     const live = runId ? this.isRunLive(runId) : this.isConnected(agent.id);
     const r = live ? this.presence.ofRun(agent.id, runId ?? agent.id) : null;
-    return { ...liveState(live, r, now), facts: r?.facts ?? null, reportedAt: r?.facts ? r.at : null, terminals: [] };
+    const own = { ...liveState(live, r, now) };
+    return { ...own, sessions: r ? [{ runId: runId ?? agent.id, startedAt: null, at: r.at, ...own, facts: r.facts ?? null }] : [] };
   }
 
   /**

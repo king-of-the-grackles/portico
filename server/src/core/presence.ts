@@ -36,13 +36,9 @@ const PLUGIN_STATES = new Set(["working", "available", "blocked", "paused"]);
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,99}$/;
 const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+][0-9A-Za-z.-]{1,40})?$/;
 const MAX_TOKENS = 10_000_000;
-const FACT_FIELDS = ["state", "until", "model", "context_tokens", "context_window", "context_percent", "last_turn_at", "compacted_at", "plugin_version", "claude_code_version"];
+const FACT_FIELDS = ["state", "until", "model", "context_tokens", "context_window", "context_percent", "last_turn_at", "plugin_version", "claude_code_version"];
 
-/**
- * The plugin's typed fields in a status report, each checked: a state from a fixed list, times, whole numbers in range,
- * a model ID and versions matched to strict patterns. A value that fails is refused, naming the field; one left out or
- * null is "not reported". Undefined when the report has none of them: an older plugin.
- */
+/** The plugin's typed fields, each checked: one that fails is refused by name; null is "not reported"; none, an older plugin. */
 export function parsePluginFacts(b: Record<string, unknown>): PluginFacts | undefined {
   if (!FACT_FIELDS.some((field) => b[field] !== undefined && b[field] !== null)) return undefined;
   const given = (field: string) => b[field] !== undefined && b[field] !== null;
@@ -80,7 +76,6 @@ export function parsePluginFacts(b: Record<string, unknown>): PluginFacts | unde
     contextWindow: whole("context_window", 1_000, MAX_TOKENS),
     contextPercent: given("context_percent") ? Math.round(percent as number) : null,
     lastTurnAt: time("last_turn_at"),
-    compactedAt: time("compacted_at"),
     pluginVersion: matching("plugin_version", VERSION, "a version such as 0.17.0"),
     claudeCodeVersion: matching("claude_code_version", VERSION, "a version such as 2.1.334"),
   };
@@ -89,11 +84,7 @@ export function parsePluginFacts(b: Record<string, unknown>): PluginFacts | unde
 /** The plugin's version in the Portico release that is running: the newest one out, as far as this server knows. */
 export const LATEST_PLUGIN: string = pluginPackage.version;
 
-/**
- * Semantic versioning's precedence: below zero when `a` comes before `b`. Build metadata (`+…`) is ignored; a prerelease
- * (`-beta.1`) comes before its release; prerelease parts compare as numbers when both are numbers, a number before a
- * word, words by ASCII, and with every part equal the shorter list first.
- */
+/** Semantic versioning's precedence, below zero when `a` comes first: build metadata ignored, a prerelease before its release. */
 export function compareVersions(a: string, b: string): number {
   const parse = (v: string) => {
     const [core = "", pre] = v.split("+")[0]!.split(/-(.*)/s);
@@ -119,9 +110,8 @@ export function newerPlugin(reported: string | null, latest: string = LATEST_PLU
 }
 
 /**
- * A plugin that sends its typed fields sends its status again at least once a minute, changed or not. With the
- * session's stream still open, this long without a report (three missed beats) is Not responding: the plugin's process
- * holds the connection but no longer answers. An older plugin, which sends none of the fields, is never said to be.
+ * A plugin that sends its typed fields re-sends its status every minute. Stream open and this long silent (three missed
+ * beats): Not responding. An older plugin, which sends none of the fields, is never said to be.
  */
 export const NOT_RESPONDING_AFTER_MS = 3 * 60_000;
 
@@ -131,9 +121,8 @@ export function silent(report: Pick<Report, "facts" | "at">, now: number): boole
 }
 
 /**
- * A session's state in the one vocabulary. Not running while no terminal is open; not responding while one is open
- * and its plugin has gone silent (see NOT_RESPONDING_AFTER_MS). Otherwise the plugin's own state, and for an older
- * plugin, Claude Code's status: busy is working, waiting is blocked, idle is available.
+ * A session's state in the one vocabulary: not running with no stream open, not responding when its plugin went silent,
+ * else the plugin's own state, or for an older plugin Claude Code's status (busy working, waiting blocked, idle available).
  */
 export function liveState(connected: boolean, report: Pick<Report, "status" | "facts" | "at"> | null, now: number): { state: AgentStateWord; until: string | null } {
   if (!connected) return { state: "not_running", until: null };
@@ -144,10 +133,7 @@ export function liveState(connected: boolean, report: Pick<Report, "status" | "f
   return { state: status === "busy" ? "working" : status === "waiting" ? "blocked" : "available", until: null };
 }
 
-/**
- * What the pages show of a report, as one string: a heartbeat that changes none of it is no reason for every open page
- * to fetch again. Tokens in context count in steps of 10,000, since they change with every reply.
- */
+/** What the pages show of a report, as one string (tokens in steps of 10,000): an unchanged heartbeat is no refetch. */
 export function shownOf(report: StatusReport | null): string {
   if (!report) return "";
   const f = report.facts ?? null;
@@ -190,10 +176,7 @@ export class Presence {
     this.last.set(agentId, { ...report, at });
   }
 
-  /**
-   * The busiest open run's report (then the latest), a run whose plugin has gone silent only after every other, or
-   * with none open, the last report from any run.
-   */
+  /** The busiest open run's report (then the latest; a silent run last), or with none open, the last from any run. */
   get(agentId: string, now: number = Date.now()): Report | null {
     const open = [...(this.runs.get(agentId)?.values() ?? [])];
     if (open.length === 0) return this.last.get(agentId) ?? null;

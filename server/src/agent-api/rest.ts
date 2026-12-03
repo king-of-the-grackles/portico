@@ -372,14 +372,14 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     requireSession(agent, "report status");
     const report = parseStatusReport(await readJson(c));
     const now = deps.now();
-    const before = presence.get(agent.id, now.getTime());
+    // Every session is shown (a block each on the person's page), so a change in any of them is worth a refetch, and so
+    // is a session coming back from Not responding; a heartbeat that changes none of it is not.
+    const shown = () => [presence.get(agent.id, now.getTime()), ...presence.openRuns(agent.id).map(([, r]) => r)].map((r) => `${shownOf(r)}${r && silent(r, now.getTime())}`).join("|");
+    const before = shown();
     const runId = c.get("runId");
     presence.report(agent.id, runId ?? agent.id, report, now.toISOString());
     agents.touch(agent, runId);
-    // The plugin repeats an unchanged report as a heartbeat; only a change in what the agent shows (the busiest run's
-    // report) is worth every open page's refetch, or a report that ends Not responding.
-    const changed = !before || silent(before, now.getTime()) || shownOf(before) !== shownOf(presence.get(agent.id, now.getTime()));
-    if (changed) deps.changes.about({ agents: [agent.id] }, "agents");
+    if (shown() !== before) deps.changes.about({ agents: [agent.id] }, "agents");
     return c.json({ ok: true });
   });
 

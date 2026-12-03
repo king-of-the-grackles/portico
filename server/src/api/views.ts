@@ -17,7 +17,7 @@ import type {
   AgentStateWord,
   AgentType,
   PluginFacts,
-  TerminalReport,
+  SessionReport,
   Decision,
   HeldFor,
   LiveStatus,
@@ -66,8 +66,8 @@ export interface AgentRef {
  * What a session's plugin reported about the session, shown under "Reported by the plugin on <computer>": typed values,
  * never checked by Portico and never used for trust, approval, routing or a logo.
  */
-export type ReportedView = Omit<TerminalReport, "runId" | "facts"> &
-  Omit<PluginFacts, "state" | "until" | "compactedAt"> & {
+export type ReportedView = Omit<SessionReport, "runId" | "facts"> &
+  Omit<PluginFacts, "state" | "until"> & {
     /** A newer plugin is out: restarting the session picks it up. */
     newerPlugin: string | null;
   };
@@ -98,7 +98,7 @@ export interface AgentView {
   status: LiveStatus | null;
   /** Sessions: Working, Available, Blocked, Paused on its usage limit, Not responding or Not running, as one word. */
   state: AgentStateWord | null;
-  /** What each open terminal's plugin reported, oldest first: for the agent's own person only, otherwise empty. */
+  /** What each open session's plugin reported, oldest first: for the agent's own person only, otherwise empty. */
   reported: ReportedView[];
   /** When the state turns Not responding if no report comes first: the page reads the agents again then. */
   stateRecheckAt: string | null;
@@ -432,12 +432,16 @@ export function personViews(deps: ViewDeps, me: Person) {
       state: entry.state,
       reported:
         a.ownerId === me.id
-          ? entry.terminals.map(({ runId: _run, facts: { state: _state, until: _until, compactedAt: _compacted, ...facts }, ...t }) => ({ ...t, ...facts, newerPlugin: newerPlugin(facts.pluginVersion) }))
+          ? entry.sessions.flatMap(({ runId: _run, facts, ...session }) => {
+              if (!facts) return [];
+              const { state: _state, until: _until, ...f } = facts;
+              return [{ ...session, ...f, newerPlugin: newerPlugin(f.pluginVersion) }];
+            })
           : [],
-      // The first terminal that would go silent, unless a report comes first.
+      // The first session that would go silent, unless a report comes first.
       stateRecheckAt:
-        entry.terminals
-          .filter((t) => t.state !== "not_responding")
+        entry.sessions
+          .filter((t) => t.facts && t.state !== "not_responding")
           .map((t) => new Date(Date.parse(t.at) + NOT_RESPONDING_AFTER_MS).toISOString())
           .sort()[0] ?? null,
       doing: entry.doing,

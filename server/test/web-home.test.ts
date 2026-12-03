@@ -1034,26 +1034,28 @@ describe("a session's status, as its plugin reports it", () => {
     inOrder(text(render(state({ agents: [silent], route: { page: "agent", id: silent.id } }))), "Not responding", "Reported by the plugin on macbook", "Not responding: nothing from its plugin since 9:12 AM");
   });
 
-  test("two terminals in the folder: a block each on the page, oldest first, told apart by when each started", () => {
+  test("two sessions in the folder: a block each on the page, oldest first, told apart by when each started", () => {
     const one = { ...REPORTED, startedAt: at(8, 2), state: "working" as const, contextTokens: 100_000, contextPercent: 10 };
     const two = { ...REPORTED, startedAt: at(9, 2), state: "paused" as const };
     const both = { ...paused, state: "working" as const, reported: [one, two] };
     const t = text(render(state({ agents: [both], route: { page: "agent", id: both.id } })));
     inOrder(
       t,
-      "Reported by the plugin on macbook, terminal started 8:02 AM",
+      "portico-claude, 2 sessions",
+      "Session started 8:02 AM, reported by the plugin on macbook",
+      "Working",
       "Context 100,000 tokens (10% of 1M)",
-      "Reported by the plugin on macbook, terminal started 9:02 AM",
+      "Session started 9:02 AM, reported by the plugin on macbook",
       "Paused on its usage limit until about 2:00 PM",
       "Context 412,000 tokens (86% of 1M)",
     );
-    // Today: any terminal at 80% or more has its line, naming the terminal; one below it has none.
+    // Today: any session at 80% or more has its line, naming the session; one below it has none.
     const today = text(render(state({ agents: [both] })));
-    expect(today).toContain("portico-claude: Context 86% full in the terminal started 9:02 AM, reported by the plugin on macbook.");
+    expect(today).toContain("portico-claude: Context 86% full in the session started 9:02 AM, reported by the plugin on macbook.");
     expect(today).not.toContain("10% full");
     const full = text(render(state({ agents: [{ ...both, reported: [{ ...one, contextPercent: 90 }, two] }] })));
-    expect(full).toContain("Context 90% full in the terminal started 8:02 AM");
-    expect(full).toContain("Context 86% full in the terminal started 9:02 AM");
+    expect(full).toContain("Context 90% full in the session started 8:02 AM");
+    expect(full).toContain("Context 86% full in the session started 9:02 AM");
   });
 
   test("Today says so only when the context is nearly full; the agent list shows the state alone", () => {

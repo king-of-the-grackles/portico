@@ -23,9 +23,9 @@ export function renderFirst(s: HomeState): string {
 }
 
 /**
- * One line per terminal of the person's own sessions whose context is nearly full, as its plugin reports with the
- * status line add-on: "kit: Context 86% full, reported by the plugin on omarchy.", with "in the terminal started 9:02
- * AM" when the session has several. Nothing when all is well.
+ * One line per session of the person's own agents whose context is nearly full, as its plugin reports with the status
+ * line add-on: "kit: Context 86% full, reported by the plugin on omarchy.", with "in the session started 9:02 AM" when
+ * the agent has several. Nothing when all is well.
  */
 function contextLines(s: HomeState): string {
   return s.agents
@@ -33,7 +33,7 @@ function contextLines(s: HomeState): string {
     .flatMap((a) =>
       a.reported.map((r, i) => {
         if (r.contextPercent === null || r.contextPercent < CONTEXT_FULL_PERCENT) return "";
-        const which = a.reported.length > 1 && r.startedAt ? ` in the terminal started ${clock(r.startedAt)}` : "";
+        const which = a.reported.length > 1 && r.startedAt ? ` in the session started ${clock(r.startedAt)}` : "";
         const where = a.computer ? ` on ${a.computer.name}` : "";
         return `<p class="notice" role="status" data-key="ctx-${esc(a.id)}-${i}">${esc(`${a.display}: Context ${r.contextPercent}% full${which}, reported by the plugin${where}.`)}</p>`;
       }),

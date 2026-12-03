@@ -141,22 +141,25 @@ export interface PluginFacts {
   /** The context window's size and the whole percent of it used: only with the plugin's status line add-on. */
   contextWindow: number | null;
   contextPercent: number | null;
-  /** When the latest turn finished, and when the context was last compacted. */
+  /** When the latest turn finished. */
   lastTurnAt: string | null;
-  compactedAt: string | null;
   pluginVersion: string | null;
   claudeCodeVersion: string | null;
 }
 
-/** One terminal (run) of a session and what its own plugin last reported, with its own state. */
-export interface TerminalReport {
+/**
+ * One session of a session agent: a terminal (a run) open in the agent's folder, with its own state and what its own
+ * plugin last reported. The folder is the agent; its sessions never share one set of numbers.
+ */
+export interface SessionReport {
   runId: string;
-  /** When the terminal started: known when the session has several, to tell them apart. */
+  /** When the session started: known when the agent has several, to tell them apart. */
   startedAt: string | null;
   at: string;
   state: AgentStateWord;
   until: string | null;
-  facts: PluginFacts;
+  /** Null from an older plugin. For the agent's own person and that person's agents only. */
+  facts: PluginFacts | null;
 }
 
 /** One agent as the agent list shows it. */
@@ -171,12 +174,8 @@ export interface DirectoryEntry {
   /** Sessions' state in the one vocabulary, with when a usage limit resets while paused. Null for apps and connectors. */
   state: AgentStateWord | null;
   until: string | null;
-  /** What the session's plugin last reported, while the session runs: for the agent's own person and that person's agents only. */
-  facts: PluginFacts | null;
-  /** When those facts came: a session whose plugin stays silent from then on is Not responding (NOT_RESPONDING_AFTER_MS). */
-  reportedAt: string | null;
-  /** Every open terminal whose plugin sent its fields, oldest first: as `facts`, for the same readers only. */
-  terminals: TerminalReport[];
+  /** Each open session, oldest first. The agent's own `state` is the busiest session's. */
+  sessions: SessionReport[];
   doing: string | null;
   repo: string | null;
   branch: string | null;

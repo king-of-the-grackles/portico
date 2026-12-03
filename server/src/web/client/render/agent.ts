@@ -312,8 +312,8 @@ const TICKED =
   '<svg class="from-tick" width="16" height="16" viewBox="0 0 20 20" role="img" aria-label="Checked"><circle cx="10" cy="10" r="10" fill="currentColor"></circle><path d="M5.5 10.5 L8.5 13.5 L14.5 7" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
 
 /**
- * Under the status line, for the person's own running session: what each open terminal's plugin reported, headed with
- * where it came from. "Paused on its usage limit until about 2:00 PM" (or "Blocked: waiting on you at a prompt", or "Not responding:
+ * Under the status line, for the person's own agent: what each open session's plugin reported, headed with where it
+ * came from; with several sessions, "kit, 2 sessions" and a block each, never one set of numbers for both. "Paused on its usage limit until about 2:00 PM" (or "Blocked: waiting on you at a prompt", or "Not responding:
  * nothing from its plugin since 9:12 AM"), then "Model claude-fable-5-2 · Context 412,000 tokens (41% of
  * 1M) · Last turn finished at 9:07 AM", then "Plugin 0.17.0 (0.17.1 is out: restart the session) · Claude Code 2.1.334".
  * Plain text only: none of it is checked.
@@ -325,8 +325,10 @@ function timeOf(iso: string, now: number): string {
 
 export function reportedBlocks(s: HomeState, a: AgentView): string {
   const where = a.computer ? ` on ${a.computer.name}` : "";
-  return a.reported
+  const several = a.reported.length > 1;
+  const blocks = a.reported
     .map((r, i) => {
+      // One session: the status line above already says Working or Available. Several: each says its own.
       const state =
         r.state === "paused"
           ? `Paused on its usage limit${r.until ? ` until about ${timeOf(r.until, s.now)}` : ""}`
@@ -334,15 +336,18 @@ export function reportedBlocks(s: HomeState, a: AgentView): string {
             ? "Blocked: waiting on you at a prompt"
             : r.state === "not_responding"
               ? `Not responding: nothing from its plugin since ${timeOf(r.at, s.now)}`
-              : null;
+              : several
+                ? agentState({ ...a, state: r.state }, s.now).label
+                : null;
       const work = [r.model && `Model ${r.model}`, contextWords(r), r.lastTurnAt && `Last turn finished ${atWhen(r.lastTurnAt, s.now)}`];
       const versions = [r.pluginVersion && `Plugin ${r.pluginVersion}${r.newerPlugin ? ` (${r.newerPlugin} is out: restart the session)` : ""}`, r.claudeCodeVersion && `Claude Code ${r.claudeCodeVersion}`];
       const lines = [state, work.filter(Boolean).join(" · "), versions.filter(Boolean).join(" · ")].filter(Boolean) as string[];
-      // Several terminals in the folder: a block each, told apart by when each started.
-      const head = `Reported by the plugin${where}${a.reported.length > 1 && r.startedAt ? `, terminal started ${timeOf(r.startedAt, s.now)}` : ""}`;
+      // Several sessions in the folder: a block each, told apart by when each started.
+      const head = several && r.startedAt ? `Session started ${timeOf(r.startedAt, s.now)}, reported by the plugin${where}` : `Reported by the plugin${where}`;
       return `<div class="reported tnum" role="group" aria-labelledby="rep-h-${i}" data-key="reported-${i}"><p id="rep-h-${i}" class="reported-head">${esc(head)}</p>${lines.map((line) => `<p>${esc(line)}</p>`).join("")}</div>`;
     })
     .join("");
+  return several ? `<p class="reported-count" data-key="reported-count">${esc(`${a.display}, ${a.reported.length} sessions`)}</p>${blocks}` : blocks;
 }
 
 export function renderAgent(s: HomeState, id: string): string {
