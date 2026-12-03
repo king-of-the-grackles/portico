@@ -450,7 +450,6 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
         return;
       case "message_delivered":
         if (m.heldAt !== null) wake(m.fromId);
-        turns.received(m);
         return;
     }
   };
@@ -780,7 +779,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
       mailed("alert", mail.notify("alert", ref, person, { subject, lines: [line, "The agent's page on Portico:"], link: `${settings.publicUrl()}/a/${agent.id}`, after: [] }));
     },
   });
-  tasks.noTurn = (agentId, messageId) => turns.of(agentId, messageId);
+  tasks.noTurn = (agentId, messageId) => turns.ofMessage(agentId, messageId);
   /**
    * A saved notice the agent is waiting on: an app agent is woken for it, as for a message, once the write that made
    * the notice is done. Never throws, and does nothing for an agent that is gone or revoked.

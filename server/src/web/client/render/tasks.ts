@@ -37,16 +37,21 @@ export function noTurnWords(name: string, state: { cause: "usage_limit" | "promp
   return `${name} is not responding`;
 }
 
-/** Today's line for one of the person's own agents that received messages and has finished no turn since. */
+/**
+ * Today's lines for one of the person's own agents that received messages and has finished no turn since: one line
+ * per cause, each with its own count, so an agent with two terminals in different states gets a line for each.
+ */
 export function renderNoTurn(a: AgentView): string {
-  const state = a.noTurn;
-  if (!state) return "";
+  return a.noTurn.map((state, i) => noTurnLine(a, state, i)).join("");
+}
+
+function noTurnLine(a: AgentView, state: AgentView["noTurn"][number], i: number): string {
   const words = noTurnWords(a.display, state, "you", a.computer?.name ?? null);
   const rest =
     state.cause === null
       ? `: it received ${plural(state.count, "message")} ${state.count === 1 ? "at" : "since"} ${clock(state.since)} and has finished no turn since.`
       : `. ${plural(state.count, "message is", "messages are")} waiting for it.`;
-  return `<p class="notice" role="status" data-key="no-turn-${esc(a.id)}">${esc(words + rest)}</p>`;
+  return `<p class="notice" role="status" data-key="no-turn-${esc(a.id)}-${i}">${esc(words + rest)}</p>`;
 }
 
 /** The task's second line: the answer's summary when done, otherwise where it stands. */

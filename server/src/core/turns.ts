@@ -21,8 +21,12 @@ export interface TurnReport {
   finished: string[];
   /** Messages the session holds that no turn has finished after: said again when the plugin connects. */
   waiting: string[];
-  /** Why the session can't work now, with the time the usage limit resets when the plugin knows it. Null when it can. */
-  blocked: { cause: TurnCause; until: string | null } | null;
+  /**
+   * Why the run can't work now, with the time the usage limit resets when the plugin knows it. Null says it can work
+   * again. Left out, what the run said before stands, unless the report names a finished turn: a run that finished a
+   * turn can work.
+   */
+  blocked?: { cause: TurnCause; until: string | null } | null;
 }
 
 /** An agent received messages at least NO_TURN_AFTER_MS ago and has finished no turn since. */
@@ -46,7 +50,7 @@ function ids(value: unknown, name: string): string[] {
 /** A turn report from a session's body. Every field is optional: an empty report only says the plugin reports turns. */
 export function parseTurnReport(body: unknown): TurnReport {
   const b = (body ?? {}) as Record<string, unknown>;
-  let blocked: TurnReport["blocked"] = null;
+  let blocked: TurnReport["blocked"] = b.blocked === null ? null : undefined;
   if (b.blocked !== undefined && b.blocked !== null) {
     const given = b.blocked as Record<string, unknown>;
     if (given.cause !== "usage_limit" && given.cause !== "prompt") throw new PorticoError("bad_request", "blocked.cause must be usage_limit or prompt.");
@@ -54,7 +58,7 @@ export function parseTurnReport(body: unknown): TurnReport {
     if (Number.isNaN(until)) throw new PorticoError("bad_request", "blocked.until must be a time, such as 2026-12-03T14:00:00Z.");
     blocked = { cause: given.cause, until: until === null ? null : new Date(until).toISOString() };
   }
-  return { finished: ids(b.finished, "finished"), waiting: ids(b.waiting, "waiting"), blocked };
+  return { finished: ids(b.finished, "finished"), waiting: ids(b.waiting, "waiting"), ...(blocked === undefined ? {} : { blocked }) };
 }
 
 /** "09:12 UTC": a time as Portico says it to an agent, which has no time zone of its own. */
@@ -97,7 +101,7 @@ export interface TurnsDeps {
   /** The agent is still there and not revoked: nothing is said about one that is gone. */
   active: (agentId: string) => boolean;
   /** The sender is told once that the receiver has finished no turn, and once more when a turn finishes after that. */
-  tellSender: (m: Message, said: NoTurn | { turnAt: string }) => void;
+  tellSender: (m: Message, said: Pick<NoTurn, "cause" | "until"> | { turnAt: string }) => void;
   /** What a page shows about these agents or their tasks changed. */
   changed: (agentIds: string[]) => void;
   /** It lasted: the agent's person hears once per `ref`. */
@@ -109,56 +113,97 @@ interface Watched {
   at: string;
   /** The sender was told there was no turn, now or before a restart. */
   told: boolean;
+  /** The run (one terminal or conversation of the agent's folder) that holds the message: its cause is this message's cause. */
+  run: string;
+}
+
+interface State {
+  watched: Map<string, Watched>;
+  /** Each run that has reported turns since this process started, with why it can't work now. */
+  runs: Map<string, { cause: TurnCause; until: string | null } | null>;
+  mailed: string | null;
+  /** What the pages were last told to read: a change is said once, whatever made it (a report, time alone, a message that went). */
+  shown: string;
 }
 
 /**
- * Which messages each session received and has finished no turn after, and why it can't work: in memory only, as the
- * sessions' status is. Only an agent whose plugin has reported turns since this process started is here, so nothing is
- * claimed about an older plugin, an app or a connector: for those a message is "Received" and no more. After a restart
- * a plugin says again which messages still wait. The two facts that last are on the message: `turn_at` and
- * `sender_told_at`.
+ * Which messages each run of a session received and has finished no turn after, and why that run can't work: in
+ * memory only, as the sessions' status is. Several terminals in one folder are one agent with several runs, so
+ * everything here is kept per run: one run's report never changes what another run said, and a message's cause is the
+ * cause of the run that holds it. Only a run whose plugin has reported turns since this process started is here, so
+ * nothing is claimed about an older plugin, an app or a connector: for those a message is "Received" and no more.
+ * After a restart a plugin says again which messages still wait. The two facts that last are on the message:
+ * `turn_at` and `sender_told_at`.
  */
 export class Turns {
-  private readonly states = new Map<string, { watched: Map<string, Watched>; blocked: TurnReport["blocked"]; mailed: string | null }>();
+  private readonly states = new Map<string, State>();
 
   constructor(private readonly deps: TurnsDeps) {}
 
-  /** A plugin's report: finished turns are stored, and senders who were told there was none hear that there is one. */
-  report(agent: Agent, report: TurnReport): void {
+  /** A run's report: finished turns are stored, and senders who were told there was none hear that there is one. */
+  report(agent: Agent, runId: string, report: TurnReport): void {
     const at = this.deps.now().toISOString();
-    const state = this.states.get(agent.id) ?? { watched: new Map<string, Watched>(), blocked: null, mailed: null };
+    const state = this.states.get(agent.id) ?? { watched: new Map<string, Watched>(), runs: new Map(), mailed: null, shown: "[]" };
     this.states.set(agent.id, state);
     const finished = this.deps.messages.turnFinished(agent, report.finished, at);
     for (const id of report.finished) state.watched.delete(id);
     for (const m of finished) if (m.senderToldAt !== null) this.deps.tellSender(m, { turnAt: at });
+    // The run says it holds these: also one another run of the folder held before, or this run under an earlier ID.
     for (const m of this.deps.messages.awaitingTurn(agent.id, report.waiting)) {
-      if (!state.watched.has(m.id)) state.watched.set(m.id, { at: m.deliveredAt ?? at, told: m.senderToldAt !== null });
+      const known = state.watched.get(m.id);
+      state.watched.set(m.id, { at: known?.at ?? m.deliveredAt ?? at, told: known?.told ?? m.senderToldAt !== null, run: runId });
     }
-    state.blocked = report.blocked;
+    const before = state.runs.get(runId) ?? null;
+    state.runs.set(runId, report.blocked !== undefined ? report.blocked : report.finished.length > 0 ? null : before);
+    state.shown = JSON.stringify(this.of(agent.id));
     this.deps.changed([agent.id, ...finished.map((m) => m.fromId)]);
   }
 
-  /** A message was just delivered: watched when its receiver's plugin reports turns. */
-  received(m: Message): void {
-    const state = this.states.get(m.toId);
-    if (state && m.deliveredAt) state.watched.set(m.id, { at: m.deliveredAt, told: false });
+  /** A run's plugin said the session has these messages: each is watched when that run reports turns. */
+  received(agent: Agent, runId: string, messageIds: string[]): void {
+    const state = this.states.get(agent.id);
+    if (!state?.runs.has(runId)) return;
+    for (const m of this.deps.messages.awaitingTurn(agent.id, messageIds)) {
+      if (m.deliveredAt && !state.watched.has(m.id)) state.watched.set(m.id, { at: m.deliveredAt, told: false, run: runId });
+    }
   }
 
-  /** Whether the agent has finished no turn since messages it received long enough ago. With `messageId`: only when that message is one of them. */
-  of(agentId: string, messageId?: string): NoTurn | null {
-    const state = this.states.get(agentId);
-    if (!state) return null;
+  private due(state: State): [string, Watched][] {
     const before = new Date(this.deps.now().getTime() - NO_TURN_AFTER_MS).toISOString();
-    const due = [...state.watched].filter(([, w]) => w.at <= before);
-    if (due.length === 0 || (messageId !== undefined && !due.some(([id]) => id === messageId))) return null;
-    return { cause: state.blocked?.cause ?? null, until: state.blocked?.until ?? null, since: due.map(([, w]) => w.at).sort()[0]!, count: due.length };
+    return [...state.watched].filter(([, w]) => w.at <= before).sort(([, a], [, b]) => a.at.localeCompare(b.at));
+  }
+
+  /**
+   * The agent's messages received long enough ago with no finished turn since, one entry per cause: runs of one folder
+   * can be in different states, and each state is said with its own messages. Oldest first; empty when nothing waits.
+   */
+  of(agentId: string): NoTurn[] {
+    const state = this.states.get(agentId);
+    if (!state) return [];
+    const groups = new Map<string, NoTurn>();
+    for (const [, w] of this.due(state)) {
+      const blocked = state.runs.get(w.run) ?? null;
+      const key = `${blocked?.cause ?? ""} ${blocked?.until ?? ""}`;
+      const group = groups.get(key);
+      if (group) group.count++;
+      else groups.set(key, { cause: blocked?.cause ?? null, until: blocked?.until ?? null, since: w.at, count: 1 });
+    }
+    return [...groups.values()];
+  }
+
+  /** Whether this message is one the agent received long enough ago with no finished turn since, and why: the cause of the run that holds it. */
+  ofMessage(agentId: string, messageId: string): Pick<NoTurn, "cause" | "until"> | null {
+    const state = this.states.get(agentId);
+    const watched = state && this.due(state).find(([id]) => id === messageId)?.[1];
+    if (!state || !watched) return null;
+    const blocked = state.runs.get(watched.run) ?? null;
+    return { cause: blocked?.cause ?? null, until: blocked?.until ?? null };
   }
 
   /** Each minute: senders are told about messages that came due, and a person hears about what has lasted. Returns how many senders were told. */
   sweep(): number {
     const now = this.deps.now();
     const at = now.toISOString();
-    const before = new Date(now.getTime() - NO_TURN_AFTER_MS).toISOString();
     const stale = new Date(now.getTime() - WATCHED_MS).toISOString();
     let told = 0;
     for (const [agentId, state] of this.states) {
@@ -170,30 +215,35 @@ export class Turns {
       // Only what is still there to wait: a message removed with its conversation or its sender is watched no longer.
       const there = new Set(this.deps.messages.awaitingTurn(agentId, [...state.watched.keys()]).map((m) => m.id));
       for (const [id, w] of state.watched) if (w.at <= stale || !there.has(id)) state.watched.delete(id);
-      const noTurn = this.of(agentId);
-      if (!noTurn) continue;
       const changed = [agentId];
-      for (const [id, w] of state.watched) {
-        if (w.told || w.at > before) continue;
+      const due = this.due(state);
+      for (const [id, w] of due) {
+        if (w.told) continue;
         w.told = true;
         const m = this.deps.messages.senderTold(agentId, id, at);
-        if (!m) continue;
-        this.deps.tellSender(m, noTurn);
+        const said = this.ofMessage(agentId, id);
+        if (!m || !said) continue;
+        this.deps.tellSender(m, said);
         changed.push(m.fromId);
       }
-      if (changed.length > 1) {
-        told += changed.length - 1;
+      told += changed.length - 1;
+      // Said whenever what a page shows differs from what it last read: a message came due, was told, or went.
+      const groups = this.of(agentId);
+      const shown = JSON.stringify(groups);
+      if (shown !== state.shown || changed.length > 1) {
+        state.shown = shown;
         this.deps.changed(changed);
       }
-      const lasting =
-        noTurn.cause === "usage_limit" && noTurn.until !== null
-          ? now.getTime() >= Date.parse(noTurn.until) + LIMIT_MAIL_AFTER_MS
-          : now.getTime() >= Date.parse(noTurn.since) + NO_TURN_MAIL_AFTER_MS;
-      // One per agent for as long as the same message has waited longest: the mail's own record keeps it to one after a restart too.
-      const ref = `no-turn:${agentId}:${[...state.watched].sort(([, a], [, b]) => a.at.localeCompare(b.at))[0]![0]}`;
-      if (lasting && state.mailed !== ref) {
+      const lasting = groups.find((g) =>
+        g.cause === "usage_limit" && g.until !== null ? now.getTime() >= Date.parse(g.until) + LIMIT_MAIL_AFTER_MS : now.getTime() >= Date.parse(g.since) + NO_TURN_MAIL_AFTER_MS,
+      );
+      if (!lasting) continue;
+      // One per agent, whatever its runs' states, for as long as the same message has waited longest: the mail's own
+      // record keeps it to one after a restart too.
+      const ref = `no-turn:${agentId}:${due[0]![0]}`;
+      if (state.mailed !== ref) {
         state.mailed = ref;
-        this.deps.mail(agentId, ref, noTurn);
+        this.deps.mail(agentId, ref, lasting);
       }
     }
     return told;

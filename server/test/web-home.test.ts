@@ -34,7 +34,7 @@ const ME: PersonView = { ...CHRIS, role: "owner", status: "active", isMe: true, 
 
 function agent(o: Partial<AgentView> & { id: string; name: string }): AgentView {
   return {
-    noTurn: null,
+    noTurn: [],
     address: o.name,
     display: o.name,
     label: o.name,

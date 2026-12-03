@@ -381,7 +381,7 @@ export class Tasks {
   private withTurn(task: Task): Task {
     if (task.outcome !== "in_progress" || task.pickedUpAt === null || task.turnAt !== null) return task;
     const noTurn = this.noTurn(task.toId, task.id);
-    return noTurn ? { ...task, noTurn: { cause: noTurn.cause, until: noTurn.until } } : task;
+    return noTurn ? { ...task, noTurn } : task;
   }
 
   /**

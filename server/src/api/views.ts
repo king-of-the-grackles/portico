@@ -109,9 +109,10 @@ export interface AgentView {
   wake: AgentWakeView | null;
   /**
    * For the person's own agent: it received messages at least five minutes ago and has finished no turn since, as its
-   * session's plugin reports. `cause` is null when the plugin gave none: not responding. Null otherwise.
+   * session's plugin reports. One entry per cause, since two terminals in one folder can be in different states;
+   * `cause` is null when the plugin gave none: not responding. Empty otherwise.
    */
-  noTurn: NoTurn | null;
+  noTurn: NoTurn[];
 }
 
 /**
@@ -435,7 +436,7 @@ export function personViews(deps: ViewDeps, me: Person) {
       liveRuns: agents.liveRuns(a.id),
       signingKey: a.ownerId === me.id && a.type === "app" ? keyView(deps.signingKeys?.active({ agentId: a.id }) ?? null) : null,
       wake: a.ownerId === me.id ? wakeView(a) : null,
-      noTurn: a.ownerId === me.id && a.revokedAt === null ? (deps.turns?.of(a.id) ?? null) : null,
+      noTurn: a.ownerId === me.id && a.revokedAt === null ? (deps.turns?.of(a.id) ?? []) : [],
     };
   };
 
