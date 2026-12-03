@@ -106,7 +106,8 @@ export function unauthorized(c: Context, resolver: Pick<Resolver, "publicUrl">, 
  * checked when a request's headers arrive, and its body can arrive long after: a caller that holds the body back
  * could otherwise act, with a tool and arguments it picks then, after the token was revoked. So every agent route
  * that reads a body asks this once the body is in (readJson for the HTTP API, the /mcp route for MCP), and a call
- * that waits on something its caller controls asks it again before it stores anything.
+ * that waits on something its caller controls asks it again before it stores anything. A person's session is asked
+ * about the same way on the person's routes (loadPerson sets its own check for readJson).
  */
 export function signedIn(c: Context, resolver: Pick<Resolver, "agent">, agent: Agent): () => boolean {
   const authorization = c.req.header("authorization");

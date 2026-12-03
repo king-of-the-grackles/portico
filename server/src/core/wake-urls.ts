@@ -148,7 +148,7 @@ export class WakeUrls {
   /**
    * Saves the agent's wake URL and key, replacing any earlier one. Only for apps and connectors. `personId` is the
    * manager who set it, or null when the agent registered its own while joining. The key is stored encrypted.
-   * `signedIn` says whether the agent's own credential still works and may set one: asked just before the wake URL is
+   * `signedIn` says whether the caller's credential (the agent's token, or the manager's session) still works and may set one: asked just before the wake URL is
    * stored, so a call that outlasts a revocation or its key's replacement stores nothing.
    */
   async set(agent: Agent, personId: string | null, input: { url?: unknown; key?: unknown }, signedIn: () => boolean = () => true): Promise<WakeUrlView> {
@@ -295,8 +295,9 @@ export class WakeUrls {
       },
       onResult: (status, sentAt, tries) => {
         this.log("wake_sent", { agent_id: agentId, status, try: tries });
-        if (!current()) return;
         const before = this.row(agentId);
+        // An answer that comes after the wake URL was changed or removed changes nothing and records nothing.
+        if (!current() || !before) return;
         const at = sentAt.toISOString();
         this.db.query("UPDATE wake_urls SET last_at = $at, last_status = $status WHERE agent_id = $agentId").run({ agentId, at, status });
         // The first failure after a wake went through, or after the wake URL was set, is when wake-ups stopped.

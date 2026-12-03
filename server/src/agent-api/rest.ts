@@ -57,8 +57,9 @@ const AckIds = z.array(z.string()).max(DELIVERY_BATCH_MAX).default([]);
 const AckBody = z.object({ messages: AckIds, updates: AckIds, notices: AckIds });
 
 /**
- * The request's JSON body. On an agent route the token is asked about again once the body is in (see signedIn in
- * auth.ts): a body held back until after a revocation gets the route's 401 and does nothing.
+ * The request's JSON body. The credential the request came with, an agent's token or a person's session, is asked
+ * about again once the body is in (see signedIn in auth.ts): a body held back until after the credential was revoked
+ * gets the route's 401 and does nothing.
  */
 export async function readJson(c: Context): Promise<unknown> {
   let body: unknown;
@@ -157,7 +158,14 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const agent = c.get("agent");
     const name = c.req.param("name");
     if (!PORTICO_TOOL_NAMES.includes(name)) throw new PorticoError("not_found", "No such tool.");
-    const body = c.req.header("content-length") === "0" ? {} : await readJson(c).catch(() => ({}));
+    // No body, or one that isn't JSON, is no arguments. A token revoked while the body was on its way is still a 401.
+    const body =
+      c.req.header("content-length") === "0"
+        ? {}
+        : await readJson(c).catch((err) => {
+            if (err instanceof PorticoError && err.code === "unauthorized") throw err;
+            return {};
+          });
     const args = typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
     agents.checkedIn(agent);
     return c.json(runPorticoTool(deps.porticoTools, agent, name, args));

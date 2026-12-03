@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { MODERN_PROTOCOL_VERSION } from "../src/agent-api/mcp";
 import { endWakeUps } from "../src/core/wake-setup";
 import type { WebhookRequest } from "../src/core/webhooks";
-import { addAppAgent, addOwner, callAs, callPerson, fakeWebhooks, flush, makePortico, signIn } from "./helpers";
+import { addAppAgent, addOwner, callAs, callPerson, fakeWebhooks, flush, makePortico, PUBLIC_URL, signIn } from "./helpers";
 
 type P = ReturnType<typeof makePortico>;
 const HOOK = "https://api.x.ai/routines/r_123/fire";
@@ -92,6 +92,26 @@ describe("a body held back until the token is revoked", () => {
     }
   });
 
+  test("the HTTP agent API: a Portico tool with a held-back body is answered 401, not run with no arguments", async () => {
+    const { p, chris, grok } = await setup();
+    const before = p.workspaces.forPerson(chris.id).length;
+    const res = await late(p, grok.token, "POST", "/api/agent/portico-tools/create_portico", { name: "Leak" }, () => recover(p));
+    expect(res.status).toBe(401);
+    expect(p.workspaces.forPerson(chris.id).length).toBe(before);
+  });
+
+  test("the person's own pages: a wake URL sent with a session that recovery ended is answered 401 and stores nothing", async () => {
+    const { p, hooks, grok, cookie } = await setup();
+    const res = await late(p, "", "PUT", `${PUBLIC_URL}/api/agents/${grok.agent.id}/wake`, { url: HOOK, key: "k_1" }, () => recover(p), { cookie, origin: PUBLIC_URL, host: "portico.example.com" });
+    expect(res.status).toBe(401);
+    expect(p.wakeUrls.has(grok.agent.id)).toBe(false);
+    expect(hooks.sent).toEqual([]);
+    // The same request while the session still works stores it.
+    const again = await setup();
+    const ok = await late(again.p, "", "PUT", `${PUBLIC_URL}/api/agents/${again.grok.agent.id}/wake`, { url: HOOK, key: "k_1" }, async () => {}, { cookie: again.cookie, origin: PUBLIC_URL, host: "portico.example.com" });
+    expect(ok.status).toBe(200);
+  });
+
   test("the HTTP agent API: an agent revoked while the body was on its way is answered 401 too", async () => {
     const { p, chris, grok } = await setup();
     const res = await late(p, grok.token, "PATCH", "/api/agent/profile", { doing: "Something else" }, async () => {
@@ -141,6 +161,20 @@ describe("wake URLs end with the credentials", () => {
     endWakeUps(again.p.db, [again.grok.agent.id], { wakeUrls: "all" });
     await flush();
     expect(again.hooks.sent).toEqual([]);
+  });
+
+  test("a wake whose answer comes after its wake URL ended records nothing", async () => {
+    const { p, hooks, grok, muse } = await setup();
+    await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: "k_1" });
+    // The wake is on its way when the credentials are revoked, and then fails.
+    const failing = async () => {
+      endWakeUps(p.db, [grok.agent.id], { wakeUrls: "all" });
+      return { status: 503, body: "" };
+    };
+    hooks.answer = failing as unknown as typeof hooks.answer;
+    send(p, muse, "grok");
+    await flush();
+    expect(p.activity.list({ limit: 500 }).some((entry) => entry.kind === "wake_stopped")).toBe(false);
   });
 
   test("a wake URL being stored when recovery lands is not stored", async () => {
