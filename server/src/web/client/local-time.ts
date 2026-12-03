@@ -10,6 +10,13 @@ for (const el of Array.from(document.querySelectorAll<HTMLTimeElement>("time[dat
   }
 }
 
+// <time data-local-day datetime="…">: the day alone, in the reader's own time zone ("Dec 1"), with the year when it isn't this year.
+for (const el of Array.from(document.querySelectorAll<HTMLTimeElement>("time[data-local-day]"))) {
+  const at = new Date(el.dateTime);
+  const year = at.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" as const };
+  if (!Number.isNaN(at.getTime())) el.textContent = at.toLocaleDateString("en-US", { month: "short", day: "numeric", ...year });
+}
+
 // <span data-expires-in="…">: how long until then, in words ("in 15 minutes"), kept current while the page is open.
 const countdowns = Array.from(document.querySelectorAll<HTMLElement>("[data-expires-in]"));
 function tick(): void {

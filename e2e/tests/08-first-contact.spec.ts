@@ -28,7 +28,7 @@ test("first contact between two people is held: once per message, or never again
   await expect(page.getByText("First message from an agent of")).toBeVisible();
   await expect(page.getByText("May my person's agents write to yours?")).toBeVisible();
   // This message only is Allow; always for this person is the tick, which says whom it covers.
-  await expect(page.getByRole("checkbox", { name: `Always allow messages from ${bob.name}'s agents` , exact: false })).not.toBeChecked();
+  await expect(page.getByRole("checkbox", { name: `Don't ask again for ${bob.name}'s agents`, exact: false })).not.toBeChecked();
   await decideHeld(page, one.message.id, "Allow");
   await helper.receive(first);
 
@@ -40,7 +40,7 @@ test("first contact between two people is held: once per message, or never again
   const three = await scout.send({ to, subject: unique("Third contact"), text: "And once more." });
   expect(three.delivery).toBe("held");
   await page.goto(`/held/${three.message.id}`);
-  await page.getByRole("checkbox", { name: /^Always allow / }).check();
+  await page.getByRole("checkbox", { name: /^Don't ask again for / }).check();
   await decideHeld(page, three.message.id, "Don't allow");
   await decideHeld(page, two.message.id, "Always allow");
   await helper.receive(second);

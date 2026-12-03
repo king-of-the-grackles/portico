@@ -117,3 +117,25 @@
 .join-steps > summary::-webkit-details-marker { display: none; }
 .join-steps.doc > * + * { margin-top: 16px; }
 .join-steps h2 { margin: 24px 0 0; font-size: 20px; line-height: 28px; }
+
+/* A computer's Joined page: the answers stacked, the line under them, and the red way out under the box. Also the two
+   next steps after a refused new key, and Remove asked once more. */
+.vouch.vouch-col { flex-direction: column; align-items: stretch; margin: 0; }
+.vouch.vouch-col .row-text { flex: none; }
+.answers { display: flex; flex-direction: column; gap: 8px; }
+.answers .btn { width: 100%; }
+.ask .later { font-size: 14px; line-height: 20px; color: var(--muted); text-align: center; }
+.ask .wasnt-me { text-align: center; }
+.btn-out { border: none; background: transparent; color: var(--danger); font-size: 15px; }
+.btn-out:hover { background: #f8ecea; }
+.btn-danger-solid { border: 1px solid var(--danger); background: var(--danger); color: #ffffff; white-space: normal; }
+.btn-danger-solid:hover { background: #7f251b; }
+/* The code page: the line that says the page moves on by itself, with the breathing dot right before its first word,
+   so the two stay one centred group however the sentence wraps. */
+.ask .code-wait { color: var(--ink-soft); }
+.ask .code-wait .dot-wait { margin-right: 8px; vertical-align: 0.1em; }
+/* A join that worked: a tick above the heading. */
+.done-card .done-mark { color: var(--teal); flex: none; }
+/* A held message's page: what happened, after deciding, and the one-step stop under the buttons. */
+.ask .result { color: var(--ink); font-weight: 600; }
+.ask .stop { font-size: 14px; line-height: 20px; text-align: center; }

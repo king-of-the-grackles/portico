@@ -37,14 +37,14 @@ test("A person signs in, an agent joins, and it shows in the app", async ({ worl
   await rec.step("allow-agent", `An agent called ${agent} asks to join. The person opens its link and is asked to allow it.`, { hold: 5000 });
   await page.getByRole("button", { name: "Allow", exact: true }).click();
 
-  await expect(page.getByRole("heading", { level: 1, name: "Share this code with your agent" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Give this code to / })).toBeVisible();
   const code = await readJoinCode(page);
-  await rec.step("code", "After Allow the page shows a 4-digit code for the person to give the agent.", { hold: 5000 });
+  await rec.step("code", "After Allow the page shows a 4-digit code, says whom to give it to, and says it updates by itself.", { hold: 5000 });
 
   expect((await submitJoinCode(join, code)).status).toBe(200);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Joined" })).toBeVisible();
-  await rec.step("joined", "The agent hands in the code and the page says it has joined.", { hold: 5000, shot: false });
+  await expect(page.getByRole("heading", { level: 1, name: `${agent} joined` })).toBeVisible();
+  await rec.step("joined", "The agent hands in the code and the page says it joined, with a Go to Portico button.", { hold: 5000, shot: false });
 
   await page.getByRole("link", { name: "Go to Portico" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();

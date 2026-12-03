@@ -30,15 +30,15 @@ test("a held message is allowed on its page and then delivered", async ({ world,
 
     // The message's own page: who sent it, through which Portico, the text as written, and the three answers.
     await page.goto(`/held/${sent.message.id}`);
-    await expect(page.getByRole("heading", { level: 1, name: "Allow this message?" })).toBeVisible();
-    await expect(page.getByText(`“${bob.handle}/scout”`).first()).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: `Let ${bob.handle}/scout message helper?` })).toBeVisible();
     await page.getByText("Details", { exact: true }).click();
+    await expect(page.getByText(`“${bob.handle}/scout”`).first()).toBeVisible();
     await expect(page.getByText(`the Portico “${shared.name}”`)).toBeVisible();
     await expect(page.getByText("May I see the budget?")).toBeVisible();
-    // Allow lets this one message through; the tick says what Always allow covers: this sender, to this agent.
-    await expect(page.getByRole("checkbox", { name: new RegExp(`^Always allow ${bob.handle}/scout to message helper`) })).not.toBeChecked();
+    // Allow lets this one message through; the tick, Don't ask again, covers this sender, to this agent.
+    await expect(page.getByRole("checkbox", { name: new RegExp(`^Don't ask again for ${bob.handle}/scout`) })).not.toBeChecked();
     await decideHeld(page, sent.message.id, "Allow");
-    await expect(page.getByText("This message was allowed.")).toBeVisible();
+    await expect(page.getByText(/^(On its way|Delivered): /)).toBeVisible();
 
     // Now helper has it, and scout is told.
     expect((await helper.receive(subject)).text).toBe("May I see the budget?");
@@ -54,7 +54,7 @@ test("a held message is allowed on its page and then delivered", async ({ world,
 
     // Alice turns that one down, and scout is told.
     await decideHeld(page, again.message.id, "Don't allow");
-    await expect(page.getByText("This message was turned down.")).toBeVisible();
+    await expect(page.getByText(/^The message was not delivered\./)).toBeVisible();
     expect(await scout.outcome(again.message.id)).toBe("declined");
   } finally {
     await requireApproval(false);

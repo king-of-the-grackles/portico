@@ -31,6 +31,9 @@ const KIND_LABELS: Record<string, string> = {
   "claude-duet": "Claude Duet",
 };
 
+/** The app an agent named when it asked, as a person knows it: "Claude Code", "Muse". Null for one Portico doesn't know. */
+export const appLabel = (kind: string | null | undefined): string | null => (kind ? (KIND_LABELS[kind] ?? null) : null);
+
 /** What a consent request means, in Portico's own words. Plain text: the page and the email escape it. */
 export interface ConsentWords {
   /** The page's heading. */
@@ -43,6 +46,8 @@ export interface ConsentWords {
   allow: string;
   /** On a join: the app that asked, when it named one Portico knows. */
   app?: string | null;
+  /** A request for a new key: the one line above the buttons, on who should allow it. What lies behind it is in `then`. */
+  warning?: string;
 }
 
 /**
@@ -60,23 +65,34 @@ export function consentWords(view: ConsentView, me: string, agentName: (agent: A
 /** A join that brought a signing key says what the key does. */
 const WITH_KEY = (what: "computer" | "agent") =>
   `This ${what} made a signing key that stays on ${what === "computer" ? "it" : "the machine it runs on"}. Its token then works only together with that key, and the messages it sends are signed with it.`;
-/** A request for a new key says what stays and what stops. */
-const REKEY = [
-  "Nothing new joins: the name, the agents and the history stay as they are.",
-  "The key it had before stops working. Messages already signed with that key still show as verified.",
-];
 /**
- * The token alone is enough to ask for a new key, since a lost key is why one asks. So a request that didn't prove
- * the key held until now says so: whoever copied a token can ask too, and gets the key only if the person allows it
- * and hands over the code.
+ * A request for a new key says what stays and what stops: the key it had, when it had one. A computer that joined
+ * before keys existed asks for its first.
  */
-const UNPROVED =
-  "This request did not come from the key registered now: it used the token alone. That is expected when the key was lost, and it is also what someone with a copied token would send. Allow only if you ran the join on that machine yourself, a moment ago.";
-
 function rekeyWords(view: ConsentView): string[] {
-  const { rekey } = view.request.detail;
-  return rekey?.proved === false && view.hasKey ? [...REKEY, UNPROVED] : REKEY;
+  return [
+    "Nothing new joins: the name, the agents and the history stay as before.",
+    view.hasKey ? "The key it had before stops working. Messages already signed with that key still show as verified." : "It has no signing key yet: this is its first.",
+    ...(unproved(view) ? [UNPROVED] : []),
+  ];
 }
+
+/**
+ * The token alone is enough to ask for a new key, since a lost key is why one asks. So whoever copied a token can ask
+ * too, and gets the key only if the person allows it and hands over the code where the request started. The page says
+ * in one line who should allow it (`rekeyWarning`); that a copy of the token could have asked shows after Don't allow,
+ * with the step that stops it. Whether the request proved the key held until now is under Details.
+ */
+const unproved = (view: ConsentView) => view.request.detail.rekey?.proved === false && view.hasKey;
+const UNPROVED = "This request came with the token alone, without proof of the key registered now. That is expected when the key was lost.";
+const rekeyWarning = (name: string, what: "computer" | "agent") =>
+  what === "computer" ? `Only allow if you're at ${name} and just ran the join there.` : `Only allow if you just asked ${name} for a new key.`;
+/** "Give studio a new signing key?", or for one that has none yet, "its first". */
+const rekeyTitle = (view: ConsentView, name: string) => `Give ${name} ${view.hasKey ? "a new" : "its first"} signing key?`;
+
+/** The Today card's line and the email's for a request for a new key: what is asked, and the one question. */
+const rekeyAsks = (view: ConsentView, name: string) =>
+  `${name} asks ${view.hasKey ? "to replace its signing key" : "for its first signing key"}. Did you just start this?`;
 
 function wordsFor(view: ConsentView, me: string, agentName: (agent: Agent) => string): ConsentWords {
   const { request, workspace, sharedBy, target } = view;
@@ -87,12 +103,14 @@ function wordsFor(view: ConsentView, me: string, agentName: (agent: Agent) => st
     case "computer": {
       const app = request.agentKind ? KIND_LABELS[request.agentKind] : null;
       if (request.detail.rekey) {
+        const name = computerSlug(request.name ?? "computer");
         return {
-          title: `Give ${computerSlug(request.name ?? "computer")} a new signing key?`,
-          asks: "A computer already on your account asks for a new signing key.",
+          title: rekeyTitle(view, name),
+          asks: rekeyAsks(view, name),
           app,
           then: [...rekeyWords(view), "Each session on this computer signs with the new key."],
           allow: "Allow",
+          warning: rekeyWarning(name, "computer"),
         };
       }
       return {
@@ -107,11 +125,12 @@ function wordsFor(view: ConsentView, me: string, agentName: (agent: Agent) => st
       const app = request.agentKind && request.agentKind !== "other" ? KIND_LABELS[request.agentKind] : null;
       if (request.detail.rekey) {
         return {
-          title: `Give ${request.name ?? "an agent"} a new signing key?`,
-          asks: "An agent already on your account asks for a new signing key.",
+          title: rekeyTitle(view, request.name ?? "an agent"),
+          asks: rekeyAsks(view, request.name ?? "An agent"),
           app,
           then: rekeyWords(view),
           allow: "Allow",
+          warning: rekeyWarning(request.name ?? "this agent", "agent"),
         };
       }
       return {

@@ -33,8 +33,8 @@ test("a new agent nobody vouched for is held once, and revoking it stops it", as
   await expect(page.getByRole("article").filter({ hasText: first })).toContainText(/New agent, added [A-Z][a-z]{2} \d{1,2} · Expires /);
   await expect(page.getByText(/joined (Portico )?lately/)).toHaveCount(0);
   await page.goto(`/held/${sent.message.id}`);
-  await expect(page.getByText(/New agent, added [A-Z][a-z]{2} \d{1,2}\. You haven't confirmed this agent yet\./)).toBeVisible();
-  await expect(page.getByRole("checkbox", { name: new RegExp(`^Always allow ${name}`) })).toBeVisible();
+  await expect(page.getByText(new RegExp(`^${name} joined Portico on [A-Z][a-z]{2} \\d{1,2}\\. This is its first message to helper\\.$`))).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: new RegExp(`^Don't ask again for ${name}`) })).toBeVisible();
   await decideHeld(page, sent.message.id, "Always allow");
   expect((await helper.receive(first)).from).toBe(name);
 
@@ -91,15 +91,15 @@ test("the Joined page's Always allow vouches for a new agent, and lets through w
   expect(sent.delivery).toBe("held");
   expect((await helper.inbox()).messages.map((m) => m.subject)).not.toContain(first);
 
-  // ---- the page Alice is on turns into Joined, with the question and the one button ----
+  // ---- the page Alice is on says the agent joined, with the question and the one button ----
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Joined" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: `${name} joined` })).toBeVisible();
   await expect(page.getByText(`Did you start ${name}?`)).toBeVisible();
   const vouched = page.waitForResponse((r) => r.request().method() === "POST" && /^\/api\/agents\/[^/]+\/always-allow$/.test(new URL(r.url()).pathname));
   await page.getByRole("button", { name: `Yes, always allow ${name}` }).click();
   expect((await vouched).status()).toBe(200);
   // The page comes back without the question.
-  await expect(page.getByText(`${name} is always allowed.`)).toBeVisible();
+  await expect(page.getByText(`Messages from ${name} go out without asking you first.`)).toBeVisible();
   await expect(page.getByRole("button", { name: `Yes, always allow ${name}` })).toHaveCount(0);
 
   // ---- what waited for the agent being new arrives, and the next message is not held ----

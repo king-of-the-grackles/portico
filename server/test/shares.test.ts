@@ -694,7 +694,7 @@ describe("workspaces for a signed-in person", () => {
     expect(confirm).toContain("After Allow you get a 4-digit code.");
     p.consents.decide(p.people.byHandle("robert")!.id, request.id, { decision: "approve" });
     const coded = await (await p.app.request(`/c/${request.id}`, { headers: { cookie: cookies.robert } })).text();
-    expect(coded).toContain("Share this code with your agent");
+    expect(coded).toContain("<h1>Give this code to the agent you just asked to join</h1>");
     expect(copyProblems(visibleCopy(coded))).toEqual([]);
     expect(copyProblems(visibleCopy(confirm))).toEqual([]);
     p.consents.enter(rmuse.agent, p.shares.create(chris.id, launch.id).secret);

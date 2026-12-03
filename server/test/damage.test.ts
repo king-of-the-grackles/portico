@@ -163,10 +163,10 @@ describe("first contact is asked first", () => {
     expect(copy).toContain("First message from an agent of Robert (robert).");
     expect(copy).toContain("“robert/dots”");
     // This message only, or always for this person: Allow, with a tick that says whom it covers.
-    expect(copy).toMatch(/Always allow messages from Robert.s agents/);
-    expect(copy).toContain("Every agent of Robert (robert), with no question next time.");
+    expect(copy).toMatch(/Don.t ask again for Robert.s agents/);
+    expect(copy).toContain("Every agent of Robert (robert), now and later.");
     expect(mine.html).toContain(
-      '<label class="allow-line always-tick"><input type="checkbox" name="always" value="always_allow" data-sets="decision" data-when="allow_once"><span><strong>Always allow messages from Robert&#39;s agents</strong>',
+      '<label class="allow-line always-tick"><input type="checkbox" name="always" value="always_allow" data-sets="decision" data-when="allow_once"><span><strong>Don&#39;t ask again for Robert&#39;s agents</strong>',
     );
     // One Allow button, and what it carries is the narrower answer: Always allow is never a button of its own, so a
     // press on "Allow" can't give more than this one message unless the box is ticked.
@@ -388,7 +388,8 @@ describe("outbound hold, per agent", () => {
     expect(mails(hooks).map((mail) => mail.to[0])).toEqual(["robert@example.com"]);
     // Chris's page now says who the message waits for; Robert's offers the decision.
     const waiting = await page(p, `/held/${sent.message.id}`, cookies.chris);
-    expect(visibleCopy(waiting.html)).toContain("This message now waits for the other agent");
+    expect(waiting.html).toContain("<h1>Waiting for Robert</h1>");
+    expect(visibleCopy(waiting.html)).toContain("Not delivered yet. You let it go, and now Robert (robert) decides whether “robert/dots” gets it.");
     expect(waiting.html).not.toContain('name="decision"');
     expect((await callPerson(p, cookies.robert, "POST", `/api/approvals/held/${sent.message.id}`, { decision: "always_allow" })).status).toBe(200);
     expect(p.messages.inbox(dots.agent).messages.map((m) => m.id)).toEqual([sent.message.id]);
@@ -678,7 +679,10 @@ describe("names that cannot be faked", () => {
     const held = send(p, dots.agent, "chris/muse", "Hi").message;
     await flush();
     expect(mails(hooks)[0]!.text).toContain("A message from “robert/dots” to “muse” is held");
-    expect(visibleCopy((await page(p, `/held/${held.id}`, cookies.chris)).html)).toContain("“robert/dots” to “muse”");
+    const heldCopy = visibleCopy((await page(p, `/held/${held.id}`, cookies.chris)).html);
+    expect(heldCopy).toContain("Let robert/dots message muse?");
+    expect(heldCopy).toContain("From “robert/dots”, an agent of Robert (robert).");
+    expect(heldCopy).toContain("To “muse”.");
     p.approvals.decide(chris.id, held.id, "allow_once");
     const delivered = (await json(callAs(p, muse, "GET", "/api/agent/inbox"))).messages[0];
     expect(delivered.from).toBe("robert/dots");

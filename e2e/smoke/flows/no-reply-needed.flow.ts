@@ -26,7 +26,7 @@ test("A note that needs no reply is done once it is picked up", async ({ world, 
   const waiting = page.getByRole("region", { name: "In progress" }).getByRole("listitem").filter({ hasText: subject });
   await expect(waiting).toContainText("No reply needed. Queued until");
   await waiting.scrollIntoViewIfNeeded();
-  await rec.step("queued", "planner sends builder a note marked 'no reply needed'. It is in progress until builder picks it up.", { hold: 5000 });
+  await rec.step("queued", "planner sends builder a note marked 'no reply needed'. It is in progress until builder picks it up.", { hold: 5000, shot: false });
 
   await builder.receive(subject);
   await page.reload();
@@ -54,8 +54,13 @@ test("A note that needs no reply is done once it is picked up", async ({ world, 
   await rec.step("held-card", "A note from a new agent waits for a decision. Its card is headed 'has a note for' and says 'New agent, added…'", { hold: 5000 });
 
   await page.goto(`/held/${held.message.id}`);
-  await expect(page.getByRole("heading", { level: 1, name: "Allow this message?" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /^Let .+ message .+\?$/ })).toBeVisible();
   await expect(page.getByText("No reply needed.", { exact: true })).toBeVisible();
-  await expect(page.getByText(/New agent, added \w{3} \d{1,2}\. You haven't confirmed this agent yet\./)).toBeVisible();
-  await rec.step("held-page", "The note's own page says 'No reply needed' and 'You haven't confirmed this agent yet', with Always allow as a tick.", { hold: 5000 });
+  await expect(page.getByText(/ joined Portico on \w{3} \d{1,2}\. This is its first message to /)).toBeVisible();
+  await rec.step("held-page", "The note's own page asks one question, says 'No reply needed' and when the agent joined, with 'Don't ask again' as a tick.", { hold: 5000 });
+
+  await page.getByRole("button", { name: "Allow", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Allowed" })).toBeVisible();
+  await expect(page.getByText(/^(On its way|Delivered): /)).toBeVisible();
+  await rec.step("held-allowed", "After Allow the page says what happened: allowed, and on its way to builder until builder picks it up.", { hold: 5000 });
 });

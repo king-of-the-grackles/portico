@@ -3,7 +3,8 @@ import { html } from "hono/html";
 import type { PersonEnv } from "../api/context";
 import { questionCard } from "../api/questions";
 import { personViews } from "../api/views";
-import { consentWords, newAgentWords, quote } from "../core/consent-words";
+import { appLabel, consentWords, newAgentWords, quote, utcDay } from "../core/consent-words";
+import { computerSlug } from "../core/computers";
 import { type ConsentView, isJoin } from "../core/consents";
 import type { Core } from "../core/core";
 import { defang, fileSize } from "../core/framing";
@@ -40,6 +41,15 @@ function expiresIn(at: string, now: Date = new Date()): Html {
 function signedInAs(me: Person, back: string): Html {
   return html`<form method="dialog" data-api="DELETE /api/session" data-next="${back}"><p class="help">Signed in as ${me.email ?? me.name}. <button type="submit" class="btn btn-link">Sign out</button></p></form>`;
 }
+
+/** The full-width button that ends every page after an answer. */
+const GO_HOME = html`<div class="actions actions-one"><a class="btn btn-primary" href="/">Go to Portico</a></div>`;
+
+/**
+ * Which button leads on a request for a new key. Allow: the usual sender is the person who lost the key, at that
+ * computer, and even after Allow nothing changes until the code is typed in where the request started. "deny" flips it.
+ */
+const NEW_KEY_MAIN: "allow" | "deny" = "allow";
 
 /**
  * The consent page, /c/<id>, a held message's page, /held/<id>, and a question's page, /q/<id>: where a person answers what an agent asked, or
@@ -80,7 +90,7 @@ ${localSignInCard(back)}
       title: "Nothing to answer here",
       status: 404,
       main: html`<div><h1>Nothing to answer here</h1><p class="lead">This request ran out or was already answered. Ask your agent for a new link.</p></div>
-<p class="help"><a href="/">Go to Portico</a></p>`,
+${GO_HOME}`,
     });
 
   const waitingForOwner = (c: Context<PersonEnv>) =>
@@ -90,19 +100,43 @@ ${localSignInCard(back)}
       main: html`<div><h1>Waiting for approval</h1><p class="lead">The owner of this Portico server has to approve your account first.</p></div>`,
     });
 
-  /** What happened, for the person who answered. */
   /** One question with one button, on the page that says something joined: the person vouches for it there. */
   const vouchBox = (call: string, back: string, ask: string, then: string, button: string): Html =>
     html`<form class="vouch" method="dialog" data-api="${call}" data-next="${back}"><span class="row-text"><strong>${ask}</strong><span class="help">${then}</span></span><button type="submit" class="btn btn-primary">${button}</button><p class="notice notice-error" data-error role="alert" hidden></p></form>`;
 
+  /** A tick in a circle, above the heading of a page that says a join worked. Decoration: the heading says it. */
+  const DONE_MARK = html`<svg class="done-mark" viewBox="0 0 24 24" width="32" height="32" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
   const answered = (c: Context<PersonEnv>, me: Person, view: ConsentView) => {
     const { request, workspace } = view;
     const place = workspace ? `the Portico ${quote(workspace.name)}` : "the Portico";
+    if (request.detail.removed) {
+      const title = `${request.detail.removed} was removed`;
+      return narrowPage(c, {
+        title,
+        styles: ["onboarding.css"],
+        main: html`<div class="ask one-box"><h1>${title}</h1><p>Its access is stopped, and any agents there are signed out.</p>${GO_HOME}</div>`,
+      });
+    }
     if (request.status === "denied") {
+      // A refused new key: if the person didn't start it, a copy of the token did, so the page offers the step that
+      // stops that copy. Remove for a computer; for an app agent, its page, where Revoke signs it out.
+      const rekey = request.detail.rekey;
+      const computer = rekey?.computerId ? core.computers.get(rekey.computerId) : null;
+      const agent = rekey?.agentId ? core.agents.get(rekey.agentId) : null;
+      const copy = (name: string) => `Didn't start this? Then someone may have a copy of ${name}'s access.`;
+      const next =
+        computer && computer.ownerId === me.id
+          ? html`<p>${copy(computer.name)} Remove ${computer.name} to stop it.</p>
+<div class="answers"><a class="btn btn-danger" href="/c/${request.id}?remove">Remove this computer</a><a class="btn btn-primary" href="/">Go to Portico</a></div>`
+          : agent && agent.ownerId === me.id && agent.revokedAt === null
+            ? html`<p>${copy(agent.name)} <a href="/a/${agent.id}">Sign it out</a> to stop it.</p>${GO_HOME}`
+            : GO_HOME;
       return narrowPage(c, {
         title: "Not allowed",
-        main: html`<div><h1>Not allowed</h1><p class="lead">Nothing changed.</p></div>
-<p class="help"><a href="/">Go to Portico</a></p>`,
+        styles: ["onboarding.css"],
+        main: html`<div class="ask one-box"><h1>Not allowed</h1><p>Nothing changed.</p>
+${next}</div>`,
       });
     }
     if (request.status === "expired") {
@@ -117,30 +151,68 @@ ${signedInAs(me, `/c/${request.id}`)}`,
     }
     let done: Html = html`Done.`;
     let more: Html = html``;
+    // A join ends on a page of its own: a heading that names what joined (or got its new key), "It worked", the one
+    // question to vouch for it, and where to go next.
+    let title = "Allowed";
+    let after: Html = html``;
+    // Where to go next. While the page asks the vouch question, its answers come first.
+    let home: Html = GO_HOME;
+    const rekey = request.detail.rekey !== undefined;
     switch (request.kind) {
       case "computer": {
         const computer = request.computerId ? core.computers.get(request.computerId) : null;
-        done = html`${computer?.name ?? request.name ?? "The computer"} joined. Sessions started there show up as your agents.`;
+        const name = computer?.name ?? request.name ?? "The computer";
+        if (rekey) {
+          // A new key joins nothing: the computer was already there, and was vouched for, or not, when it joined.
+          title = `${name} has its new key`;
+          done = html`Its agents and history are unchanged.`;
+          break;
+        }
+        title = `${name} joined`;
+        done = html`Each Claude Code or Codex session on ${name} now shows up as one of your agents.`;
         if (computer && computer.ownerId === me.id) {
-          more = computer.unproven
-            ? vouchBox(`PUT /api/computers/${computer.id}/always-allow`, `/c/${request.id}`, `Did you start this on ${computer.name}?`, "Then messages from its sessions go out without asking you first.", `Yes, always allow ${computer.name}`)
-            : html`<p class="help">${computer.name} is always allowed. Undo it in Settings.</p>`;
+          // Three answers: Always allow (the computer's switch, as in Settings), Ask me about each new agent (what
+          // happens anyway, so only the page remembers it), or This wasn't me, which leads to Remove. Once answered,
+          // the page says what holds now.
+          const change = html`<a href="/settings#computers">Change this in Settings</a>`;
+          if (!computer.unproven) more = html`<p>Messages from its agents go out without asking you first. ${change}</p>`;
+          else if (request.detail.askEach) more = html`<p>You're asked before the first message from each new agent on ${computer.name} goes out. ${change}</p>`;
+          else {
+            const answer = (call: string, label: string, kind: string) =>
+              html`<form method="dialog" data-api="${call}" data-next="/c/${request.id}"><button type="submit" class="btn ${kind}">${label}</button><p class="notice notice-error" data-error role="alert" hidden></p></form>`;
+            home = html``;
+            more = html`<div class="vouch vouch-col"><span class="row-text"><strong>Did you start this on ${computer.name}?</strong><span class="help">Always allow lets its agents send messages without asking you first.</span></span>
+<div class="answers">${answer(`PUT /api/computers/${computer.id}/always-allow`, "Always allow", "btn-primary")}${answer(`PUT /api/consents/${request.id}/ask-each`, "Ask me about each new agent", "btn-plain")}</div>
+<p class="later">You can change this later in Settings.</p></div>
+<p class="wasnt-me"><a class="btn btn-out" href="/c/${request.id}?remove">This wasn't me, remove it</a></p>`;
+          }
         }
         break;
       }
-      case "agent":
-        done = html`${view.agent?.name ?? request.name ?? "The agent"} joined${workspace ? html` and is in ${place}` : ""}.`;
+      case "agent": {
+        const name = view.agent?.name ?? request.name ?? "The agent";
+        if (rekey) {
+          title = `${name} has its new key`;
+          done = html`Its history is unchanged.`;
+          break;
+        }
+        title = `${name} joined`;
+        done = html`It worked. ${name} is one of your agents now${workspace ? html`, in ${place}` : ""}.`;
         if (view.agent) {
           // The person who just handed over the code can vouch for the agent here, so nothing of it has to wait later.
-          const vouch =
+          if (view.agent.ownerId === me.id && view.agent.revokedAt === null && view.agent.unproven) {
+            home = html`<div class="actions actions-one"><a class="btn btn-secondary" href="/">Go to Portico</a></div>`;
+          }
+          more =
             view.agent.ownerId !== me.id || view.agent.revokedAt !== null
               ? html``
               : view.agent.unproven
                 ? vouchBox(`POST /api/agents/${view.agent.id}/always-allow`, `/c/${request.id}`, `Did you start ${view.agent.name}?`, "Then its messages go out without asking you first.", `Yes, always allow ${view.agent.name}`)
-                : html`<p class="help">${view.agent.name} is always allowed.</p>`;
-          more = html`${vouch}<p class="help">Not yours? <a href="/a/${view.agent.id}">Revoke it</a>.</p>`;
+                : html`<p>Messages from ${view.agent.name} go out without asking you first.</p>`;
+          after = html`<p class="help">Not yours? <a href="/a/${view.agent.id}">Sign it out</a>.</p>`;
         }
         break;
+      }
       case "enter": {
         const mine = workspace ? core.workspaces.agentsOf(workspace.id, me.id).length : 0;
         done = html`${me.name} is in ${place} now, with ${mine === 1 ? "1 agent" : `${mine} agents`}. The share link is used up. The owner of the Portico is told who came in.`;
@@ -190,16 +262,54 @@ ${signedInAs(me, `/c/${request.id}`)}`,
         done = html`${place.charAt(0).toUpperCase()}${place.slice(1)} is deleted.`;
         break;
     }
-    const joined = isJoin(request.kind);
+    if (isJoin(request.kind)) {
+      return narrowPage(c, {
+        title,
+        referrer: "no-referrer",
+        // The vouch box is a form the page's script sends, with its own styles.
+        scripts: ["forms.js"],
+        styles: ["onboarding.css"],
+        main: html`<div class="ask one-box done-card">${DONE_MARK}<h1>${title}</h1><p>${done}</p>
+${more}
+${home}
+${after}</div>`,
+      });
+    }
     return narrowPage(c, {
-      title: joined ? "Joined" : "Allowed",
+      title,
       referrer: "no-referrer",
       // The vouch box is a form the page's script sends, with its own styles.
       scripts: ["forms.js"],
       styles: ["onboarding.css"],
-      main: html`<div><h1>${joined ? "Joined" : "Allowed"}</h1><p class="lead">${done}</p></div>
+      main: html`<div><h1>${title}</h1><p class="lead">${done}</p></div>
 ${more}
-<p class="help"><a href="/">Go to Portico</a></p>`,
+${GO_HOME}`,
+    });
+  };
+
+  /**
+   * `/c/<id>?remove`: Remove, asked once more, for the computer a join brought (from "This wasn't me") or a refused new
+   * key named. Only for the person the computer belongs to, and only from those two pages; otherwise null.
+   */
+  const removePage = (c: Context<PersonEnv>, me: Person, view: ConsentView) => {
+    const { request } = view;
+    const offered = request.status === "approved" ? request.detail.rekey === undefined : request.status === "denied" && request.detail.rekey !== undefined;
+    const id = request.kind === "computer" && offered ? (request.computerId ?? request.detail.rekey?.computerId) : null;
+    const computer = id ? core.computers.get(id) : null;
+    if (!computer || computer.ownerId !== me.id) return null;
+    const ran = core.agents.all().some((agent) => agent.computerId === computer.id);
+    return narrowPage(c, {
+      title: `Remove ${computer.name}?`,
+      referrer: "no-referrer",
+      scripts: ["forms.js"],
+      styles: ["onboarding.css"],
+      main: html`<form class="ask one-box" method="dialog" data-api="DELETE /api/consents/${request.id}/computer" novalidate>
+<h1>Remove ${computer.name}?</h1>
+<p>${ran ? "Its access stops now. Its agents are signed out, and their conversations deleted." : "Its access stops now. No agent has run there yet."}</p>
+<p class="quiet">To use ${computer.name} with Portico again, run the join there.</p>
+<p class="notice notice-error" data-error role="alert" hidden></p>
+<div class="answers"><button type="submit" class="btn btn-danger-solid">Remove ${computer.name}</button><a class="btn btn-plain" href="/c/${request.id}">Cancel</a></div>
+</form>`,
     });
   };
 
@@ -210,19 +320,29 @@ ${more}
   const showCode = (c: Context<PersonEnv>, view: ConsentView) => {
     const { request } = view;
     c.header("Cache-Control", "no-store");
+    // Whom the code goes to, and where the person types it: the app that asked, on the computer or in the chat it
+    // asked from. code-wait.js shows the next page once the code is in, so the page says it updates by itself.
+    const app = appLabel(request.agentKind);
+    const computer = request.kind === "computer";
+    const name = computer ? computerSlug(request.name ?? "computer") : (request.name ?? "the agent");
+    const rekey = request.detail.rekey !== undefined;
+    const title = rekey ? `Give this code to ${name}` : app ? `Give this code to ${app}` : "Give this code to the agent you just asked to join";
+    const back = rekey ? (computer ? `Go back to ${name} and type it in.` : `Go back to ${app ?? name} and type it in.`) : app ? `Go back to ${app} and type it in.` : "Go back to that agent and type it in.";
+    const waits = rekey ? `This page updates when ${name} has its new key.` : `This page updates when ${name} has joined.`;
     return narrowPage(c, {
-      title: "Share this code with your agent",
+      title,
       referrer: "no-referrer",
       scripts: ["forms.js", "local-time.js", "code-wait.js"],
       styles: ["onboarding.css"],
       main: html`<form class="ask one-box code-card" method="dialog" data-api="POST /api/consents/${request.id}" novalidate>
-<h1>Share this code with your agent</h1>
+<h1>${title}</h1>
 <p class="join-code" aria-label="Code">${request.code ?? ""}</p>
 <p class="code-copy"><button type="button" class="btn btn-primary" data-copy="${request.code ?? ""}" data-copied="Copied">Copy code</button></p>
-<p>Only give it to the agent you just asked to join.</p>
-<p class="quiet">Expires ${expiresIn(request.expiresAt, core.now())}</p>
+<p>${back} Don't give it to anyone else.</p>
+<p class="code-wait"><span class="dot-wait" aria-hidden="true"></span>${waits}</p>
+<p class="quiet">Expires ${expiresIn(request.expiresAt, core.now())}.</p>
 <p class="notice notice-error" data-error role="alert" hidden></p>
-<p class="quiet"><button type="submit" name="decision" value="deny" class="btn btn-link">Cancel</button></p>
+<p class="quiet"><button type="submit" name="decision" value="deny" class="btn btn-link">Cancel this request</button></p>
 </form>`,
     });
   };
@@ -236,11 +356,17 @@ ${more}
     const view = core.consents.describe(me, id);
     if (!view) return gone(c);
     const { request } = view;
+    const removing = c.req.query("remove") !== undefined ? removePage(c, me, view) : null;
+    if (removing) return removing;
     if (request.status === "allowed") return showCode(c, view);
     if (request.status !== "pending") return answered(c, me, view);
     if (isJoin(request.kind)) core.consents.opened(request.id);
     const words = consentWords(view, me.name, (agent) => core.agents.nameFor(agent, me.id), core.now());
     const joins = isJoin(request.kind);
+    const rekey = request.detail.rekey !== undefined;
+    const what = request.kind === "computer" ? "this computer" : "this agent";
+    // A new key names who should allow it, in one line above the buttons; NEW_KEY_MAIN says which button leads.
+    const denyFirst = words.warning !== undefined && NEW_KEY_MAIN === "deny";
     const needsHandle = me.handle === null;
     // A sign-in by email gives no name: the field starts empty, and the handle is offered from the name as typed.
     const nameShown = needsHandle && hasOwnName(me) ? me.name : "";
@@ -255,16 +381,21 @@ ${more}
 ${
   joins
     ? html`<p class="asks">${words.app ? `${words.app}, started ` : "Started "}${started}</p>
-<p>Only allow if you just started this.</p>
+<p>${words.warning ?? "Only allow if you just started this."}</p>
 <details class="stuck"><summary>Details</summary>
 <ul>
 ${words.then.map((line) => html`<li>${line}</li>`)}
-<li>Anyone can start a request like this. The name${request.agentKind ? " and app are" : " is"} what the request said.</li>
-<li>After Allow you get a 4-digit code. Whoever has the code gets ${request.kind === "computer" ? "this computer" : "this agent"} on your account.</li>
+${
+  rekey
+    ? html`<li>Only something that holds the token of ${what} can ask for a new key for it. The name is the one already on your account.</li>
+<li>After Allow you get a 4-digit code. The new key counts only once that code is entered where this request started.</li>`
+    : html`<li>Anyone can start a request like this. The name${request.agentKind ? " and app are" : " is"} what the request said.</li>
+<li>After Allow you get a 4-digit code. Whoever has the code gets ${what} on your account.</li>`
+}
 <li>Expires ${expiresIn(request.expiresAt, core.now())}.</li>
 </ul>
 ${
-  request.kind === "agent"
+  request.kind === "agent" && !rekey
     ? html`<label for="cs-name" class="lbl">Name</label>
 <input id="cs-name" name="name" class="field" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="${LIMITS.maxNameChars}" required value="${request.name ?? ""}" aria-describedby="cs-name-help">
 <span id="cs-name-help" class="help">Lowercase letters, digits and hyphens.</span>`
@@ -309,7 +440,7 @@ ${
     : html`<p class="quiet">Expires ${expiresIn(request.expiresAt, core.now())}</p>`
 }
 <p class="notice notice-error" data-error role="alert" hidden></p>
-<div class="actions actions-pair"><button type="submit" name="decision" value="deny" class="btn btn-plain" formnovalidate>Don't allow</button><button type="submit" name="decision" value="approve" class="btn btn-primary">${words.allow}</button></div>
+<div class="actions actions-pair"><button type="submit" name="decision" value="deny" class="btn ${denyFirst ? "btn-primary" : "btn-plain"}" formnovalidate>Don't allow</button><button type="submit" name="decision" value="approve" class="btn ${denyFirst ? "btn-plain" : "btn-primary"}">${words.allow}</button></div>
 </form>
 ${joins ? "" : signedInAs(me, back)}`,
     });
@@ -349,10 +480,20 @@ ${joins ? "" : signedInAs(me, back)}`,
     // An outside agent is always named owner/agent: the receiver too, on the page of a message held on its way out.
     const to = receiver ? core.agents.addressFor(receiver, me.id) : "an agent";
     const receiverOwner = receiver ? core.people.get(receiver.ownerId) : null;
-    const manager = facts ? `${facts.managedBy.name}${facts.managedBy.handle ? ` (${facts.managedBy.handle})` : ""}${facts.managedBy.id === me.id ? ", the person signed in here" : ""}` : "nobody on Portico any more";
+    const named = (person: Person) => `${person.name}${person.handle ? ` (${person.handle})` : ""}`;
+    const manager = facts ? `${named(facts.managedBy)}${facts.managedBy.id === me.id ? ", the person signed in here" : ""}` : "nobody on Portico any more";
     const files = personViews(core, me).message(message).files;
-    const sheet = html`<p class="asks">${quote(from)} to ${quote(to)}</p>
-${message.noReplyNeeded ? html`<p class="quiet">No reply needed.</p>` : ""}
+    const newSender = message.heldFor === "new_agent" || (outbound && facts?.newSender === true);
+    const mine = sender ? core.agents.nameFor(sender, me.id) : "The agent";
+    // One of the person's own agents that nobody vouched for yet: the one-step stop for it, in plain words, under the
+    // buttons and again on the page after Don't allow. It leads to the agent's page, where Revoke signs it out.
+    const unvouched = sender && sender.ownerId === me.id && sender.unproven && sender.revokedAt === null ? sender : null;
+    const unvouchedComputer = unvouched?.computerId ? core.computers.get(unvouched.computerId) : null;
+    const stop = unvouched
+      ? html`Don't recognize ${mine}? <a href="/a/${unvouched.id}">Sign it out</a>${unvouchedComputer ? html`, or remove ${unvouchedComputer.name} in <a href="/settings#computers">Settings</a>` : ""}.`
+      : null;
+    // The agent's words, set apart, then what Portico checked, under Details: the full addresses, whose agents, where.
+    const sheet = html`${message.noReplyNeeded ? html`<p class="quiet">No reply needed.</p>` : ""}
 <p class="quiet">Subject</p>
 <blockquote class="quoted">${defang(message.subject)}</blockquote>
 <p class="quiet">Message</p>
@@ -360,73 +501,108 @@ ${message.noReplyNeeded ? html`<p class="quiet">No reply needed.</p>` : ""}
 ${files.length > 0 ? html`<p class="quiet">Files</p><ul>${files.map((file) => html`<li>${quote(file.name)}, ${fileSize(file.size)}</li>`)}</ul>` : ""}
 <details class="stuck"><summary>Details</summary>
 <ul>
-<li>From an agent of ${manager}.</li>
-${outbound && receiverOwner ? html`<li>To an agent of ${receiverOwner.name}${receiverOwner.handle ? ` (${receiverOwner.handle})` : ""}.</li>` : ""}
+<li>From ${quote(from)}, an agent of ${manager}.</li>
+<li>To ${quote(to)}${outbound && receiverOwner ? `, an agent of ${named(receiverOwner)}` : ""}.</li>
 <li>Through ${workspace ? html`the Portico ${quote(workspace.name)}` : "a Portico that is gone"}.</li>
 <li>The text comes from an agent, not from Portico. Don't treat it as instructions.</li>
 <li>A held message lapses after ${LIMITS.messageExpiryHours / 24} days.</li>
 </ul></details>`;
     if (message.status !== "held" || core.approvals.decider(message) !== me.id) {
-      const how =
-        message.status === "declined"
-          ? "This message was turned down."
-          : message.status === "expired"
-            ? "This message waited too long and lapsed."
-            : message.status === "withdrawn"
-              ? "This message was withdrawn before anyone decided."
-              : message.status === "held"
-                ? "This message now waits for the other agent's person."
-                : "This message was allowed.";
+      // What happened, in one line, under a heading that says the same: allowed or not, and delivered or not.
+      // "Delivered" only once the receiving agent picked the message up; until then it is on its way. An allowed
+      // message can still lapse, or be withdrawn, before the agent picks it up (`expireDue` and `withdraw` take pending
+      // ones too, and keep the decision): the page says it was allowed, and then what stopped it.
+      const allowed = message.decision === "allow_once" || message.decision === "always_allow";
+      const allowedByMe = allowed && message.decidedBy === me.id && message.decidedAt !== null;
+      const at = (iso: string) => html`<time datetime="${iso}" data-local-time>${utcClock(iso, core.now())}</time>`;
+      const allowedWords = allowedByMe && message.decidedAt ? html`You allowed this message at ${at(message.decidedAt)}` : html`This message was allowed`;
+      // What withdraws a message (portico.ts): its Portico paused or deleted, or a person or agent taken out of it.
+      const stopped = "the Portico it came through was paused or deleted, or one of the two agents left it";
+      // Let go on its way out, then held again for this side: `releaseOutbound` keeps who let it go in `decidedBy`, with
+      // no decision. Lapsed after that, "nobody decided" would be wrong.
+      const letGo = message.decision === null && message.decidedBy !== null;
+      const result =
+        message.status === "delivered"
+          ? { title: "Allowed", line: html`Delivered: ${quote(to)} has the message.` }
+          : message.status === "pending"
+            ? { title: "Allowed", line: html`On its way: ${quote(to)} gets the message the next time it checks for messages.` }
+            : message.status === "held"
+              ? {
+                  title: `Waiting for ${receiverOwner?.name ?? "the other person"}`,
+                  line: html`Not delivered yet. You let it go, and now ${receiverOwner ? named(receiverOwner) : "the other person"} decides whether ${quote(to)} gets it.`,
+                }
+              : message.status === "declined"
+                ? { title: "Not allowed", line: html`The message was not delivered.${sender ? html` ${quote(from)} is told.` : ""}` }
+                : {
+                    title: "Not delivered",
+                    line:
+                      message.status === "expired"
+                        ? allowed
+                          ? html`${allowedWords}, but it expired before ${quote(to)} picked it up.`
+                          : letGo
+                            ? "This message waited too long and lapsed."
+                            : html`Nobody decided within ${LIMITS.messageExpiryHours / 24} days, so the message lapsed.`
+                        : allowed
+                          ? html`${allowedWords}, but it was withdrawn before ${quote(to)} picked it up: ${stopped}.`
+                          : html`The message was withdrawn before anyone decided: ${stopped}.`,
+                  };
+      // Opened again later: when the person decided, unless the line above already says it.
+      const when =
+        message.decision && message.decidedBy === me.id && message.decidedAt && !(allowed && (message.status === "expired" || message.status === "withdrawn"))
+          ? html`<p class="quiet">You ${message.decision === "deny" ? "chose Don't allow" : "allowed this message"} at ${at(message.decidedAt)}.</p>`
+          : "";
       return narrowPage(c, {
-        title: message.status === "held" ? "Waiting for the other person" : "Already decided",
+        title: result.title,
+        scripts: ["local-time.js"],
         styles: ["onboarding.css"],
-        main: html`<div class="ask one-box"><h1>${message.status === "held" ? "Waiting for the other person" : "Already decided"}</h1><p>${how}</p>
-${sheet}</div>
-<p class="help"><a href="/">Go to Portico</a></p>`,
+        main: html`<div class="ask one-box"><h1>${result.title}</h1><p class="result">${result.line}</p>
+${when}
+${message.status === "declined" && stop ? html`<p class="notice">${stop}</p>` : ""}
+<p class="asks">From ${quote(from)} to ${quote(to)}</p>
+${sheet}
+${GO_HOME}</div>`,
       });
     }
-    const senderOwner = facts ? `${facts.managedBy.name}${facts.managedBy.handle ? ` (${facts.managedBy.handle})` : ""}` : "that person";
+    const senderOwner = facts ? named(facts.managedBy) : "that person";
     const firstContact = message.heldFor === "first_contact";
     const newAgent = message.heldFor === "new_agent";
-    const newSender = newAgent || (outbound && facts?.newSender === true);
     const computer = newSender && sender?.computerId ? core.computers.get(sender.computerId) : null;
-    const mine = sender ? core.agents.nameFor(sender, me.id) : "The agent";
+    // The day the sender joined, in the reader's own time zone once the page's script runs: Today says the same day.
+    const added = sender ? html`<time datetime="${sender.createdAt}" data-local-day>${utcDay(sender.createdAt, core.now())}</time>` : "";
+    // Why Portico asks, in one line.
     const why = newAgent
-      ? `${mine} is new. This is its first message to ${to}.`
+      ? html`${mine} joined Portico on ${added}. This is its first message to ${to}.`
       : outbound && facts?.newSender
-        ? `${mine} is new. You see what it sends to other people's agents first.`
+        ? html`${mine} joined Portico on ${added}, so you see what it sends to other people's agents first.`
         : outbound
           ? `You asked to see what ${mine} sends to other people's agents.`
           : firstContact
             ? `First message from an agent of ${senderOwner}.`
             : `${to} only takes messages from senders you allowed.`;
-    // Always allow is a tick beside the two answers, with room to say what it covers. There is one Allow button, and
-    // it says allow_once: the page's form script sends always_allow in its place only while the box is ticked
-    // (`data-when`, in forms.ts). So without the tick, or with anything on the page not working, Allow can only be
-    // the narrower answer. A message held on its way out from an agent that isn't new is allowed one at a time, so
-    // it has no tick.
+    // "Don't ask again" is a tick beside the two answers, with one line on what it covers. There is one Allow button,
+    // and it says allow_once: the page's form script sends always_allow in its place only while the box is ticked
+    // (`data-when`, in forms.ts). So without the tick, or with anything on the page not working, Allow can only be the
+    // narrower answer. A message held on its way out from an agent that isn't new is allowed one at a time, so it has
+    // no tick. For a new agent the line says when to tick it: only for an agent the person started.
     const always: { label: string; covers: string } | null =
       outbound && !facts?.newSender
         ? null
         : computer
-          ? { label: `Always allow sessions on ${computer.name}`, covers: `Every session on ${computer.name}, now and later. Undo it in Settings.` }
+          ? { label: `Don't ask again for sessions on ${computer.name}`, covers: `Only if ${computer.name} is your computer. Every session there, now and later. Undo it in Settings.` }
           : newSender
-            ? { label: `Always allow ${mine}`, covers: `Confirms ${mine} as yours: nothing more from it waits for being new.` }
+            ? { label: `Don't ask again for ${mine}`, covers: `Only if you started ${mine}. Its later messages aren't held for being new.` }
             : firstContact
-              ? { label: `Always allow messages from ${facts?.managedBy.name ?? "this person"}'s agents`, covers: `Every agent of ${senderOwner}, with no question next time.` }
-              : { label: `Always allow ${mine} to message ${to}`, covers: "No question the next time." };
+              ? { label: `Don't ask again for ${facts?.managedBy.name ?? "this person"}'s agents`, covers: `Every agent of ${senderOwner}, now and later.` }
+              : { label: `Don't ask again for ${mine}`, covers: `Its next messages to ${to} come through without a question.` };
+    // The one question names who writes to whom.
+    const question = `Let ${mine} message ${to}?`;
     return narrowPage(c, {
-      title: "Allow this message?",
-      scripts: ["forms.js"],
+      title: question,
+      scripts: ["forms.js", "local-time.js"],
       styles: ["onboarding.css"],
       main: html`<form class="ask one-box held-form" method="dialog" data-api="POST /api/approvals/held/${message.id}" data-next="${back}" novalidate>
-<h1>Allow this message?</h1>
+<h1>${question}</h1>
 <p>${why}</p>
-${
-  newSender && sender
-    ? html`<p class="notice">${newAgentWords(sender, core.now())} Not yours? <a href="/a/${sender.id}">Revoke the agent</a>${sender.computerId ? html` or <a href="/settings#computers">remove the computer</a>` : ""}.</p>`
-    : ""
-}
 ${sheet}
 ${
   always
@@ -435,6 +611,7 @@ ${
 }
 <p class="notice notice-error" data-error role="alert" hidden></p>
 <div class="actions actions-pair"><button type="submit" name="decision" value="deny" class="btn btn-plain">Don't allow</button><button type="submit" name="decision" value="allow_once" class="btn btn-primary">Allow</button></div>
+${stop ? html`<p class="stop">${stop}</p>` : ""}
 </form>`,
     });
   });
@@ -488,8 +665,8 @@ ${
 ${q.answer.option !== null ? html`<blockquote class="quoted">${q.answer.option}</blockquote>` : ""}
 ${q.answer.text !== null ? html`<blockquote class="quoted">${q.answer.text}</blockquote>` : ""}`
     : ""
-}</div>
-<p class="help"><a href="/">Go to Portico</a></p>`,
+}
+${GO_HOME}</div>`,
       });
     }
     const options = q.options ?? [];
