@@ -388,10 +388,12 @@ export class Messages {
           );
         }
         const receiver = this.agents.get(first.toId);
+        // The first answer may never have arrived: the retry repeats its warnings.
+        const unflagged = receiver ? replyWarning(first, this.agents.nameFor(receiver, caller.ownerId)) : null;
         return {
           message: first,
           delivery: first.status === "held" || !receiver ? "held" : this.agents.tier(receiver),
-          warnings,
+          warnings: unflagged ? [...warnings, unflagged] : warnings,
           note: [
             "Already sent with this key, so nothing new was sent. This is the first message.",
             ...(receiver && first.noReplyNeeded && first.status !== "held" ? [noReplyNote(first, this.agents.nameFor(receiver, caller.ownerId))] : []),

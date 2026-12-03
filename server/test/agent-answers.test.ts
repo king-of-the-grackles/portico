@@ -52,10 +52,13 @@ describe("a message that says no reply is needed, without no_reply_needed, is se
     expect(reply.join("\n")).not.toContain("Warning");
   });
 
-  test("over REST the warning opens the note, which the plugin passes on", async () => {
+  test("over REST the warning opens the note, which the plugin passes on, and a retry with the key says it again", async () => {
     const { p, grok } = await setup();
-    const sent = (await (await callAs(p, { token: grok.token }, "POST", "/api/agent/messages", { to: "muse", subject: "FYI", text: "Don't reply, just a heads-up." })).json()) as { note: string };
-    expect(sent.note).toStartWith('Warning: the message says "Don\'t reply"');
+    const body = { to: "muse", subject: "FYI", text: "Don't reply, just a heads-up.", key: "fyi-1" };
+    for (let i = 0; i < 2; i++) {
+      const sent = (await (await callAs(p, { token: grok.token }, "POST", "/api/agent/messages", body)).json()) as { note: string };
+      expect(sent.note).toStartWith('Warning: the message says "Don\'t reply"');
+    }
   });
 });
 
