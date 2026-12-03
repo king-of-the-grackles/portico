@@ -190,33 +190,70 @@ describe("the rule for a run's state (the table at nextRun)", () => {
   const PROMPT = { cause: "prompt" as const, until: null };
   const STATES: Record<string, RunState> = {
     none: { ...NEW_RUN, seq: 10 },
-    limit: { blocked: { ...LIMIT, at: T1 }, again: true, seq: 10 },
-    prompt: { blocked: { ...PROMPT, at: T1 }, again: false, seq: 10 },
+    limit: { blocked: { ...LIMIT, at: T1 }, again: true, seq: 10, changed: T1 },
+    prompt: { blocked: { ...PROMPT, at: T1 }, again: false, seq: 10, changed: T1 },
   };
-  /** Each event (a report, and how many messages its finished list newly marked) with the cause after it from none, limit and prompt: "same" for unchanged, else the cause and when its stretch began. */
-  const TABLE: [string, Pick<TurnReport, "blocked" | "again" | "seq">, number, [string, string, string]][] = [
-    ["blocked set to a usage limit", { blocked: LIMIT }, 0, ["usage_limit since T2", "usage_limit since T1", "usage_limit since T2"]],
-    ["blocked set to a prompt", { blocked: PROMPT }, 0, ["prompt since T2", "prompt since T2", "prompt since T1"]],
-    ["blocked: null", { blocked: null }, 0, ["none", "none", "none"]],
-    ["blocked left out, a turn newly marks a message", {}, 1, ["none", "none", "none"]],
-    ["blocked left out, finished IDs already marked (a retry)", {}, 0, ["same", "same", "same"]],
-    ["a waiting list, or connect: nothing but the report itself", { seq: 11 }, 0, ["none", "usage_limit since T1", "prompt since T1"]],
-    ["blocked set, with a turn newly marked in the same report", { blocked: LIMIT }, 2, ["usage_limit since T2", "usage_limit since T1", "usage_limit since T2"]],
-    ["late: blocked: null", { blocked: null, seq: 10 }, 0, ["same", "same", "same"]],
-    ["late: blocked set", { blocked: PROMPT, seq: 3 }, 0, ["same", "same", "same"]],
-    ["late: a turn newly marks a message", { seq: 9 }, 1, ["same", "same", "same"]],
+  const Y = true;
+  const N = false;
+  /**
+   * Each event (a report, and how many messages its finished list newly marked), then from none, limit and prompt: the
+   * cause after ("same": the state is unchanged, else the cause and when its stretch began), and whether `changed`
+   * becomes the report's time. It does exactly when the cause, the reset time or `again` differs.
+   */
+  const TABLE: [string, Pick<TurnReport, "blocked" | "again" | "seq">, number, [string, string, string], [boolean, boolean, boolean]][] = [
+    ["blocked set to a usage limit", { blocked: LIMIT }, 0, ["usage_limit since T2", "usage_limit since T1", "usage_limit since T2"], [Y, N, Y]],
+    ["a usage limit with another reset time", { blocked: { ...LIMIT, until: T2 } }, 0, ["usage_limit since T2", "usage_limit since T1", "usage_limit since T2"], [Y, Y, Y]],
+    ["a usage limit whose reset time is no longer known", { blocked: { ...LIMIT, until: null } }, 0, ["usage_limit since T2", "usage_limit since T1", "usage_limit since T2"], [Y, Y, Y]],
+    ["blocked set to a prompt", { blocked: PROMPT }, 0, ["prompt since T2", "prompt since T2", "prompt since T1"], [Y, Y, N]],
+    ["blocked: null", { blocked: null }, 0, ["none", "none", "none"], [N, Y, Y]],
+    ["blocked left out, a turn newly marks a message", {}, 1, ["none", "none", "none"], [N, Y, Y]],
+    ["blocked left out, finished IDs already marked (a retry)", {}, 0, ["same", "same", "same"], [N, N, N]],
+    ["a waiting list, or connect: nothing but the report itself", { seq: 11 }, 0, ["none", "usage_limit since T1", "prompt since T1"], [N, N, N]],
+    ["the plugin says it hands messages over again", { again: true }, 0, ["none", "usage_limit since T1", "prompt since T1"], [Y, N, Y]],
+    ["blocked set, with a turn newly marked in the same report", { blocked: LIMIT }, 2, ["usage_limit since T2", "usage_limit since T1", "usage_limit since T2"], [Y, N, Y]],
+    ["late: blocked: null", { blocked: null, seq: 10 }, 0, ["same", "same", "same"], [N, N, N]],
+    ["late: blocked set", { blocked: PROMPT, seq: 3 }, 0, ["same", "same", "same"], [N, N, N]],
+    ["late: a turn newly marks a message", { seq: 9 }, 1, ["same", "same", "same"], [N, N, N]],
   ];
   const words = (run: RunState) => (run.blocked ? `${run.blocked.cause} since ${run.blocked.at === T1 ? "T1" : "T2"}` : "none");
-  for (const [event, report, accepted, expected] of TABLE) {
+  for (const [event, report, accepted, expected, changes] of TABLE) {
     Object.entries(STATES).forEach(([name, state], i) => {
       test(`${event}, from ${name}`, () => {
         const after = nextRun(state, report, accepted, T2);
         if (expected[i] === "same") expect(after).toEqual(state);
         else expect(words(after)).toBe(expected[i]!);
-        expect(after.again).toBe(state.again);
+        expect(after.again).toBe(report.again ?? state.again);
+        expect(after.changed).toBe(changes[i] ? T2 : state.changed);
       });
     });
   }
+
+  test("a task's update time follows every change a reader can see and never moves back: a cause cleared, a reset time changed", async () => {
+    const { p, planner, as, report, deliver, task } = await setup();
+    const m = await deliver();
+    const updated = async () => (await task(m.id)).updated_at;
+    const since = async (at: string) => ((await (await callAs(p, as(planner.key), "GET", `/api/agent/tasks?since=${encodeURIComponent(at)}`)).json()) as { tasks: AgentTaskView[] }).tasks.length;
+    const seen: string[] = [];
+    /** Does `step` some minutes on, then: the task's update time is that moment, and a list_tasks from that moment has it. */
+    const changesAt = async (minutes: number, step: unknown | null) => {
+      p.clock.advance(minutes * MINUTE);
+      const at = p.now().toISOString();
+      if (step) await report(step);
+      p.clock.advance(MINUTE);
+      expect([await updated(), await since(at)]).toEqual([at, 1]);
+      seen.push(at);
+    };
+    await changesAt(5, null); // no_turn appears: not responding
+    await changesAt(5, { blocked: { cause: "usage_limit", until: "2026-10-27T15:00:00Z" } });
+    await changesAt(5, { blocked: { cause: "usage_limit", until: "2026-10-27T16:00:00Z" } }); // the reset time changed
+    await changesAt(5, { blocked: null }); // the cause cleared: not responding again
+    const last = await updated();
+    await report({ waiting: [m.id] });
+    await report({ blocked: null });
+    p.clock.advance(HOUR);
+    expect(await updated()).toBe(last);
+    expect([...seen].sort()).toEqual(seen);
+  });
 
   test("the reviewer's case: finished [A], then a usage limit with B waiting, then finished [A] again", async () => {
     const { p, report, deliver, task } = await setup();

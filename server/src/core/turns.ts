@@ -31,9 +31,11 @@ export interface RunState {
   blocked: { cause: TurnCause; until: string | null; at: string } | null;
   again: boolean;
   seq: number | null;
+  /** When what a reader can see of this run last changed: its cause, the reset time, or `again`. Set by nextRun only, and never moved back. */
+  changed: string | null;
 }
 
-export const NEW_RUN: RunState = { blocked: null, again: false, seq: null };
+export const NEW_RUN: RunState = { blocked: null, again: false, seq: null, changed: null };
 
 /**
  * THE rule for what a report does to a run's state. One run is one terminal or conversation; another run's reports
@@ -53,6 +55,9 @@ export const NEW_RUN: RunState = { blocked: null, again: false, seq: null };
  * | sweep                                                  | unchanged; a closed run silent for 72 hours is forgotten | messages gone or 72 hours old leave                                                |
  *
  * So the cause ends in two ways only: the run says `blocked: null`, or a turn of the run newly marks a message.
+ *
+ * `changed` is set to the report's time exactly when the cause, the reset time or `again` after differs from before,
+ * and in no other case: so it only grows, and it is the one time a task's update time reads from a run (see ofMessage).
  */
 export function nextRun(run: RunState, report: Pick<TurnReport, "blocked" | "again" | "seq">, accepted: number, at: string): RunState {
   if (isLate(run, report)) return run;
@@ -62,7 +67,9 @@ export function nextRun(run: RunState, report: Pick<TurnReport, "blocked" | "aga
         ? null
         : run.blocked
       : report.blocked && { ...report.blocked, at: run.blocked?.cause === report.blocked.cause ? run.blocked.at : at };
-  return { blocked, again: report.again ?? run.again, seq: report.seq ?? run.seq };
+  const again = report.again ?? run.again;
+  const same = blocked?.cause === run.blocked?.cause && blocked?.until === run.blocked?.until && again === run.again;
+  return { blocked, again, seq: report.seq ?? run.seq, changed: same ? run.changed : at };
 }
 
 const isLate = (run: RunState, report: Pick<TurnReport, "seq">) => report.seq !== undefined && run.seq !== null && report.seq <= run.seq;
@@ -73,7 +80,10 @@ export interface MessageNoTurn {
   until: string | null;
   /** The plugin of the run that holds the message hands it over again once the run can work. */
   again: boolean;
-  /** When this became so: 5 minutes after receipt, or when the run said its cause, whichever is later. */
+  /**
+   * When what is said here last changed: the latest of 5 minutes after receipt, when this run began to hold the message
+   * and the run's `changed`. Each of the three only grows while the message is watched, so this never moves back.
+   */
   since: string;
 }
 
@@ -121,6 +131,8 @@ interface Watched {
   at: string;
   /** The run (one terminal or conversation of the agent's folder) that holds the message: its cause is this message's cause. */
   run: string;
+  /** When that run began to hold it: at receipt, or when a `waiting` list named it (after a restart, or taken from a run that is gone). */
+  held: string;
 }
 
 interface State {
@@ -159,7 +171,7 @@ export class Turns {
         const known = state.watched.get(m.id);
         // Another run of the folder that is connected and holds the message keeps it.
         if (known && known.run !== run && state.runs.has(known.run) && this.deps.connected(known.run)) continue;
-        state.watched.set(m.id, { at: known?.at ?? m.deliveredAt ?? at, run });
+        if (known?.run !== run) state.watched.set(m.id, { at: known?.at ?? m.deliveredAt ?? at, run, held: at });
       }
     }
     state.runs.set(run, nextRun(before, report, finished.length, at));
@@ -174,7 +186,7 @@ export class Turns {
     for (const m of delivered) {
       const state = this.states.get(m.toId);
       const run = Turns.run(m.toId, runId);
-      if (state?.runs.has(run) && m.deliveredAt && m.turnAt === null) state.watched.set(m.id, { at: m.deliveredAt, run });
+      if (state?.runs.has(run) && m.deliveredAt && m.turnAt === null) state.watched.set(m.id, { at: m.deliveredAt, run, held: m.deliveredAt });
     }
   }
 
@@ -186,8 +198,8 @@ export class Turns {
     const due = Date.parse(watched.at) + NO_TURN_AFTER_MS;
     if (due > this.deps.now().getTime()) return null;
     const run = state.runs.get(watched.run) ?? NEW_RUN;
-    const shown = new Date(due).toISOString();
-    return { cause: run.blocked?.cause ?? null, until: run.blocked?.until ?? null, again: run.again, since: run.blocked && run.blocked.at > shown ? run.blocked.at : shown };
+    const since = [new Date(due).toISOString(), watched.held, run.changed ?? ""].sort().at(-1)!;
+    return { cause: run.blocked?.cause ?? null, until: run.blocked?.until ?? null, again: run.again, since };
   }
 
   /** Each minute: what is no longer there to watch is forgotten. Returns how many messages and runs went. */
