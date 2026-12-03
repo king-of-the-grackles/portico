@@ -759,7 +759,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   };
   // ---- which messages a session received and has finished no turn after, as its plugin reports ----
 
-  const turns = new Turns({ messages, now, active: (agentId) => agents.get(agentId)?.revokedAt === null, connected: (runId) => agentStreams.isRunConnected(runId) });
+  const turns = new Turns({ messages, now, active: (agentId) => agents.get(agentId)?.revokedAt === null, connected: (runId) => agentStreams.isRunConnected(runId), waits: (m) => tasks.get({ agent: m.toId }, m.rootId)?.task.outcome === "in_progress" });
   // Every delivery, by whichever route, ends in this one call: see Messages.onDelivered.
   messages.onDelivered = (delivered, runId) => turns.received(delivered, runId);
   tasks.noTurn = (agentId, messageId) => turns.ofMessage(agentId, messageId);

@@ -5,8 +5,8 @@ import type { Agent, Message } from "./types";
 
 /** How long after a session received a message with no finished turn Portico says so. */
 export const NO_TURN_AFTER_MS = 5 * MINUTE_MS;
-/** A message is watched for as long as its task waits for an answer, and no longer. */
-const WATCHED_MS = LIMITS.messageExpiryHours * HOUR_MS;
+/** A closed terminal that holds no message is forgotten once it has said nothing for this long. */
+const RUN_KEPT_MS = LIMITS.messageExpiryHours * HOUR_MS;
 
 /** Why a session can't finish a turn, as its plugin knows it. */
 export type TurnCause = "usage_limit" | "prompt";
@@ -52,7 +52,7 @@ export const NEW_RUN: RunState = { blocked: null, again: false, seq: null, chang
  * | connect (an empty report)                              | unchanged (none for a new run)                           | unchanged                                                                          |
  * | a late or repeated report (`seq` not above the last)   | unchanged                                                | its `finished` still marks what was unmarked (a fact, stored once); `waiting` is not read |
  * | a delivery to the run, by any path (Messages.onDelivered) | unchanged                                             | what was delivered is held by this run                                             |
- * | sweep                                                  | unchanged; a closed run silent for 72 hours is forgotten | messages gone or 72 hours old leave                                                |
+ * | sweep                                                  | unchanged; a closed run that holds nothing, silent for 72 hours, is forgotten | messages that are gone or whose task has ended leave; none leaves by age |
  *
  * So the cause ends in two ways only: the run says `blocked: null`, or a turn of the run newly marks a message.
  *
@@ -124,6 +124,8 @@ export interface TurnsDeps {
   active: (agentId: string) => boolean;
   /** Whether the run's stream is open now: a message held by a run that is gone can be taken by one that is here. */
   connected: (runId: string) => boolean;
+  /** Whether the message's task is still in progress: a message is watched until its task ends, however long that is. */
+  waits: (message: Message) => boolean;
 }
 
 interface Watched {
@@ -204,16 +206,17 @@ export class Turns {
 
   /** Each minute: what is no longer there to watch is forgotten. Returns how many messages and runs went. */
   sweep(): number {
-    const stale = new Date(this.deps.now().getTime() - WATCHED_MS).toISOString();
+    const stale = new Date(this.deps.now().getTime() - RUN_KEPT_MS).toISOString();
     let gone = 0;
     for (const [agentId, state] of this.states) {
       if (!this.deps.active(agentId)) {
         this.states.delete(agentId);
         continue;
       }
-      // Only what is still there to wait: a message removed with its conversation or its sender is watched no longer.
-      const there = new Set(this.deps.messages.awaitingTurn(agentId, [...state.watched.keys()]).map((m) => m.id));
-      for (const [id, w] of state.watched) if (w.at <= stale || !there.has(id)) gone += Number(state.watched.delete(id));
+      // Watched until its task ends, never by age: one removed with its conversation or its sender, or whose task
+      // was answered, expired or closed, is watched no longer. The task's own end time is then its update time.
+      const there = new Set(this.deps.messages.awaitingTurn(agentId, [...state.watched.keys()]).filter((m) => this.deps.waits(m)).map((m) => m.id));
+      for (const id of [...state.watched.keys()]) if (!there.has(id)) gone += Number(state.watched.delete(id));
       // A terminal that closed, holds nothing and said nothing for 72 hours is forgotten, and so is an agent with none left.
       const holding = new Set([...state.watched.values()].map((w) => w.run));
       for (const [run, heard] of state.heard) {

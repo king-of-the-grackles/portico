@@ -123,6 +123,14 @@ describe("a session received a message and has finished no turn", () => {
     p.clock.advance(HOUR);
     expect(p.turns.ofMessage(kit.agent.id, later.id)).toBeNull();
 
+    // Never by age: a question asked at hour 71 keeps the task waiting, so the message is still watched at hour 80.
+    const long = await setup();
+    const asked = await long.deliver();
+    long.p.clock.advance(71 * HOUR);
+    long.p.questions.ask(long.kit.agent, { question: "Which plan?", taskId: asked.id });
+    long.p.clock.advance(9 * HOUR);
+    expect([long.p.turns.sweep(), (await long.task(asked.id)).outcome, (await long.task(asked.id)).no_turn]).toEqual([0, "in_progress", { status: "not_responding", until: null }]);
+
     const other = await setup();
     const gone = await other.deliver();
     other.p.clock.advance(10 * MINUTE);
