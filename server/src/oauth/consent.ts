@@ -4,7 +4,7 @@ import { quote } from "../core/consent-words";
 import { HANDLE_MAX, HANDLE_MIN } from "../core/people";
 import type { AgentKind, Person } from "../core/types";
 import { CSP, HOMEMARK, narrowPage, sendPage, utcClock } from "../web/layout";
-import type { OAuthClient } from "./store";
+import { isLoopbackUrl, type OAuthClient } from "./store";
 
 /** What the consent form carries back unchanged, so the POST checks the same request again. */
 export interface AuthorizeRequest {
@@ -62,17 +62,25 @@ function consentCsp(redirectUri: string): string {
   return CSP.replace("form-action 'self'", `form-action 'self' ${source}`);
 }
 
-/** Where approval sends the code: the redirect URI's host, which the client's chosen name can't fake. */
+/**
+ * Where approval sends the code: the redirect URI's host, which the client's chosen name can't fake. For an app's own
+ * scheme, the scheme with its colon: a scheme may be spelled like a site ("claude.ai:") and must never pass for one.
+ */
 function redirectHost(redirectUri: string): string {
   const url = new URL(redirectUri);
-  return url.protocol === "https:" || url.protocol === "http:" ? url.host : url.protocol.replace(/:$/, "");
+  return url.protocol === "https:" || url.protocol === "http:" ? url.host : url.protocol;
 }
 
-/** Approval sends the code to this computer: a loopback address, or an app's own scheme. */
+/**
+ * Own schemes that belong to a desktop app Portico knows: Cursor's, the one registration is written and tested for. Any
+ * other scheme could belong to anything, so the page says only that an app opens it.
+ */
+const DESKTOP_SCHEMES = new Set(["cursor:"]);
+
+/** Approval sends the code to this computer: a loopback address, or the scheme of a desktop app Portico knows. */
 function onThisComputer(redirectUri: string): boolean {
   const url = new URL(redirectUri);
-  if (url.protocol !== "https:" && url.protocol !== "http:") return true;
-  return url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
+  return isLoopbackUrl(url) || DESKTOP_SCHEMES.has(url.protocol);
 }
 
 /** A tick in a teal circle: Portico checked what the line beside it says. */
@@ -111,7 +119,11 @@ export async function consentPage(c: Context, o: ConsentOptions): Promise<Respon
   const local = onThisComputer(o.request.redirectUri);
   const title = site ? `Let ${known?.app ?? site} join?` : "Allow this app to join?";
   const started = html`<time datetime="${o.requestedAt.toISOString()}" data-local-time>${utcClock(o.requestedAt)}</time>`;
-  const accessTo = html`Access goes to <strong>${accessHost}</strong>${local ? ", on this computer" : ""}.`;
+  const accessTo = local
+    ? html`Access goes to <strong>${accessHost.replace(/:$/, "")}</strong>, on this computer.`
+    : accessHost.endsWith(":")
+      ? html`Access goes to the app that opens <strong>${accessHost}</strong> links.`
+      : html`Access goes to <strong>${accessHost}</strong>.`;
   const handle =
     o.suggestedHandle === null
       ? ""
@@ -186,8 +198,9 @@ export const ALLOWED_WAIT_SECONDS = 3;
  */
 export async function allowedPage(c: Context, o: AllowedOptions): Promise<Response> {
   const known = knownApp(o.client, o.redirectUri);
-  const local = onThisComputer(o.redirectUri);
-  const back = known?.app ?? (local ? "the app" : (o.client.documentHost ?? redirectHost(o.redirectUri)));
+  // A site to name in the button: none for an app on this computer, or for a scheme of an app's own.
+  const site = /^https?:/i.test(o.redirectUri) && !onThisComputer(o.redirectUri) ? (o.client.documentHost ?? redirectHost(o.redirectUri)) : null;
+  const back = known?.app ?? site ?? "the app";
   const body = html`${personChip(o.person)}
 <main class="narrow">
   <div class="consent">

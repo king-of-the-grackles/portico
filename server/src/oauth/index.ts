@@ -19,7 +19,7 @@ import { allowedGonePage, allowedPage, appsHelpPage, type AuthorizeRequest, badR
 import { readJws } from "../../../plugin-claude-code/src/signing";
 import { safeGet } from "../core/webhooks";
 import { ASSERTION_ALGS, ClientDocuments, isDocumentClientId } from "./client-documents";
-import { CODE_MS, OAuthProblem, type OAuthClient, OAuthStore, validChallenge } from "./store";
+import { CODE_MS, forwardsToWeb, OAuthProblem, type OAuthClient, OAuthStore, validChallenge } from "./store";
 
 /**
  * Registrations are open to anyone, so they're capped: this many an hour per address, and at most this many clients
@@ -225,6 +225,8 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     if (!redirectUri || !client.redirectUris.includes(redirectUri)) {
       return { problem: "The app sent a redirect address that doesn't match the one registered." };
     }
+    // Registration refuses these too. An app registered before it did is stopped here, before any code is made.
+    if (forwardsToWeb(redirectUri)) return { problem: "The app sent a redirect address that forwards to a web address." };
     return { client, redirectUri };
   };
 
