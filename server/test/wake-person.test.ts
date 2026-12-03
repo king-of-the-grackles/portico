@@ -220,7 +220,7 @@ describe("what the person sees", () => {
     expect(copy).toContain("the watch on new messages ran out, and the app hasn t watched again.");
     expect(copyProblems(copy)).toEqual([]);
 
-    const muse = view({ id: "a-muse", name: "muse", label: "muse", kind: "muse", type: "app", wake: wake({ how: "schedule", checkMinutes: 30, stopped: { via: "schedule", at: STOPPED, reason: null }, banner: true }) });
+    const muse = view({ id: "a-muse", name: "muse", label: "muse", display: "muse", kind: "muse", type: "app", wake: wake({ how: "schedule", checkMinutes: 30, stopped: { via: "schedule", at: STOPPED, reason: null }, banner: true }) });
     const schedule = visibleCopy(wakeLine(page(muse), "https://app.portico.chat", s));
     expect(schedule).toContain("muse's scheduled check stopped.");
     expect(schedule).toContain("It hasn't started again. Paste this link into Muse to fix it.");

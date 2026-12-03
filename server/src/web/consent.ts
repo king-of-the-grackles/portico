@@ -632,7 +632,8 @@ ${stop ? html`<p class="stop">${stop}</p>` : ""}
     const q = questionCard(core, me, id);
     if (!q) return gone(c);
     c.header("Cache-Control", "no-store");
-    const name = q.agent.label;
+    // The agent's own name, as the card on Today has it.
+    const name = q.agent.display;
     // The agent's words in one block, set apart from Portico's: the question, and under it what the agent says about it.
     const sheet = html`<blockquote class="quoted q-sheet"><p class="q-asked">${defang(q.question)}</p>${q.detail ? html`<p>${defang(q.detail)}</p>` : ""}</blockquote>`;
     // The heading, as the card on Today has it: who asks, and under it the task the question is about. The task's

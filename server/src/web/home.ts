@@ -77,7 +77,7 @@ export function homePage(core: Core): Hono<PersonEnv> {
       data.route.page === "activity"
         ? "Activity"
         : data.route.page === "agent"
-          ? (data.agentPage?.agent.label ?? "Agent")
+          ? (data.agentPage?.agent.display ?? "Agent")
           : data.route.page === "workspace"
             ? porticoHeading(data.workspacePage?.workspace.name ?? "A Portico")
             : "Today";

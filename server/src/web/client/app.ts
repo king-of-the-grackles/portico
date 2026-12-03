@@ -427,7 +427,7 @@ function startHome(root: HTMLElement, data: HomeData): void {
   const add = new AddFlow(page, (agent) => {
     if (!agent) return;
     go(`/a/${agent.id}`);
-    note(agent.computer ? `${agent.label} joined from ${agent.computer.name}.` : `${agent.label} joined.`);
+    note(agent.computer ? `${agent.display} joined from ${agent.computer.name}.` : `${agent.display} joined.`);
   });
 
   const note = (text: string, check = false) => page.set({ notice: { text, check } });
@@ -645,10 +645,10 @@ function startHome(root: HTMLElement, data: HomeData): void {
       page.set({ held: s().held.filter((m) => m.id !== id) });
       note(
         decision === "allow_once"
-          ? `Allowed. Sent to ${card.to.label}.`
+          ? `Allowed. Sent to ${card.to.display}.`
           : decision === "always_allow"
-            ? `Sent. ${card.from.label} is always allowed now.`
-            : `Not allowed. ${card.from.label} was told.`,
+            ? `Sent. ${card.from.display} is always allowed now.`
+            : `Not allowed. ${card.from.display} was told.`,
         true,
       );
       refresh(["approvals", "threads", "agents"]);
@@ -672,7 +672,7 @@ function startHome(root: HTMLElement, data: HomeData): void {
     try {
       await api("POST", `/api/questions/${encodeURIComponent(id)}`, { decision: "answer", option });
       page.set({ questions: s().questions.filter((q) => q.id !== id) });
-      note(`Answer sent to ${card.agent.label}.`, true);
+      note(`Answer sent to ${card.agent.display}.`, true);
       refresh(["approvals", "activity"]);
     } catch (err) {
       fail(err);
@@ -937,7 +937,7 @@ function startHome(root: HTMLElement, data: HomeData): void {
       await api("DELETE", `/api/agents/${encodeURIComponent(id)}`);
       page.set({ agents: s().agents.filter((a) => a.id !== id), confirmRemove: false });
       go("/");
-      note(`${agent.label} removed and signed out.`);
+      note(`${agent.display} removed and signed out.`);
     } catch (err) {
       fail(err);
     } finally {
@@ -1167,7 +1167,7 @@ function startHome(root: HTMLElement, data: HomeData): void {
           api<{ agent: AgentView }>("POST", `/api/agents/${encodeURIComponent(agent.id)}/revoke`)
             .then((r) => {
               updateAgent(r.agent);
-              note(`${agent.label} revoked: signed out and out of every Portico.`);
+              note(`${agent.display} revoked: signed out and out of every Portico.`);
               return settle([loadAgentPage(), loadWorkspaces()]);
             })
             .catch(fail)

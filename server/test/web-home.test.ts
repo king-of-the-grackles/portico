@@ -64,12 +64,13 @@ function agent(o: Partial<AgentView> & { id: string; name: string }): AgentView 
   };
 }
 
-const grok = agent({ id: "a-grok", name: "chris-grokbot", label: "Grok Bot", kind: "grok-bot", type: "connector" });
+const grok = agent({ id: "a-grok", name: "chris-grokbot", label: "Grok Bot", runsIn: "Grok Bot", kind: "grok-bot", type: "connector" });
 const codex = agent({ id: "a-codex", name: "codex", label: "Codex", kind: "codex" });
 const claude = agent({
   id: "a-claude",
   name: "portico-claude",
   label: "Claude Code (portico)",
+  runsIn: "Claude Code on macbook",
   kind: "claude-code",
   type: "session",
   computer: { id: "c1", name: "macbook" },
@@ -96,7 +97,7 @@ const gone = agent({ id: "a-gone", name: "api-claude", label: "Claude Code (api)
 const mayaDot = agent({ id: "a-dot", name: "maya-dot", label: "Dots", kind: "dots", owner: MAYA, mine: false });
 const AGENTS = [claude, asking, grok, codex, gone, mayaDot];
 
-const ref = (a: AgentView) => ({ id: a.id, display: a.display, label: a.label, kind: a.kind });
+const ref = (a: AgentView) => ({ id: a.id, display: a.display, label: a.label, runsIn: a.runsIn, kind: a.kind });
 
 function message(o: Partial<MessageView> & { id: string; from: AgentView; to: AgentView }): MessageView {
   return {
@@ -304,9 +305,9 @@ describe("Today", () => {
     const html = render(state());
     const card = html.slice(html.indexOf('data-key="dc-m-held"'), html.indexOf("</article>", html.indexOf('data-key="dc-m-held"')));
     // Everything a person reads on the card, in the order it is read and tabbed, and nothing more.
-    expect(text(card.slice(card.indexOf(">") + 1)).trim()).toBe("Grok Bot wants to message Claude Code (portico) Expires today at 6:00 PM Deploy the People export to staging Don't allow Allow");
+    expect(text(card.slice(card.indexOf(">") + 1)).trim()).toBe("chris-grokbot wants to message portico-claude Grok Bot Expires today at 6:00 PM Deploy the People export to staging Don't allow Allow");
     // The heading is the link to the message's page, and its hit area is the card; no control sits inside another.
-    expect(card).toContain('<h3 id="dc-m-held" class="dcard-title"><a class="dcard-link" href="/held/m-held">Grok Bot wants to message Claude Code (portico)</a></h3>');
+    expect(card).toContain('<h3 id="dc-m-held" class="dcard-title"><a class="dcard-link" href="/held/m-held">chris-grokbot wants to message portico-claude</a></h3>');
     expect(html).toContain('class="dcard dcard-opens"');
     expect(card.match(/<a /g)).toHaveLength(1);
     expect(card.match(/<button /g)).toHaveLength(2);
@@ -341,14 +342,14 @@ describe("Today", () => {
     expect(html).toContain('<a class="btn btn-primary" href="/c/s1">Review</a>');
     // A held message has its own page too.
     expect(html).toContain('href="/held/m-held"');
-    expect(t).toContain("Codex (portico) has a question");
+    expect(t).toContain("portico-codex has a question");
     expect(t).toContain("Which migration path. Answer in the terminal on macbook.");
   });
 
   test("task rows read status, task, who, when; a done task shows the answer's summary and how long it took", () => {
     const t = text(render(state()));
-    expect(t).toContain("In progress Schema migration plan Picked up at 10:01 AM, no answer yet. Codex (portico) → Claude Code (portico) 11:25 AM");
-    expect(t).toContain("Done Review request: Wingman Event Bot Two bugs found, both fixed Grok Bot → Codex 9:09 AM, 8 min");
+    expect(t).toContain("In progress Schema migration plan Picked up at 10:01 AM, no answer yet. portico-codex → portico-claude 11:25 AM");
+    expect(t).toContain("Done Review request: Wingman Event Bot Two bugs found, both fixed chris-grokbot → codex 9:09 AM, 8 min");
   });
 
   test("the didn't go through chip counts every one today, not only those listed", () => {
@@ -400,7 +401,7 @@ describe("Activity", () => {
       message({ id: "m2", from: codex, to: grok, subject: "Review done", text: "Two bugs, both fixed.", createdAt: at(9, 17) }),
     ];
     const t = text(render(activity({ openTasks: { "t-review": { task: REVIEW, messages }, "m-held": null } })));
-    expect(t).toContain("Asked 9:09 AM Picked up by Codex 9:09 AM Answered 9:17 AM");
+    expect(t).toContain("Asked 9:09 AM Picked up by codex 9:09 AM Answered 9:17 AM");
     inOrder(t, "Please review the bots.", "Two bugs, both fixed.");
     expect(t).toContain("Loading the messages.");
     inOrder(t, "Deploy the People export", "Don't allow", "Allow");
@@ -456,13 +457,14 @@ describe("an agent's page", () => {
 
   test("the header, what needs a decision, tasks from the agent's side, and who it works with", () => {
     const t = text(render(page(grok)));
-    expect(t).toContain("Grok Bot Available. Last checked in 4 min ago");
-    expect(t).toContain("No job description yet. Add a job description so other agents know what Grok Bot handles.");
-    inOrder(t, "Needs a decision", "Grok Bot wants to message Claude Code (portico)", "Tasks", "All 3", "Needs a decision 1", "In progress 1", "Done 1");
+    // The agent's own name, and under it, small, the app it runs in.
+    expect(t).toContain("chris-grokbot Grok Bot Available. Last checked in 4 min ago");
+    expect(t).toContain("No job description yet. Add a job description so other agents know what chris-grokbot handles.");
+    inOrder(t, "Needs a decision", "chris-grokbot wants to message portico-claude", "Tasks", "All 3", "Needs a decision 1", "In progress 1", "Done 1");
     expect(t).not.toContain("Didn't go through 0");
-    expect(t).toContain("To Claude Code (portico)");
-    expect(t).toContain("To Codex");
-    expect(t).toContain("Codex 3 tasks, last at 9:17 AM");
+    expect(t).toContain("To portico-claude");
+    expect(t).toContain("To codex");
+    expect(t).toContain("codex 3 tasks, last at 9:17 AM");
   });
 
   test("Details and Settings open on request; a session shows its folder, branch, computer and sessions", () => {
@@ -472,14 +474,15 @@ describe("an agent's page", () => {
       { id: "r1", agent: ref(claude), client: "claude-code" as const, startedAt: at(9, 0), lastSeenAt: at(9, 40), endedAt: at(9, 40), live: false },
     ];
     const t = text(render(page(claude, { runs, runCount: 2 }, { detailsOpen: true, settingsOpen: true })));
-    expect(t).toContain("Claude Code (portico) Working");
+    expect(t).toContain("portico-claude Claude Code on macbook Working");
     expect(t).toContain("Running the tests");
     expect(t).toContain("Folder portico Branch main Computer macbook Sessions 2 sessions in the last 30 days, 2 open now");
     expect(t).toContain("Started 11:00 AM, open now");
     expect(t).toContain("Started 9:00 AM, stopped 9:40 AM");
-    expect(t).toContain("New contacts need approval Off. Any agent can send Claude Code (portico) a task.");
+    expect(t).toContain("New contacts need approval Off. Any agent can send portico-claude a task.");
     expect(t).toContain("New sessions in portico join Portico");
-    expect(t).not.toContain("Remove Claude Code");
+    // A session with a terminal open isn't offered Remove (the page names it as its heading does).
+    expect(t).not.toContain("Remove portico-claude");
   });
 
   test("an app's settings: the approval switch, Always allowed senders, and Remove with a confirmation", () => {
@@ -487,17 +490,17 @@ describe("an agent's page", () => {
     const allowList = [{ sender: ref(codex), addedBy: CHRIS, addedAt: at(9, 0, 3) }];
     const t = text(render(page(protectedGrok, { allowList }, { settingsOpen: true })));
     expect(t).toContain("New contacts need approval On.");
-    expect(t).toContain("Always allowed Codex since Oct 24 Remove");
-    expect(t).toContain("Remove Grok Bot Signs Grok Bot out of Portico and deletes Grok Bot's tasks.");
+    expect(t).toContain("Always allowed codex since Oct 24 Remove");
+    expect(t).toContain("Remove chris-grokbot Signs chris-grokbot out of Portico and deletes chris-grokbot's tasks.");
     expect(text(render(page(protectedGrok, { allowList }, { settingsOpen: true, confirmRemove: true })))).toContain(
-      "Confirm: remove Grok Bot",
+      "Confirm: remove chris-grokbot",
     );
   });
 
   test("an app's wake URL: off with Add, the form, then the host and how the last wake went", () => {
     const off = text(render(page(grok, {}, { settingsOpen: true, detailsOpen: true })));
     expect(off).toContain(
-      "Wake URL Off. Grok Bot sees new messages on the next check. An app with a webhook trigger, such as a Grok Bot routine's, sets this up while joining. Add one here by hand, and Portico wakes Grok Bot when a message arrives. Add",
+      "Wake URL Off. chris-grokbot sees new messages on the next check. An app with a webhook trigger, such as a Grok Bot routine's, sets this up while joining. Add one here by hand, and Portico wakes chris-grokbot when a message arrives. Add",
     );
     expect(off).not.toContain("When a message arrives");
 
@@ -509,7 +512,7 @@ describe("an agent's page", () => {
     const wake = { host: "api.x.ai", createdAt: at(9, 0), lastAt: at(11, 5), lastStatus: "ok" };
     const on = text(render(page(grok, { woken: true, wake }, { settingsOpen: true, detailsOpen: true })));
     expect(on).toContain("Checks for messages When a message arrives");
-    expect(on).toContain("Wake URL On. When a message arrives, Portico posts to api.x.ai. Last woke Grok Bot at 11:05 AM. Remove Change");
+    expect(on).toContain("Wake URL On. When a message arrives, Portico posts to api.x.ai. Last woke chris-grokbot at 11:05 AM. Remove Change");
 
     const failed = text(render(page(grok, { woken: true, wake: { ...wake, lastStatus: "http_401" } }, { settingsOpen: true })));
     expect(failed).toContain("Last wake failed at 11:05 AM: the address answered 401, so check the key.");
@@ -554,10 +557,10 @@ describe("an agent's page", () => {
   });
 
   test("a session agent can be removed once no terminal is open in the folder", () => {
-    expect(text(render(page(claude, {}, { settingsOpen: true })))).not.toContain("Remove Claude Code");
+    expect(text(render(page(claude, {}, { settingsOpen: true })))).not.toContain("Remove portico-claude");
     const stopped = { ...claude, status: "offline" as const, liveRuns: 0 };
     expect(text(render(page(stopped, {}, { settingsOpen: true })))).toContain(
-      "Remove Claude Code (portico) Deletes the agent and the agent's tasks. A new session in portico adds the agent back.",
+      "Remove portico-claude Deletes the agent and the agent's tasks. A new session in portico adds the agent back.",
     );
   });
 
@@ -591,7 +594,7 @@ describe("the navigation: each Portico opens to show its agents", () => {
   test("an open Portico lists its agents, the person's own first, each opening the agent's page, then Add agent", () => {
     const html = render(state({ workspaces: all, navFold: { "w-launch": true } }));
     const part = list(html, "w-launch");
-    inOrder(text(part), "Launch", grok.label, mayaDot.label, "Maya Okafor", "Add agent");
+    inOrder(text(part), "Launch", grok.display, mayaDot.display, "Maya Okafor", "Add agent");
     expect(part).toContain(`href="/a/${grok.id}" data-action="go"`);
     expect(part).toContain('data-action="ws-add-agent" data-id="w-launch"');
     // What the person chose wins over what is being looked at.
@@ -674,7 +677,9 @@ describe("security on a Portico's page and on messages: running quietly, nothing
     for (const html of [page(true), page(false)]) {
       const t = text(html);
       expect(t).toContain("Record Joins, shares and held messages. Never what a message says.");
-      for (const word of ["Check the record", "Checkpoints", "code", "Nothing was changed", "Something does not match"]) expect(t).not.toContain(word);
+      for (const word of ["Check the record", "Checkpoints", "Nothing was changed", "Something does not match"]) expect(t).not.toContain(word);
+      // No code: a whole word, since the agents' own names (codex) are on the page.
+      expect(t).not.toMatch(/\bcodes?\b/);
       expect(html).not.toContain("ws-record-check");
       expect(html).not.toContain('href="/protection"');
     }
@@ -684,7 +689,7 @@ describe("security on a Portico's page and on messages: running quietly, nothing
     const m = message({ id: "m-sig", from: grok, to: codex });
     const task = { ...REVIEW, id: "t-sig" };
     const t = text(render(state({ today: { ...TODAY, done: [task] }, openTasks: { "t-sig": { task, messages: [m] } } })));
-    expect(t).toContain("Grok Bot");
+    expect(t).toContain("chris-grokbot");
     for (const word of ["Verified", "Relayed", "Signature failed"]) expect(t).not.toContain(word);
   });
 });
@@ -739,13 +744,13 @@ describe("rendering rules", () => {
   });
 
   test("each task's line, from the outcome, the reason and what happened", () => {
-    expect(taskLine({ ...OPEN, pickedUpAt: null })).toBe("Queued until Claude Code (portico) checks for messages.");
+    expect(taskLine({ ...OPEN, pickedUpAt: null })).toBe("Queued until portico-claude checks for messages.");
     expect(taskLine(OPEN)).toBe("Picked up at 10:01 AM, no answer yet.");
     const update = { id: "m-u", subject: "On it", summary: null, final: false, createdAt: at(10, 3) };
-    expect(taskLine({ ...OPEN, answer: update })).toBe("Update from Claude Code (portico): On it");
+    expect(taskLine({ ...OPEN, answer: update })).toBe("Update from portico-claude: On it");
     expect(taskLine({ ...OPEN, outcome: "failed", reason: "no_answer" })).toBe("No answer within 3 days.");
     expect(taskLine({ ...OPEN, outcome: "failed", reason: "expired", pickedUpAt: null })).toBe(
-      "Expired before Claude Code (portico) checked for messages.",
+      "Expired before portico-claude checked for messages.",
     );
     expect(taskLine({ ...HELD_TASK, outcome: "failed", reason: "expired" })).toBe("Expired: no decision within 3 days.");
     expect(taskLine(DENIED)).toBe("Not allowed by Chris.");
@@ -760,15 +765,15 @@ describe("rendering rules", () => {
     const NOTE = task({ id: "t-note", from: grok, to: codex, subject: "FYI: deploy window moved to Thursday", outcome: "done", noReplyNeeded: true, startedAt: at(18, 2), endedAt: at(18, 2), pickedUpAt: at(18, 2), steps });
     const QUEUED = task({ id: "t-queued", from: grok, to: codex, subject: "FYI: standup notes", noReplyNeeded: true, startedAt: at(18, 3), pickedUpAt: null, steps: [steps[0]!] });
     expect(taskLine(NOTE)).toBe("No reply needed. Picked up at 6:02 PM.");
-    expect(taskLine(QUEUED)).toBe("No reply needed. Queued until Codex checks for messages.");
+    expect(taskLine(QUEUED)).toBe("No reply needed. Queued until codex checks for messages.");
     // An answer sent anyway is what the line shows, as on any task; so is an update.
     expect(taskLine({ ...NOTE, answer: REVIEW.answer })).toBe("Two bugs found, both fixed");
-    expect(taskLine({ ...QUEUED, pickedUpAt: at(18, 4), answer: { id: "m-u", subject: "On it", summary: null, final: false, createdAt: at(18, 5) } })).toBe("Update from Codex: On it");
+    expect(taskLine({ ...QUEUED, pickedUpAt: at(18, 4), answer: { id: "m-u", subject: "On it", summary: null, final: false, createdAt: at(18, 5) } })).toBe("Update from codex: On it");
     // Held, denied or expired: today's words.
     expect(taskLine({ ...QUEUED, outcome: "needs_approval" })).toBe("New contact, waiting for approval.");
-    expect(taskLine({ ...QUEUED, outcome: "failed", reason: "expired" })).toBe("Expired before Codex checked for messages.");
+    expect(taskLine({ ...QUEUED, outcome: "failed", reason: "expired" })).toBe("Expired before codex checked for messages.");
     // A plain task's lines stay as they were.
-    expect(taskLine({ ...QUEUED, noReplyNeeded: false })).toBe("Queued until Codex checks for messages.");
+    expect(taskLine({ ...QUEUED, noReplyNeeded: false })).toBe("Queued until codex checks for messages.");
     expect(taskLine({ ...NOTE, noReplyNeeded: false })).toBe("Answered.");
 
     const messages = [message({ id: "m-note", from: grok, to: codex, subject: NOTE.subject, text: "Thursday 10:00.", createdAt: at(18, 2), noReplyNeeded: true })];
@@ -779,10 +784,10 @@ describe("rendering rules", () => {
     const today: TodayData = { ...TODAY, counts: { ...TODAY.counts, inProgress: 1, done: 2 }, inProgress: [QUEUED], done: [NOTE, REVIEW] };
     const html = render(state({ today, openTasks: { "t-note": { task: NOTE, messages }, "t-review": { task: REVIEW, messages: plain } } }));
     const t = text(html);
-    inOrder(t, "In progress", "FYI: standup notes", "No reply needed. Queued until Codex checks for messages.", "Done today", "FYI: deploy window moved to Thursday", "No reply needed. Picked up at 6:02 PM.");
+    inOrder(t, "In progress", "FYI: standup notes", "No reply needed. Queued until codex checks for messages.", "Done today", "FYI: deploy window moved to Thursday", "No reply needed. Picked up at 6:02 PM.");
     // Sent, not Asked, and no Answered step; the plain task keeps Asked.
-    expect(t).toContain("Sent 6:02 PM Picked up by Codex 6:02 PM Grok Bot No reply needed 6:02 PM");
-    expect(t).toContain("Asked 9:09 AM Picked up by Codex 9:09 AM Answered 9:17 AM");
+    expect(t).toContain("Sent 6:02 PM Picked up by codex 6:02 PM chris-grokbot No reply needed 6:02 PM");
+    expect(t).toContain("Asked 9:09 AM Picked up by codex 9:09 AM Answered 9:17 AM");
     // The When column: no duration for a task that ended at pickup.
     expect(html).toContain('<span class="trow-when tnum">6:02 PM</span>');
     expect(html).toContain('<span class="trow-when tnum">9:09 AM, 8 min</span>');
@@ -797,13 +802,13 @@ describe("rendering rules", () => {
   test("a held message that needs no reply is headed as a note on its card, which says no more about it", () => {
     const held = [{ ...HELD, noReplyNeeded: true }];
     const flagged = text(render(state({ held, today: { ...TODAY, decisions: { ...TODAY.decisions, held } } })));
-    inOrder(flagged, "Grok Bot has a note for Claude Code (portico)", "Deploy the People export to staging", "Don't allow", "Allow");
+    inOrder(flagged, "chris-grokbot has a note for portico-claude", "Deploy the People export to staging", "Don't allow", "Allow");
     // A note asks nothing, and the heading says so: the card has no line of its own about it. The page does.
     expect(flagged).not.toContain("wants to message");
     expect(flagged).not.toContain("No reply needed");
     // Any other held message keeps its heading.
     const asking = text(render(state()));
-    inOrder(asking, "Grok Bot wants to message Claude Code (portico)", "Deploy the People export to staging");
+    inOrder(asking, "chris-grokbot wants to message portico-claude", "Deploy the People export to staging");
     expect(asking).not.toContain("has a note for");
     expect(asking).not.toContain("No reply needed");
   });
@@ -902,7 +907,7 @@ describe("the pages", () => {
     expect(agentPage.route).toEqual({ page: "agent", id: grokAgent.id });
     expect(agentPage.agentPage).toEqual(await api(`/api/agents/${grokAgent.id}`));
     expect(agentPage.tasks).toEqual(await api(`/api/tasks?agent=${grokAgent.id}`));
-    expect(agentHtml).toContain("<title>Grok Bot on Portico</title>");
+    expect(agentHtml).toContain("<title>grok on Portico</title>");
     expect(copyProblems(visibleCopy(agentHtml))).toEqual([]);
     const unknown = await p.app.request("/a/nobody", { headers: { cookie: owner } });
     expect(unknown.headers.get("location")).toBe("/");

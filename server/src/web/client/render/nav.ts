@@ -36,7 +36,7 @@ function navAgents(s: HomeState, w: WorkspaceView): string {
   const row = (a: AgentView) => {
     const href = `/a/${encodeURIComponent(a.id)}`;
     const current = route.page === "agent" && route.id === a.id;
-    return `<li data-key="na-${esc(w.id)}-${esc(a.id)}"><a class="nagent" href="${href}" data-action="go" data-href="${href}"${when(current, ` aria-current="page"`)}>${logo(a.kind, "logo-xs", "")}<span class="nagent-name">${esc(a.label)}</span>${when(!a.mine, `<span class="nagent-who">${esc(a.owner.name)}</span>`)}</a></li>`;
+    return `<li data-key="na-${esc(w.id)}-${esc(a.id)}"><a class="nagent" href="${href}" data-action="go" data-href="${href}"${when(current, ` aria-current="page"`)}>${logo(a.kind, "logo-xs", "")}<span class="nagent-name">${esc(a.display)}</span>${when(!a.mine, `<span class="nagent-who">${esc(a.owner.name)}</span>`)}</a></li>`;
   };
   return `<ul class="nagents" id="nav-agents-${esc(w.id)}" aria-label="Agents in ${esc(w.name)}">
           ${shown.map(row).join("")}

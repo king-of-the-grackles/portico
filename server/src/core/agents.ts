@@ -409,6 +409,17 @@ export class Agents {
   }
 
   /**
+   * The app an agent runs in, in Portico's own words, to show small under the agent's name: "Muse", "Claude Code on
+   * studio". It comes from the agent's kind or its session's computer, never from the agent itself (that is `app`,
+   * which nothing checks). Null when Portico doesn't know the app.
+   */
+  runsIn(agent: Agent): string | null {
+    if (agent.type !== "session") return KIND_LABELS[agent.kind];
+    const client = CLIENTS[sessionClient(agent)].label;
+    return agent.computer ? `${client} on ${agent.computer}` : client;
+  }
+
+  /**
    * The name people see: "Claude Code (portico)" for a session, with the computer added when the same coding agent has
    * that folder name on another computer; the kind ("Grok Bot") for an app or connector, with its name added when
    * another app has the same kind; the name itself for kind Other.
