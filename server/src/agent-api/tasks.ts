@@ -143,11 +143,15 @@ export function findAgentTask(deps: Pick<AgentTaskDeps, "messages" | "tasks">, a
   return found;
 }
 
-/** One of the agent's tasks, found by its ID or any of its messages' IDs, with every message. */
+/**
+ * One of the agent's tasks, found by its ID or any of its messages' IDs, with every message. `shortFrames` frames the
+ * other agent's messages in the short frame, for a client that asked for it.
+ */
 export async function getAgentTask(
   deps: AgentTaskDeps,
   agent: Agent,
   id: unknown,
+  shortFrames = false,
 ): Promise<{ task: AgentTaskView; messages: AgentTaskMessageView[] }> {
   const found = findAgentTask(deps, agent, id);
   deps.agents.checkedIn(agent);
@@ -156,7 +160,7 @@ export async function getAgentTask(
     const m = deps.messages.get({ agent: agent.id, workspace: found.task.workspaceId }, messageId);
     // A message that never left its sender's side isn't there at all for the other agent.
     if (!m || (m.fromId !== agent.id && neverSent(m))) continue;
-    messages.push(await agentTaskMessage(deps, agent, m));
+    messages.push(await agentTaskMessage(deps, agent, m, shortFrames));
   }
   return { task: agentTaskView(deps.views, agent, found.task), messages };
 }
@@ -165,7 +169,7 @@ export async function getAgentTask(
  * One message of a task as get_task shows it to the agent: its own text as written, the other agent's framed like a
  * delivery, or withheld while a person hasn't let it through. Each file comes with a fresh download address.
  */
-export async function agentTaskMessage(deps: AgentTaskDeps, agent: Agent, m: Message): Promise<AgentTaskMessageView> {
+export async function agentTaskMessage(deps: AgentTaskDeps, agent: Agent, m: Message, shortFrames = false): Promise<AgentTaskMessageView> {
   const { text, subject, thread_id: _thread, expires_at: _expires, attachments: _files, ...rest } = deps.views.message(m, agent);
   if (m.fromId !== agent.id && !letThrough(m)) return { ...rest, done: m.final, withheld: true };
   // Each file with a fresh download address; a file Portico won't hand out says why instead.
@@ -182,5 +186,5 @@ export async function agentTaskMessage(deps: AgentTaskDeps, agent: Agent, m: Mes
   );
   const attachments = files.length > 0 ? { attachments: files } : {};
   if (m.fromId === agent.id) return { ...rest, subject, done: m.final, text, ...attachments };
-  return { ...rest, subject, done: m.final, framed_message: deps.views.delivery(m, agent).framed_message, ...attachments };
+  return { ...rest, subject, done: m.final, framed_message: deps.views.delivery(m, agent, shortFrames).framed_message, ...attachments };
 }

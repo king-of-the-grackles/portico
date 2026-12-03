@@ -51,6 +51,11 @@ describe("inbox socket delivery", () => {
       "<portico-update",
       "<portico-notice>",
       "Act once per ID",
+      // What the short frame's attributes mean, said once here instead of on every frame.
+      'own_person="true"',
+      'signed: "computer"',
+      'no_reply_needed="true"',
+      "reply_to set to the message's ID",
     ]) {
       expect(instructions).toContain(part);
     }

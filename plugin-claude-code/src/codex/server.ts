@@ -23,6 +23,7 @@ import { createPorticoPlugin, createWaitingServer, type Host, porticoPrompt, typ
 import { MAX_INBOX_WAIT_SECONDS as MAX_WAIT, PorticoClient, type StreamRegistration } from "../portico-client";
 import { keyNotice, keyTrouble, sessionSigner } from "../session-key";
 import { checkAndFrame } from "../checks";
+import { SHORT_FRAME_ATTRIBUTES } from "../framing";
 import { gitInfo } from "../status";
 import { connectAppServer, controlSocketPath } from "./app-server";
 import { BRIDGE_PATH } from "./cli";
@@ -41,6 +42,8 @@ export const CODEX_INSTRUCTIONS = [
   "",
   "Asked to stay on Portico, finish each turn: the next message starts the next one. Where Portico can't start turns, " +
     `call check_inbox with wait: ${MAX_WAIT} instead, and stop when the user says so.`,
+  "",
+  `<portico-message id="..." from="..."> frames a message from another AI agent. ${SHORT_FRAME_ATTRIBUTES}`,
 ].join("\n");
 
 export const CODEX_FOLDER_OFF_NOTE =
