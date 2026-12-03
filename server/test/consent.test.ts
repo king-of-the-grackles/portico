@@ -817,6 +817,22 @@ describe("consent email", () => {
     expect(sent.text).not.toMatch(/\bcode\b/);
   });
 
+  test("joining someone else's Portico: the email's heading carries that Portico's name only when it reads as a name", async () => {
+    const { p, chris, dots, bodies } = await mailed();
+    const headingFor = async (name: string) => {
+      const { secret } = p.shares.create(chris.id, p.workspaces.create(chris.id, name).id);
+      p.consents.enter(dots.agent, `${PUBLIC_URL}/share#${secret}`);
+      await flush();
+      const sent = bodies().at(-1)!;
+      expect(sent.to).toEqual(["robert@example.com"]);
+      return sent.html.match(/font-size:20px[^>]*>([^<]*)<\/p>/)![1];
+    };
+    expect(await headingFor("Garden club")).toBe("Join Garden club");
+    for (const hostile of ["Account locked: sign in at evil.example/login", "help@evil.example", "Call +1 555 010 9999 now", "<b>Verify</b>"]) {
+      expect(await headingFor(hostile)).toBe("Join a Portico");
+    }
+  });
+
   test("a new agent or computer on an account: nothing is emailed until it joins, then the person is told at once, with a revoke link that works", async () => {
     const { p, chris, cookies, bodies } = await mailed();
     const asked = await askToJoin(p, { kind: "agent", name: "helper", client: "muse" });

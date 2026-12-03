@@ -25,7 +25,7 @@ import { Files } from "./core/files";
 import { InboxWaits } from "./core/inbox-waits";
 import type { Core } from "./core/core";
 import { LIMITS } from "./core/limits";
-import { ShareMail } from "./core/mail";
+import { mailName, ShareMail } from "./core/mail";
 import { Messages } from "./core/messages";
 import { People } from "./core/people";
 import { Presence } from "./core/presence";
@@ -560,13 +560,16 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
       // A new key is asked by a computer or an app agent, not by an agent of the person's: the title alone says it.
       const rekey = request.detail.rekey !== undefined;
       const owner = request.kind === "admit_agent" ? "the owner of the Portico" : person.name;
+      // "Join Launch": someone else named that Portico, so the heading carries the name only as an email may.
+      const place = view.workspace ? mailName(view.workspace.name) : null;
+      const heading = request.kind === "enter" ? (place ? `Join ${place}` : "Join a Portico") : words.title;
       mailed(
         "consent",
         mail.notify("consent", request.id, person, {
           subject: rekey ? words.title : `${words.title}: an agent asks`,
           lines: [words.asks],
           link: `${settings.publicUrl()}/c/${request.id}`,
-          button: { heading: words.title, label: "Review", note: `Opens ${new URL(settings.publicUrl()).host}. Only ${owner}, signed in, can answer there.` },
+          button: { heading, label: "Review", note: `Opens ${new URL(settings.publicUrl()).host}. Only ${owner}, signed in, can answer there.` },
           after:
             request.kind === "admit_agent"
               ? []
