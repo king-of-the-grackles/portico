@@ -115,6 +115,42 @@ export interface StatusReport {
   /** A basename, never a path. */
   repo: string | null;
   branch: string | null;
+  /** What the session's plugin reported beyond Claude Code's status: absent from an older plugin. */
+  facts?: PluginFacts;
+}
+
+/** One vocabulary for people and agents: Working, Available, Blocked, Paused on its usage limit, Not responding, Not running. */
+export type AgentStateWord = "working" | "available" | "blocked" | "paused" | "not_responding" | "not_running";
+
+/**
+ * What a session's plugin reported (null: not reported), typed and checked. A changed plugin could send anything that
+ * passes, so it shows as "reported by the plugin on <computer>" and never decides trust, approval, routing or a logo.
+ */
+export interface PluginFacts {
+  /** The plugin's side of the state: Not responding and Not running are Portico's to say. */
+  state: "working" | "available" | "blocked" | "paused" | null;
+  /** When the usage limit resets, while paused and when the plugin knows it. */
+  until: string | null;
+  model: string | null;
+  /** Tokens in context at the latest reply; the window's size and the whole percent used come with the status line add-on. */
+  contextTokens: number | null;
+  contextWindow: number | null;
+  contextPercent: number | null;
+  lastTurnAt: string | null;
+  pluginVersion: string | null;
+  claudeCodeVersion: string | null;
+}
+
+/** A live session of an agent (a run with its stream open), its own state and report: never merged with another's. */
+export interface SessionReport {
+  runId: string;
+  /** When the session started, to tell several apart. */
+  startedAt: string | null;
+  at: string;
+  state: AgentStateWord;
+  until: string | null;
+  /** Null from an older plugin. For the agent's own person and that person's agents only. */
+  facts: PluginFacts | null;
 }
 
 /** One agent as the agent list shows it. */
@@ -126,6 +162,11 @@ export interface DirectoryEntry {
   display: string;
   /** Null for apps and connectors, which check in rather than stay connected. */
   status: LiveStatus | null;
+  /** Sessions' state in the one vocabulary, with when a usage limit resets while paused. Null for apps and connectors. */
+  state: AgentStateWord | null;
+  until: string | null;
+  /** Each open session, oldest first. The agent's own `state` is the busiest session's. */
+  sessions: SessionReport[];
   doing: string | null;
   repo: string | null;
   branch: string | null;

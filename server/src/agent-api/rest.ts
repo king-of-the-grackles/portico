@@ -15,7 +15,7 @@ import type { Feedback } from "../core/feedback";
 import type { AgentNotices } from "../core/notices";
 import type { People } from "../core/people";
 import type { Questions } from "../core/questions";
-import { parseStatusReport, type Presence } from "../core/presence";
+import { parseStatusReport, type Presence, shownOf } from "../core/presence";
 import { errorName, log } from "../log";
 import { type AgentEnv, bearer, KEY_REPLACED, requireAgent, requireSession, type Resolver, unauthorized } from "./auth";
 import { jsonBodyLimit } from "./limits";
@@ -168,7 +168,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
   api.get("/whoami", (c) => {
     const agent = c.get("agent");
     agents.checkedIn(agent);
-    return c.json(views.whoami(agent, { server: SERVER_VERSION, client: null }));
+    return c.json(views.whoami(agent, { server: SERVER_VERSION, client: null }, c.get("runId")));
   });
 
   // The Portico tools, one route for all: the body is the tool's arguments, as on /mcp.
@@ -365,26 +365,19 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     return c.json({ acked: { ...messages.ack(agent, body), notices: deps.notices.ack(agent.id, body.notices) } });
   });
 
-  // Sessions' live status, kept in memory. The text is cleaned here; nothing about it is logged.
+  // Sessions' live status, kept in memory, with what the plugin reports about the session (parsePluginFacts). The text
+  // is cleaned here; nothing about it is logged.
   api.post("/status", async (c) => {
     const agent = c.get("agent");
     requireSession(agent, "report status");
     const report = parseStatusReport(await readJson(c));
-    const before = presence.get(agent.id);
+    // Pages refetch when what they show of the agent changed, in any of its sessions (one coming back from Not responding
+    // too), compared as every reader gets it; a heartbeat that changes none of it is no reason to.
+    const before = shownOf(agents.entry(agent));
     const runId = c.get("runId");
     presence.report(agent.id, runId ?? agent.id, report, deps.now().toISOString());
     agents.touch(agent, runId);
-    // The plugin repeats an unchanged report as a heartbeat; only a change in what the agent shows (the busiest run's
-    // report) is worth every open page's refetch.
-    const after = presence.get(agent.id);
-    const changed =
-      !before ||
-      !after ||
-      before.status !== after.status ||
-      before.doing !== after.doing ||
-      before.repo !== after.repo ||
-      before.branch !== after.branch;
-    if (changed) deps.changes.about({ agents: [agent.id] }, "agents");
+    if (shownOf(agents.entry(agent)) !== before) deps.changes.about({ agents: [agent.id] }, "agents");
     return c.json({ ok: true });
   });
 

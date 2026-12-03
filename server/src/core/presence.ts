@@ -1,7 +1,8 @@
+import pluginPackage from "../../../plugin-claude-code/package.json";
 import { PorticoError } from "./errors";
 import { defang } from "./framing";
 import { LIMITS } from "./limits";
-import type { SessionStatus, StatusReport } from "./types";
+import type { AgentStateWord, DirectoryEntry, LiveStatus, PluginFacts, SessionReport, SessionStatus, StatusReport } from "./types";
 
 const STATUSES = new Set(["busy", "idle", "waiting"]);
 
@@ -19,22 +20,154 @@ export function parseStatusReport(body: unknown): StatusReport {
     throw new PorticoError("bad_request", "status must be busy, idle or waiting.");
   }
   const repo = oneLine(b.repo, 100);
+  const facts = parsePluginFacts(b);
   return {
     status: b.status as SessionStatus,
     doing: oneLine(b.doing, LIMITS.maxDoingChars),
     // A basename only, even if a client sends a path.
     repo: repo?.split(/[\\/]/).filter(Boolean).pop() ?? null,
     branch: oneLine(b.branch, 100),
+    ...(facts ? { facts } : {}),
   };
+}
+
+const PLUGIN_STATES = new Set(["working", "available", "blocked", "paused"]);
+/** A model ID as Claude Code and the cloud providers write one: `claude-fable-5-2`, `us.anthropic.claude-…-v1:0`, `claude-…@2026…`, `…[1m]`. */
+const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,99}$/;
+const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+][0-9A-Za-z.-]{1,40})?$/;
+const MAX_TOKENS = 10_000_000;
+const FACT_FIELDS = ["state", "until", "model", "context_tokens", "context_window", "context_percent", "last_turn_at", "plugin_version", "claude_code_version"];
+
+/** The plugin's typed fields, each checked: one that fails is refused by name; null is "not reported"; none, an older plugin. */
+export function parsePluginFacts(b: Record<string, unknown>): PluginFacts | undefined {
+  if (!FACT_FIELDS.some((field) => b[field] !== undefined && b[field] !== null)) return undefined;
+  const given = (field: string) => b[field] !== undefined && b[field] !== null;
+  const refuse = (field: string, what: string): never => {
+    throw new PorticoError("bad_request", `${field} must be ${what}.`);
+  };
+  const matching = (field: string, pattern: RegExp, what: string) => {
+    if (!given(field)) return null;
+    const value = b[field];
+    return typeof value === "string" && pattern.test(value) ? value : refuse(field, what);
+  };
+  const time = (field: string) => {
+    if (!given(field)) return null;
+    const at = typeof b[field] === "string" ? Date.parse(b[field] as string) : Number.NaN;
+    return Number.isNaN(at) ? refuse(field, "a time, such as 2026-12-03T14:00:00Z") : new Date(at).toISOString();
+  };
+  const whole = (field: string, min: number, max: number) => {
+    if (!given(field)) return null;
+    const n = b[field];
+    return typeof n === "number" && Number.isInteger(n) && n >= min && n <= max ? n : refuse(field, `a whole number from ${min} to ${max}`);
+  };
+  if (given("state") && !PLUGIN_STATES.has(b.state as string)) refuse("state", "working, available, blocked or paused");
+  const state = given("state") ? (b.state as PluginFacts["state"]) : null;
+  const until = time("until");
+  const percent = b.context_percent;
+  if (given("context_percent") && (typeof percent !== "number" || !Number.isFinite(percent) || percent < 0 || percent > 100)) {
+    refuse("context_percent", "a number from 0 to 100");
+  }
+  return {
+    state,
+    // A reset time belongs to a pause only.
+    until: state === "paused" ? until : null,
+    model: matching("model", MODEL, "a model ID: letters, digits and . _ : @ / [ ] -, at most 100 characters"),
+    contextTokens: whole("context_tokens", 0, MAX_TOKENS),
+    contextWindow: whole("context_window", 1_000, MAX_TOKENS),
+    contextPercent: given("context_percent") ? Math.round(percent as number) : null,
+    lastTurnAt: time("last_turn_at"),
+    pluginVersion: matching("plugin_version", VERSION, "a version such as 0.17.0"),
+    claudeCodeVersion: matching("claude_code_version", VERSION, "a version such as 2.1.334"),
+  };
+}
+
+/** The plugin's version in the Portico release that is running: the newest one out, as far as this server knows. */
+export const LATEST_PLUGIN: string = pluginPackage.version;
+
+/** Semantic versioning's precedence, below zero when `a` comes first: build metadata ignored, a prerelease before its release. */
+export function compareVersions(a: string, b: string): number {
+  const parse = (v: string) => {
+    const [core = "", pre] = v.split("+")[0]!.split(/-(.*)/s);
+    return { core: core.split(".").map(Number), pre: pre ? pre.split(".") : [] };
+  };
+  const [x, y] = [parse(a), parse(b)];
+  for (let i = 0; i < 3; i++) if (x.core[i] !== y.core[i]) return x.core[i]! - y.core[i]!;
+  if (x.pre.length === 0 || y.pre.length === 0) return y.pre.length - x.pre.length;
+  for (let i = 0; i < Math.min(x.pre.length, y.pre.length); i++) {
+    const [p, q] = [x.pre[i]!, y.pre[i]!];
+    if (p === q) continue;
+    const [pn, qn] = [/^\d+$/.test(p), /^\d+$/.test(q)];
+    if (pn && qn) return Number(p) - Number(q);
+    if (pn !== qn) return pn ? -1 : 1;
+    return p < q ? -1 : 1;
+  }
+  return x.pre.length - y.pre.length;
+}
+
+/** The newer plugin to tell a session about, when its own comes before LATEST_PLUGIN; otherwise null. */
+export function newerPlugin(reported: string | null, latest: string = LATEST_PLUGIN): string | null {
+  return reported && compareVersions(reported, latest) < 0 ? latest : null;
+}
+
+/**
+ * A plugin that sends its typed fields re-sends its status every minute. Stream open and this long silent (three missed
+ * beats): Not responding. An older plugin, which sends none of the fields, is never said to be.
+ */
+export const NOT_RESPONDING_AFTER_MS = 3 * 60_000;
+
+/** The run's plugin sent its typed fields, and nothing for longer than NOT_RESPONDING_AFTER_MS. */
+export function silent(report: Pick<Report, "facts" | "at">, now: number): boolean {
+  return report.facts !== undefined && now - Date.parse(report.at) > NOT_RESPONDING_AFTER_MS;
+}
+
+/**
+ * A live session's state in the one vocabulary: available until its first report, not responding when its plugin went
+ * silent, else the plugin's own state, or for an older plugin Claude Code's status (busy working, waiting blocked, idle
+ * available).
+ */
+export function liveState(report: Pick<Report, "status" | "facts" | "at"> | null, now: number): { state: AgentStateWord; until: string | null } {
+  if (report && silent(report, now)) return { state: "not_responding", until: null };
+  const own = report?.facts?.state ?? null;
+  if (own) return { state: own, until: own === "paused" ? (report?.facts?.until ?? null) : null };
+  const status = report?.status ?? "idle";
+  return { state: status === "busy" ? "working" : status === "waiting" ? "blocked" : "available", until: null };
+}
+
+/** The busiest first: working, blocked, then the rest, a session gone silent after them. */
+const RANK: Record<AgentStateWord, number> = { working: 0, blocked: 1, available: 2, paused: 2, not_responding: 3, not_running: 4 };
+const STATUS: Record<AgentStateWord, LiveStatus> = { working: "busy", blocked: "waiting", available: "idle", paused: "idle", not_responding: "idle", not_running: "offline" };
+
+/** The session an agent's state comes from: the busiest of its live sessions, then the latest. Null with none live. */
+export function busiest(sessions: SessionReport[]): SessionReport | null {
+  return [...sessions].sort((a, b) => RANK[a.state] - RANK[b.state] || b.at.localeCompare(a.at))[0] ?? null;
+}
+
+/**
+ * An agent's state, from its list of live sessions and nothing else: a report a closed session left behind never
+ * counts. The status (busy, waiting, idle, offline) follows the state, so the two never disagree.
+ */
+export function stateOf(sessions: SessionReport[]): Pick<DirectoryEntry, "status" | "state" | "until"> {
+  const s = busiest(sessions);
+  return s ? { status: STATUS[s.state], state: s.state, until: s.until } : { status: "offline", state: "not_running", until: null };
+}
+
+/** whoami's view: the calling session alone in the same list, with its own state; Not running once it has closed. */
+export function sessionOf(e: DirectoryEntry, runId: string): DirectoryEntry {
+  const own = e.sessions.filter((s) => s.runId === runId);
+  return { ...e, ...stateOf(own), sessions: own };
+}
+
+/** What the pages show of an agent, as one string (tokens in steps of 10,000): an unchanged heartbeat is no refetch. */
+export function shownOf(e: DirectoryEntry): string {
+  const sessions = e.sessions.map(({ at: _at, facts: f, ...s }) => [s, f && { ...f, contextTokens: f.contextTokens === null ? null : Math.round(f.contextTokens / 10_000) }]);
+  return JSON.stringify([e.state, e.until, e.doing, e.repo, e.branch, sessions]);
 }
 
 /** Check-ins kept per agent, for the usual interval between them. */
 const CHECK_INS_KEPT = 5;
 
-/** Which run's report an agent shows when several are open: the busiest, then the latest. */
-const RANK: Record<SessionStatus, number> = { busy: 0, waiting: 1, idle: 2 };
-
-type Report = StatusReport & { at: string };
+/** A run's report and when it came. */
+export type Report = StatusReport & { at: string };
 
 /** Ended runs remembered, so a report that races the stream's close is ignored. */
 const ENDED_KEPT = 1000;
@@ -59,11 +192,14 @@ export class Presence {
     this.last.set(agentId, { ...report, at });
   }
 
-  /** The busiest open run's report (then the latest), or with none open, the last report from any run. */
+  /** The last report from any run, open or closed: details kept (repo, branch, when last seen), never the state. */
   get(agentId: string): Report | null {
-    const open = [...(this.runs.get(agentId)?.values() ?? [])];
-    if (open.length === 0) return this.last.get(agentId) ?? null;
-    return open.sort((a, b) => RANK[a.status] - RANK[b.status] || b.at.localeCompare(a.at))[0]!;
+    return this.last.get(agentId) ?? null;
+  }
+
+  /** What one run itself last reported, while it is open. */
+  ofRun(agentId: string, runId: string): Report | null {
+    return this.runs.get(agentId)?.get(runId) ?? null;
   }
 
   /**

@@ -178,7 +178,7 @@ export function plural(n: number, one: string, many = `${one}s`): string {
 // ---- agents ----
 
 export interface AgentState {
-  /** Plain words: Working, Has a question, Available, Not running, Waiting to join. */
+  /** Plain words: Working, Available, Blocked, Paused on its usage limit, Not responding, Not running, Waiting to join. */
   label: string;
   dot: string;
   ink: string;
@@ -193,8 +193,8 @@ const MUTED = "#4E625C";
 const OCHRE = "#8A4F0E";
 
 /**
- * How an agent shows everywhere: sessions by their live status while a terminal is open, Not running otherwise; a
- * Codex app conversation says it gets messages when each turn ends. The person's own app or connector by how messages
+ * How an agent shows everywhere: sessions by their state (one vocabulary for people and agents); a Codex app
+ * conversation says it gets messages when each turn ends. The person's own app or connector by how messages
  * reach it: right away, on its schedule, or "Wake-ups stopped" with the day. Others are Available once they've checked
  * in, and Waiting to join until then.
  */
@@ -202,12 +202,16 @@ export function agentState(agent: AgentView, now: number): AgentState {
   const seen = agent.lastSeen ? `Seen ${ago(agent.lastSeen, now)}` : null;
   const wake = agent.wake;
   if (agent.type === "session") {
-    switch (agent.status) {
-      case "busy":
+    switch (agent.state) {
+      case "working":
         return { label: "Working", dot: "dot-working", ink: TEAL, online: true, seen };
-      case "waiting":
-        return { label: "Has a question", dot: "dot-input", ink: OCHRE, online: true, seen };
-      case "offline":
+      case "blocked":
+        return { label: "Blocked", dot: "dot-input", ink: OCHRE, online: true, seen };
+      case "paused":
+        return { label: "Paused on its usage limit", dot: "dot-pending", ink: OCHRE, online: true, seen };
+      case "not_responding":
+        return { label: "Not responding", dot: "dot-pending", ink: OCHRE, online: true, seen };
+      case "not_running":
         return { label: "Not running", dot: "dot-offline", ink: MUTED, online: false, seen };
       default:
         return { label: wake?.how === "turn_end" ? "Available. Gets messages when each turn ends" : "Available", dot: "dot-idle", ink: MUTED, online: true, seen };
@@ -223,7 +227,7 @@ export function agentState(agent: AgentView, now: number): AgentState {
   return { label: "Waiting to join", dot: "dot-pending", ink: OCHRE, online: true, seen: joined };
 }
 
-/** The navigation's second line: "Working", "Has a question", "Not running", with the computer when it helps. */
+/** The navigation's second line: "Working", "Blocked", "Not running", with the computer when it helps. */
 export function agentSub(agent: AgentView, now: number): string {
   return agentState(agent, now).label;
 }
@@ -236,6 +240,26 @@ export function agentStatusLine(agent: AgentView, now: number): string {
   if (!s.online) return `${s.label}. Last seen ${ago(agent.lastSeen, now)}`;
   return s.label;
 }
+
+/** "412,000": a count with thousands separators. */
+export function count(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
+/** A context window's size, short: "1M", "200K". */
+function windowSize(n: number): string {
+  return n >= 1_000_000 && n % 100_000 === 0 ? `${n / 1_000_000}M` : `${Math.round(n / 1000)}K`;
+}
+
+/** "Context 412,000 tokens (41% of 1M)", or without the window when the plugin's status line add-on is off. */
+export function contextWords(r: { contextTokens: number | null; contextWindow: number | null; contextPercent: number | null }): string | null {
+  const share = r.contextPercent !== null && r.contextWindow !== null ? `${r.contextPercent}% of ${windowSize(r.contextWindow)}` : null;
+  if (r.contextTokens !== null) return `Context ${count(r.contextTokens)} tokens${share ? ` (${share})` : ""}`;
+  return share ? `Context ${share}` : null;
+}
+
+/** From this percent of the window on, Today says the context is nearly full. */
+export const CONTEXT_FULL_PERCENT = 80;
 
 // ---- people ----
 

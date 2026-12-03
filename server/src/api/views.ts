@@ -8,12 +8,16 @@ import type { People } from "../core/people";
 import type { AnswerLevel, AnswerVia, Question, Questions, QuestionStatus } from "../core/questions";
 import { neverSent, type Task, type TaskOutcome, type TaskReason, type Tasks, type TaskStepKind } from "../core/tasks";
 import type { Workspaces } from "../core/workspaces";
+import { newerPlugin, NOT_RESPONDING_AFTER_MS } from "../core/presence";
 import type { SigningKey, SigningKeys } from "../core/signing-keys";
 import { bannerDue, type WakeHow, type WakeSources, wakeRecheckAt, wakeStateOf } from "../core/wake-setup";
 import type {
   Agent,
   AgentKind,
+  AgentStateWord,
   AgentType,
+  PluginFacts,
+  SessionReport,
   Decision,
   HeldFor,
   LiveStatus,
@@ -58,6 +62,15 @@ export interface AgentRef {
   kind: AgentKind;
 }
 
+/** A session on an older plugin: its place and state, with no values. */
+const NO_VALUES = { model: null, contextTokens: null, contextWindow: null, contextPercent: null, lastTurnAt: null, pluginVersion: null, claudeCodeVersion: null };
+
+/**
+ * One session's state, and what its plugin reported under "Reported by the plugin on <computer>": typed values, never
+ * checked by Portico and never used for trust, approval, routing or a logo. newerPlugin: restarting the session gets it.
+ */
+export type ReportedView = Omit<SessionReport, "runId" | "facts"> & Omit<PluginFacts, "state" | "until"> & { newerPlugin: string | null };
+
 export interface AgentView {
   id: string;
   name: string;
@@ -82,6 +95,12 @@ export interface AgentView {
   /** Sessions: the folder's "Join from the folder" switch. Null for apps and connectors. */
   joinFromFolder: boolean | null;
   status: LiveStatus | null;
+  /** Sessions: Working, Available, Blocked, Paused on its usage limit, Not responding or Not running, as one word. */
+  state: AgentStateWord | null;
+  /** What each open session's plugin reported, oldest first: for the agent's own person only, otherwise empty. */
+  reported: ReportedView[];
+  /** When the state turns Not responding if no report comes first: the page reads the agents again then. */
+  stateRecheckAt: string | null;
   doing: string | null;
   /** A connector's site, which Portico checked: null for an app with no identity document, and for other agents. */
   site: string | null;
@@ -409,6 +428,16 @@ export function personViews(deps: ViewDeps, me: Person) {
       folder: a.folder,
       joinFromFolder: agents.joinsFromFolder(a),
       status: entry.status,
+      state: entry.state,
+      reported:
+        a.ownerId === me.id
+          ? entry.sessions.map(({ runId: _run, facts, ...session }) => {
+              const { state: _state, until: _until, ...f } = facts ?? { state: null, until: null, ...NO_VALUES };
+              return { ...session, ...f, newerPlugin: newerPlugin(f.pluginVersion) };
+            })
+          : [],
+      // The first session that would go silent, unless a report comes first.
+      stateRecheckAt: entry.sessions.filter((t) => t.facts && t.state !== "not_responding").map((t) => new Date(Date.parse(t.at) + NOT_RESPONDING_AFTER_MS).toISOString()).sort()[0] ?? null,
       doing: entry.doing,
       site: agents.connectorSite(a),
       app: a.app,

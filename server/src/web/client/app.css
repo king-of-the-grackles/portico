@@ -372,6 +372,10 @@ button.trow-main:hover { background: #f5f7f3; }
 .agent-from { margin: 4px 0 0; display: flex; align-items: center; gap: 6px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
 .agent-from .from-tick { flex: none; color: var(--teal); }
 .agent-says { margin: 0; font-size: 14px; line-height: 20px; color: var(--muted); overflow-wrap: anywhere; }
+.reported { margin: 8px 0 0; padding: 8px 12px; border-left: 2px solid var(--line); font-size: 14px; line-height: 20px; color: var(--muted); overflow-wrap: anywhere; }
+.reported p { margin: 0; }
+.reported-count { margin: 8px 0 0; font-size: 14px; font-weight: 600; color: var(--ink-soft); }
+.reported .reported-head { font-weight: 600; color: var(--ink-soft); }
 .agent-head .logo-tile { display: inline-flex; align-items: center; justify-content: center; color: var(--teal); font-size: 20px; font-weight: 700; }
 .job { margin: 6px 0 0; max-width: 70ch; color: var(--ink-soft); overflow-wrap: anywhere; }
 .job-empty { color: var(--muted); }

@@ -103,6 +103,11 @@ export class AgentStreams {
     return this.byAgent.get(agentId)?.size ?? 0;
   }
 
+  /** The agent's runs with a stream open: its live sessions. */
+  runsOf(agentId: string): string[] {
+    return [...(this.byAgent.get(agentId) ?? [])];
+  }
+
   /** Closes and forgets every stream of the named agents. */
   closeAll(agentIds: string[]): void {
     for (const agentId of agentIds) {

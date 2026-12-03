@@ -70,7 +70,7 @@ export function todayData(core: Core, me: Person, since: string): TodayData {
   const consents = consentCards(core, me);
   const questions = questionCards(core, me);
   const waiting = agentsInOrder(core.agents, me)
-    .filter((a) => a.ownerId === me.id && core.agents.entry(a).status === "waiting")
+    .filter((a) => a.ownerId === me.id && core.agents.entry(a).state === "blocked")
     .map(views.agent);
   const inProgress = tasks.filter((t) => t.outcome === "in_progress");
   const ended = (outcome: TaskOutcome) => tasks.filter((t) => t.outcome === outcome && t.endedAt !== null && t.endedAt >= since);

@@ -1,5 +1,5 @@
 // Today: what needs a decision, what's in progress, and what got done today. Pure: state in, HTML out.
-import { esc, ICON, longDate, PICK_ORDER, logo, plural, when } from "./common.js";
+import { clock, CONTEXT_FULL_PERCENT, esc, ICON, longDate, PICK_ORDER, logo, plural, when } from "./common.js";
 import { renderConsentCard, renderHeldCard, renderQuestionCard, renderTaskRow, renderWaitingCard, taskHead, waitingAgents } from "./tasks.js";
 import type { HomeState, TaskView } from "./types.js";
 
@@ -20,6 +20,25 @@ export function renderFirst(s: HomeState): string {
       <button type="button" class="btn btn-primary" data-action="add-open" aria-haspopup="dialog">${ICON.plus()}Add agent</button>
     </span>
   </section>`;
+}
+
+/**
+ * One line per session of the person's own agents whose context is nearly full, as its plugin reports with the status
+ * line add-on: "kit: Context 86% full, reported by the plugin on omarchy.", with "in the session started 9:02 AM" when
+ * the agent has several. Nothing when all is well.
+ */
+function contextLines(s: HomeState): string {
+  return s.agents
+    .filter((a) => a.mine)
+    .flatMap((a) =>
+      a.reported.map((r, i) => {
+        if (r.contextPercent === null || r.contextPercent < CONTEXT_FULL_PERCENT) return "";
+        const which = a.reported.length > 1 && r.startedAt ? ` in the session started ${clock(r.startedAt)}` : "";
+        const where = a.computer ? ` on ${a.computer.name}` : "";
+        return `<p class="notice" role="status" data-key="ctx-${esc(a.id)}-${i}">${esc(`${a.display}: Context ${r.contextPercent}% full${which}, reported by the plugin${where}.`)}</p>`;
+      }),
+    )
+    .join("");
 }
 
 function taskList(s: HomeState, tasks: TaskView[], empty: string): string {
@@ -53,6 +72,7 @@ export function renderToday(s: HomeState): string {
       <div class="page-title"><h1 class="h-page">Today</h1><span class="page-date">${esc(longDate(new Date(s.now).toISOString(), s.now))}</span></div>
       <div class="cchips">${chips}</div>
     </header>
+    ${contextLines(s)}
     ${when(first, () => renderFirst(s))}
     <section id="decide" aria-labelledby="h-decide" class="block">
       <h2 id="h-decide" class="h-section">Needs a decision</h2>

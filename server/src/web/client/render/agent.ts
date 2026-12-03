@@ -1,6 +1,6 @@
 // An agent's page: who it is and its state, what needs a decision, its tasks, who it works with, then Details and
 // Settings folded away. Pure: state in, HTML out.
-import { agentState, agentStatusLine, atWhen, clock, date, esc, ICON, kindInfo, logo, longDate, plural, sinceDay, when } from "./common.js";
+import { agentState, agentStatusLine, atWhen, clock, contextWords, date, esc, ICON, kindInfo, logo, longDate, plural, sinceDay, when } from "./common.js";
 import { managedBy, OUTCOME_LABEL, OUTCOME_ORDER, renderHeldCard, renderTaskRow, renderWaitingCard, taskHead } from "./tasks.js";
 import type { AgentPageData, AgentView, HomeState, RunView } from "./types.js";
 
@@ -311,6 +311,41 @@ export function renderParts(s: HomeState, parts: AgentPageData["worksWith"][numb
 const TICKED =
   '<svg class="from-tick" width="16" height="16" viewBox="0 0 20 20" role="img" aria-label="Checked"><circle cx="10" cy="10" r="10" fill="currentColor"></circle><path d="M5.5 10.5 L8.5 13.5 L14.5 7" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>';
 
+/**
+ * Under the status line, for the person's own agent: what each open session's plugin reported, headed with where it
+ * came from; with several sessions, "kit, 2 sessions" and a block each, never one set of numbers for both. Its state
+ * when it says more than the status line, then "Model … · Context … · Last turn finished at …", then "Plugin … · Claude
+ * Code …". Plain text only: none of it is checked.
+ */
+/** "2:00 PM" today, "Dec 9 at 2:00 PM" on another day: a weekly limit can reset days later. */
+function timeOf(iso: string, now: number): string {
+  return atWhen(iso, now).startsWith("at ") ? clock(iso) : `${date(iso, now)} at ${clock(iso)}`;
+}
+
+export function reportedBlocks(s: HomeState, a: AgentView): string {
+  const where = a.computer ? ` on ${a.computer.name}` : "";
+  const several = a.reported.length > 1;
+  const blocks = a.reported
+    .map((r, i) => {
+      // One session: the status line above already says Working or Available. Several: each says its own.
+      const said: Partial<Record<typeof r.state, string>> = {
+        paused: `Paused on its usage limit${r.until ? ` until about ${timeOf(r.until, s.now)}` : ""}`,
+        blocked: "Blocked: waiting on you at a prompt",
+        not_responding: `Not responding: nothing from its plugin since ${timeOf(r.at, s.now)}`,
+      };
+      const state = said[r.state] ?? (several ? agentState({ ...a, state: r.state }, s.now).label : null);
+      const work = [r.model && `Model ${r.model}`, contextWords(r), r.lastTurnAt && `Last turn finished ${atWhen(r.lastTurnAt, s.now)}`];
+      const versions = [r.pluginVersion && `Plugin ${r.pluginVersion}${r.newerPlugin ? ` (${r.newerPlugin} is out: restart the session)` : ""}`, r.claudeCodeVersion && `Claude Code ${r.claudeCodeVersion}`];
+      const lines = [state, work.filter(Boolean).join(" · "), versions.filter(Boolean).join(" · ")].filter(Boolean) as string[];
+      if (lines.length === 0) return "";
+      // Several sessions in the folder: a block each, told apart by when each started.
+      const head = several && r.startedAt ? `Session started ${timeOf(r.startedAt, s.now)}, reported by the plugin${where}` : `Reported by the plugin${where}`;
+      return `<div class="reported tnum" role="group" aria-labelledby="rep-h-${i}" data-key="reported-${i}"><p id="rep-h-${i}" class="reported-head">${esc(head)}</p>${lines.map((line) => `<p>${esc(line)}</p>`).join("")}</div>`;
+    })
+    .join("");
+  return several ? `<p class="reported-count" data-key="reported-count">${esc(`${a.display}, ${a.reported.length} sessions`)}</p>${blocks}` : blocks;
+}
+
 export function renderAgent(s: HomeState, id: string): string {
   const data = s.agentPage && s.agentPage.agent.id === id ? s.agentPage : null;
   const known = data?.agent ?? s.agents.find((a) => a.id === id) ?? null;
@@ -318,7 +353,7 @@ export function renderAgent(s: HomeState, id: string): string {
   const a = known;
   const st = agentState(a, s.now);
   const held = s.held.filter((m) => m.to.id === a.id || m.from.id === a.id);
-  const waiting = a.mine && st.label === "Has a question";
+  const waiting = a.mine && st.label === "Blocked";
   const counts = data?.taskCounts ?? { needs_approval: 0, in_progress: 0, done: 0, failed: 0 };
   const total = OUTCOME_ORDER.reduce((n, o) => n + counts[o], 0);
   const chip = (outcome: (typeof OUTCOME_ORDER)[number] | null, label: string, n: number) => {
@@ -332,6 +367,7 @@ export function renderAgent(s: HomeState, id: string): string {
       <div class="grow">
         <div class="agent-title"><div><h1 class="h-page">${esc(a.display)}</h1>${when(a.runsIn, () => `<p class="agent-runs-in">${esc(a.runsIn!)}</p>`)}</div>${when(!a.mine, () => managedBy(a.owner))}</div>
         <p class="agent-state tnum" style="color: ${st.ink}"><span class="dot ${st.dot}"></span>${esc(agentStatusLine(a, s.now))}</p>
+        ${reportedBlocks(s, a)}
         ${when(a.site, () => `<p class="agent-from">${TICKED}<span>From ${esc(a.site!)}</span></p>`)}
         ${when(a.app, () => `<p class="agent-says">Says it's “${esc(a.app!)}”</p>`)}
         ${jobLine(s, a)}
