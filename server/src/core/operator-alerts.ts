@@ -82,17 +82,22 @@ export function safeText(value: string): string {
     .slice(0, 100);
 }
 
+/** What the email says in place of a field's value that was text, not one name, code, ID, route or path. */
+export const TEXT_LEFT_OUT = "[text left out]";
+
 /**
  * The fields of a log line that may go in an email: IDs, the kind, the route, the status, the path and the error.
- * Every text among them goes through safeText, a bare name or code too: one shaped like a token is taken out, any
- * other comes through as it was. Every other field is left out, whatever a later log line carries.
+ * A value is one word or it is not sent: text with a space in it may be what somebody wrote, and no cleaning can
+ * tell, so TEXT_LEFT_OUT goes in its place. The one word still goes through safeText, a bare name or code too: one
+ * shaped like a token is taken out, any other comes through as it was. Every other field is left out, whatever a
+ * later log line carries.
  */
 export function safeFields(fields: Record<string, unknown>): Record<string, string | number | boolean> {
   const safe: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(fields)) {
     if (!FIELD.test(key)) continue;
     if (typeof value === "number" || typeof value === "boolean") safe[key] = value;
-    else if (typeof value === "string" && value !== "") safe[key] = safeText(value);
+    else if (typeof value === "string" && value.trim() !== "") safe[key] = /\s/.test(value.trim()) ? TEXT_LEFT_OUT : safeText(value);
   }
   return safe;
 }
@@ -249,7 +254,7 @@ export class OperatorAlerts {
     const text = [
       `Portico at ${server} (commit ${this.deps.commit}) logged ${events.length === 1 ? "an event" : `${events.length} events`} for whoever runs it.`,
       ...blocks,
-      `Each event is quiet for ${ALERT_QUIET_MS / MINUTE_MS} minutes after an email names it; what happens meanwhile is counted in the next email. At most ${ALERT_EMAILS_PER_HOUR} emails an hour. This email carries IDs only, never what anyone wrote. It is sent to the address in PORTICO_OPERATOR_EMAIL: unset it to stop these emails.`,
+      `Each event is quiet for ${ALERT_QUIET_MS / MINUTE_MS} minutes after an email names it; what happens meanwhile is counted in the next email. At most ${ALERT_EMAILS_PER_HOUR} emails an hour. This email carries IDs, names and codes only, never what anyone wrote. It is sent to the address in PORTICO_OPERATOR_EMAIL: unset it to stop these emails.`,
     ].join("\n\n");
     return { subject, text };
   }

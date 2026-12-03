@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConfigError, loadConfig, parseEnv } from "../src/config";
 import { healthLines } from "../src/commands/doctor";
-import { ALERT_EMAILS_PER_HOUR, ALERT_GATHER_MS, ALERT_QUIET_MS, alertWorthy, eventName, OperatorAlerts, safeFields, safeText } from "../src/core/operator-alerts";
+import { ALERT_EMAILS_PER_HOUR, ALERT_GATHER_MS, ALERT_QUIET_MS, alertWorthy, eventName, OperatorAlerts, safeFields, safeText, TEXT_LEFT_OUT } from "../src/core/operator-alerts";
 import type { WebhookRequest, WebhookResult } from "../src/core/webhooks";
 import { log, onLog } from "../src/log";
 import { DAY, HOUR, makePortico, MINUTE, T0, TEST_SECRETS_KEY } from "./helpers";
@@ -87,9 +87,10 @@ describe("what an alert may carry", () => {
     expect(safeText("whsec_c2VjcmV0LXZhbHVl refused")).toBe("[removed] refused");
     expect(safeText("Authorization: DPoP abc.def.ghi")).not.toContain("abc.def.ghi");
     expect(safeText("mailto:chris@hire.example failed")).toBe("mailto:[address] failed");
-    // Through the fields: a named error passes as it is, a hostile one is cleaned, and neither reaches the email whole.
+    // Through the fields: a named error passes as it is; text is not sent at all, cleaned or not; one word is cleaned.
     expect(safeFields({ error: "ECONNRESET" })).toEqual({ error: "ECONNRESET" });
-    expect(safeFields({ error: hostile, what: "to chris@example.com" })).toEqual({ error: cleaned, what: "to [address]" });
+    expect(safeFields({ error: hostile, what: "to chris@example.com", kind: "meet at the harbour\tat nine", route: "a\nb", path: "   " })).toEqual({ error: TEXT_LEFT_OUT, what: TEXT_LEFT_OUT, kind: TEXT_LEFT_OUT, route: TEXT_LEFT_OUT });
+    expect(safeFields({ what: " chris@example.com ", client_id: "https://client.example/oauth.json?state=abc123" })).toEqual({ what: "[address]", client_id: "https://client.example/oauth.json?[removed]" });
   });
 
   test("a value shaped like a bare name or code is cleaned like any other: a token in any field is taken out, a name stays", async () => {
@@ -124,7 +125,9 @@ describe("what an alert may carry", () => {
     const { text, subject } = w.sent[0]!;
     expect(text).toContain("agent_id: id-0003");
     expect(text).toContain("what: alert");
-    for (const leak of ["robert", "token=abc", "body"]) expect(text + subject).not.toContain(leak);
+    expect(text).toContain(`error: ${TEXT_LEFT_OUT}`);
+    // Not the field's name, and above all not one word of what was written, from whichever field it came.
+    for (const leak of ["robert", "token=abc", "body", "launch", "Friday", "sent '"]) expect(text + subject).not.toContain(leak);
   });
 });
 
