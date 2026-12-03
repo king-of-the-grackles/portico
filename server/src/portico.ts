@@ -352,7 +352,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
         else {
           const earlier = messages.sentEarlier(sender.ownerId, m);
           // With where the person's sign-up came from, as kept then: this event has no browser to ask.
-          if (earlier === null) analytics.capture("first_message_sent", sender.ownerId, { ...properties, ...keptAttribution(settings.get(signupAttributionKey(sender.ownerId))) }, undefined, others);
+          if (earlier === null) analytics.capture("first_agent_message", sender.ownerId, { ...properties, ...keptAttribution(settings.get(signupAttributionKey(sender.ownerId))) }, undefined, others);
           if (earlier === null || Date.parse(earlier) < startedAt) settleFirst(sender.ownerId);
         }
       }

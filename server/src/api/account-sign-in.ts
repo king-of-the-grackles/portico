@@ -85,7 +85,7 @@ export function accountSignInRoutes(core: Core, signIn: AccountSignIn): Hono<Per
         // the person's first message. A person left out has nothing captured and nothing kept.
         const from = attributionOf({ utm: body.utm, referrer: body.referrer, anonId }, new URL(core.settings.publicUrl()).hostname);
         if (!optedOut((name) => c.req.header(name)) && Object.keys(from).length > 0) core.settings.setOnce(signupAttributionKey(personId), JSON.stringify(from));
-        a.capture("signed_up", personId, from);
+        a.capture("account_created", personId, from);
       }
     });
     return c.json({ next: afterAccountSignIn(person, body.next) });

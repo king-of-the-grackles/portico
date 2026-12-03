@@ -443,14 +443,14 @@ describe("server events", () => {
   /** Each event's keys besides the three every event has: the ones always there, and the ones there only sometimes. */
   const SHAPES: Record<string, { always: string[]; sometimes?: string[] }> = {
     $identify: { always: ["$anon_distinct_id"] },
-    signed_up: { always: [], sometimes: FROM },
+    account_created: { always: [], sometimes: FROM },
     welcome_completed: { always: ["via"] },
     portico_created: { always: ["kind", "portico_id", "via"] },
     join_code_created: { always: ["agent_kind", "kind"] },
     agent_joined: { always: ["agent_kind", "kind", "vouched"], sometimes: ["agent_id", "computer_id"] },
     approval_decided: { always: ["decision", "kind"], sometimes: ["held_for"] },
     message_sent: { always: ["agent_id", "cross_owner", "delivery", "has_files", "is_reply", "no_reply_needed", "portico_id", "to_agent_id"], sometimes: ["held_for"] },
-    first_message_sent: { always: ["agent_id", "cross_owner", "delivery", "has_files", "is_reply", "no_reply_needed", "portico_id", "to_agent_id"], sometimes: ["held_for", ...FROM] },
+    first_agent_message: { always: ["agent_id", "cross_owner", "delivery", "has_files", "is_reply", "no_reply_needed", "portico_id", "to_agent_id"], sometimes: ["held_for", ...FROM] },
     task_completed: { always: ["by_agent_id", "cross_owner", "minutes", "task_id"] },
     mcp_tool_called: { always: ["agent_id", "agent_kind", "agent_type", "client_name", "client_version", "duration_ms", "outcome", "tool_name"], sometimes: ["error_code"] },
     agent_api_called: { always: ["agent_id", "agent_kind", "agent_type", "duration_ms", "method", "outcome", "route", "status"], sometimes: ["tool_name"] },
@@ -537,10 +537,10 @@ describe("server events", () => {
 
     // The visit before sign-in becomes Ada's, before the sign-up itself.
     const order = all.map((e) => e.event);
-    expect(order.slice(0, 4)).toEqual(["sign_in_viewed", "$pageview", "$identify", "signed_up"]);
+    expect(order.slice(0, 4)).toEqual(["sign_in_viewed", "$pageview", "$identify", "account_created"]);
     expect(all[2]).toMatchObject({ distinct_id: ada.id, properties: { $anon_distinct_id: "anon-visit-0001" } });
     expect(count("$identify")).toBe(2);
-    expect(one("signed_up", (e) => e.distinct_id === ada.id).properties).toMatchObject({ environment: "dev", $lib: "portico-server", $geoip_disable: true });
+    expect(one("account_created", (e) => e.distinct_id === ada.id).properties).toMatchObject({ environment: "dev", $lib: "portico-server", $geoip_disable: true });
     expect(one("welcome_completed").properties.via).toBe("welcome");
     // Ada's own Portico and the shared one she starts with, made for her; then the one she made on the page.
     const porticos = all.filter((e) => e.event === "portico_created" && e.distinct_id === ada.id);
@@ -559,10 +559,10 @@ describe("server events", () => {
       properties: { to_agent_id: second.agent.id, portico_id: p.workspaces.personal(ada.id).id, delivery: "queued", is_reply: false, cross_owner: false, has_files: true, no_reply_needed: false },
     });
     // The same, with the visit her sign-up came from.
-    expect(one("first_message_sent", (e) => e.distinct_id === ada.id).properties).toEqual({ ...first.properties, anon_distinct_id: "anon-visit-0001" });
+    expect(one("first_agent_message", (e) => e.distinct_id === ada.id).properties).toEqual({ ...first.properties, anon_distinct_id: "anon-visit-0001" });
     expect(one("message_sent", (e) => e.properties.agent_id === second.agent.id).properties).toMatchObject({ is_reply: true, has_files: false });
     // The reply came from the same person: no second first message for her. Bob's is his first.
-    expect(count("first_message_sent")).toBe(2);
+    expect(count("first_agent_message")).toBe(2);
     expect(one("message_sent", (e) => e.distinct_id === bob.id).properties).toMatchObject({ delivery: "held", held_for: "first_contact", cross_owner: true });
     expect(one("task_completed")).toMatchObject({ distinct_id: ada.id, properties: { task_id: sent.message.id, by_agent_id: second.agent.id, cross_owner: false, minutes: 7 } });
     expect(one("approval_decided")).toMatchObject({ distinct_id: ada.id, properties: { kind: "held_message", decision: "allow_once", held_for: "first_contact" } });
@@ -618,12 +618,12 @@ describe("server events", () => {
     const of = (name: string) => all.filter((e) => e.event === name);
     expect(of("sign_in_viewed")[0]).toMatchObject({ distinct_id: "site-visitor-0001", properties: want });
     // The site's visitor and the account are one person, said before the sign-up itself.
-    expect(all.map((e) => e.event).slice(0, 3)).toEqual(["sign_in_viewed", "$identify", "signed_up"]);
+    expect(all.map((e) => e.event).slice(0, 3)).toEqual(["sign_in_viewed", "$identify", "account_created"]);
     expect(of("$identify")[0]).toMatchObject({ distinct_id: eve.id, properties: { $anon_distinct_id: "site-visitor-0001" } });
-    expect(of("signed_up")).toHaveLength(1);
-    expect(of("signed_up")[0]).toMatchObject({ distinct_id: eve.id, properties: want });
-    expect(of("first_message_sent")).toHaveLength(1);
-    expect(of("first_message_sent")[0]).toMatchObject({ distinct_id: eve.id, properties: want });
+    expect(of("account_created")).toHaveLength(1);
+    expect(of("account_created")[0]).toMatchObject({ distinct_id: eve.id, properties: want });
+    expect(of("first_agent_message")).toHaveLength(1);
+    expect(of("first_agent_message")[0]).toMatchObject({ distinct_id: eve.id, properties: want });
     // A message that isn't the first carries none of it.
     expect(of("message_sent")[0]!.properties).not.toHaveProperty("utm_source");
   });
@@ -635,14 +635,14 @@ describe("server events", () => {
       utm: { source: "ok-source", medium: "<script>alert(1)</script>", campaign: "x".repeat(101), secret: "token-abc" },
       referrer: "https://news.example/story?token=secret-in-the-address#frag",
     });
-    const signedUp = (await events()).find((e) => e.event === "signed_up")!;
+    const signedUp = (await events()).find((e) => e.event === "account_created")!;
     expect(keys(signedUp).sort()).toEqual(["$referring_domain", "utm_source"]);
     expect(signedUp.properties).toMatchObject({ utm_source: "ok-source", $referring_domain: "news.example" });
     expect(JSON.stringify(signedUp)).not.toContain("secret");
     // Portico's own host is no referrer, and neither is anything that isn't an address or a host name.
     await signInWith(p, "account:acct-own:own@example.com:Own", { referrer: `${PUBLIC_URL}/sign-in` });
     await signInWith(p, "account:acct-odd:odd@example.com:Odd", { referrer: "javascript:alert(1)", utm: "newsletter" });
-    const later = (await events()).filter((e) => e.event === "signed_up").slice(1);
+    const later = (await events()).filter((e) => e.event === "account_created").slice(1);
     expect(later.map((e) => keys(e))).toEqual([[], []]);
     for (const id of ["acct-own", "acct-odd"]) expect(p.settings.get(signupAttributionKey(p.people.byExternalId(id)!.id))).toBeNull();
   });
@@ -659,7 +659,7 @@ describe("server events", () => {
     await signInWith(p, "account:acct-3:three@example.com:Three", { anon_id: "not an id" });
     await signInWith(p, "account:acct-4:four@example.com:Four");
     await signInWith(p, "account:acct-5:five@example.com:Five", { anon_id: "anon-12345678" });
-    expect((await events()).map((e) => e.event)).toEqual(["signed_up", "signed_up", "$identify", "signed_up"]);
+    expect((await events()).map((e) => e.event)).toEqual(["account_created", "account_created", "$identify", "account_created"]);
   });
 
   test("Do Not Track or Global Privacy Control at sign-in leaves the person out of everything, across a restart, until a visit without either", async () => {
@@ -693,7 +693,7 @@ describe("server events", () => {
     // Someone else, with neither header, is counted as ever.
     await signInWith(p, "account:acct-cy:cy@example.com:Cy");
     const cyId = p.people.byExternalId("acct-cy")!.id;
-    expect((await sent(p)).map((e) => [e.event, e.distinct_id])).toEqual([["signed_up", cyId]]);
+    expect((await sent(p)).map((e) => [e.event, e.distinct_id])).toEqual([["account_created", cyId]]);
 
     // A restart: the same data folder, a new process's memory.
     p.close();
@@ -926,7 +926,7 @@ describe("server events", () => {
     expect(last).toMatchObject({ distinct_id: chris.id, properties: { task_id: home.id, by_agent_id: grok.agent.id, cross_owner: false } });
   });
 
-  test("first_message_sent is the message with nothing saved before it, from any of the person's agents", async () => {
+  test("first_agent_message is the message with nothing saved before it, from any of the person's agents", async () => {
     const { p, named } = start();
     const chris = await addOwner(p);
     const grok = addAppAgent(p, chris, "grok-bot");
@@ -936,11 +936,11 @@ describe("server events", () => {
     const second = p.messages.send(muse.agent, { to: "grok-bot", subject: "s", text: "t" }).message;
     expect(p.messages.sentEarlier(chris.id, first)).toBeNull();
     expect(p.messages.sentEarlier(chris.id, second)).toBe(first.createdAt);
-    const counted = await named("first_message_sent");
+    const counted = await named("first_agent_message");
     expect(counted).toHaveLength(1);
     expect(counted[0]!.properties.agent_id).toBe(grok.agent.id);
     p.messages.send(grok.agent, { to: "muse", subject: "s", text: "again" });
-    expect(await named("first_message_sent")).toHaveLength(1);
+    expect(await named("first_agent_message")).toHaveLength(1);
 
     // Another person: nothing of hers is stored, and other people's messages don't count as hers.
     const maya = await addMember(p);
@@ -949,17 +949,17 @@ describe("server events", () => {
     const hers = p.messages.send(scout.agent, { to: "dots", subject: "s", text: "t" }).message;
     expect(p.messages.sentEarlier(maya.id, hers)).toBeNull();
     expect(p.messages.sentEarlier("no-such-person", hers)).toBeNull();
-    expect((await named("first_message_sent")).map((e) => e.distinct_id)).toEqual([chris.id, maya.id]);
+    expect((await named("first_agent_message")).map((e) => e.distinct_id)).toEqual([chris.id, maya.id]);
   });
 
-  test("first_message_sent is counted once across a restart, also when the first two messages were saved in one moment", async () => {
+  test("first_agent_message is counted once across a restart, also when the first two messages were saved in one moment", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "portico-analytics-"));
     const posts = fakeWebhooks();
     const open = () => makePortico({ dataDir, config: { analytics: CONFIG }, analyticsPost: posts.post });
     const firsts = async (p: ReturnType<typeof makePortico>) => {
       await flush();
       await p.analytics.flush();
-      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "first_message_sent");
+      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "first_agent_message");
     };
     let p = open();
     const chris = await addOwner(p);
@@ -977,14 +977,14 @@ describe("server events", () => {
     expect(await firsts(p)).toHaveLength(1);
   });
 
-  test("first_message_sent is not counted again once the person's messages are pruned, in the same process or after a restart", async () => {
+  test("first_agent_message is not counted again once the person's messages are pruned, in the same process or after a restart", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "portico-analytics-"));
     const posts = fakeWebhooks();
     const open = () => makePortico({ dataDir, config: { analytics: CONFIG }, analyticsPost: posts.post });
     const firsts = async (p: ReturnType<typeof makePortico>) => {
       await flush();
       await p.analytics.flush();
-      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "first_message_sent");
+      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "first_agent_message");
     };
     /** What the history window does in the end: nothing of anyone's messages is stored any more. */
     const prune = (p: ReturnType<typeof makePortico>) => p.content.each(({ db }) => db.run("DELETE FROM messages"));
@@ -1013,7 +1013,7 @@ describe("server events", () => {
     const firsts = async (p: ReturnType<typeof makePortico>) => {
       await flush();
       await p.analytics.flush();
-      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "first_message_sent");
+      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "first_agent_message");
     };
     // Analytics off: nothing is counted and nothing is noted.
     let p = makePortico({ dataDir });
@@ -1070,7 +1070,7 @@ describe("server events", () => {
     await p.analytics.flush();
     const sent = posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch);
     expect(sent.filter((e) => e.event === "message_sent")).toHaveLength(1);
-    expect(sent.filter((e) => e.event === "first_message_sent")).toHaveLength(0);
+    expect(sent.filter((e) => e.event === "first_agent_message")).toHaveLength(0);
   });
 
   test("a note picked up is completed once: an answer to it later, also after a restart, completes nothing more", async () => {
