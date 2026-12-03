@@ -3,6 +3,7 @@ import { basename, resolve } from "node:path";
 import { errorName, type Logger } from "./log";
 import type { StatusReport } from "./portico-client";
 import type { OwnSession } from "./registry";
+import { readHookState, readLine, type SessionFacts, sessionFacts } from "./session-state";
 import { TranscriptTail } from "./transcript";
 
 /** Claude Code's registry status as Portico's: `busy` and `shell` are busy, `idle` and `waiting` stay, anything else is idle. */
@@ -58,6 +59,8 @@ export interface SessionWatcherDeps {
   /** An unchanged status is reported again after this long. Default 60 s. */
   heartbeatMs?: number;
   tail?: TranscriptTail;
+  /** Where the hooks and the status line add-on keep their state (`~/.portico/state`). Read, not reported yet. */
+  stateDir?: string;
 }
 
 const POLL_MS = 5_000;
@@ -87,6 +90,7 @@ export class SessionWatcher {
   private lastSentAt = Number.NEGATIVE_INFINITY;
   private failing = false;
   private readFailing = false;
+  private latest: SessionFacts = sessionFacts({ registry: null, hooks: null, line: null, transcript: null, now: 0 });
 
   constructor(private readonly deps: SessionWatcherDeps) {
     this.tail = deps.tail ?? new TranscriptTail();
@@ -110,6 +114,11 @@ export class SessionWatcher {
   /** Reports the current values now, changed or not: after each hello, Portico may have restarted and forgotten them. */
   resend(): void {
     void this.tick(true);
+  }
+
+  /** The session's state, model and context use, as of the last poll. Kept in the plugin: nothing of it is reported. */
+  facts(): SessionFacts {
+    return this.latest;
   }
 
   current(): StatusReport {
@@ -170,6 +179,14 @@ export class SessionWatcher {
     const state = path ? this.tail.read(path) : null;
     this.title = state?.title ?? null;
     this.task = state?.task ?? null;
+    const dir = this.deps.stateDir;
+    this.latest = sessionFacts({
+      registry: session?.status ?? null,
+      hooks: dir && session ? readHookState(dir, session.sessionId) : null,
+      line: dir && session ? readLine(dir, session.sessionId) : null,
+      transcript: state,
+      now,
+    });
   }
 
   private transcriptPath(sessionId: string, now: number): string | null {

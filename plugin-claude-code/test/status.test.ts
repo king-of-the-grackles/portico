@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { folderId } from "../src/computer";
 import { ApiError, type StatusReport } from "../src/portico-client";
 import type { OwnSession } from "../src/registry";
+import { recordHookEvent } from "../src/session-state";
 import { composeDoing, gitInfo, mapStatus, SessionWatcher, type SessionWatcherDeps } from "../src/status";
 import { captureLog, tempDir, waitFor } from "./helpers";
 
@@ -117,6 +118,21 @@ describe("SessionWatcher", () => {
       watcher.resend();
       await waitFor(() => reports.length === 2, 200);
       expect(reports[1]).toEqual(reports[0]!);
+    } finally {
+      watcher.stop();
+    }
+  });
+
+  test("facts come from the registry and the state files, and the report carries none of them", async () => {
+    const dir = tempDir();
+    recordHookEvent(dir, { session: "s-1", kind: "permission" }, Date.now());
+    const { deps, reports } = watcherDeps({ locate: () => fakeSession("busy"), stateDir: dir, pollMs: 10 });
+    const watcher = new SessionWatcher(deps);
+    watcher.start();
+    try {
+      await waitFor(() => reports.length === 1);
+      expect(watcher.facts().state).toBe("blocked");
+      expect(reports[0]).toEqual({ status: "busy", doing: null, repo: "dialog", branch: "main" });
     } finally {
       watcher.stop();
     }

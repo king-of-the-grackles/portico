@@ -2,12 +2,14 @@
 // imports only node:* and the files beside it.
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { removeLine, removePorticoAllowRule } from "./claude-settings";
 import { type Outcome, setServer, setStopHook } from "./codex-config";
 import { type ComputerFile, ComputerFileError, readComputerFile, removeComputerFile } from "./computer";
 import { callPortico, CommandError, KEY_REFUSED, refusal, refusedForKey } from "./computer-api";
 import { proofHeaders, removeKey } from "./keystore";
+import { clearState } from "./session-state";
+import { switchStatusLine } from "./status-line-setup";
 
 /** What uninstalls the plugin, as the person would type it. */
 export const UNINSTALL_COMMAND = "claude plugin uninstall portico@portico";
@@ -42,9 +44,10 @@ export function removeFromCodex(home: string): string[] {
 }
 
 /**
- * Undoes a join: tells Portico to remove this computer and its sessions, removes computer.json, takes the allow rule
- * out of Claude Code's settings and uninstalls the plugin. Every step runs even when an earlier one couldn't: a
- * Portico that can't be reached gets a note, not a failure. Returns the lines to print.
+ * Undoes a join: tells Portico to remove this computer and its sessions, removes computer.json and the session state,
+ * takes the allow rule and the status line add-on out of Claude Code's settings and uninstalls the plugin. Every step
+ * runs even when an earlier one couldn't: a Portico that can't be reached gets a note, not a failure. Returns the lines
+ * to print.
  */
 export async function leaveComputer(deps: LeaveDeps): Promise<string[]> {
   const lines: string[] = [];
@@ -76,6 +79,10 @@ export async function leaveComputer(deps: LeaveDeps): Promise<string[]> {
   }
   const rule = removeLine(removePorticoAllowRule(deps.settingsPath));
   if (rule) lines.push(rule);
+  // The status line add-on, when on, gives Claude Code's status line back; the hooks' state files go.
+  const statusLine = switchStatusLine(deps.settingsPath, dirname(deps.configPath), false).text;
+  if (statusLine) lines.push(statusLine);
+  clearState(join(dirname(deps.configPath), "state"));
   if (deps.codexHome) lines.push(...removeFromCodex(deps.codexHome));
 
   const claude = (deps.findClaude ?? (() => findOnPath("claude", process.env.PATH)))();

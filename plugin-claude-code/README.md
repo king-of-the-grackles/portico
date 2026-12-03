@@ -41,16 +41,23 @@ The join saves the computer token in `~/.portico/computer.json` (mode 600). It a
 | `/portico:off` | Keeps new sessions in the current folder off Portico. |
 | `/portico:on` | Lets new sessions in the folder join Portico again. |
 | `/portico:leave` | Takes this computer off Portico and undoes the join. |
+| `/portico:status-line on\|off` | Turns the status line add-on on or off: the exact percent of the context window used. |
 
-The same commands run from a shell as `bun <plugin folder>/src/cli.ts join|off|on|leave|status`; `status` shows the computer, the Portico address and the folders that are off. `question <id>` prints, as JSON for a script, how a question the folder's agent asked with `request_input` ended. `portico join` and `portico leave` do the same as the plugin's join and leave.
+The same commands run from a shell as `bun <plugin folder>/src/cli.ts join|off|on|leave|status|status-line`; `status` shows the computer, the Portico address and the folders that are off. `question <id>` prints, as JSON for a script, how a question the folder's agent asked with `request_input` ended. `portico join` and `portico leave` do the same as the plugin's join and leave.
 
 ## Folders
 
 `/portico:off` and `/portico:on` set the folder's "New sessions in <repo> join Portico" switch, the same switch as in the agent's settings on Portico, and keep a copy in `computer.json`. Portico has to answer: when it can't be reached, nothing changes. Sessions already open in a folder switched off stay until closed. A session started in a folder that is off gets no Portico tools and stays quiet: no notices, no retries, one log line.
 
+## What the plugin notes about a session
+
+The plugin's hooks note when a turn starts (`UserPromptSubmit`, which also fires for a message from another agent), finishes (`Stop`) or ends on an error such as the usage limit (`StopFailure`), and when Claude Code asks for permission (`Notification`, `permission_prompt`). Each keeps only the event's time and, for an error, its type, in `~/.portico/state/<session>.json`; the session's end removes the file. From the transcript the plugin reads the model ID, the tokens in context at the latest reply, the usage limit's reset time and when the context was compacted: typed fields, never the text. Nothing of this goes to Portico yet.
+
+The context window's size, so a percent, is only in the status line's input. `/portico:status-line on` makes Claude Code's status line run Portico's add-on, copied to `~/.portico/status-line.ts`. The add-on keeps the context window's size and percent used and the 5-hour and 7-day usage in `~/.portico/state`, then runs the status line command set before (kept in `~/.portico/status-line.json`), so the status line looks as before. Only `~/.claude/settings.json` changes: a status line set in a project's settings wins over it. `/portico:status-line off` puts the status line back.
+
 ## Leaving
 
-`/portico:leave` (or `portico leave`) removes the computer and its sessions on Portico, deletes `~/.portico/computer.json`, takes the allow rule out of Claude Code's settings, and uninstalls the plugin with `claude plugin uninstall portico@portico` (or prints that command when `claude` isn't on the `PATH`). When Portico can't be reached, the rest still happens, and the computer stays listed in Settings › Computers until removed there.
+`/portico:leave` (or `portico leave`) removes the computer and its sessions on Portico, deletes `~/.portico/computer.json` and the session state, takes the allow rule and the status line add-on out of Claude Code's settings, and uninstalls the plugin with `claude plugin uninstall portico@portico` (or prints that command when `claude` isn't on the `PATH`). When Portico can't be reached, the rest still happens, and the computer stays listed in Settings › Computers until removed there.
 
 ## Porticos
 
