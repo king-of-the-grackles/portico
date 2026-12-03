@@ -26,21 +26,14 @@ function taskPill(t: TaskView): string {
   return statusPill(t.outcome);
 }
 
-/**
- * An agent that received a message and has finished no turn since, by its cause: "kit is paused on its usage limit
- * until 2:00 PM", "kit is blocked: waiting on you at a prompt on omarchy", or "kit is not responding" when its plugin
- * gave no cause. No full stop: the caller ends the sentence.
- */
+/** An agent that received a message and has finished no turn since, by its cause; "not responding" when its plugin gave none. The caller ends the sentence. */
 export function noTurnWords(name: string, state: { cause: "usage_limit" | "prompt" | null; until: string | null }, person: "you" | "its person", computer: string | null = null): string {
   if (state.cause === "usage_limit") return `${name} is paused on its usage limit${state.until ? ` until ${clock(state.until)}` : ""}`;
   if (state.cause === "prompt") return `${name} is blocked: waiting on ${person} at a prompt${computer ? ` on ${computer}` : ""}`;
   return `${name} is not responding`;
 }
 
-/**
- * Today's lines for one of the person's own agents that received messages and has finished no turn since: one line
- * per cause, each with its own count, so an agent with two terminals in different states gets a line for each.
- */
+/** Today's lines for one of the person's own agents: one per cause, each with its own count, so two terminals in different states get a line each. */
 export function renderNoTurn(a: AgentView): string {
   return a.noTurn.map((state, i) => noTurnLine(a, state, i)).join("");
 }

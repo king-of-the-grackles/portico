@@ -21,12 +21,62 @@ export interface TurnReport {
   finished: string[];
   /** Messages the session holds that no turn has finished after: said again when the plugin connects. */
   waiting: string[];
-  /**
-   * Why the run can't work now, with the time the usage limit resets when the plugin knows it. Null says it can work
-   * again. Left out, what the run said before stands, unless the report names a finished turn: a run that finished a
-   * turn can work.
-   */
+  /** Why the run can't work now, with the usage limit's reset time when known. Null: it can work again. Left out: as before (see nextRun). */
   blocked?: { cause: TurnCause; until: string | null } | null;
+  /** This run's plugin hands a waiting message to the session again once the run can work. Left out, what the run said before stands; false until said. */
+  again?: boolean;
+  /** A number that only grows for the run, such as the plugin's clock in milliseconds: one not above the last taken is late (see nextRun). */
+  seq?: number;
+}
+
+/** What Portico holds about one run, in memory. */
+export interface RunState {
+  /** Why the run can't work now, and since when it has said so (`at`). Null: it can work, as far as its plugin said. */
+  blocked: { cause: TurnCause; until: string | null; at: string } | null;
+  again: boolean;
+  seq: number | null;
+}
+
+export const NEW_RUN: RunState = { blocked: null, again: false, seq: null };
+
+/**
+ * THE rule for what a report does to a run's state. One run is one terminal or conversation; another run's reports
+ * never come through here for it. `accepted` is how many messages the report's `finished` list marked just now: a
+ * message already marked, unknown, or not delivered to the caller marks nothing.
+ *
+ * | Event (per run)                                        | Cause after                                              | Watched messages after                                                             |
+ * |--------------------------------------------------------|----------------------------------------------------------|------------------------------------------------------------------------------------|
+ * | report with `blocked` set                              | that cause; its start stays when it had the same cause   | unchanged                                                                          |
+ * | report with `blocked: null`                            | none                                                     | unchanged                                                                          |
+ * | `blocked` left out, `finished` marks at least one now  | none: a run that finished a turn can work                | the marked ones leave                                                              |
+ * | `blocked` left out, `finished` marks nothing (a retry) | unchanged                                                | unchanged                                                                          |
+ * | `blocked` left out, `waiting` list                     | unchanged                                                | the named ones still awaiting a turn are held by this run, unless a connected run holds them |
+ * | connect (an empty report)                              | unchanged (none for a new run)                           | unchanged                                                                          |
+ * | a late or repeated report (`seq` not above the last)   | unchanged                                                | its `finished` still marks what was unmarked (a fact, stored once); `waiting` is not read |
+ * | delivery ack by the run                                | unchanged                                                | what that ack delivered is held by this run                                        |
+ * | sweep                                                  | unchanged                                                | messages gone or 72 hours old leave                                                |
+ *
+ * So the cause ends in two ways only: the run says `blocked: null`, or a turn of the run newly marks a message.
+ */
+export function nextRun(run: RunState, report: Pick<TurnReport, "blocked" | "again" | "seq">, accepted: number, at: string): RunState {
+  if (isLate(run, report)) return run;
+  const blocked =
+    report.blocked === undefined
+      ? accepted > 0
+        ? null
+        : run.blocked
+      : report.blocked && { ...report.blocked, at: run.blocked?.cause === report.blocked.cause ? run.blocked.at : at };
+  return { blocked, again: report.again ?? run.again, seq: report.seq ?? run.seq };
+}
+
+const isLate = (run: RunState, report: Pick<TurnReport, "seq">) => report.seq !== undefined && run.seq !== null && report.seq <= run.seq;
+
+/** An agent received messages at least NO_TURN_AFTER_MS ago and has finished no turn since: one message's state. */
+export interface MessageNoTurn {
+  cause: TurnCause | null;
+  until: string | null;
+  /** The plugin of the run that holds the message hands it over again once the run can work. */
+  again: boolean;
 }
 
 /** An agent received messages at least NO_TURN_AFTER_MS ago and has finished no turn since. */
@@ -58,7 +108,15 @@ export function parseTurnReport(body: unknown): TurnReport {
     if (Number.isNaN(until)) throw new PorticoError("bad_request", "blocked.until must be a time, such as 2026-12-03T14:00:00Z.");
     blocked = { cause: given.cause, until: until === null ? null : new Date(until).toISOString() };
   }
-  return { finished: ids(b.finished, "finished"), waiting: ids(b.waiting, "waiting"), ...(blocked === undefined ? {} : { blocked }) };
+  if (b.again !== undefined && typeof b.again !== "boolean") throw new PorticoError("bad_request", "again must be true or false.");
+  if (b.seq !== undefined && !(Number.isSafeInteger(b.seq) && (b.seq as number) >= 0)) throw new PorticoError("bad_request", "seq must be a whole number from 0.");
+  return {
+    finished: ids(b.finished, "finished"),
+    waiting: ids(b.waiting, "waiting"),
+    ...(blocked === undefined ? {} : { blocked }),
+    ...(b.again === undefined ? {} : { again: b.again as boolean }),
+    ...(b.seq === undefined ? {} : { seq: b.seq as number }),
+  };
 }
 
 /** "09:12 UTC": a time as Portico says it to an agent, which has no time zone of its own. */
@@ -68,10 +126,10 @@ const utc = (iso: string) => `${iso.slice(11, 16)} UTC`;
  * What the sending agent is told, once, about a message its receiver has finished no turn after. `name` is the
  * receiver as the sender addresses it; `computer` is the receiver's computer, already quoted.
  */
-export function noTurnNotice(m: Pick<Message, "id" | "deliveredAt">, name: string, state: Pick<NoTurn, "cause" | "until">, computer: string | null): string {
+export function noTurnNotice(m: Pick<Message, "id" | "deliveredAt">, name: string, state: MessageNoTurn, computer: string | null): string {
   const head = (status: string) => `Message ${m.id} to \`${name}\`: status ${status}. \`${name}\` received it at ${utc(m.deliveredAt ?? "")}`;
   if (state.cause === "usage_limit") {
-    return `${head("paused")} and is paused on its usage limit${state.until ? ` until about ${utc(state.until)}` : ""}. Portico hands it over again when \`${name}\` can work.`;
+    return `${head("paused")} and is paused on its usage limit${state.until ? ` until about ${utc(state.until)}` : ""}.${state.again ? ` Its plugin hands the message over again when \`${name}\` can work.` : ""}`;
   }
   if (state.cause === "prompt") return `${head("blocked")} and is blocked: waiting on its person at a prompt${computer ? ` on ${computer}` : ""}.`;
   return `${head("not_responding")} and has finished no turn in ${NO_TURN_AFTER_MS / MINUTE_MS} minutes. Portico does not know why.`;
@@ -101,7 +159,9 @@ export interface TurnsDeps {
   /** The agent is still there and not revoked: nothing is said about one that is gone. */
   active: (agentId: string) => boolean;
   /** The sender is told once that the receiver has finished no turn, and once more when a turn finishes after that. */
-  tellSender: (m: Message, said: Pick<NoTurn, "cause" | "until"> | { turnAt: string }) => void;
+  /** Whether the run's stream is open now: a message held by a run that is gone can be taken by one that is here. */
+  connected: (runId: string) => boolean;
+  tellSender: (m: Message, said: MessageNoTurn | { turnAt: string }) => void;
   /** What a page shows about these agents or their tasks changed. */
   changed: (agentIds: string[]) => void;
   /** It lasted: the agent's person hears once per `ref`. */
@@ -119,8 +179,8 @@ interface Watched {
 
 interface State {
   watched: Map<string, Watched>;
-  /** Each run that has reported turns since this process started, with why it can't work now and since when it has said so. */
-  runs: Map<string, { cause: TurnCause; until: string | null; at: string } | null>;
+  /** Each run that has reported turns since this process started. */
+  runs: Map<string, RunState>;
   mailed: string | null;
   /** What the pages were last told to read: a change is said once, whatever made it (a report, time alone, a message that went). */
   shown: string;
@@ -128,12 +188,9 @@ interface State {
 
 /**
  * Which messages each run of a session received and has finished no turn after, and why that run can't work: in
- * memory only, as the sessions' status is. Several terminals in one folder are one agent with several runs, so
- * everything here is kept per run: one run's report never changes what another run said, and a message's cause is the
- * cause of the run that holds it. Only a run whose plugin has reported turns since this process started is here, so
- * nothing is claimed about an older plugin, an app or a connector: for those a message is "Received" and no more.
- * After a restart a plugin says again which messages still wait. The two facts that last are on the message:
- * `turn_at` and `sender_told_at`.
+ * memory only, as the sessions' status is, and per run (see nextRun). Only a run whose plugin has reported turns since
+ * this process started is here, so nothing is claimed about an older plugin, an app or a connector. After a restart a
+ * plugin says again which messages still wait. The two facts that last are on the message: `turn_at`, `sender_told_at`.
  */
 export class Turns {
   private readonly states = new Map<string, State>();
@@ -145,28 +202,35 @@ export class Turns {
     const at = this.deps.now().toISOString();
     const state = this.states.get(agent.id) ?? { watched: new Map<string, Watched>(), runs: new Map(), mailed: null, shown: "[]" };
     this.states.set(agent.id, state);
+    const run = state.runs.get(runId) ?? NEW_RUN;
+    // A finished turn is a fact about a message, stored once whenever it is heard: only the ones marked just now count.
     const finished = this.deps.messages.turnFinished(agent, report.finished, at);
-    for (const id of report.finished) state.watched.delete(id);
-    for (const m of finished) if (m.senderToldAt !== null) this.deps.tellSender(m, { turnAt: at });
-    // The run says it holds these: also one another run of the folder held before, or this run under an earlier ID.
-    for (const m of this.deps.messages.awaitingTurn(agent.id, report.waiting)) {
-      const known = state.watched.get(m.id);
-      state.watched.set(m.id, { at: known?.at ?? m.deliveredAt ?? at, told: known?.told ?? m.senderToldAt !== null, run: runId });
+    for (const m of finished) {
+      state.watched.delete(m.id);
+      if (m.senderToldAt !== null) this.deps.tellSender(m, { turnAt: at });
     }
-    const before = state.runs.get(runId) ?? null;
-    const blocked = report.blocked !== undefined ? report.blocked : report.finished.length > 0 ? null : before;
-    // The same cause said again is the same stretch of being blocked: its start stays.
-    state.runs.set(runId, blocked && { ...blocked, at: before?.cause === blocked.cause ? before.at : at });
+    if (!isLate(run, report)) {
+      for (const m of this.deps.messages.awaitingTurn(agent.id, report.waiting)) {
+        const known = state.watched.get(m.id);
+        // Another run of the folder that is connected and holds the message keeps it.
+        if (known && known.run !== runId && state.runs.has(known.run) && this.deps.connected(known.run)) continue;
+        state.watched.set(m.id, { at: known?.at ?? m.deliveredAt ?? at, told: known?.told ?? m.senderToldAt !== null, run: runId });
+      }
+    }
+    state.runs.set(runId, nextRun(run, report, finished.length, at));
     state.shown = JSON.stringify(this.of(agent.id));
     this.deps.changed([agent.id, ...finished.map((m) => m.fromId)]);
   }
 
-  /** A run's plugin said the session has these messages: each is watched when that run reports turns. */
-  received(agent: Agent, runId: string, messageIds: string[]): void {
+  /**
+   * A run's plugin acked a delivery: what that ack delivered (received at `since` or later) is watched when the run
+   * reports turns. An ack sent twice, or one naming a message delivered earlier, adds nothing.
+   */
+  received(agent: Agent, runId: string, messageIds: string[], since: string): void {
     const state = this.states.get(agent.id);
     if (!state?.runs.has(runId)) return;
     for (const m of this.deps.messages.awaitingTurn(agent.id, messageIds)) {
-      if (m.deliveredAt && !state.watched.has(m.id)) state.watched.set(m.id, { at: m.deliveredAt, told: false, run: runId });
+      if (m.deliveredAt && m.deliveredAt >= since && !state.watched.has(m.id)) state.watched.set(m.id, { at: m.deliveredAt, told: false, run: runId });
     }
   }
 
@@ -189,7 +253,7 @@ export class Turns {
     if (!state) return [];
     const groups = new Map<string, NoTurn & { from: string }>();
     for (const [, w] of this.due(state)) {
-      const blocked = state.runs.get(w.run) ?? null;
+      const blocked = state.runs.get(w.run)?.blocked ?? null;
       const from = blocked && blocked.at > w.at ? blocked.at : w.at;
       const key = `${blocked?.cause ?? ""} ${blocked?.until ?? ""}`;
       const group = groups.get(key);
@@ -203,12 +267,12 @@ export class Turns {
   }
 
   /** Whether this message is one the agent received long enough ago with no finished turn since, and why: the cause of the run that holds it. */
-  ofMessage(agentId: string, messageId: string): Pick<NoTurn, "cause" | "until"> | null {
+  ofMessage(agentId: string, messageId: string): MessageNoTurn | null {
     const state = this.states.get(agentId);
     const watched = state && this.due(state).find(([id]) => id === messageId)?.[1];
     if (!state || !watched) return null;
-    const blocked = state.runs.get(watched.run) ?? null;
-    return { cause: blocked?.cause ?? null, until: blocked?.until ?? null };
+    const run = state.runs.get(watched.run) ?? NEW_RUN;
+    return { cause: run.blocked?.cause ?? null, until: run.blocked?.until ?? null, again: run.again };
   }
 
   /** Each minute: senders are told about messages that came due, and a person hears about what has lasted. Returns how many senders were told. */

@@ -763,6 +763,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     messages,
     now,
     active: (agentId) => agents.get(agentId)?.revokedAt === null,
+    connected: (runId) => agentStreams.isRunConnected(runId),
     tellSender: (m, said) => {
       const sender = agents.get(m.fromId);
       const receiver = agents.get(m.toId);

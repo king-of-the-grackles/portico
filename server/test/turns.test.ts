@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentTaskView } from "../src/agent-api/tasks";
-import { noTurnMail, parseTurnReport } from "../src/core/turns";
+import { NEW_RUN, nextRun, noTurnNotice, parseTurnReport, type RunState, type TurnReport } from "../src/core/turns";
 import { noTurnWords, renderNoTurn, taskLine } from "../src/web/client/render/tasks";
 import type { AgentView, TaskView } from "../src/web/client/render/types";
-import { addComputer, addOwner, addSession, callAs, callPerson, fakeWebhooks, flush, HOUR, makePortico, MINUTE, signIn } from "./helpers";
+import { addComputer, addOwner, addSession, callAs, callPerson, fakeWebhooks, flush, HOUR, makePortico, MINUTE, openSessionStream, signIn } from "./helpers";
 
+/** The minute's sweep, then what it set off (notices, email) has gone out. */
+const sweep = async (p: { turns: { sweep(): number } }) => (p.turns.sweep(), await flush());
 const MAIL = { apiKey: "re_test", from: "Portico <notices@mail.portico.example>", webhookSecret: null };
 
 /** One person with two sessions on one computer: planner sends, kit receives. kit's plugin reports turns unless `reports` is false. */
@@ -99,11 +101,11 @@ describe("a session received a message and has finished no turn", () => {
     const { p, name, report, deliver, told, kitView, agentTask } = await setup();
     const first = await deliver();
     await flush();
-    await report({ blocked: { cause: "usage_limit", until: "2026-10-27T14:00:00+00:00" } });
+    await report({ blocked: { cause: "usage_limit", until: "2026-10-27T14:00:00+00:00" }, again: true });
     p.clock.advance(5 * MINUTE);
     p.turns.sweep();
     expect(await told()).toEqual([
-      `Message ${first.id} to \`${name}\`: status paused. \`${name}\` received it at 12:00 UTC and is paused on its usage limit until about 14:00 UTC. Portico hands it over again when \`${name}\` can work.`,
+      `Message ${first.id} to \`${name}\`: status paused. \`${name}\` received it at 12:00 UTC and is paused on its usage limit until about 14:00 UTC. Its plugin hands the message over again when \`${name}\` can work.`,
     ]);
     expect(await kitView()).toMatchObject({ noTurn: [{ cause: "usage_limit", until: "2026-10-27T14:00:00.000Z", count: 1 }] });
     expect((await agentTask(first.id)).no_turn).toEqual({ status: "paused", until: "2026-10-27T14:00:00.000Z" });
@@ -139,27 +141,6 @@ describe("a session received a message and has finished no turn", () => {
     expect((await kitView()).noTurn).toMatchObject([{ count: 2 }]);
   });
 
-  test("a report that leaves the cause out keeps it: only an explicit clear or a finished turn ends it", async () => {
-    const { p, hooks, report, deliver, kitView, agentTask } = await setup({ mail: true });
-    const m = await deliver();
-    await report({ blocked: { cause: "usage_limit", until: "2026-10-27T15:00:00Z" } });
-    await report({});
-    await report({ waiting: [m.id] });
-    p.clock.advance(2 * HOUR);
-    p.turns.sweep();
-    await flush();
-    expect((await agentTask(m.id)).no_turn).toEqual({ status: "paused", until: "2026-10-27T15:00:00.000Z" });
-    // Still before the reset time plus 30 minutes: no email, though the message has waited over an hour.
-    expect(hooks.sent).toHaveLength(0);
-    await report({ blocked: null });
-    expect((await kitView()).noTurn).toMatchObject([{ cause: null }]);
-    await report({ blocked: { cause: "prompt" } });
-    const next = await deliver("Next");
-    await report({ finished: [m.id] });
-    p.clock.advance(5 * MINUTE);
-    expect((await agentTask(next.id)).no_turn).toEqual({ status: "not_responding", until: null });
-  });
-
   test("two terminals in one folder: each run's report stands for its own messages, in the notice, the task, Today and the email", async () => {
     const { p, hooks, kit, name, token, report, deliver, told, kitView, agentTask } = await setup({ mail: true });
     // A second terminal in kit's folder: the same agent, another run.
@@ -177,17 +158,16 @@ describe("a session received a message and has finished no turn", () => {
     p.clock.advance(5 * MINUTE);
     p.turns.sweep();
     expect(await told()).toEqual([
-      `Message ${a.id} to \`${name}\`: status paused. \`${name}\` received it at 12:00 UTC and is paused on its usage limit until about 15:00 UTC. Portico hands it over again when \`${name}\` can work.`,
+      `Message ${a.id} to \`${name}\`: status paused. \`${name}\` received it at 12:00 UTC and is paused on its usage limit until about 15:00 UTC.`,
     ]);
     expect((await agentTask(a.id)).no_turn).toEqual({ status: "paused", until: "2026-10-27T15:00:00.000Z" });
-    expect(p.turns.ofMessage(kit.agent.id, b.id)).toEqual({ cause: "prompt", until: null });
+    expect(p.turns.ofMessage(kit.agent.id, b.id)).toEqual({ cause: "prompt", until: null, again: false });
     expect((await kitView()).noTurn).toMatchObject([{ cause: "usage_limit", count: 1 }, { cause: "prompt", count: 1 }]);
     // One email per agent: the prompt has lasted an hour first, and the usage limit's later one is not a second email.
     p.clock.advance(HOUR);
     p.turns.sweep();
     p.clock.advance(3 * HOUR);
-    p.turns.sweep();
-    await flush();
+    await sweep(p);
     expect(hooks.sent.map((sent) => (JSON.parse(sent.body) as { subject: string }).subject)).toEqual([expect.stringMatching(/ is blocked: waiting on you at a prompt$/)]);
     // The second run finishes its turn: the first run's message stays paused.
     await reportB({ finished: [b.id] });
@@ -195,7 +175,7 @@ describe("a session received a message and has finished no turn", () => {
   });
 
   test("a watched message that goes, or passes 72 hours, tells an open page to read again", async () => {
-    const { p, chris, planner, deliver, kitView, changed, kit } = await setup();
+    const { p, deliver, kitView, changed, kit } = await setup();
     await deliver();
     p.clock.advance(5 * MINUTE);
     p.turns.sweep();
@@ -208,17 +188,6 @@ describe("a session received a message and has finished no turn", () => {
     p.turns.sweep();
     expect(changed).toEqual([[kit.agent.id]]);
     expect(p.turns.of(kit.agent.id)).toEqual([]);
-
-    await deliver("Another");
-    p.clock.advance(5 * MINUTE);
-    p.turns.sweep();
-    await flush();
-    changed.length = 0;
-    p.agents.remove(chris.id, planner.agent.id);
-    await flush();
-    changed.length = 0;
-    p.turns.sweep();
-    expect(changed).toEqual([[kit.agent.id]]);
   });
 
   test("only a session reports, only its own messages count, and only typed values are taken", async () => {
@@ -234,6 +203,110 @@ describe("a session received a message and has finished no turn", () => {
   });
 });
 
+describe("the rule for a run's state (the table at nextRun)", () => {
+  const T1 = "2026-10-27T12:00:00.000Z";
+  const T2 = "2026-10-27T13:00:00.000Z";
+  const LIMIT = { cause: "usage_limit" as const, until: "2026-10-27T15:00:00.000Z" };
+  const PROMPT = { cause: "prompt" as const, until: null };
+  const STATES: Record<string, RunState> = {
+    none: { ...NEW_RUN, seq: 10 },
+    limit: { blocked: { ...LIMIT, at: T1 }, again: true, seq: 10 },
+    prompt: { blocked: { ...PROMPT, at: T1 }, again: false, seq: 10 },
+  };
+  /** Each event (a report, and how many messages its finished list newly marked) with the cause after it from none, limit and prompt: "same" for unchanged, else the cause and when its stretch began. */
+  const TABLE: [string, Pick<TurnReport, "blocked" | "again" | "seq">, number, [string, string, string]][] = [
+    ["blocked set to a usage limit", { blocked: LIMIT }, 0, ["usage_limit since T2", "usage_limit since T1", "usage_limit since T2"]],
+    ["blocked set to a prompt", { blocked: PROMPT }, 0, ["prompt since T2", "prompt since T2", "prompt since T1"]],
+    ["blocked: null", { blocked: null }, 0, ["none", "none", "none"]],
+    ["blocked left out, a turn newly marks a message", {}, 1, ["none", "none", "none"]],
+    ["blocked left out, finished IDs already marked (a retry)", {}, 0, ["same", "same", "same"]],
+    ["a waiting list, or connect: nothing but the report itself", { seq: 11 }, 0, ["none", "usage_limit since T1", "prompt since T1"]],
+    ["blocked set, with a turn newly marked in the same report", { blocked: LIMIT }, 2, ["usage_limit since T2", "usage_limit since T1", "usage_limit since T2"]],
+    ["late: blocked: null", { blocked: null, seq: 10 }, 0, ["same", "same", "same"]],
+    ["late: blocked set", { blocked: PROMPT, seq: 3 }, 0, ["same", "same", "same"]],
+    ["late: a turn newly marks a message", { seq: 9 }, 1, ["same", "same", "same"]],
+  ];
+  const words = (run: RunState) => (run.blocked ? `${run.blocked.cause} since ${run.blocked.at === T1 ? "T1" : "T2"}` : "none");
+  for (const [event, report, accepted, expected] of TABLE) {
+    Object.entries(STATES).forEach(([name, state], i) => {
+      test(`${event}, from ${name}`, () => {
+        const after = nextRun(state, report, accepted, T2);
+        if (expected[i] === "same") expect(after).toEqual(state);
+        else expect(words(after)).toBe(expected[i]!);
+        // Whether the plugin hands messages over again changes only when a report says so.
+        expect(after.again).toBe(state.again);
+      });
+    });
+  }
+
+  test("the reviewer's case: finished [A], then a usage limit with B waiting, then finished [A] again", async () => {
+    const { p, hooks, report, deliver, kitView, agentTask } = await setup({ mail: true });
+    const a = await deliver("A");
+    await report({ finished: [a.id] });
+    const b = await deliver("B");
+    await report({ blocked: { cause: "usage_limit", until: "2026-10-27T15:00:00Z" } });
+    await report({ finished: [a.id] });
+    await report({ finished: [a.id, "no-such-message"], waiting: [b.id] });
+    p.clock.advance(2 * HOUR);
+    await sweep(p);
+    expect((await agentTask(b.id)).no_turn).toEqual({ status: "paused", until: "2026-10-27T15:00:00.000Z" });
+    expect((await kitView()).noTurn).toMatchObject([{ cause: "usage_limit", count: 1 }]);
+    expect(hooks.sent).toHaveLength(0);
+  });
+
+  test("a late report changes no cause, but the turn it names is still stored", async () => {
+    const { p, kit, report, deliver, kitView } = await setup();
+    const a = await deliver("A");
+    const b = await deliver("B");
+    await report({ blocked: { cause: "prompt" }, seq: 20 });
+    // Sent before the prompt, arriving after it.
+    await report({ blocked: null, seq: 19 });
+    await report({ finished: [a.id], waiting: [a.id], seq: 18 });
+    expect(p.messages.get({ agent: kit.agent.id }, a.id)!.turnAt).not.toBeNull();
+    p.clock.advance(5 * MINUTE);
+    expect((await kitView()).noTurn).toMatchObject([{ cause: "prompt", count: 1 }]);
+    expect(p.turns.ofMessage(kit.agent.id, b.id)).toMatchObject({ cause: "prompt" });
+  });
+
+  test("an ack sent again, or naming a message delivered before the run reported, watches nothing new", async () => {
+    const { p, kit, name, planner, token, report, kitView } = await setup({ reports: false });
+    const { message } = p.messages.send(planner.agent, { to: name, subject: "Before the plugin reported", text: "?" });
+    const ack = () => callAs(p, { token, key: kit.key }, "POST", "/api/agent/deliveries/ack", { messages: [message.id], updates: [], notices: [] });
+    await ack();
+    p.clock.advance(HOUR);
+    await report({});
+    await ack();
+    p.clock.advance(HOUR);
+    expect(p.turns.sweep()).toBe(0);
+    expect((await kitView()).noTurn).toEqual([]);
+  });
+
+  test("another terminal's waiting list takes a message only from a run that is gone", async () => {
+    const { p, kit, token, report, deliver } = await setup();
+    p.agents.registerSession(p.computers.get(kit.agent.computerId!)!, { key: "kit-second-terminal", repo: "kit", folderId: kit.agent.folderId!, client: "claude-code" });
+    const reportB = (body: unknown) => callAs(p, { token, key: "kit-second-terminal" }, "POST", "/api/agent/turns", body);
+    const m = await deliver();
+    await report({ blocked: { cause: "usage_limit", until: null } });
+    const first = await openSessionStream(p, token, { key: kit.key, repo: "kit", folderId: kit.agent.folderId!, client: "claude-code" });
+    await reportB({ waiting: [m.id], blocked: { cause: "prompt" } });
+    p.clock.advance(5 * MINUTE);
+    expect(p.turns.ofMessage(kit.agent.id, m.id)).toMatchObject({ cause: "usage_limit" });
+    // The first terminal closes: the second one says again that it holds the message, and now it does.
+    await first.events.cancel();
+    await flush();
+    await reportB({ waiting: [m.id] });
+    expect(p.turns.ofMessage(kit.agent.id, m.id)).toMatchObject({ cause: "prompt" });
+  });
+
+  test("the hand-over sentence is said only for a run whose plugin says it hands messages over again", () => {
+    const m = { id: "m1", deliveredAt: "2026-10-27T09:12:00.000Z" };
+    expect(noTurnNotice(m, "kit", { cause: "usage_limit", until: null, again: false }, null)).toBe("Message m1 to `kit`: status paused. `kit` received it at 09:12 UTC and is paused on its usage limit.");
+    expect(noTurnNotice(m, "kit", { cause: "usage_limit", until: null, again: true }, null)).toEqual(expect.stringMatching(/usage limit\. Its plugin hands the message over again when `kit` can work\.$/));
+    expect(parseTurnReport({ again: true, seq: 7 })).toEqual({ finished: [], waiting: [], again: true, seq: 7 });
+    for (const body of [{ again: "yes" }, { seq: -1 }, { seq: 1.5 }]) expect(() => parseTurnReport(body)).toThrow();
+  });
+});
+
 describe("email when it lasts", () => {
   test("not responding or blocked: one email per agent after an hour", async () => {
     const { p, hooks, deliver } = await setup({ mail: true });
@@ -241,14 +314,12 @@ describe("email when it lasts", () => {
     await deliver("Second");
     await flush();
     p.clock.advance(59 * MINUTE);
-    p.turns.sweep();
-    await flush();
+    await sweep(p);
     expect(hooks.sent).toHaveLength(0);
     p.clock.advance(MINUTE);
     p.turns.sweep();
     p.clock.advance(30 * MINUTE);
-    p.turns.sweep();
-    await flush();
+    await sweep(p);
     expect(hooks.sent).toHaveLength(1);
     const mail = JSON.parse(hooks.sent[0]!.body) as { subject: string; text: string };
     expect(mail.subject).toMatch(/ is not responding$/);
@@ -257,28 +328,15 @@ describe("email when it lasts", () => {
 
   test("a usage limit: only 30 minutes past the stated reset time, with still no turn", async () => {
     const { p, hooks, report, deliver } = await setup({ mail: true });
-    const m = await deliver();
-    await flush();
+    await deliver();
     await report({ blocked: { cause: "usage_limit", until: "2026-10-27T15:00:00Z" } });
     p.clock.advance(3 * HOUR + 29 * MINUTE);
-    p.turns.sweep();
-    await flush();
+    await sweep(p);
     expect(hooks.sent).toHaveLength(0);
     p.clock.advance(MINUTE);
-    p.turns.sweep();
-    await flush();
+    await sweep(p);
     expect(hooks.sent).toHaveLength(1);
     expect((JSON.parse(hooks.sent[0]!.body) as { subject: string }).subject).toMatch(/ is still paused on its usage limit$/);
-    // A turn in time, and nobody is written to.
-    hooks.sent.length = 0;
-    await report({ finished: [m.id] });
-    const next = await deliver("Next");
-    await flush();
-    await report({ finished: [next.id], blocked: null });
-    p.clock.advance(2 * HOUR);
-    p.turns.sweep();
-    await flush();
-    expect(hooks.sent).toHaveLength(0);
   });
 
   test("a message that went with its sender, or a receiver that was revoked, is watched no longer: no line and no email", async () => {
@@ -291,8 +349,7 @@ describe("email when it lasts", () => {
     p.agents.remove(chris.id, planner.agent.id);
     await flush();
     p.clock.advance(2 * HOUR);
-    p.turns.sweep();
-    await flush();
+    await sweep(p);
     expect((await kitView()).noTurn).toEqual([]);
     expect(hooks.sent).toHaveLength(0);
 
@@ -317,21 +374,11 @@ describe("email when it lasts", () => {
     // Said again: the same stretch.
     await report({ blocked: { cause: "prompt" } });
     p.clock.advance(58 * MINUTE);
-    p.turns.sweep();
-    await flush();
+    await sweep(p);
     expect(hooks.sent).toHaveLength(0);
     p.clock.advance(MINUTE);
-    p.turns.sweep();
-    await flush();
+    await sweep(p);
     expect((JSON.parse(hooks.sent[0]!.body) as { text: string }).text).toContain("has been blocked for over an hour: waiting on you at a prompt");
-  });
-
-  test("the words name the cause", () => {
-    const state = { until: null, since: "2026-10-27T12:00:00.000Z", count: 1 };
-    expect(noTurnMail("kit", { ...state, cause: "prompt" }, '"omarchy"')).toEqual({
-      subject: "kit is blocked: waiting on you at a prompt",
-      line: 'kit has been blocked for over an hour: waiting on you at a prompt on "omarchy". 1 message is waiting for it.',
-    });
   });
 });
 

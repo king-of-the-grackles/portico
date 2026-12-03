@@ -254,11 +254,8 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
             turn_finished_at: { ...nullableTime, description: "When the agent asked finished its first turn after receiving the first message, as its session's plugin reported. Null when none was reported." },
             no_turn: {
               type: ["object", "null"],
-              description: "The agent asked received the first message at least five minutes ago and has finished no turn since.",
-              properties: {
-                status: { type: "string", enum: ["paused", "blocked", "not_responding"], description: "paused on its usage limit, blocked waiting on its person at a prompt, or not responding." },
-                until: { ...nullableTime, description: "For paused: when the usage limit resets, when known." },
-              },
+              description: "The agent asked received the first message at least five minutes ago and has finished no turn since: paused on its usage limit (until `until`, when known), blocked waiting on its person at a prompt, or not responding.",
+              properties: { status: { type: "string", enum: ["paused", "blocked", "not_responding"] }, until: nullableTime },
             },
             answer: {
               type: ["object", "null"],

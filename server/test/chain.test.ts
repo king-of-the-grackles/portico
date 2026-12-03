@@ -785,7 +785,6 @@ describe("who signs where the chain begins", () => {
     // The content file as the version before left it: no chain, the version set back. No checkpoint was made yet.
     const old = new Database(join(dataDir, "porticos", launch.id, "content.db"), { strict: true });
     for (const table of ["message_signatures", "message_chain", "chain_anchor", "message_sent_files", "chain_start"]) old.run(`DROP TABLE ${table}`);
-    // The two columns of version 5 (turn reports) go too.
     for (const column of ["turn_at", "sender_told_at"]) old.run(`ALTER TABLE messages DROP COLUMN ${column}`);
     old.run("PRAGMA user_version = 3");
     old.close();
@@ -896,7 +895,6 @@ describe("existing data", () => {
     // Put the file back to what version 3 held: the two new tables and the anchor gone, the version set back.
     const old = new Database(path, { strict: true });
     for (const table of ["message_signatures", "message_chain", "chain_anchor", "message_sent_files", "chain_start"]) old.run(`DROP TABLE ${table}`);
-    // The two columns of version 5 (turn reports) go too.
     for (const column of ["turn_at", "sender_told_at"]) old.run(`ALTER TABLE messages DROP COLUMN ${column}`);
     old.run("PRAGMA user_version = 3");
     const rowsBefore = old.query("SELECT * FROM messages ORDER BY id").all();

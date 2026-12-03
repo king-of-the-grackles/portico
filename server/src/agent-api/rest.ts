@@ -364,9 +364,10 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const agent = c.get("agent");
     requireSession(agent, "use deliveries");
     const body = AckBody.parse(await readJson(c));
+    const since = deps.now().toISOString();
     const acked = messages.ack(agent, body);
-    // The run that says its session has the messages is the run whose turns count for them.
-    deps.turns.received(agent, c.get("runId") ?? agent.id, body.messages);
+    // The run whose ack delivered a message is the run whose turns count for it.
+    deps.turns.received(agent, c.get("runId") ?? agent.id, body.messages, since);
     return c.json({ acked: { ...acked, notices: deps.notices.ack(agent.id, body.notices) } });
   });
 
@@ -394,8 +395,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
   });
 
   // A session's plugin says, for its own run, which messages a finished turn came after, which still wait for one, and
-  // why the run can't work now (left out: as it said before). Only IDs, a cause from a fixed list and a time: nothing an agent wrote. Kept in memory but for the
-  // time a turn finished; an empty report says only that this plugin reports turns.
+  // why the run can't work now. Typed values only, nothing an agent wrote; kept in memory but for the time a turn finished.
   api.post("/turns", async (c) => {
     const agent = c.get("agent");
     requireSession(agent, "report turns");

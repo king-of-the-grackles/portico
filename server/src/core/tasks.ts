@@ -3,7 +3,7 @@ import type { ContentKeys } from "./content-keys";
 import { HOUR_MS, LIMITS } from "./limits";
 import type { TaskQuestion } from "./questions";
 import { finalFacts } from "./types";
-import type { TurnCause } from "./turns";
+import type { MessageNoTurn } from "./turns";
 import type { Decision, HeldFor, Message, MessageStatus } from "./types";
 
 /**
@@ -88,11 +88,8 @@ export interface Task {
   pickedUpAt: string | null;
   /** When the agent asked finished its first turn after receiving the first message, as its session's plugin reported. Null when none was reported. */
   turnAt: string | null;
-  /**
-   * The task is in progress and the agent asked received the first message at least five minutes ago and has finished
-   * no turn since: why, when its plugin said. Filled in by Tasks; null from taskOf alone.
-   */
-  noTurn: { cause: TurnCause | null; until: string | null } | null;
+  /** In progress, received five minutes ago or more, and no turn finished since: why. Filled in by Tasks; null from taskOf alone. */
+  noTurn: MessageNoTurn | null;
   /** The latest answer from the agent that was asked. Not final when that agent said more is coming. */
   answer: { id: string; subject: string; summary: string | null; final: boolean; createdAt: string } | null;
   /**

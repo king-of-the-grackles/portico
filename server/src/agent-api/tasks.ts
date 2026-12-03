@@ -35,10 +35,7 @@ export interface AgentTaskView {
   picked_up_at: string | null;
   /** When the agent asked finished its first turn after receiving the first message, as its session's plugin reported. Null when none was reported. */
   turn_finished_at: string | null;
-  /**
-   * The agent asked received the first message at least five minutes ago and has finished no turn since: paused (on its
-   * usage limit, until `until` when known), blocked (waiting on its person at a prompt) or not_responding. Null otherwise.
-   */
+  /** The agent asked received the first message five minutes ago or more and has finished no turn since: why. Null otherwise. */
   no_turn: { status: "paused" | "blocked" | "not_responding"; until: string | null } | null;
   /** The latest answer. done is false when the agent asked said more is coming. */
   answer: { message_id: string; subject: string; summary: string | null; done: boolean; at: string } | null;

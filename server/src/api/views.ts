@@ -107,11 +107,7 @@ export interface AgentView {
    * stopped too long for the agent to have fixed them itself (see bannerDue). Null for another person's agent.
    */
   wake: AgentWakeView | null;
-  /**
-   * For the person's own agent: it received messages at least five minutes ago and has finished no turn since, as its
-   * session's plugin reports. One entry per cause, since two terminals in one folder can be in different states;
-   * `cause` is null when the plugin gave none: not responding. Empty otherwise.
-   */
+  /** For the person's own agent: messages it received five minutes ago or more with no finished turn since, one entry per cause (see Turns.of). */
   noTurn: NoTurn[];
 }
 
@@ -613,7 +609,7 @@ export function personViews(deps: ViewDeps, me: Person) {
     heldAt: t.heldAt,
     pickedUpAt: t.pickedUpAt,
     turnAt: t.turnAt,
-    noTurn: t.noTurn,
+    noTurn: t.noTurn && { cause: t.noTurn.cause, until: t.noTurn.until },
     answer: t.answer,
     noReplyNeeded: t.noReplyNeeded,
     heldMessageId: t.heldMessageId,

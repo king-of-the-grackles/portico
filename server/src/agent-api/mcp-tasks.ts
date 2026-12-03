@@ -302,7 +302,7 @@ function workingText(agent: Agent, task: Task, name: string): string {
     const at = `${task.pickedUpAt.slice(11, 16)} UTC`;
     if (task.noTurn?.cause === "usage_limit") {
       const until = task.noTurn.until ? ` until about ${task.noTurn.until.slice(11, 16)} UTC` : "";
-      return `\`${name}\` received the message at ${at} and is paused on its usage limit${until}. Portico hands the message over again when \`${name}\` can work.`;
+      return `\`${name}\` received the message at ${at} and is paused on its usage limit${until}.${task.noTurn.again ? ` Its plugin hands the message over again when \`${name}\` can work.` : ""}`;
     }
     if (task.noTurn?.cause === "prompt") return `\`${name}\` received the message at ${at} and is blocked: waiting on its person at a prompt.`;
     if (task.noTurn) return `\`${name}\` received the message at ${at} and is not responding: it has finished no turn since. Portico does not know why.`;
