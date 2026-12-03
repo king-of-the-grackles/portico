@@ -21,6 +21,22 @@ Checks before a pull request: `bun run typecheck`, `bun test`, and `bun run type
 - **A change that touches `server/src/migrations.ts` or `server/src/db.ts` waits for a person.** Open the pull request,
   say that it changes the database, and leave merging and everything after it to them.
 
+## Agents and sessions
+
+- **The agent is a folder on a computer**: one row in `agents` per computer, folder and coding agent
+  (`agents_session_folder` in `server/src/db.ts`). Its address, trust, approvals, contacts, conversations, folder
+  switch and who manages it belong to the agent. A worktree, a subfolder, another computer, or Codex beside Claude
+  Code is another agent, not another session.
+- **A session is one running terminal beneath it**: a run in `agent_runs`, made when a plugin process opens its stream
+  with a new `X-Portico-Session` key (`registerSession` in `server/src/core/agents.ts`). Its model, context, state
+  and last turn belong to the session. In the agent API the run is `c.get("runId")` (null for apps and connectors).
+  Keep per-run state in memory, as `Presence` does, unless a person agrees to a database change.
+- **Messages, trust and addresses go to the agent.** There is no session address, and nothing is approved or trusted
+  per terminal. Push delivery goes to the agent's newest open run (`AgentStreams.nudge`). Today that includes a
+  reply, an outcome or an answer meant for an older run, because nothing records which run sent or asked.
+- **Never blur two sessions into one set of numbers.** A page or tool shows either facts about the agent or one
+  session's own values, and says which session. It never adds, averages or mixes values from two runs.
+
 ## A change a user can see
 
 - **Label it `visible`** when a user would see or do something differently: a screen, its wording, a flow, an email.
