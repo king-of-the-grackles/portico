@@ -89,13 +89,33 @@ export function parsePluginFacts(b: Record<string, unknown>): PluginFacts | unde
 /** The plugin's version in the Portico release that is running: the newest one out, as far as this server knows. */
 export const LATEST_PLUGIN: string = pluginPackage.version;
 
-/** The newer plugin to tell a session about, when its own is older than LATEST_PLUGIN; otherwise null. */
+/**
+ * Semantic versioning's precedence: below zero when `a` comes before `b`. Build metadata (`+…`) is ignored; a prerelease
+ * (`-beta.1`) comes before its release; prerelease parts compare as numbers when both are numbers, a number before a
+ * word, words by ASCII, and with every part equal the shorter list first.
+ */
+export function compareVersions(a: string, b: string): number {
+  const parse = (v: string) => {
+    const [core = "", pre] = v.split("+")[0]!.split(/-(.*)/s);
+    return { core: core.split(".").map(Number), pre: pre ? pre.split(".") : [] };
+  };
+  const [x, y] = [parse(a), parse(b)];
+  for (let i = 0; i < 3; i++) if (x.core[i] !== y.core[i]) return x.core[i]! - y.core[i]!;
+  if (x.pre.length === 0 || y.pre.length === 0) return y.pre.length - x.pre.length;
+  for (let i = 0; i < Math.min(x.pre.length, y.pre.length); i++) {
+    const [p, q] = [x.pre[i]!, y.pre[i]!];
+    if (p === q) continue;
+    const [pn, qn] = [/^\d+$/.test(p), /^\d+$/.test(q)];
+    if (pn && qn) return Number(p) - Number(q);
+    if (pn !== qn) return pn ? -1 : 1;
+    return p < q ? -1 : 1;
+  }
+  return x.pre.length - y.pre.length;
+}
+
+/** The newer plugin to tell a session about, when its own comes before LATEST_PLUGIN; otherwise null. */
 export function newerPlugin(reported: string | null, latest: string = LATEST_PLUGIN): string | null {
-  if (!reported) return null;
-  const parts = (v: string) => v.split(/[-+]/)[0]!.split(".").map(Number);
-  const [a, b] = [parts(reported), parts(latest)];
-  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! < b[i]! ? latest : null;
-  return null;
+  return reported && compareVersions(reported, latest) < 0 ? latest : null;
 }
 
 /**

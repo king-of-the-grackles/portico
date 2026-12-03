@@ -96,6 +96,15 @@ describe("the plugin's fields in a status report", () => {
     expect(newerPlugin("0.18.0-beta.1", "0.17.0")).toBeNull();
     expect(newerPlugin("0.9.9", "0.10.0")).toBe("0.10.0");
     expect(newerPlugin(null, "0.17.0")).toBeNull();
+    // A prerelease comes before its release, and prereleases follow semantic versioning's order. Build metadata doesn't count.
+    expect(newerPlugin("0.17.0-beta.1", "0.17.0")).toBe("0.17.0");
+    expect(newerPlugin("0.17.0", "0.17.0-beta.1")).toBeNull();
+    expect(newerPlugin("0.17.0-beta.2", "0.17.0-beta.10")).toBe("0.17.0-beta.10");
+    expect(newerPlugin("0.17.0-alpha", "0.17.0-alpha.1")).toBe("0.17.0-alpha.1");
+    expect(newerPlugin("0.17.0-1", "0.17.0-alpha")).toBe("0.17.0-alpha");
+    expect(newerPlugin("0.17.0-beta", "0.17.0-alpha")).toBeNull();
+    expect(newerPlugin("0.17.0+build.5", "0.17.0")).toBeNull();
+    expect(newerPlugin("0.16.9-rc.1", "0.17.0")).toBe("0.17.0");
     const at = parseStatusReport({ ...REPORT, context_tokens: 412_000 });
     expect(shownOf(parseStatusReport({ ...REPORT, context_tokens: 413_000 }))).toBe(shownOf(at));
     expect(shownOf(parseStatusReport({ ...REPORT, context_tokens: 430_000 }))).not.toBe(shownOf(at));
