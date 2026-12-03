@@ -38,16 +38,21 @@ async function setup(opts: { reports?: boolean } = {}) {
 
 describe("a session received a message and has finished no turn", () => {
   test("after 5 minutes get_task says so, and a finished turn is stored once and clears it", async () => {
-    const { p, kit, report, deliver, task } = await setup();
+    const { p, kit, planner, as, report, deliver, task } = await setup();
     const m = await deliver();
     const received = p.now().toISOString();
     p.clock.advance(4 * MINUTE);
     expect(await task(m.id)).toMatchObject({ picked_up_at: received, turn_finished_at: null, no_turn: null });
     p.clock.advance(MINUTE);
     expect((await task(m.id)).no_turn).toEqual({ status: "not_responding", until: null });
+    // Both changes count as changes to the task: list_tasks with `since` returns it.
+    const changedSince = async (since: string) => ((await (await callAs(p, as(planner.key), "GET", `/api/agent/tasks?since=${encodeURIComponent(since)}`)).json()) as { tasks: AgentTaskView[] }).tasks.map((t) => t.id);
+    expect(await changedSince(p.now().toISOString())).toEqual([m.id]);
+    p.clock.advance(MINUTE);
     const turn = p.now().toISOString();
     expect((await report({ finished: [m.id] })).status).toBe(200);
     expect(await task(m.id)).toMatchObject({ turn_finished_at: turn, no_turn: null });
+    expect(await changedSince(turn)).toEqual([m.id]);
     p.clock.advance(HOUR);
     await report({ finished: [m.id] });
     expect(p.messages.get({ agent: kit.agent.id }, m.id)!.turnAt).toBe(turn);
@@ -64,7 +69,9 @@ describe("a session received a message and has finished no turn", () => {
     await report({ blocked: { cause: "prompt" } }, second);
     p.clock.advance(5 * MINUTE);
     expect((await task(a.id)).no_turn).toEqual({ status: "paused", until: "2026-10-27T15:00:00.000Z" });
-    expect(p.turns.ofMessage(kit.agent.id, a.id)).toEqual({ cause: "usage_limit", until: "2026-10-27T15:00:00.000Z", again: true });
+    expect(p.turns.ofMessage(kit.agent.id, a.id)).toMatchObject({ cause: "usage_limit", until: "2026-10-27T15:00:00.000Z", again: true });
+    // The second terminal acks the first one's message again, in the same millisecond or later: it stays the first one's.
+    p.messages.ack(kit.agent, { messages: [a.id] , updates: [] }, second);
     expect((await task(b.id)).no_turn).toEqual({ status: "blocked", until: null });
     await report({ finished: [b.id] }, second);
     expect((await task(a.id)).no_turn).toMatchObject({ status: "paused" });
@@ -155,7 +162,7 @@ describe("every delivery is registered in one place (Messages.onDelivered)", () 
     await report({ blocked: { cause: "prompt" } });
     p.clock.advance(5 * MINUTE);
     for (const m of [acked, inbox, overMcp, answer]) {
-      expect([m.subject, p.messages.get({ agent: kit.agent.id }, m.id)!.status, p.turns.ofMessage(kit.agent.id, m.id)]).toEqual([m.subject, "delivered", { cause: "prompt", until: null, again: false }]);
+      expect([m.subject, p.messages.get({ agent: kit.agent.id }, m.id)!.status, p.turns.ofMessage(kit.agent.id, m.id)]).toMatchObject([m.subject, "delivered", { cause: "prompt", until: null, again: false }]);
     }
   });
 

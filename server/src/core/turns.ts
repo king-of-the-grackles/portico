@@ -73,6 +73,8 @@ export interface MessageNoTurn {
   until: string | null;
   /** The plugin of the run that holds the message hands it over again once the run can work. */
   again: boolean;
+  /** When this became so: 5 minutes after receipt, or when the run said its cause, whichever is later. */
+  since: string;
 }
 
 function ids(value: unknown, name: string): string[] {
@@ -180,9 +182,12 @@ export class Turns {
   ofMessage(agentId: string, messageId: string): MessageNoTurn | null {
     const state = this.states.get(agentId);
     const watched = state?.watched.get(messageId);
-    if (!state || !watched || Date.parse(watched.at) + NO_TURN_AFTER_MS > this.deps.now().getTime()) return null;
+    if (!state || !watched) return null;
+    const due = Date.parse(watched.at) + NO_TURN_AFTER_MS;
+    if (due > this.deps.now().getTime()) return null;
     const run = state.runs.get(watched.run) ?? NEW_RUN;
-    return { cause: run.blocked?.cause ?? null, until: run.blocked?.until ?? null, again: run.again };
+    const shown = new Date(due).toISOString();
+    return { cause: run.blocked?.cause ?? null, until: run.blocked?.until ?? null, again: run.again, since: run.blocked && run.blocked.at > shown ? run.blocked.at : shown };
   }
 
   /** Each minute: what is no longer there to watch is forgotten. Returns how many messages and runs went. */

@@ -233,7 +233,7 @@ export function taskOf(rootId: string, chain: TaskMessage[], now: Date, question
     outcome,
     reason,
     startedAt: root.createdAt,
-    updatedAt: latest(...chain.flatMap((m) => [m.createdAt, m.decidedAt, m.deliveredAt, m.withdrawnAt]), ...questions.flatMap((q) => [q.createdAt, q.endedAt]), endedAt),
+    updatedAt: latest(...chain.flatMap((m) => [m.createdAt, m.decidedAt, m.deliveredAt, m.withdrawnAt]), root.turnAt, ...questions.flatMap((q) => [q.createdAt, q.endedAt]), endedAt),
     endedAt,
     heldAt: root.heldAt,
     pickedUpAt: root.deliveredAt,
@@ -378,7 +378,8 @@ export class Tasks {
   private withTurn(task: Task): Task {
     if (task.outcome !== "in_progress" || task.pickedUpAt === null || task.turnAt !== null) return task;
     const noTurn = this.noTurn(task.toId, task.id);
-    return noTurn ? { ...task, noTurn } : task;
+    // The state appeared, or its cause was said, at `since`: a change to the task, so list_tasks with `since` returns it.
+    return noTurn ? { ...task, noTurn, updatedAt: noTurn.since > task.updatedAt ? noTurn.since : task.updatedAt } : task;
   }
 
   /**

@@ -612,11 +612,12 @@ export class Messages {
     const open = this.deliverable(caller.id);
     for (const content of this.content.of({ agent: caller.id })) {
       content.db.transaction(() => {
-        // Marked first, then read back: only the ones this ack delivered carry this delivered_at.
+        // Only the rows this ack changed: one delivered before, even in this same millisecond, is not delivered again.
+        const waiting = ids.filter((id) => this.getIn(content, id)?.status === "pending");
         if (open.has(content.workspaceId)) this.markDelivered(content.db, caller.id, ids, at);
-        for (const id of ids) {
+        for (const id of waiting) {
           const m = this.getIn(content, id);
-          if (m && m.toId === caller.id && m.deliveredAt === at) delivered.push(m);
+          if (m && m.toId === caller.id && m.status === "delivered" && m.deliveredAt === at) delivered.push(m);
         }
         notified += this.markNotified(content.db, caller.id, updateIds, at);
       })();
