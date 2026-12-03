@@ -754,6 +754,10 @@ describe("a computer's Joined page", () => {
     const pair = newKeyPair();
     await callAs(p, muse, "PUT", "/api/agent/key", { public_key: pair.x, key_storage: "file" });
     const rekey = await askToJoin(p, { kind: "agent", name: "muse", public_key: newKeyPair().x, key_storage: "file" }, { authorization: `Bearer ${muse.token}` });
+    // Allow is the filled button on an agent's new key too, as on every Allow page.
+    const asked = (await page(p, `/c/${rekey.id}`, cookies.chris)).html;
+    expect(asked).toContain('<button type="submit" name="decision" value="deny" class="btn btn-plain" formnovalidate>Don\'t allow</button>');
+    expect(asked).toContain('<button type="submit" name="decision" value="approve" class="btn btn-primary">Allow</button>');
     await answerConsent(p, cookies.chris, rekey.id, { decision: "deny" });
     const refused = await page(p, `/c/${rekey.id}`, cookies.chris);
     expect(visibleCopy(refused.html).replace(/\s+/g, " ")).toMatch(/Didn.t start this\? Then someone may have a copy of muse.s access\. Sign it out to stop it\./);
@@ -1081,6 +1085,21 @@ describe("a held message's page", () => {
       const copy = await copyOf(p, message.id, cookies.chris);
       expect(copy).toContain("This message waited too long and lapsed.");
       expect(copy).not.toContain("Nobody decided");
+    }
+    // Robert let it go on its way out, then it was withdrawn while it waited for Chris: not "before anyone decided".
+    {
+      const { p, chris, robert, muse, dots, cookies } = await world(makePortico());
+      acquaint(p, chris.id, robert.id);
+      p.agents.update(chris.id, muse.agent.id, { approvalRequired: true });
+      p.agents.update(robert.id, dots.agent.id, { outboundHold: true });
+      const message = p.messages.send(p.agents.require(dots.agent.id), { to: "chris/muse", subject: "Out", text: "The text." }).message;
+      p.approvals.decide(robert.id, message.id, "allow_once");
+      expect(p.messages.get({ person: chris.id }, message.id)).toMatchObject({ status: "held", decision: null, decidedBy: robert.id });
+      expect(p.messages.withdraw(message.workspaceId, null).map((m) => m.id)).toEqual([message.id]);
+      const copy = await copyOf(p, message.id, cookies.chris);
+      expect(copy).toContain("Not delivered This message was withdrawn before it was delivered.");
+      expect(copy).not.toContain("before anyone decided");
+      expect(copyProblems(copy.replace(/Subject[\s\S]*?Details/, ""))).toEqual([]);
     }
   });
 

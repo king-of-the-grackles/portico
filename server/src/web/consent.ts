@@ -46,12 +46,6 @@ function signedInAs(me: Person, back: string): Html {
 const GO_HOME = html`<div class="actions actions-one"><a class="btn btn-primary" href="/">Go to Portico</a></div>`;
 
 /**
- * Which button leads on a request for a new key. Allow: the usual sender is the person who lost the key, at that
- * computer, and even after Allow nothing changes until the code is typed in where the request started. "deny" flips it.
- */
-const NEW_KEY_MAIN: "allow" | "deny" = "allow";
-
-/**
  * The consent page, /c/<id>, a held message's page, /held/<id>, and a question's page, /q/<id>: where a person answers what an agent asked, or
  * decides a message held for one of the person's agents. One page does everything a person needs for it: signing in
  * (the browser comes back here), a handle the first time, and Allow or Don't allow. What an agent of the person's asked
@@ -365,8 +359,6 @@ ${GO_HOME}`,
     const joins = isJoin(request.kind);
     const rekey = request.detail.rekey !== undefined;
     const what = request.kind === "computer" ? "this computer" : "this agent";
-    // A new key names who should allow it, in one line above the buttons; NEW_KEY_MAIN says which button leads.
-    const denyFirst = words.warning !== undefined && NEW_KEY_MAIN === "deny";
     const needsHandle = me.handle === null;
     // A sign-in by email gives no name: the field starts empty, and the handle is offered from the name as typed.
     const nameShown = needsHandle && hasOwnName(me) ? me.name : "";
@@ -440,7 +432,7 @@ ${
     : html`<p class="quiet">Expires ${expiresIn(request.expiresAt, core.now())}</p>`
 }
 <p class="notice notice-error" data-error role="alert" hidden></p>
-<div class="actions actions-pair"><button type="submit" name="decision" value="deny" class="btn ${denyFirst ? "btn-primary" : "btn-plain"}" formnovalidate>Don't allow</button><button type="submit" name="decision" value="approve" class="btn ${denyFirst ? "btn-plain" : "btn-primary"}">${words.allow}</button></div>
+<div class="actions actions-pair"><button type="submit" name="decision" value="deny" class="btn btn-plain" formnovalidate>Don't allow</button><button type="submit" name="decision" value="approve" class="btn btn-primary">${words.allow}</button></div>
 </form>
 ${joins ? "" : signedInAs(me, back)}`,
     });
@@ -519,7 +511,7 @@ ${files.length > 0 ? html`<p class="quiet">Files</p><ul>${files.map((file) => ht
       // What withdraws a message (portico.ts): its Portico paused or deleted, or a person or agent taken out of it.
       const stopped = "the Portico it came through was paused or deleted, or one of the two agents left it";
       // Let go on its way out, then held again for this side: `releaseOutbound` keeps who let it go in `decidedBy`, with
-      // no decision. Lapsed after that, "nobody decided" would be wrong.
+      // no decision. Lapsed or withdrawn after that, "nobody decided" would be wrong.
       const letGo = message.decision === null && message.decidedBy !== null;
       const result =
         message.status === "delivered"
@@ -544,7 +536,9 @@ ${files.length > 0 ? html`<p class="quiet">Files</p><ul>${files.map((file) => ht
                             : html`Nobody decided within ${LIMITS.messageExpiryHours / 24} days, so the message lapsed.`
                         : allowed
                           ? html`${allowedWords}, but it was withdrawn before ${quote(to)} picked it up: ${stopped}.`
-                          : html`The message was withdrawn before anyone decided: ${stopped}.`,
+                          : letGo
+                            ? "This message was withdrawn before it was delivered."
+                            : html`The message was withdrawn before anyone decided: ${stopped}.`,
                   };
       // Opened again later: when the person decided, unless the line above already says it.
       const when =
