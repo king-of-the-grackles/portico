@@ -448,3 +448,45 @@ describe("MCP Events", () => {
     for (let n = 0; n < 15; n++) expect((await call(p, dot.token, "events/subscribe", to(101))).body.error).toBeUndefined();
   });
 });
+
+describe("credentials revoked for the person", () => {
+  test("owner recovery ends the owner's agents' subscriptions, with no record or note that wake-ups stopped; an unsubscribe stays", async () => {
+    const { p, hooks, chris, dot, muse } = await setup();
+    // Whoever held dot's token subscribed with no end; the person had stopped muse's watch in their app.
+    await call(p, dot.token, "events/subscribe", subscribeParams({ ttlMs: null }));
+    await call(p, dot.token, "events/subscribe", subscribeParams({ name: "notice.waiting", ttlMs: null }));
+    await call(p, muse.token, "events/unsubscribe", { name: "message.received", arguments: {}, delivery: { mode: "webhook", url: CALLBACK } });
+    hooks.sent.length = 0;
+
+    const { token } = p.accounts.createSetupLink({ reset: true });
+    const { recovered } = await p.accounts.setUp(p.settings, { token, password: "a-brand-new-password" });
+    expect(recovered).toBe(true);
+
+    send(p, muse, "dot");
+    await flush();
+    hooks.runTimers();
+    await flush();
+    expect(hooks.sent).toEqual([]);
+    // Nothing of the subscriptions is kept: no secret, no callback, no "stopped" row.
+    expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions WHERE agent_id = $id").get({ id: dot.agent.id })).toEqual({ n: 0 });
+    expect(p.events.ended(dot.agent.id)).toBeNull();
+    expect(p.activity.list({ limit: 500 }).some((entry) => entry.kind === "wake_stopped")).toBe(false);
+    // The person's own choice for muse is still on record.
+    expect(p.events.ended(muse.agent.id)).toMatchObject({ why: "unsubscribed" });
+    expect(chris.id).toBe(p.people.owner()!.id);
+  });
+
+  test("a delivery already waiting to be retried is dropped once recovery ended its subscription", async () => {
+    const { p, hooks, dot, muse } = await setup();
+    await call(p, dot.token, "events/subscribe", subscribeParams({ ttlMs: null }));
+    hooks.answer = () => ({ status: 503, body: "" });
+    send(p, muse, "dot");
+    await flush();
+    const before = hooks.sent.length;
+    const { token } = p.accounts.createSetupLink({ reset: true });
+    await p.accounts.setUp(p.settings, { token, password: "a-brand-new-password" });
+    hooks.runTimers();
+    await flush();
+    expect(hooks.sent.length).toBe(before);
+  });
+});

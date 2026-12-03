@@ -10,6 +10,7 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import { PorticoError } from "./errors";
+import { endSubscriptions } from "./events";
 import { DAY_MS, HOUR_MS, LIMITS, MINUTE_MS } from "./limits";
 import { cleanPersonName, MAX_PERSON_NAME, type People } from "./people";
 import { cleanPublicUrl, type Settings } from "./settings";
@@ -399,8 +400,9 @@ export class Accounts {
   /**
    * Recovery's revocations beyond the browser: whatever the owner account made can carry the evicted party's access
    * too. The owner's computers keep their rows but their tokens fail, so each joins again. Agents the owner manages
-   * lose their app, access and refresh tokens. Unexchanged OAuth codes go. A join the owner allowed never hands over
-   * a token afterwards, and what the owner's agents asked stops waiting.
+   * lose their app, access and refresh tokens, and their event subscriptions, which a stolen token may have made.
+   * Unexchanged OAuth codes go. A join the owner allowed never hands over a token afterwards, and what the owner's
+   * agents asked stops waiting.
    * Call inside the recovery's transaction; the caller closes the agents' open streams once it commits.
    */
   private revokeOwnerCredentials(ownerId: string): void {
@@ -409,6 +411,7 @@ export class Accounts {
     this.db.query("UPDATE computers SET token_hash = 'revoked:' || id WHERE owner_id = $personId").run(owner);
     this.db.query(`DELETE FROM agent_tokens WHERE agent_id IN (${ownerAgents})`).run(owner);
     this.db.query(`DELETE FROM oauth_codes WHERE used_at IS NULL AND agent_id IN (${ownerAgents})`).run(owner);
+    endSubscriptions(this.db, (this.db.query(ownerAgents).all(owner) as { id: string }[]).map((agent) => agent.id));
     this.db.query("UPDATE consent_requests SET status = 'expired' WHERE status = 'pending' AND person_id = $personId").run(owner);
     // A join the owner's session allowed, still waiting for its code: the code dies, so nothing joins with it.
     this.db.query("UPDATE consent_requests SET status = 'expired', code = NULL WHERE status = 'allowed' AND decided_by = $personId").run(owner);
