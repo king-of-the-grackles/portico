@@ -301,6 +301,9 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     if (person.handle === null && handle === "") throw new PorticoError("bad_request", "Pick a handle first.");
     let vouched = true;
     const { agent, code } = core.db.transaction(() => {
+      // The form, or the app's document, may have arrived after the person's session was ended: asked again here,
+      // with no wait before the writes, so a session that a recovery ended allows nothing.
+      if (c.get("signedIn")?.() === false) throw new PorticoError("unauthorized", "Sign in to Portico first.");
       if (person.handle === null) {
         core.people.setHandle(person.id, handle);
         core.workspaces.personal(person.id);

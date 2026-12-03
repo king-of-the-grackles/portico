@@ -148,8 +148,10 @@ export class WakeUrls {
   /**
    * Saves the agent's wake URL and key, replacing any earlier one. Only for apps and connectors. `personId` is the
    * manager who set it, or null when the agent registered its own while joining. The key is stored encrypted.
+   * `signedIn` says whether the caller's credential (the agent's token, or the manager's session) still works and may set one: asked just before the wake URL is
+   * stored, so a call that outlasts a revocation or its key's replacement stores nothing.
    */
-  async set(agent: Agent, personId: string | null, input: { url?: unknown; key?: unknown }): Promise<WakeUrlView> {
+  async set(agent: Agent, personId: string | null, input: { url?: unknown; key?: unknown }, signedIn: () => boolean = () => true): Promise<WakeUrlView> {
     if (agent.type === "session") throw new PorticoError("not_allowed", "Sessions get messages pushed and don't use a wake URL.");
     const url = cleanWebhookUrl(input.url, this.allowPrivate);
     if (!url) throw new PorticoError("bad_request", "The wake URL must be an https:// address, without a user name or password.");
@@ -158,6 +160,7 @@ export class WakeUrls {
       throw new PorticoError("bad_request", "The key must be the routine's key: one word, no spaces.");
     }
     const sealed = await this.secrets.seal(WakeUrls.place(agent.id), key);
+    if (!signedIn()) throw new PorticoError("unauthorized", "This agent's sign-in ended during the call.");
     this.db
       .query(
         `INSERT INTO wake_urls (agent_id, url, key, set_by, created_at) VALUES ($agentId, $url, $key, $personId, $at)
@@ -193,6 +196,8 @@ export class WakeUrls {
       this.unreadable(agent.id, key.reason);
       return SECRET_UNREADABLE;
     }
+    // Removed while its key was being read, as when the agent's credentials are revoked: nothing is posted.
+    if (!this.row(agent.id)) return null;
     const sentAt = this.now();
     let result: WebhookResult;
     try {
@@ -287,12 +292,14 @@ export class WakeUrls {
           this.unreadable(agentId, key.reason);
           return null;
         }
-        return current() ? { url: latest.url, headers: { authorization: `Bearer ${key.value}` }, body } : null;
+        // Removed while its key was being read, as when the agent's credentials are revoked: nothing is posted.
+        return current() && this.row(agentId) ? { url: latest.url, headers: { authorization: `Bearer ${key.value}` }, body } : null;
       },
       onResult: (status, sentAt, tries) => {
         this.log("wake_sent", { agent_id: agentId, status, try: tries });
-        if (!current()) return;
         const before = this.row(agentId);
+        // An answer that comes after the wake URL was changed or removed changes nothing and records nothing.
+        if (!current() || !before) return;
         const at = sentAt.toISOString();
         this.db.query("UPDATE wake_urls SET last_at = $at, last_status = $status WHERE agent_id = $agentId").run({ agentId, at, status });
         // The first failure after a wake went through, or after the wake URL was set, is when wake-ups stopped.

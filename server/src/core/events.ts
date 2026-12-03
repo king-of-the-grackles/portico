@@ -49,20 +49,6 @@ const VERIFICATIONS_PER_HOUR = 10;
 /** A delivery that didn't go through: any outcome but "ok". */
 const failed = (status: string | null) => status !== null && status !== "ok";
 
-/**
- * Ends the agents' event subscriptions because their credentials were revoked: whoever held a credential may have
- * made the subscription, so nothing is delivered to it afterwards. Every row with a secret and a callback goes, and a
- * delivery waiting to be retried finds none. No "stopped" row is kept and nothing is recorded as wake-ups stopping: no
- * subscription ran out and the person stopped none, and the agent has no credential to be told with. An agent that
- * signs in again finds wake-ups not set up, as after joining. What was kept of earlier endings stays, the person's
- * unsubscribe included, unless `records` is set: for an agent revoked for good, those go too.
- * Every path that takes an agent's or a client's credentials away calls this, inside its transaction.
- */
-export function endSubscriptions(db: Database, agentIds: string[], o: { records?: boolean } = {}): void {
-  const end = db.query(`DELETE FROM event_subscriptions WHERE agent_id = $id${o.records ? "" : " AND secret != ''"}`);
-  for (const id of agentIds) end.run({ id });
-}
-
 /** The definition events/list returns. */
 export function eventDefinitions() {
   return [

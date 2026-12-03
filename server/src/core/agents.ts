@@ -8,12 +8,11 @@ import { PorticoError } from "./errors";
 import { checkLength } from "./lengths";
 import { defang } from "./framing";
 import { isBroadcast } from "./guards";
-import { endSubscriptions } from "./events";
 import { DAY_MS, HOUR_MS, LIMITS, NAME } from "./limits";
 import { nameKey, requireUnreservedName } from "./names";
 import type { Presence } from "./presence";
 import { hashSecret, newToken, sessionKeyHash } from "./tokens";
-import { SCHEDULE_MINUTES, scheduleRunsUntil } from "./wake-setup";
+import { endWakeUps, SCHEDULE_MINUTES, scheduleRunsUntil } from "./wake-setup";
 import { AGENT_KINDS } from "./types";
 import type { Agent, AgentKind, AgentType, Computer, DeliveryTier, DirectoryEntry, LiveStatus } from "./types";
 import { slugify } from "./words";
@@ -879,7 +878,8 @@ export class Agents {
    * LIMITS.appKeyOverlapHours, so calls already under way and an app whose settings change by hand aren't cut off.
    * A key that was replaced never makes another and never touches the one that replaced it: whoever else holds the
    * old key (a leak is the usual reason to replace one) can't take the new one over, and is cut off when the old key
-   * runs out. The new key names the old one in parent_id.
+   * runs out. The new key names the old one in parent_id. The event subscriptions and the wake URL the agent set go
+   * with the replacement, since the old key's holder may have made them.
    */
   replaceAppKey(token: string): { agent: Agent; token: string; expiresAt: string; previousExpiresAt: string } {
     return this.db.transaction(() => {
@@ -895,10 +895,23 @@ export class Agents {
       const overlapEnd = this.iso(LIMITS.appKeyOverlapHours * HOUR_MS);
       const previousExpiresAt = row.expires_at !== null && row.expires_at < overlapEnd ? row.expires_at : overlapEnd;
       this.db.query("UPDATE agent_tokens SET rotated_at = $at, expires_at = $until WHERE id = $id").run({ id: row.id, at: this.iso(), until: previousExpiresAt });
+      // A leak is the usual reason to replace a key: what the old key may have set up to be told of messages ends now,
+      // and the old key sets up nothing more (keyReplaced). The app sets wake-ups up again with the new key.
+      endWakeUps(this.db, [agent.id], { wakeUrls: "agent_set" });
+      this.changes.about({ agents: [agent.id] }, "agents");
       const next = this.issueToken(agent.id, "api", { parentId: row.id });
       this.log("app_key_replaced", { agent_id: agent.id });
       return { agent, token: next, expiresAt: this.iso(LIMITS.appKeyIdleDays * DAY_MS), previousExpiresAt };
     })();
+  }
+
+  /**
+   * Whether this is an app key that was replaced and still works for a while. It sets up no wake URL and no event
+   * subscription: those would go on being sent to after the key runs out.
+   */
+  keyReplaced(token: string | null): boolean {
+    if (!token) return false;
+    return this.db.query("SELECT 1 FROM agent_tokens WHERE token_hash = $hash AND kind = 'api' AND rotated_at IS NOT NULL").get({ hash: hashSecret(token) }) !== null;
   }
 
   /** Deletes one token, e.g. a refresh token once it's used. */
@@ -1096,8 +1109,7 @@ export class Agents {
       this.db.query("UPDATE agents SET revoked_at = $at WHERE id = $id").run({ id: agent.id, at: this.iso() });
       this.db.query("DELETE FROM agent_tokens WHERE agent_id = $id").run({ id: agent.id });
       this.db.query("DELETE FROM oauth_codes WHERE agent_id = $id").run({ id: agent.id });
-      this.db.query("DELETE FROM wake_urls WHERE agent_id = $id").run({ id: agent.id });
-      endSubscriptions(this.db, [agent.id], { records: true });
+      endWakeUps(this.db, [agent.id], { wakeUrls: "all", records: true });
       // What the agent asked a person, and what was asked about putting the agent somewhere, stops waiting.
       this.db
         .query(

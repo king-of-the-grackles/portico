@@ -14,13 +14,16 @@ import type { Person } from "../core/types";
 const OPEN_WITHOUT_HANDLE = /^\/(welcome|sign-in|share|join|assets\/.*|c\/[^/]+|oauth\/authorize|api\/(session|welcome|handles\/check|handles\/suggest|me|consents\/[^/]+|share-links\/preview))\/?$/;
 
 /** Every person-API route sees who is signed in, or null. */
-export type PersonEnv = { Variables: { person: Person | null } };
+export type PersonEnv = { Variables: { person: Person | null; signedIn?: () => boolean } };
 
 /** The person signed in with the request's cookie, or null. Set on every /api route and every page. */
 export function loadPerson(core: Core): MiddlewareHandler<PersonEnv> {
   return async (c, next) => {
-    const person = core.accounts.personForSession(getCookie(c, SESSION_COOKIE));
+    const cookie = getCookie(c, SESSION_COOKIE);
+    const person = core.accounts.personForSession(cookie);
     c.set("person", person);
+    // Asked again once a body is read (readJson): a body held back until the session was ended does nothing.
+    if (person) c.set("signedIn", () => core.accounts.personForSession(cookie)?.id === person.id);
     // What the person's browser says about being counted, on every page and call that comes with the person's sign-in:
     // Do Not Track or Global Privacy Control leaves the person out of analytics, and a request without either brings
     // the person back. Nothing happens while analytics is off.
