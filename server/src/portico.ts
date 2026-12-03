@@ -5,7 +5,7 @@ import { PersonStreams } from "./api/events";
 import { buildApp } from "./app";
 import { Accounts } from "./core/accounts";
 import { Activity, type ActivityEntry } from "./core/activity";
-import { Analytics } from "./core/analytics";
+import { Analytics, keptAttribution } from "./core/analytics";
 import { Agents } from "./core/agents";
 import { AllowList, Approvals, Contacts } from "./core/approvals";
 import { AgentNotices } from "./core/notices";
@@ -29,7 +29,7 @@ import { mailName, ShareMail } from "./core/mail";
 import { Messages } from "./core/messages";
 import { People } from "./core/people";
 import { Presence } from "./core/presence";
-import { firstMessageKey, Settings } from "./core/settings";
+import { firstMessageKey, Settings, signupAttributionKey } from "./core/settings";
 import { signDirectoryStart } from "./core/chain";
 import { Checkpoints } from "./core/checkpoints";
 import { SigningKeys } from "./core/signing-keys";
@@ -351,7 +351,8 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
         if (settings.get(firstMessageKey(sender.ownerId)) !== null) remember(senders, sender.ownerId);
         else {
           const earlier = messages.sentEarlier(sender.ownerId, m);
-          if (earlier === null) analytics.capture("first_message_sent", sender.ownerId, properties, undefined, others);
+          // With where the person's sign-up came from, as kept then: this event has no browser to ask.
+          if (earlier === null) analytics.capture("first_message_sent", sender.ownerId, { ...properties, ...keptAttribution(settings.get(signupAttributionKey(sender.ownerId))) }, undefined, others);
           if (earlier === null || Date.parse(earlier) < startedAt) settleFirst(sender.ownerId);
         }
       }

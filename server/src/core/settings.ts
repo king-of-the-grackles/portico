@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { PorticoConfig } from "./types";
 
-type Key = "public_url" | "setup_done_at" | "analytics_opt_out" | "first_message_sent_backfilled" | ReturnType<typeof firstMessageKey>;
+type Key = "public_url" | "setup_done_at" | "analytics_opt_out" | "first_message_sent_backfilled" | ReturnType<typeof firstMessageKey> | ReturnType<typeof signupAttributionKey>;
 
 /**
  * The key under which it is kept that a person has sent a message before: the time it was noted. Analytics counts a
@@ -13,9 +13,18 @@ export function firstMessageKey(personId: string): `first_message_sent:${string}
 }
 
 /**
+ * The key under which it is kept where a person's sign-up came from, for analytics: campaign tags, the referring
+ * site's host and the site visit's ID, as JSON. Kept so the person's first message, days later and with no browser,
+ * can say the same. Never an address, a name or anything a person typed.
+ */
+export function signupAttributionKey(personId: string): `signup_attribution:${string}` {
+  return `signup_attribution:${personId}`;
+}
+
+/**
  * Portico-wide values kept in the database: the public URL confirmed at setup, when setup was done, the people whose
  * browser said to leave them out of analytics (a JSON list of person IDs), and for analytics, per person, that a first
- * message was sent.
+ * message was sent and where the sign-up came from.
  */
 export class Settings {
   constructor(

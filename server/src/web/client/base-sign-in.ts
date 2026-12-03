@@ -42,12 +42,16 @@ const flow = document.querySelector("descope-wc");
  * Where analytics is on, the page carries analytics.js: its anonymous ID goes along, so Portico can tie the visit
  * before sign-in to the person. Anywhere else, and whenever that module fails, nothing is added.
  */
-async function visit(): Promise<{ anon_id?: string }> {
+async function visit(): Promise<{ anon_id?: string; utm?: Record<string, string>; referrer?: string }> {
   if (!document.querySelector('script[src="/assets/analytics.js"]')) return {};
   try {
-    const { anonId } = (await import("./analytics.js")) as { anonId: () => string | null };
+    const { anonId, visitSource } = (await import("./analytics.js")) as {
+      anonId: () => string | null;
+      visitSource: () => { utm?: Record<string, string>; referrer?: string };
+    };
     const id = anonId();
-    return id === null ? {} : { anon_id: id };
+    // With where the visit came from, so a new account's first events can say it.
+    return id === null ? {} : { anon_id: id, ...visitSource() };
   } catch {
     return {};
   }
