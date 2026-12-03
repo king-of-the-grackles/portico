@@ -119,30 +119,26 @@ export function newerPlugin(reported: string | null, latest: string = LATEST_PLU
 }
 
 /**
- * What #79's turn reports say about an agent that received messages and has finished no turn since: why, when its
- * plugin gave a cause, and when a usage limit resets. Not wired in yet: see liveState.
+ * A plugin that sends its typed fields sends its status again at least once a minute, changed or not. With the
+ * session's stream still open, this long without a report (three missed beats) is Not responding: the plugin's process
+ * holds the connection but no longer answers. An older plugin, which sends none of the fields, is never said to be.
  */
-export interface NoTurnState {
-  cause: "usage_limit" | "prompt" | null;
-  until: string | null;
+export const NOT_RESPONDING_AFTER_MS = 3 * 60_000;
+
+/** The run's plugin sent its typed fields, and nothing for longer than NOT_RESPONDING_AFTER_MS. */
+export function silent(report: Pick<Report, "facts" | "at">, now: number): boolean {
+  return report.facts !== undefined && now - Date.parse(report.at) > NOT_RESPONDING_AFTER_MS;
 }
 
 /**
- * A session's state in the one vocabulary. Not running while no terminal is open. Then what messages with no finished
- * turn say (`noTurn`, from turn reports when they are wired in): paused or blocked by the cause, and not responding
- * when there is none, unless the plugin says the session is working right now. Otherwise the plugin's own state, and
- * for an older plugin, Claude Code's status: busy is working, waiting is blocked, idle is available.
+ * A session's state in the one vocabulary. Not running while no terminal is open; not responding while one is open
+ * and its plugin has gone silent (see NOT_RESPONDING_AFTER_MS). Otherwise the plugin's own state, and for an older
+ * plugin, Claude Code's status: busy is working, waiting is blocked, idle is available.
  */
-export function liveState(
-  connected: boolean,
-  report: Pick<StatusReport, "status" | "facts"> | null,
-  noTurn: NoTurnState | null = null,
-): { state: AgentStateWord; until: string | null } {
+export function liveState(connected: boolean, report: Pick<Report, "status" | "facts" | "at"> | null, now: number): { state: AgentStateWord; until: string | null } {
   if (!connected) return { state: "not_running", until: null };
+  if (report && silent(report, now)) return { state: "not_responding", until: null };
   const own = report?.facts?.state ?? null;
-  if (noTurn?.cause === "usage_limit") return { state: "paused", until: noTurn.until ?? report?.facts?.until ?? null };
-  if (noTurn?.cause === "prompt") return { state: "blocked", until: null };
-  if (noTurn && own !== "working") return { state: "not_responding", until: null };
   if (own) return { state: own, until: own === "paused" ? (report?.facts?.until ?? null) : null };
   const status = report?.status ?? "idle";
   return { state: status === "busy" ? "working" : status === "waiting" ? "blocked" : "available", until: null };
@@ -168,7 +164,8 @@ const CHECK_INS_KEPT = 5;
 const RANK: Record<SessionStatus | NonNullable<PluginFacts["state"]>, number> = { busy: 0, working: 0, waiting: 1, blocked: 1, idle: 2, available: 2, paused: 2 };
 const rank = (r: StatusReport) => RANK[r.facts?.state ?? r.status];
 
-type Report = StatusReport & { at: string };
+/** A run's report and when it came. */
+export type Report = StatusReport & { at: string };
 
 /** Ended runs remembered, so a report that races the stream's close is ignored. */
 const ENDED_KEPT = 1000;
@@ -193,11 +190,15 @@ export class Presence {
     this.last.set(agentId, { ...report, at });
   }
 
-  /** The busiest open run's report (then the latest), or with none open, the last report from any run. */
-  get(agentId: string): Report | null {
+  /**
+   * The busiest open run's report (then the latest), a run whose plugin has gone silent only after every other, or
+   * with none open, the last report from any run.
+   */
+  get(agentId: string, now: number = Date.now()): Report | null {
     const open = [...(this.runs.get(agentId)?.values() ?? [])];
     if (open.length === 0) return this.last.get(agentId) ?? null;
-    return open.sort((a, b) => rank(a) - rank(b) || b.at.localeCompare(a.at))[0]!;
+    const quiet = (r: Report) => (silent(r, now) ? 1 : 0);
+    return open.sort((a, b) => quiet(a) - quiet(b) || rank(a) - rank(b) || b.at.localeCompare(a.at))[0]!;
   }
 
   /**

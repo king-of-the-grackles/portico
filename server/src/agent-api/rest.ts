@@ -15,7 +15,7 @@ import type { Feedback } from "../core/feedback";
 import type { AgentNotices } from "../core/notices";
 import type { People } from "../core/people";
 import type { Questions } from "../core/questions";
-import { parseStatusReport, type Presence, shownOf } from "../core/presence";
+import { parseStatusReport, type Presence, shownOf, silent } from "../core/presence";
 import { errorName, log } from "../log";
 import { type AgentEnv, bearer, KEY_REPLACED, requireAgent, requireSession, type Resolver, unauthorized } from "./auth";
 import { jsonBodyLimit } from "./limits";
@@ -371,13 +371,15 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const agent = c.get("agent");
     requireSession(agent, "report status");
     const report = parseStatusReport(await readJson(c));
-    const before = presence.get(agent.id);
+    const now = deps.now();
+    const before = presence.get(agent.id, now.getTime());
     const runId = c.get("runId");
-    presence.report(agent.id, runId ?? agent.id, report, deps.now().toISOString());
+    presence.report(agent.id, runId ?? agent.id, report, now.toISOString());
     agents.touch(agent, runId);
     // The plugin repeats an unchanged report as a heartbeat; only a change in what the agent shows (the busiest run's
-    // report) is worth every open page's refetch.
-    if (!before || shownOf(before) !== shownOf(presence.get(agent.id))) deps.changes.about({ agents: [agent.id] }, "agents");
+    // report) is worth every open page's refetch, or a report that ends Not responding.
+    const changed = !before || silent(before, now.getTime()) || shownOf(before) !== shownOf(presence.get(agent.id, now.getTime()));
+    if (changed) deps.changes.about({ agents: [agent.id] }, "agents");
     return c.json({ ok: true });
   });
 

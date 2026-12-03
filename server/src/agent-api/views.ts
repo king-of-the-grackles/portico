@@ -46,6 +46,8 @@ export interface AgentEntryView {
 export interface PluginReportView {
   /** The computer the plugin runs on. */
   computer: string | null;
+  /** When the plugin last reported. */
+  reported_at: string;
   /** While paused on its usage limit: when the limit resets, when the plugin knows. */
   paused_until?: string;
   model: string | null;
@@ -249,6 +251,7 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
     return {
       reported_by_plugin: {
         computer: e.agent.computer,
+        reported_at: e.reportedAt ?? "",
         ...(e.state === "paused" && e.until ? { paused_until: e.until } : {}),
         model: f.model,
         context_tokens: f.contextTokens,

@@ -1212,14 +1212,15 @@ function startHome(root: HTMLElement, data: HomeData): void {
       void loadPage();
     },
   });
-  // Some wake-ups lines change with time alone (the banner falling due, a schedule's missed checks): no event says so,
-  // so the agents are read again once such a time has passed. While a view still carries a passed time (a failed read,
+  // Some wake-ups lines change with time alone (the banner falling due, a schedule's missed checks), and so does a
+  // session's state once its plugin goes silent (Not responding): no event says so, so the agents are read again once
+  // such a time has passed. While a view still carries a passed time (a failed read,
   // or a server clock behind this one), it is read again, waiting twice as long each time, up to five minutes.
   const retries = new Map<string, { next: number; wait: number }>();
   const recheckWake = () => {
     const now = Date.now();
     const shown = [...s().agents, ...(s().agentPage ? [s().agentPage!.agent] : [])];
-    const due = new Set(shown.map((a) => a.wake?.recheckAt).filter((at): at is string => !!at && Date.parse(at) <= now));
+    const due = new Set(shown.flatMap((a) => [a.wake?.recheckAt, a.stateRecheckAt]).filter((at): at is string => !!at && Date.parse(at) <= now));
     for (const at of retries.keys()) if (!due.has(at)) retries.delete(at);
     const ready = [...due].filter((at) => (retries.get(at)?.next ?? 0) <= now);
     if (ready.length === 0) return;

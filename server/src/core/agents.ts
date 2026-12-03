@@ -497,6 +497,7 @@ export class Agents {
         state: null,
         until: null,
         facts: null,
+        reportedAt: null,
         doing: this.ownDoing(agent),
         repo: null,
         branch: null,
@@ -505,12 +506,14 @@ export class Agents {
       };
     }
     const connected = this.isConnected(agent.id);
-    const report = this.presence.get(agent.id);
+    const now = this.now().getTime();
+    const report = this.presence.get(agent.id, now);
     return {
       ...base,
       status: connected ? (report?.status ?? "idle") : "offline",
-      ...liveState(connected, report),
+      ...liveState(connected, report, now),
       facts: connected ? (report?.facts ?? null) : null,
+      reportedAt: connected && report?.facts ? report.at : null,
       doing: connected ? (report?.doing ?? this.ownDoing(agent)) : null,
       repo: report?.repo ?? agent.folder,
       branch: report?.branch ?? null,

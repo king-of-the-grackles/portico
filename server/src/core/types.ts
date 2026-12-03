@@ -162,6 +162,8 @@ export interface DirectoryEntry {
   until: string | null;
   /** What the session's plugin last reported, while the session runs: for the agent's own person and that person's agents only. */
   facts: PluginFacts | null;
+  /** When those facts came: a session whose plugin stays silent from then on is Not responding (NOT_RESPONDING_AFTER_MS). */
+  reportedAt: string | null;
   doing: string | null;
   repo: string | null;
   branch: string | null;

@@ -8,7 +8,7 @@ import type { People } from "../core/people";
 import type { AnswerLevel, AnswerVia, Question, Questions, QuestionStatus } from "../core/questions";
 import { neverSent, type Task, type TaskOutcome, type TaskReason, type Tasks, type TaskStepKind } from "../core/tasks";
 import type { Workspaces } from "../core/workspaces";
-import { newerPlugin } from "../core/presence";
+import { newerPlugin, NOT_RESPONDING_AFTER_MS } from "../core/presence";
 import type { SigningKey, SigningKeys } from "../core/signing-keys";
 import { bannerDue, type WakeHow, type WakeSources, wakeRecheckAt, wakeStateOf } from "../core/wake-setup";
 import type {
@@ -65,6 +65,8 @@ export interface AgentRef {
  * never checked by Portico and never used for trust, approval, routing or a logo.
  */
 export interface ReportedView {
+  /** When the plugin last reported. */
+  at: string;
   /** When the usage limit resets, while paused and when the plugin knows. */
   until: string | null;
   model: string | null;
@@ -106,6 +108,8 @@ export interface AgentView {
   state: AgentStateWord | null;
   /** What the session's plugin reported, while it runs: for the agent's own person only. */
   reported: ReportedView | null;
+  /** When the state turns Not responding if no report comes first: the page reads the agents again then. */
+  stateRecheckAt: string | null;
   doing: string | null;
   /** A connector's site, which Portico checked: null for an app with no identity document, and for other agents. */
   site: string | null;
@@ -437,6 +441,7 @@ export function personViews(deps: ViewDeps, me: Person) {
       reported:
         a.ownerId === me.id && entry.facts
           ? {
+              at: entry.reportedAt ?? "",
               until: entry.state === "paused" ? entry.until : null,
               model: entry.facts.model,
               contextTokens: entry.facts.contextTokens,
@@ -448,6 +453,7 @@ export function personViews(deps: ViewDeps, me: Person) {
               claudeCodeVersion: entry.facts.claudeCodeVersion,
             }
           : null,
+      stateRecheckAt: entry.reportedAt && entry.state !== "not_responding" ? new Date(Date.parse(entry.reportedAt) + NOT_RESPONDING_AFTER_MS).toISOString() : null,
       doing: entry.doing,
       site: agents.connectorSite(a),
       app: a.app,

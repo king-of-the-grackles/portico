@@ -51,6 +51,7 @@ function agent(o: Partial<AgentView> & { id: string; name: string }): AgentView 
     status: null,
     state: null,
     reported: null,
+    stateRecheckAt: null,
     doing: null,
     site: null,
     app: null,
@@ -1001,6 +1002,7 @@ describe("the Add agent sheet", () => {
 
 describe("a session's status, as its plugin reports it", () => {
   const REPORTED = {
+    at: at(9, 12),
     until: new Date(2026, 9, 27, 14, 0).toISOString(),
     model: "claude-fable-5-2",
     contextTokens: 412_000,
@@ -1037,6 +1039,9 @@ describe("a session's status, as its plugin reports it", () => {
     expect(t2).toContain("Plugin 0.17.0 · Claude Code 2.1.334");
     expect(t2).not.toContain("Paused");
     expect(render(state({ route: { page: "agent", id: claude.id } }))).not.toContain("Reported by the plugin");
+    // Its plugin went silent with the terminal still open.
+    const silent = { ...paused, state: "not_responding" as const };
+    inOrder(text(render(state({ agents: [silent], route: { page: "agent", id: silent.id } }))), "Not responding", "Reported by the plugin on macbook", "Not responding: nothing from its plugin since 9:12 AM");
   });
 
   test("Today says so only when the context is nearly full; the agent list shows the state alone", () => {

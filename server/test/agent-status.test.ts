@@ -2,7 +2,7 @@
 // state in one vocabulary; and who reads what. The agent's own person and that person's agents read the model, the
 // context and the versions; other people's agents and people read the state word alone.
 import { describe, expect, test } from "bun:test";
-import { liveState, newerPlugin, parsePluginFacts, parseStatusReport, shownOf } from "../src/core/presence";
+import { liveState, newerPlugin, NOT_RESPONDING_AFTER_MS, parsePluginFacts, parseStatusReport, shownOf } from "../src/core/presence";
 import { addAppAgent, addComputer, addMember, addOwner, callAs, callPerson, makePortico, openSessionStream, signIn, together } from "./helpers";
 
 const REPORT = {
@@ -76,18 +76,20 @@ describe("the plugin's fields in a status report", () => {
     }
   });
 
-  test("one vocabulary: Portico says not running; the plugin's own state wins over Claude Code's status; turn reports can feed it", () => {
+  test("one vocabulary: not running with no terminal open, not responding when its plugin goes silent, else the plugin's state over Claude Code's status", () => {
     const facts = parsePluginFacts(REPORT)!;
-    expect(liveState(false, { status: "busy", facts })).toEqual({ state: "not_running", until: null });
-    expect(liveState(true, { status: "idle", facts })).toEqual({ state: "paused", until: "2026-10-27T14:00:00.000Z" });
-    expect(liveState(true, { status: "busy" }).state).toBe("working");
-    expect(liveState(true, { status: "waiting" }).state).toBe("blocked");
-    expect(liveState(true, null).state).toBe("available");
-    // What #79's turn reports will say about messages with no finished turn: the cause, or not responding without one.
-    expect(liveState(true, { status: "idle" }, { cause: null, until: null }).state).toBe("not_responding");
-    expect(liveState(true, { status: "busy", facts: { ...facts, state: "working" } }, { cause: null, until: null }).state).toBe("working");
-    expect(liveState(true, { status: "idle" }, { cause: "prompt", until: null }).state).toBe("blocked");
-    expect(liveState(true, { status: "idle" }, { cause: "usage_limit", until: "2026-10-27T15:00:00.000Z" })).toEqual({ state: "paused", until: "2026-10-27T15:00:00.000Z" });
+    const at = "2026-10-27T12:00:00.000Z";
+    const t = Date.parse(at);
+    expect(liveState(false, { status: "busy", facts, at }, t)).toEqual({ state: "not_running", until: null });
+    expect(liveState(true, { status: "idle", facts, at }, t)).toEqual({ state: "paused", until: "2026-10-27T14:00:00.000Z" });
+    expect(liveState(true, { status: "busy", at }, t).state).toBe("working");
+    expect(liveState(true, { status: "waiting", at }, t).state).toBe("blocked");
+    expect(liveState(true, null, t).state).toBe("available");
+    // Three minutes is three missed heartbeats: the next millisecond is Not responding, for a plugin that sends its fields.
+    expect(liveState(true, { status: "busy", facts, at }, t + NOT_RESPONDING_AFTER_MS).state).toBe("paused");
+    expect(liveState(true, { status: "busy", facts, at }, t + NOT_RESPONDING_AFTER_MS + 1)).toEqual({ state: "not_responding", until: null });
+    // An older plugin sends none of the fields, and nothing is said of its silence.
+    expect(liveState(true, { status: "busy", at }, t + 60 * NOT_RESPONDING_AFTER_MS).state).toBe("working");
   });
 
   test("a newer plugin is named only when the reported one is older; a heartbeat that changes nothing shown is the same", () => {
@@ -122,6 +124,7 @@ describe("who reads the plugin's report", () => {
     expect(kit.state).toBe("paused");
     expect(kit.reported_by_plugin).toEqual({
       computer: "omarchy",
+      reported_at: expect.any(String),
       paused_until: "2026-10-27T14:00:00.000Z",
       model: "claude-fable-5-2",
       context_tokens: 412_000,
@@ -178,6 +181,31 @@ describe("who reads the plugin's report", () => {
     await report({ status: "waiting", state: "working" });
     expect((await today()).decisions.waiting).toEqual([]);
     await other.events.cancel();
+    await events.cancel();
+  });
+
+  test("a terminal whose plugin goes silent: Not responding, its silent run shown only after a live one, and the next report ends it", async () => {
+    const { p, chris, kit, session, report, events } = await setup();
+    await report({ status: "busy", state: "working", plugin_version: "0.0.1" });
+    const view = async () => ((await (await callPerson(p, signIn(p, chris), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] }).agents.find((a) => a.id === kit.id)!;
+    const first = await view();
+    expect(first.stateRecheckAt).toBe(new Date(Date.parse(first.reported.at) + NOT_RESPONDING_AFTER_MS).toISOString());
+    p.clock.advance(NOT_RESPONDING_AFTER_MS + 1000);
+    expect(await view()).toMatchObject({ state: "not_responding", stateRecheckAt: null, reported: { at: first.reported.at } });
+    // Another terminal in the folder that still reports is the one shown.
+    const other = await openSessionStream(p, session.token, { key: "key-000002", repo: "kit" });
+    await callAs(p, { token: session.token, key: "key-000002" }, "POST", "/api/agent/status", { status: "idle", state: "available" });
+    expect(p.agents.entry(kit).state).toBe("available");
+    await other.events.cancel();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(p.agents.entry(kit).state).toBe("not_responding");
+    // The silent one reports the same as before: the pages hear of it, though nothing else changed.
+    const heard: string[][] = [];
+    const off = p.changes.on((topics) => heard.push(topics));
+    await report({ status: "busy", state: "working", plugin_version: "0.0.1" });
+    off();
+    expect(p.agents.entry(kit).state).toBe("working");
+    expect(heard).toContainEqual(["agents"]);
     await events.cancel();
   });
 

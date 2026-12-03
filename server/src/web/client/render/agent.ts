@@ -313,12 +313,13 @@ const TICKED =
 
 /**
  * Under the status line, for the person's own running session: what its plugin reported, headed with where it came
- * from. "Paused on its usage limit until about 2:00 PM", then "Model claude-fable-5-2 · Context 412,000 tokens (41% of
+ * from. "Paused on its usage limit until about 2:00 PM" (or "Blocked: waiting on you at a prompt", or "Not responding:
+ * nothing from its plugin since 9:12 AM"), then "Model claude-fable-5-2 · Context 412,000 tokens (41% of
  * 1M) · Last turn finished at 9:07 AM", then "Plugin 0.17.0 (0.17.1 is out: restart the session) · Claude Code 2.1.334".
  * Plain text only: none of it is checked.
  */
 /** "2:00 PM" today, "Dec 9 at 2:00 PM" on another day: a weekly limit can reset days later. */
-function untilWhen(iso: string, now: number): string {
+function timeOf(iso: string, now: number): string {
   return atWhen(iso, now).startsWith("at ") ? clock(iso) : `${date(iso, now)} at ${clock(iso)}`;
 }
 
@@ -326,7 +327,13 @@ export function reportedBlock(s: HomeState, a: AgentView): string {
   const r = a.reported;
   if (!r) return "";
   const state =
-    a.state === "paused" ? `Paused on its usage limit${r.until ? ` until about ${untilWhen(r.until, s.now)}` : ""}` : a.state === "blocked" ? "Blocked: waiting on you at a prompt" : null;
+    a.state === "paused"
+      ? `Paused on its usage limit${r.until ? ` until about ${timeOf(r.until, s.now)}` : ""}`
+      : a.state === "blocked"
+        ? "Blocked: waiting on you at a prompt"
+        : a.state === "not_responding"
+          ? `Not responding: nothing from its plugin since ${timeOf(r.at, s.now)}`
+          : null;
   const work = [r.model && `Model ${r.model}`, contextWords(r), r.lastTurnAt && `Last turn finished ${atWhen(r.lastTurnAt, s.now)}`];
   const versions = [r.pluginVersion && `Plugin ${r.pluginVersion}${r.newerPlugin ? ` (${r.newerPlugin} is out: restart the session)` : ""}`, r.claudeCodeVersion && `Claude Code ${r.claudeCodeVersion}`];
   const lines = [state, work.filter(Boolean).join(" · "), versions.filter(Boolean).join(" · ")].filter(Boolean) as string[];

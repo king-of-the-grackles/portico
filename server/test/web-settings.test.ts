@@ -34,6 +34,7 @@ function sessionOn(id: string, computer: { id: string; name: string }, status: A
     wake: null,
     state: null,
     reported: null,
+    stateRecheckAt: null,
     id,
     name: "dialog-claude",
     address: `dialog-claude@${computer.name}`,
