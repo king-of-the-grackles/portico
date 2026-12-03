@@ -168,7 +168,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
   api.get("/whoami", (c) => {
     const agent = c.get("agent");
     agents.checkedIn(agent);
-    return c.json(views.whoami(agent, { server: SERVER_VERSION, client: null }));
+    return c.json(views.whoami(agent, { server: SERVER_VERSION, client: null }, c.get("runId")));
   });
 
   // The Portico tools, one route for all: the body is the tool's arguments, as on /mcp.

@@ -617,6 +617,8 @@ interface Call {
   held?: boolean;
   /** The MCP client, as it named itself, for analytics. */
   client?: ClientInfo;
+  /** The session's run (terminal) the request came from: null for an agent without runs. */
+  runId?: string | null;
   /** The request declared the Tasks extension: its handles. Null for every other request. */
   tasks?: McpTasks | null;
   /** Set by send_message when the answer is a task handle instead of the usual result. */
@@ -653,7 +655,7 @@ async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<
     case "whoami": {
       agents.checkedIn(agent);
       const client = call.client?.name ? [call.client.name, call.client.version].filter(Boolean).join(" ") : null;
-      return json(views.whoami(agent, { server: SERVER_VERSION, client }));
+      return json(views.whoami(agent, { server: SERVER_VERSION, client }, call.runId ?? null));
     }
     case "send_message": {
       await deps.files.settle(agent, args.attachments);
@@ -1070,9 +1072,11 @@ export function mcpRoutes(deps: McpDeps): Hono {
 
   mcp.post("/", jsonBodyLimit(), async (c) => {
     let agent: Agent | null;
+    let runId: string | null = null;
     try {
       const found = deps.resolver.authenticate(c);
       agent = found?.type === "agent" ? found.agent : null;
+      runId = found?.type === "agent" ? found.runId : null;
     } catch (err) {
       if (err instanceof PorticoError && (err.code === "unauthorized" || err.code === "key_required")) return unauthorized(c, deps.resolver, err.message, err.code);
       throw err;
@@ -1126,6 +1130,7 @@ export function mcpRoutes(deps: McpDeps): Hono {
       valid,
       keyReplaced: () => deps.agents.keyReplaced(bearer(c.req.header("authorization"))),
       client: clients.get(agent.id)?.name ? clients.get(agent.id) : clientFromUserAgent(c.req.header("user-agent")),
+      runId,
       tasks: declaresTasks(req.params) ? mcpTasks : null,
     };
     try {

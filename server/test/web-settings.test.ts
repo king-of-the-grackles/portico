@@ -33,7 +33,7 @@ function sessionOn(id: string, computer: { id: string; name: string }, status: A
     app: null,
     wake: null,
     state: null,
-    reported: null,
+    reported: [],
     stateRecheckAt: null,
     id,
     name: "dialog-claude",

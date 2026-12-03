@@ -14,7 +14,7 @@ import { liveState, type Presence } from "./presence";
 import { hashSecret, newToken, sessionKeyHash } from "./tokens";
 import { endWakeUps, SCHEDULE_MINUTES, scheduleRunsUntil } from "./wake-setup";
 import { AGENT_KINDS } from "./types";
-import type { Agent, AgentKind, AgentType, Computer, DeliveryTier, DirectoryEntry, LiveStatus } from "./types";
+import type { Agent, AgentKind, AgentType, Computer, DeliveryTier, DirectoryEntry, LiveStatus, TerminalReport } from "./types";
 import { slugify } from "./words";
 import type { Workspaces } from "./workspaces";
 
@@ -498,6 +498,7 @@ export class Agents {
         until: null,
         facts: null,
         reportedAt: null,
+        terminals: [],
         doing: this.ownDoing(agent),
         repo: null,
         branch: null,
@@ -514,12 +515,33 @@ export class Agents {
       ...liveState(connected, report, now),
       facts: connected ? (report?.facts ?? null) : null,
       reportedAt: connected && report?.facts ? report.at : null,
+      terminals: connected ? this.terminals(agent.id, now) : [],
       doing: connected ? (report?.doing ?? this.ownDoing(agent)) : null,
       repo: report?.repo ?? agent.folder,
       branch: report?.branch ?? null,
       lastSeen: later(report?.at ?? null, agent.lastSeenAt),
       checkInMinutes: null,
     };
+  }
+
+  /** Each open run whose plugin sent its fields, with its own state: oldest first, with start times when there are several. */
+  private terminals(agentId: string, now: number): TerminalReport[] {
+    const open = this.presence.openRuns(agentId).filter(([, r]) => r.facts);
+    const starts = new Map(open.length > 1 ? this.runs(agentId).map((run) => [run.id, run.startedAt]) : []);
+    return open
+      .map(([runId, r]) => ({ runId, startedAt: starts.get(runId) ?? null, at: r.at, ...liveState(true, r, now), facts: r.facts! }))
+      .sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
+  }
+
+  /**
+   * One run's own state and report, as that terminal itself last said: for whoami, so that a terminal reads its own
+   * context and not another terminal's in the same folder. `runId` is null for an agent without runs.
+   */
+  runReport(agent: Agent, runId: string | null): Pick<DirectoryEntry, "state" | "until" | "facts" | "reportedAt" | "terminals"> {
+    const now = this.now().getTime();
+    const live = runId ? this.isRunLive(runId) : this.isConnected(agent.id);
+    const r = live ? this.presence.ofRun(agent.id, runId ?? agent.id) : null;
+    return { ...liveState(live, r, now), facts: r?.facts ?? null, reportedAt: r?.facts ? r.at : null, terminals: [] };
   }
 
   /**

@@ -1,5 +1,5 @@
 // Today: what needs a decision, what's in progress, and what got done today. Pure: state in, HTML out.
-import { CONTEXT_FULL_PERCENT, esc, ICON, longDate, PICK_ORDER, logo, plural, when } from "./common.js";
+import { clock, CONTEXT_FULL_PERCENT, esc, ICON, longDate, PICK_ORDER, logo, plural, when } from "./common.js";
 import { renderConsentCard, renderHeldCard, renderQuestionCard, renderTaskRow, renderWaitingCard, taskHead, waitingAgents } from "./tasks.js";
 import type { HomeState, TaskView } from "./types.js";
 
@@ -23,16 +23,21 @@ export function renderFirst(s: HomeState): string {
 }
 
 /**
- * One line per own session whose context is nearly full, as its plugin reports with the status line add-on: "kit:
- * Context 86% full, reported by the plugin on omarchy." Nothing when all is well.
+ * One line per terminal of the person's own sessions whose context is nearly full, as its plugin reports with the
+ * status line add-on: "kit: Context 86% full, reported by the plugin on omarchy.", with "in the terminal started 9:02
+ * AM" when the session has several. Nothing when all is well.
  */
 function contextLines(s: HomeState): string {
   return s.agents
-    .filter((a) => a.mine && a.reported?.contextPercent != null && a.reported.contextPercent >= CONTEXT_FULL_PERCENT)
-    .map((a) => {
-      const where = a.computer ? ` on ${a.computer.name}` : "";
-      return `<p class="notice" role="status" data-key="ctx-${esc(a.id)}">${esc(`${a.display}: Context ${a.reported!.contextPercent}% full, reported by the plugin${where}.`)}</p>`;
-    })
+    .filter((a) => a.mine)
+    .flatMap((a) =>
+      a.reported.map((r, i) => {
+        if (r.contextPercent === null || r.contextPercent < CONTEXT_FULL_PERCENT) return "";
+        const which = a.reported.length > 1 && r.startedAt ? ` in the terminal started ${clock(r.startedAt)}` : "";
+        const where = a.computer ? ` on ${a.computer.name}` : "";
+        return `<p class="notice" role="status" data-key="ctx-${esc(a.id)}-${i}">${esc(`${a.display}: Context ${r.contextPercent}% full${which}, reported by the plugin${where}.`)}</p>`;
+      }),
+    )
     .join("");
 }
 

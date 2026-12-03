@@ -37,39 +37,18 @@ async function setup() {
 describe("the plugin's fields in a status report", () => {
   test("are typed and bounded: each one outside its list, range or pattern is refused by name", () => {
     expect(parseStatusReport({ status: "idle" }).facts).toBeUndefined();
-    expect(parsePluginFacts(REPORT)).toEqual({
-      state: "paused",
-      until: "2026-10-27T14:00:00.000Z",
-      model: "claude-fable-5-2",
-      contextTokens: 412_000,
-      contextWindow: 1_000_000,
-      contextPercent: 41,
-      lastTurnAt: "2026-10-27T09:07:00.000Z",
-      compactedAt: "2026-10-27T08:00:00.000Z",
-      pluginVersion: "0.0.1",
-      claudeCodeVersion: "2.1.334",
-    });
+    expect(parsePluginFacts(REPORT)).toEqual({ state: "paused", until: "2026-10-27T14:00:00.000Z", model: "claude-fable-5-2", contextTokens: 412_000, contextWindow: 1_000_000, contextPercent: 41,
+      lastTurnAt: "2026-10-27T09:07:00.000Z", compactedAt: "2026-10-27T08:00:00.000Z", pluginVersion: "0.0.1", claudeCodeVersion: "2.1.334" });
     for (const model of ["us.anthropic.claude-fable-5-2-v1:0", "claude-fable-5-2@20261101", "claude-fable-5-2[1m]"]) {
       expect(parsePluginFacts({ model })?.model).toBe(model);
     }
     // A reset time belongs to a pause only.
     expect(parsePluginFacts({ state: "working", until: REPORT.until })?.until).toBeNull();
     const refused: [Record<string, unknown>, string][] = [
-      [{ state: "stuck" }, "state"],
-      [{ state: "not_running" }, "state"],
-      [{ until: "soon" }, "until"],
-      [{ model: "<b>claude</b>" }, "model"],
-      [{ model: `claude-${"x".repeat(100)}` }, "model"],
-      [{ model: "claude fable" }, "model"],
-      [{ context_tokens: -1 }, "context_tokens"],
-      [{ context_tokens: 1.5 }, "context_tokens"],
-      [{ context_tokens: 10_000_001 }, "context_tokens"],
-      [{ context_window: 10 }, "context_window"],
-      [{ context_percent: 101 }, "context_percent"],
-      [{ context_percent: "41" }, "context_percent"],
-      [{ last_turn_at: 1_700_000_000_000 }, "last_turn_at"],
-      [{ plugin_version: "0.17" }, "plugin_version"],
-      [{ claude_code_version: "2.1.334 <script>" }, "claude_code_version"],
+      [{ state: "stuck" }, "state"], [{ state: "not_running" }, "state"], [{ until: "soon" }, "until"], [{ model: "<b>claude</b>" }, "model"],
+      [{ model: `claude-${"x".repeat(100)}` }, "model"], [{ model: "claude fable" }, "model"], [{ context_tokens: -1 }, "context_tokens"], [{ context_tokens: 1.5 }, "context_tokens"],
+      [{ context_tokens: 10_000_001 }, "context_tokens"], [{ context_window: 10 }, "context_window"], [{ context_percent: 101 }, "context_percent"], [{ context_percent: "41" }, "context_percent"],
+      [{ last_turn_at: 1_700_000_000_000 }, "last_turn_at"], [{ plugin_version: "0.17" }, "plugin_version"], [{ claude_code_version: "2.1.334 <script>" }, "claude_code_version"],
     ];
     for (const [fields, name] of refused) {
       expect(() => parseStatusReport({ status: "idle", ...fields }), name).toThrow(name);
@@ -189,9 +168,9 @@ describe("who reads the plugin's report", () => {
     await report({ status: "busy", state: "working", plugin_version: "0.0.1" });
     const view = async () => ((await (await callPerson(p, signIn(p, chris), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] }).agents.find((a) => a.id === kit.id)!;
     const first = await view();
-    expect(first.stateRecheckAt).toBe(new Date(Date.parse(first.reported.at) + NOT_RESPONDING_AFTER_MS).toISOString());
+    expect(first.stateRecheckAt).toBe(new Date(Date.parse(first.reported[0].at) + NOT_RESPONDING_AFTER_MS).toISOString());
     p.clock.advance(NOT_RESPONDING_AFTER_MS + 1000);
-    expect(await view()).toMatchObject({ state: "not_responding", stateRecheckAt: null, reported: { at: first.reported.at } });
+    expect(await view()).toMatchObject({ state: "not_responding", stateRecheckAt: null, reported: [{ state: "not_responding", at: first.reported[0].at }] });
     // Another terminal in the folder that still reports is the one shown.
     const other = await openSessionStream(p, session.token, { key: "key-000002", repo: "kit" });
     await callAs(p, { token: session.token, key: "key-000002" }, "POST", "/api/agent/status", { status: "idle", state: "available" });
@@ -209,15 +188,52 @@ describe("who reads the plugin's report", () => {
     await events.cancel();
   });
 
+  test("two terminals: whoami answers each its own; list_agents the shown terminal's values and how many; the page one each", async () => {
+    const { p, chris, grok, kit, session, report, events } = await setup();
+    const b = { token: session.token, key: "key-000002" };
+    const other = await openSessionStream(p, session.token, { key: b.key, repo: "kit" });
+    await report({ status: "busy", state: "working", model: "claude-fable-5-2", context_tokens: 100_000, context_window: 1_000_000, context_percent: 10 });
+    p.clock.advance(1000);
+    await callAs(p, b, "POST", "/api/agent/status", { status: "idle", state: "available", model: "claude-opus-5-5", context_tokens: 950_000, context_window: 1_000_000, context_percent: 95 });
+
+    // whoami, over REST and over /mcp: each terminal its own context, model and state.
+    const mcpWhoami = async (auth: { token: string; key: string }) => {
+      const res = (await (await callAs(p, auth, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "whoami", arguments: {} } })).json()) as { result: { content: { text: string }[] } };
+      return JSON.parse(res.result.content.at(-1)!.text) as Record<string, any>;
+    };
+    for (const [auth, state, model, percent] of [[session, "working", "claude-fable-5-2", 10], [b, "available", "claude-opus-5-5", 95]] as const) {
+      const rest = (await (await callAs(p, auth, "GET", "/api/agent/whoami")).json()) as Record<string, any>;
+      for (const me of [rest, await mcpWhoami(auth)]) {
+        expect(me.state).toBe(state);
+        expect(me.reported_by_plugin).toMatchObject({ model, context_percent: percent });
+        expect(me.reported_by_plugin.terminals).toBeUndefined();
+      }
+    }
+
+    // list_agents: the values of the terminal whose state the line shows (the busiest), and how many terminals report.
+    const full = (await (await callAs(p, { token: grok.token }, "GET", "/api/agent/agents")).json()) as { agents: Record<string, any>[] };
+    expect(full.agents.find((a) => a.name === "kit-claude")!).toMatchObject({ state: "working", reported_by_plugin: { model: "claude-fable-5-2", context_percent: 10, terminals: 2 } });
+    const short = (await (await callAs(p, { token: grok.token }, "GET", "/api/agent/agents?detail=false")).json()) as { agents: string[] };
+    expect(short.agents.find((l) => l.startsWith("kit-claude"))).toEndWith("reports model=claude-fable-5-2 ctx=10% terminals=2");
+
+    // The page: one entry per terminal, oldest first, each with its own state and start time.
+    const own = (await (await callPerson(p, signIn(p, chris), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] };
+    const terminals = own.agents.find((a) => a.id === kit.id)!.reported as Record<string, any>[];
+    expect(terminals.map((t) => [t.state, t.contextPercent])).toEqual([["working", 10], ["available", 95]]);
+    expect(terminals.every((t) => typeof t.startedAt === "string")).toBe(true);
+    await other.events.cancel();
+    await events.cancel();
+  });
+
   test("people: the agent's own person gets the report on the agent view; another person the state alone; Not running drops it", async () => {
     const { p, chris, dana, kit, report, events } = await setup();
     await report({ status: "waiting", state: "blocked", model: "claude-fable-5-2", context_tokens: 9_000 });
     const own = (await (await callPerson(p, signIn(p, chris), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] };
     const mine = own.agents.find((a) => a.id === kit.id)!;
-    expect(mine).toMatchObject({ state: "blocked", reported: { model: "claude-fable-5-2", contextTokens: 9_000, contextWindow: null, contextPercent: null, until: null } });
+    expect(mine).toMatchObject({ state: "blocked", reported: [{ state: "blocked", startedAt: null, model: "claude-fable-5-2", contextTokens: 9_000, contextWindow: null, contextPercent: null, until: null }] });
     const other = (await (await callPerson(p, signIn(p, dana), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] };
     const theirs = other.agents.find((a) => a.id === kit.id)!;
-    expect(theirs).toMatchObject({ state: "blocked", reported: null });
+    expect(theirs).toMatchObject({ state: "blocked", reported: [] });
     await events.cancel();
     p.clock.advance(1000);
     await new Promise((done) => setTimeout(done, 20));

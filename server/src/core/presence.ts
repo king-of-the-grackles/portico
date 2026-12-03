@@ -201,6 +201,16 @@ export class Presence {
     return open.sort((a, b) => quiet(a) - quiet(b) || rank(a) - rank(b) || b.at.localeCompare(a.at))[0]!;
   }
 
+  /** Each open run's own report, by run ID. */
+  openRuns(agentId: string): [string, Report][] {
+    return [...(this.runs.get(agentId) ?? [])];
+  }
+
+  /** What one run itself last reported, while it is open. */
+  ofRun(agentId: string, runId: string): Report | null {
+    return this.runs.get(agentId)?.get(runId) ?? null;
+  }
+
   /**
    * The run's stream closed: its report no longer counts toward the agent's status, and a report that arrives after
    * the close (a process's last heartbeat) is ignored until the run reconnects.

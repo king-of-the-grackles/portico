@@ -148,6 +148,17 @@ export interface PluginFacts {
   claudeCodeVersion: string | null;
 }
 
+/** One terminal (run) of a session and what its own plugin last reported, with its own state. */
+export interface TerminalReport {
+  runId: string;
+  /** When the terminal started: known when the session has several, to tell them apart. */
+  startedAt: string | null;
+  at: string;
+  state: AgentStateWord;
+  until: string | null;
+  facts: PluginFacts;
+}
+
 /** One agent as the agent list shows it. */
 export interface DirectoryEntry {
   agent: Agent;
@@ -164,6 +175,8 @@ export interface DirectoryEntry {
   facts: PluginFacts | null;
   /** When those facts came: a session whose plugin stays silent from then on is Not responding (NOT_RESPONDING_AFTER_MS). */
   reportedAt: string | null;
+  /** Every open terminal whose plugin sent its fields, oldest first: as `facts`, for the same readers only. */
+  terminals: TerminalReport[];
   doing: string | null;
   repo: string | null;
   branch: string | null;

@@ -61,6 +61,8 @@ export interface PluginReportView {
   /** A newer plugin is out; restarting the session picks it up. */
   newer_plugin?: string;
   claude_code_version: string | null;
+  /** In list_agents, when several terminals of the session report: how many. The values are the shown terminal's. */
+  terminals?: number;
 }
 
 /** A Portico, as a result names it. */
@@ -262,6 +264,7 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
         plugin_version: f.pluginVersion,
         ...(newer ? { newer_plugin: newer } : {}),
         claude_code_version: f.claudeCodeVersion,
+        ...(e.terminals.length > 1 ? { terminals: e.terminals.length } : {}),
       },
     };
   };
@@ -481,6 +484,7 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
       r.context_percent !== null ? `ctx=${r.context_percent}%` : r.context_tokens !== null && `tokens=${r.context_tokens}`,
       r.last_turn_at && `last_turn=${hhmm(r.last_turn_at)}`,
       r.plugin_version && `plugin=${r.plugin_version}${r.newer_plugin ? ` (${r.newer_plugin} out)` : ""}`,
+      r.terminals && `terminals=${r.terminals}`,
     ].filter(Boolean);
     return facts.length ? `${head}; plugin on ${r.computer ?? "its computer"} reports ${facts.join(" ")}` : head;
   };
@@ -525,9 +529,10 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
    * What whoami answers: this agent's name and address, its computer, the person who manages it (the handle is what
    * Portico tools and other people's agents name that person by), the Porticos it is in, and the versions known.
    */
-  const whoami = (viewer: Agent, versions: { server: string; client: string | null }) => {
+  const whoami = (viewer: Agent, versions: { server: string; client: string | null }, runId: string | null = null) => {
     const person = people.get(viewer.ownerId);
-    const own = viewer.type === "session" ? entry(agents.entry(viewer), viewer) : null;
+    // The calling terminal's own state and report: another terminal in the same folder has its own context.
+    const own = viewer.type === "session" ? entry({ ...agents.entry(viewer), ...agents.runReport(viewer, runId) }, viewer) : null;
     const r = own?.reported_by_plugin;
     // "context 412,000 tokens (41% of 1,000,000) · plugin 0.17.0, 0.17.1 available": for an agent deciding when to hand off.
     const summary = r && [

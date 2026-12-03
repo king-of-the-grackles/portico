@@ -16,6 +16,8 @@ import type {
   AgentKind,
   AgentStateWord,
   AgentType,
+  PluginFacts,
+  TerminalReport,
   Decision,
   HeldFor,
   LiveStatus,
@@ -64,21 +66,11 @@ export interface AgentRef {
  * What a session's plugin reported about the session, shown under "Reported by the plugin on <computer>": typed values,
  * never checked by Portico and never used for trust, approval, routing or a logo.
  */
-export interface ReportedView {
-  /** When the plugin last reported. */
-  at: string;
-  /** When the usage limit resets, while paused and when the plugin knows. */
-  until: string | null;
-  model: string | null;
-  contextTokens: number | null;
-  contextWindow: number | null;
-  contextPercent: number | null;
-  lastTurnAt: string | null;
-  pluginVersion: string | null;
-  /** A newer plugin is out: restarting the session picks it up. */
-  newerPlugin: string | null;
-  claudeCodeVersion: string | null;
-}
+export type ReportedView = Omit<TerminalReport, "runId" | "facts"> &
+  Omit<PluginFacts, "state" | "until" | "compactedAt"> & {
+    /** A newer plugin is out: restarting the session picks it up. */
+    newerPlugin: string | null;
+  };
 
 export interface AgentView {
   id: string;
@@ -106,8 +98,8 @@ export interface AgentView {
   status: LiveStatus | null;
   /** Sessions: Working, Available, Blocked, Paused on its usage limit, Not responding or Not running, as one word. */
   state: AgentStateWord | null;
-  /** What the session's plugin reported, while it runs: for the agent's own person only. */
-  reported: ReportedView | null;
+  /** What each open terminal's plugin reported, oldest first: for the agent's own person only, otherwise empty. */
+  reported: ReportedView[];
   /** When the state turns Not responding if no report comes first: the page reads the agents again then. */
   stateRecheckAt: string | null;
   doing: string | null;
@@ -439,21 +431,15 @@ export function personViews(deps: ViewDeps, me: Person) {
       status: entry.status,
       state: entry.state,
       reported:
-        a.ownerId === me.id && entry.facts
-          ? {
-              at: entry.reportedAt ?? "",
-              until: entry.state === "paused" ? entry.until : null,
-              model: entry.facts.model,
-              contextTokens: entry.facts.contextTokens,
-              contextWindow: entry.facts.contextWindow,
-              contextPercent: entry.facts.contextPercent,
-              lastTurnAt: entry.facts.lastTurnAt,
-              pluginVersion: entry.facts.pluginVersion,
-              newerPlugin: newerPlugin(entry.facts.pluginVersion),
-              claudeCodeVersion: entry.facts.claudeCodeVersion,
-            }
-          : null,
-      stateRecheckAt: entry.reportedAt && entry.state !== "not_responding" ? new Date(Date.parse(entry.reportedAt) + NOT_RESPONDING_AFTER_MS).toISOString() : null,
+        a.ownerId === me.id
+          ? entry.terminals.map(({ runId: _run, facts: { state: _state, until: _until, compactedAt: _compacted, ...facts }, ...t }) => ({ ...t, ...facts, newerPlugin: newerPlugin(facts.pluginVersion) }))
+          : [],
+      // The first terminal that would go silent, unless a report comes first.
+      stateRecheckAt:
+        entry.terminals
+          .filter((t) => t.state !== "not_responding")
+          .map((t) => new Date(Date.parse(t.at) + NOT_RESPONDING_AFTER_MS).toISOString())
+          .sort()[0] ?? null,
       doing: entry.doing,
       site: agents.connectorSite(a),
       app: a.app,
