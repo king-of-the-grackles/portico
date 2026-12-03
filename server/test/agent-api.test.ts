@@ -48,7 +48,7 @@ describe("REST under /api/agent", () => {
     });
     expect(res.status).toBe(201);
     const sent = (await res.json()) as { message: { id: string; from: string; to: string; status: string }; delivery: string; note: string };
-    expect(sent).toMatchObject({ delivery: "held", message: { from: "grok", to: "muse", status: "held" } });
+    expect(sent).toMatchObject({ delivery: "held", message: { to: "muse", status: "held" } });
     expect(sent.note).toContain("requires approval");
     p.approvals.decide(chris.id, sent.message.id, "deny");
     const inbox = (await (await callAs(p, { token: grok.token }, "GET", "/api/agent/inbox")).json()) as {

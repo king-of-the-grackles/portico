@@ -22,7 +22,7 @@ async function setup(opts: { fileStore?: FileStore; config?: { fileEncryption: b
     const res = await callAs(p, who, "POST", "/api/agent/messages", { subject: "Report", text: "Attached.", ...body });
     return {
       status: res.status,
-      body: (await res.json()) as { message: { id: string; attachments: Slot["file"][] }; delivery: string; error?: string },
+      body: (await res.json()) as { message: { id: string; attachments: { id: string; name: string }[] }; delivery: string; error?: string },
     };
   };
   /** The path and query of an address Portico made, for app.request. */
@@ -47,9 +47,7 @@ describe("files in the data folder", () => {
 
     const sent = await send(grok, { to: "muse", attachments: [started.body.file.id] });
     expect(sent.status).toBe(201);
-    expect(sent.body.message.attachments).toEqual([
-      { id: started.body.file.id, name: "notes.md", type: "text/plain", size: 17, url: `${PUBLIC_URL}/api/agent/files/${started.body.file.id}` },
-    ]);
+    expect(sent.body.message.attachments).toEqual([{ id: started.body.file.id, name: "notes.md" }]);
 
     const inbox = (await (await callAs(p, muse, "GET", "/api/agent/inbox")).json()) as {
       messages: { framed_message: string; attachments: unknown[] }[];

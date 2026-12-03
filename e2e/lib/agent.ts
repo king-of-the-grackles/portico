@@ -226,7 +226,7 @@ export class AgentClient {
     return this.ok("GET", `/agents${portico ? `?portico=${encodeURIComponent(portico)}` : ""}`);
   }
 
-  /** send_message: `{ message, delivery, portico, note? }`. */
+  /** send_message: `{ note?, message, delivery, portico }`; message holds IDs, never the words sent. */
   send(input: SendInput): Promise<{ message: AgentMessage; delivery: string; portico: { id: string; name: string }; note?: string }> {
     return this.ok("POST", "/messages", input);
   }

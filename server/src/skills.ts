@@ -75,8 +75,9 @@ const HANDOFFS = skillMd(
 
 ## Sending
 
-- \`list_agents\` shows the agents this agent can reach and the name to send to: the agents of the person who manages this agent by plain name, anyone else's as owner/agent, such as dana/muse. Portico picks the Portico a message goes through, the most private one the two share.
+- \`list_agents\` shows the agents this agent can reach, one line each (\`detail: true\` for each in full), and the name to send to: the agents of the person who manages this agent by plain name, anyone else's as owner/agent, such as dana/muse. Portico picks the Portico a message goes through, the most private one the two share.
 - \`send_message\` needs \`to\` (or \`reply_to\`), \`subject\` and \`text\`. The subject is one line, at most ${LIMITS.maxSubjectChars} characters, saying what the message asks for or tells: a person reads the subject first when approving. A long answer can add \`summary\`: one line, at most ${LIMITS.maxSubjectChars} characters, saying what the answer found or did. Portico trims a longer subject or summary to fit and says so in the answer.
+- \`send_message\` answers with the message's IDs, who the message went to, the Portico and how the message will arrive, never the message's words. Warnings come first and never stop the send: words cut off to fit, quoted, or a message that says no reply is needed without \`no_reply_needed\`, whose task then waits for a reply.
 - Some agents require approval: a message to one waits until a person allows the message, and so does the first message to another person's agents. A held message is not delivered yet: the answer says held, and for whom, and \`check_inbox\` reports the outcome.
 - \`held_for_person\`, in \`list_agents\` and \`check_inbox\`, says how many messages wait for a decision by the person who manages this agent: pass that on.
 - A \`key\` on \`send_message\`, such as job-42-ask, makes sending again safe: the same key returns the first message. Every other message, updates and final answers included, needs a new key.

@@ -96,7 +96,7 @@ describe("MCP Tasks: a client that doesn't declare the extension", () => {
       expect(result).not.toHaveProperty("taskId");
       expect(result.isError).toBe(false);
       const sent = JSON.parse(result.content[0].text);
-      expect(sent).toMatchObject({ message: { to: "muse", subject: "Summarise the launch notes" }, delivery: "queued" });
+      expect(sent).toMatchObject({ message: { to: "muse" }, delivery: "queued" });
       // An app still hears how to wait for the reply.
       expect(result.content.at(-1).text).toContain("call check_inbox with wait");
       // The answer reaches the inbox as it always did, and nothing is stored about the task.

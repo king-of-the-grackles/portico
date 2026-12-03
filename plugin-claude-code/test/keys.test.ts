@@ -217,11 +217,12 @@ describe("a computer that joins with plugin 0.16", () => {
     const { client } = await keyed();
     const muse = appAgent(p!, "muse");
     const sent = await client().sendMessage({ to: "muse", subject: "Ship it", text: "The build is green." });
-    expect(sent.message.subject).toBe("Ship it");
+    const stored = (id: string) => p!.messages.get({ person: p!.owner.id }, id)!;
+    expect(stored(sent.message.id).subject).toBe("Ship it");
     const [got] = p!.messages.inbox(muse.agent).messages;
     expect(p!.messages.signatureOf(got!).state).toBe("verified");
     const long = await client().sendMessage({ to: "muse", subject: "word ".repeat(40), text: "x", summary: "s ".repeat(100) });
-    expect(Array.from(long.message.subject).length).toBeLessThanOrEqual(120);
+    expect(Array.from(stored(long.message.id).subject).length).toBeLessThanOrEqual(120);
     expect(long.note).toContain("The subject was 199 characters and the limit is 120, so the subject was sent trimmed to");
     expect(long.note).toContain("The summary was 199 characters");
     expect(p!.messages.signatureOf(p!.messages.inbox(muse.agent).messages[0]!).state).toBe("verified");
@@ -594,7 +595,7 @@ describe("the person takes the key off in Settings while sessions hold it", () =
     const requests = (p!.db.query("SELECT COUNT(*) AS n FROM consent_requests").get() as { n: number }).n;
     // The session doesn't know yet: its send is taken, and Portico's note tells the agent what happened.
     const first = await open.sendMessage({ to: "muse", subject: "After", text: "Still open." });
-    expect(first.message.subject).toBe("After");
+    expect(p!.messages.get({ person: p!.owner.id }, first.message.id)!.subject).toBe("After");
     expect(first.note).toContain("This agent's signing key was removed on Portico");
     expect(open.signs).toBe(false);
     // From here on it sends as any session without a key, with nothing more said.
@@ -631,7 +632,8 @@ describe("what a session signs is what Portico stores", () => {
     const muse = appAgent(p!, "muse");
     const c = client();
     const first = await c.sendMessage({ to: "  muse ", subject: "  Padded subject  ", text: "  text keeps its spaces \n", summary: "   ", key: "  k-1  " });
-    expect([first.message.subject, first.message.text]).toEqual(["Padded subject", "  text keeps its spaces \n"]);
+    const stored = p!.messages.get({ person: p!.owner.id }, first.message.id)!;
+    expect([stored.subject, stored.text]).toEqual(["Padded subject", "  text keeps its spaces \n"]);
     const reply = await c.sendMessage({ reply_to: first.message.id, subject: "More", text: "A reply names no address.", summary: "  what it found  ", done: false });
     expect(reply.message.reply_to).toBe(first.message.id);
     const note = await c.sendMessage({ to: "muse", subject: "FYI", text: "No reply needed.", no_reply_needed: true });

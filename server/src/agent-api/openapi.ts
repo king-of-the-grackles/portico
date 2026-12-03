@@ -382,13 +382,20 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
               description: "Only the agents in this one Portico: an ID or name from listPorticos.",
               schema: { type: "string" },
             },
+            {
+              name: "detail",
+              in: "query",
+              required: false,
+              description: "false gives one line per agent, as list_agents over MCP does by default: name, address, owner, status and approval.",
+              schema: { type: "boolean", default: true },
+            },
           ],
           responses: {
             "200": jsonResponse("The agents.", {
               type: "object",
               required: ["agents"],
               properties: {
-                agents: { type: "array", items: { $ref: "#/components/schemas/Agent" } },
+                agents: { type: "array", items: { oneOf: [{ $ref: "#/components/schemas/Agent" }, { type: "string", description: "One line per agent, with detail=false." }] } },
                 portico: { $ref: "#/components/schemas/Portico", description: "The Portico asked for, when one was." },
                 app_note: APP_NOTE,
                 note: { type: "string" },
@@ -470,16 +477,32 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
             },
           }),
           responses: {
-            "201": jsonResponse("Sent.", {
+            "201": jsonResponse("Sent. The answer names the message by its IDs and never repeats its words.", {
               type: "object",
               required: ["message", "delivery", "portico"],
               properties: {
-                message: { $ref: "#/components/schemas/Message" },
+                message: {
+                  type: "object",
+                  description: "The message as sent: task is the ID listTasks and getTask use. attachments are the files' IDs and names.",
+                  properties: {
+                    id: { type: "string" },
+                    task: { type: "string" },
+                    thread_id: { type: "string" },
+                    to: { type: "string" },
+                    reply_to: { type: ["string", "null"] },
+                    no_reply_needed: { type: "boolean" },
+                    status: { type: "string" },
+                    attachments: { type: "array", items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" } } } },
+                  },
+                },
                 delivery: { type: "string", enum: ["pushed", "queued", "offline", "held"] },
                 portico: { $ref: "#/components/schemas/Portico", description: "The Portico the message went through." },
                 note: {
                   type: "string",
-                  description: "Present when there is more to say: that Portico trimmed the subject or summary to fit, with the length as sent, for whom a held message waits, or that no reply is expected.",
+                  description:
+                    "Present when there is more to say. Warnings come first, each starting Warning: a subject or summary Portico cut to fit, " +
+                    "with the limit and the words lost, or a message that says no reply is needed without no_reply_needed, whose task waits " +
+                    "for a reply. Then for whom a held message waits, or that no reply is expected.",
                 },
               },
             }),
@@ -488,6 +511,32 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
             "409": errorResponse,
             "413": errorResponse,
             "429": errorResponse,
+          },
+        },
+      },
+      "/api/agent/whoami": {
+        get: {
+          operationId: "whoami",
+          summary: "Who this agent is on Portico.",
+          description:
+            "This agent's name and address, computer, the person who manages this agent (name, handle and ID: the handle is how " +
+            "Portico tools and other people's agents name that person), the Porticos this agent is in, and the server's version.",
+          responses: {
+            "200": jsonResponse("This agent.", {
+              type: "object",
+              required: ["name", "address", "person", "porticos", "server_version"],
+              properties: {
+                name: { type: "string" },
+                address: { type: "string" },
+                kind: { type: "string" },
+                type: { type: "string" },
+                computer: { type: ["string", "null"] },
+                person: { type: "object", properties: { name: { type: "string" }, handle: { type: ["string", "null"] }, id: { type: "string" } } },
+                porticos: { type: "array", items: { $ref: "#/components/schemas/Portico" } },
+                server_version: { type: "string" },
+              },
+            }),
+            "401": errorResponse,
           },
         },
       },

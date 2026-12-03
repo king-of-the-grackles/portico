@@ -220,7 +220,7 @@ describe("MCP Tasks in a session", () => {
     // The task ended before the handle: the call keeps its usual answer, and the answer waits in the inbox.
     const sent = await callTool(host, "send_message", { ...ask, subject: "Answered at once" }, DECLARED);
     expect(sent).not.toHaveProperty("taskId");
-    expect(JSON.parse(sent.content[0].text)).toMatchObject({ message: { subject: "Answered at once" } });
+    expect(JSON.parse(sent.content[0].text)).toMatchObject({ message: { to: "muse" }, delivery: "queued" });
     expect(await inboxText()).toContain("Answered at once.");
 
     // A retry with its key, on a conversation that has its answer, keeps the usual answer and picks nothing up either.

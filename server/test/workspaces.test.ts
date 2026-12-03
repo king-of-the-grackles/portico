@@ -412,9 +412,9 @@ describe("the reach rule", () => {
   test("messages name the other agent as the reader addresses that agent", async () => {
     const { p, muse, rmuse } = await world();
     const sent = (await (await callAs(p, muse, "POST", "/api/agent/messages", { to: "robert/muse", subject: "Hi", text: "x" })).json()) as {
-      message: { from: string; to: string };
+      message: { to: string };
     };
-    expect([sent.message.from, sent.message.to]).toEqual(["muse", "robert/muse"]);
+    expect(sent.message.to).toBe("robert/muse");
     const inbox = (await (await callAs(p, rmuse, "GET", "/api/agent/inbox")).json()) as { messages: { from: string; to: string; framed_message: string }[] };
     expect([inbox.messages[0]!.from, inbox.messages[0]!.to]).toEqual(["chris/muse", "muse"]);
     expect(inbox.messages[0]!.framed_message).toContain('from="chris/muse"');
