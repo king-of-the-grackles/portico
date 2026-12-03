@@ -51,9 +51,11 @@ The same commands run from a shell as `bun <plugin folder>/src/cli.ts join|off|o
 
 ## What the plugin notes about a session
 
-The plugin's hooks note when a turn starts (`UserPromptSubmit`, which also fires for a message from another agent), finishes (`Stop`) or ends on an error such as the usage limit (`StopFailure`), and when Claude Code asks for permission (`Notification`, `permission_prompt`). Each keeps only the event's time and, for an error, its type, in `~/.portico/state/<session>.json`; the session's end removes the file. From the transcript the plugin reads the model ID, the tokens in context at the latest reply, the usage limit's reset time and when the context was compacted: typed fields, never the text. Nothing of this goes to Portico yet.
+The plugin's hooks note when a turn starts (`UserPromptSubmit`, which also fires for a message from another agent), finishes (`Stop`) or ends on an error such as the usage limit (`StopFailure`), and when Claude Code asks for permission (`Notification`, `permission_prompt`). Each keeps only the event's time and, for an error, its type, in `~/.portico/state/<session>.json`; the session's end removes the file. From the transcript the plugin reads the model ID, the tokens in context at the latest reply, the usage limit's reset time and when the context was compacted: typed fields, never the text.
 
-The context window's size, so a percent, is only in the status line's input. `/portico:status-line on` makes Claude Code's status line run Portico's add-on, copied to `~/.portico/status-line.ts`. The add-on keeps the context window's size and percent used and the 5-hour and 7-day usage in `~/.portico/state`, then runs the status line command set before (kept in `~/.portico/status-line.json`), so the status line looks as before. Only `~/.claude/settings.json` changes: a status line set in a project's settings wins over it. `/portico:status-line off` puts the status line back.
+The plugin reports to Portico, when they change and every minute: the session's state (working, available, blocked at a permission prompt, or paused on its usage limit, with the reset time), the model ID, the tokens in context (with the add-on below, the window's size and percent used), when the last turn finished, and the versions of the plugin and Claude Code. Only these typed values go, each within Portico's bounds; never any text from the transcript. Portico shows them as reported by the plugin on this computer, and calls a session Not responding when its reports stop for 3 minutes.
+
+The context window's size, so a percent, is only in the status line's input. `/portico:status-line on` makes Claude Code's status line run Portico's add-on, copied to `~/.portico/status-line.ts`. The add-on keeps the context window's size and percent used and the 5-hour and 7-day usage in `~/.portico/state`, then runs the status line command set before (kept in `~/.portico/status-line.json`), so the status line looks as before. Only `~/.claude/settings.json` changes: a status line set in a project's settings wins over it. `/portico:status-line off` puts the status line back and removes the add-on's saved values, so a session stops reporting the percent.
 
 ## Leaving
 
@@ -71,7 +73,7 @@ Portico, with no article, is the service. A Portico is a place on it: a named li
 
 ## Approvals
 
-A message held for approval is decided in Portico, on Today. The outcome arrives in the session that sent the message.
+A message held for approval is decided in Portico, on Today. The outcome arrives in the newest open session in the folder of the agent that sent the message, which is not always the session that sent it.
 
 ## Settings
 

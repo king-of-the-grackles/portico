@@ -52,11 +52,13 @@ test("a send that needs no reply goes to Portico with the flag, and ends with Po
     expect(plain.at(-1)).toBe(replyHint);
     expect(JSON.parse(plain[0]!).message.no_reply_needed).toBe(false);
     const flagged = texts(await runTool(client, "send_message", { to: "builder", subject: "Port moved", text: "3001 now.", no_reply_needed: true }, undefined, { replyHint }));
-    expect(flagged.slice(1)).toEqual([NOTE]);
-    expect(JSON.parse(flagged[0]!)).toMatchObject({ message: { no_reply_needed: true, to: "builder" }, delivery: "queued" });
+    // Portico's note first, then the answer.
+    expect(flagged).toHaveLength(2);
+    expect(flagged[0]).toBe(NOTE);
+    expect(JSON.parse(flagged[1]!)).toMatchObject({ message: { no_reply_needed: true, to: "builder" }, delivery: "queued" });
   }
   // A Claude Code session, which has no hint to give, hears the note too.
-  expect(texts(await runTool(client, "send_message", { to: "builder", subject: "CI is green", text: "On main.", no_reply_needed: true })).slice(1)).toEqual([NOTE]);
+  expect(texts(await runTool(client, "send_message", { to: "builder", subject: "CI is green", text: "On main.", no_reply_needed: true }))[0]).toBe(NOTE);
   // false and null are today's send.
   expect(texts(await runTool(client, "send_message", { to: "builder", subject: "s", text: "t", no_reply_needed: false }, undefined, { replyHint: WAIT_HINT })).at(-1)).toBe(WAIT_HINT);
   expect(texts(await runTool(client, "send_message", { to: "builder", subject: "s", text: "t", no_reply_needed: null }, undefined, { replyHint: WAIT_HINT })).at(-1)).toBe(WAIT_HINT);

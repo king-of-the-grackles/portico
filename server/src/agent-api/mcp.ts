@@ -398,8 +398,8 @@ function withApp<T extends { name: string; description: string; inputSchema: obj
 
 /**
  * list_agents and send_message as /mcp offers them, to every agent: one line per agent unless detail: true, and a send
- * answered with IDs, warnings first. The plugin keeps mcpTools()'s form: it reads the agent API, whose list stays in
- * full unless asked.
+ * answered with IDs, warnings first. The plugin offers the same (sessionTools): it asks the agent API, whose list stays
+ * in full unless asked, for one line each.
  */
 function withShortAnswers(tool: Tool): Tool {
   if (tool.name === "send_message") {
@@ -433,7 +433,7 @@ function withShortAnswers(tool: Tool): Tool {
   };
 }
 
-/** whoami, on /mcp only for now: the plugin offers mcpTools(). */
+/** whoami: on /mcp, and from the plugin from 0.17.0 (sessionTools). */
 const WHOAMI: Tool = {
   name: "whoami",
   description:
@@ -443,6 +443,14 @@ const WHOAMI: Tool = {
     "plugin reported: model, context used, last turn, plugin version. Only reads.",
   inputSchema: noArgs,
 };
+
+/**
+ * The shared tools as a session gets them, on /mcp and from the plugin (0.17.0 on), which offers the same list: one
+ * line per agent unless detail: true, a send answered with IDs and warnings first, and whoami.
+ */
+export function sessionTools(): Tool[] {
+  return [...mcpTools().map((tool) => SESSION_TOOLS.get(tool.name) ?? (tool as Tool)), WHOAMI];
+}
 
 /**
  * What /mcp offers: the shared tools, and set_wake_url, set_inbox_schedule and portico_status for apps and connectors.

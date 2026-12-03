@@ -68,6 +68,9 @@ describe("status line add-on", () => {
     expect(switchStatusLine(settings, folder, false)).toEqual({ ok: true, text: `Portico's status line add-on is off: Claude Code runs ${own.command} again.` });
     expect(read()).toEqual({ theme: "dark", statusLine: own });
     expect(existsSync(join(folder, "status-line.ts"))).toBe(false);
+    // The saved line goes too: nothing updates it now, and a session would keep reporting its frozen percent.
+    expect(existsSync(join(folder, "state", "s-1.line.json"))).toBe(false);
+    expect(readLine(join(folder, "state"), "s-1")).toBeNull();
     expect(switchStatusLine(settings, folder, false)).toEqual({ ok: true, text: null });
   });
 
@@ -81,8 +84,12 @@ describe("status line add-on", () => {
 
   test("a status line set since is left alone, and settings that can't be read are changed by hand", () => {
     const { folder, settings, read } = setup({ type: "command", command: "echo other" });
+    // A line the add-on saved before the person replaced it goes all the same.
+    mkdirSync(join(folder, "state"), { recursive: true });
+    writeFileSync(join(folder, "state", "s-1.line.json"), JSON.stringify(INPUT));
     expect(switchStatusLine(settings, folder, false)).toEqual({ ok: true, text: null });
     expect(read().statusLine.command).toBe("echo other");
+    expect(existsSync(join(folder, "state", "s-1.line.json"))).toBe(false);
     writeFileSync(settings, "{ broken");
     expect(switchStatusLine(settings, folder, true)).toEqual({
       ok: false,

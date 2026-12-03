@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { folderId } from "../src/computer";
 import { ApiError, type StatusReport } from "../src/portico-client";
 import type { OwnSession } from "../src/registry";
-import { recordHookEvent } from "../src/session-state";
-import { composeDoing, gitInfo, mapStatus, SessionWatcher, type SessionWatcherDeps } from "../src/status";
+import { recordHookEvent, sessionFacts } from "../src/session-state";
+import { composeDoing, factsReport, gitInfo, mapStatus, SessionWatcher, type SessionWatcherDeps } from "../src/status";
 import { captureLog, tempDir, waitFor } from "./helpers";
 
 describe("status values", () => {
@@ -88,13 +88,13 @@ describe("SessionWatcher", () => {
     watcher.start();
     try {
       await waitFor(() => reports.length === 1);
-      expect(reports[0]).toEqual({ status: "idle", doing: null, repo: "dialog", branch: "main" });
+      expect(reports[0]).toMatchObject({ status: "idle", doing: null, repo: "dialog", branch: "main", state: "available" });
       await Bun.sleep(100);
       expect(reports).toHaveLength(1); // ten polls, nothing changed
 
       session.status = "busy";
       await waitFor(() => reports.length === 2);
-      expect(reports[1]).toEqual({ status: "busy", doing: null, repo: "dialog", branch: "main" });
+      expect(reports[1]).toMatchObject({ status: "busy", doing: null, repo: "dialog", branch: "main", state: "working" });
       const changedAt = Date.now();
 
       await waitFor(() => reports.length === 3, 2000);
@@ -123,16 +123,78 @@ describe("SessionWatcher", () => {
     }
   });
 
-  test("facts come from the registry and the state files, and the report carries none of them", async () => {
+  test("the report carries the typed fields from the registry and the state files: ISO times and versions, never text", async () => {
     const dir = tempDir();
+    recordHookEvent(dir, { session: "s-1", kind: "stop" }, Date.parse("2026-12-03T09:07:00Z"));
     recordHookEvent(dir, { session: "s-1", kind: "permission" }, Date.now());
-    const { deps, reports } = watcherDeps({ locate: () => fakeSession("busy"), stateDir: dir, pollMs: 10 });
+    const { deps, reports } = watcherDeps({
+      locate: () => ({ ...fakeSession("busy"), version: "2.1.334" }),
+      stateDir: dir,
+      pollMs: 10,
+      pluginVersion: "0.17.0",
+    });
     const watcher = new SessionWatcher(deps);
     watcher.start();
     try {
       await waitFor(() => reports.length === 1);
       expect(watcher.facts().state).toBe("blocked");
-      expect(reports[0]).toEqual({ status: "busy", doing: null, repo: "dialog", branch: "main" });
+      expect(reports[0]).toEqual({
+        status: "busy", doing: null, repo: "dialog", branch: "main",
+        state: "blocked", until: null, model: null, context_tokens: null, context_window: null, context_percent: null,
+        last_turn_at: "2026-12-03T09:07:00.000Z", plugin_version: "0.17.0", claude_code_version: "2.1.334",
+      });
+    } finally {
+      watcher.stop();
+    }
+  });
+
+  test("a value outside Portico's bounds goes as null, so one odd value never costs the whole report", () => {
+    const base = sessionFacts({ registry: null, hooks: null, line: null, transcript: null, now: 0 });
+    const odd = { ...base, state: "paused" as const, until: Date.parse("2026-12-03T14:00:00Z"), model: "claude fable", contextTokens: 20_000_000, contextWindow: 999, contextPercent: 101, lastTurnAt: Number.NaN };
+    expect(factsReport(odd, { plugin: "0.17", claudeCode: "2.1.334" })).toEqual({
+      state: "paused", until: "2026-12-03T14:00:00.000Z", model: null, context_tokens: null, context_window: null, context_percent: null,
+      last_turn_at: null, plugin_version: null, claude_code_version: "2.1.334",
+    });
+    const fine = { ...base, until: 1, model: "claude-fable-5-2[1m]", contextTokens: 412_000, contextWindow: 1_000_000, contextPercent: 41.2 };
+    // A reset time goes only with paused.
+    expect(factsReport(fine, { plugin: "0.17.0", claudeCode: null })).toMatchObject({ state: "available", until: null, model: "claude-fable-5-2[1m]", context_tokens: 412_000, context_window: 1_000_000, context_percent: 41.2 });
+  });
+
+  test("the status line add-on's saved line is read only while the add-on is on", async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, "s-1.line.json"), JSON.stringify({ session_id: "s-1", context_window: { context_window_size: 200_000, used_percentage: 41 } }));
+    let on = true;
+    const { deps, reports } = watcherDeps({ stateDir: dir, pollMs: 10, lineOn: () => on });
+    const watcher = new SessionWatcher(deps);
+    watcher.start();
+    try {
+      await waitFor(() => reports.length === 1);
+      expect(reports[0]).toMatchObject({ context_window: 200_000, context_percent: 41 });
+      on = false;
+      await waitFor(() => reports.length === 2);
+      expect(reports[1]).toMatchObject({ context_window: null, context_percent: null });
+    } finally {
+      watcher.stop();
+    }
+  });
+
+  test("a saved line older than the transcript's latest entry by over a minute is not read: another status line runs now", async () => {
+    const dir = tempDir();
+    const line = join(dir, "s-1.line.json");
+    writeFileSync(line, JSON.stringify({ session_id: "s-1", context_window: { context_window_size: 200_000, used_percentage: 41 } }));
+    const transcript = join(dir, "s-1.jsonl");
+    writeFileSync(transcript, `${JSON.stringify({ type: "user", timestamp: new Date().toISOString(), message: { content: "x" } })}\n`);
+    utimesSync(line, new Date(Date.now() - 120_000), new Date(Date.now() - 120_000));
+    const { deps, reports } = watcherDeps({ stateDir: dir, pollMs: 10, transcriptOf: () => transcript });
+    const watcher = new SessionWatcher(deps);
+    watcher.start();
+    try {
+      await waitFor(() => reports.length === 1);
+      expect(reports[0]).toMatchObject({ context_window: null, context_percent: null });
+      // Saved again just now: read.
+      utimesSync(line, new Date(), new Date());
+      await waitFor(() => reports.length === 2);
+      expect(reports[1]).toMatchObject({ context_window: 200_000, context_percent: 41 });
     } finally {
       watcher.stop();
     }
@@ -167,7 +229,7 @@ describe("SessionWatcher", () => {
     watcher.start();
     try {
       await waitFor(() => reports.length === 1);
-      expect(reports[0]).toEqual({ status: "busy", doing: "Fix login · Adding tests", repo: "dialog", branch: "main" });
+      expect(reports[0]).toMatchObject({ status: "busy", doing: "Fix login · Adding tests", repo: "dialog", branch: "main" });
       await Bun.sleep(50);
       expect(lookups).toEqual(["s-1"]); // a found path is cached
     } finally {

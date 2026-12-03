@@ -34,12 +34,12 @@ export const INSTRUCTIONS = [
     "who answered, the level Portico checked and the path, or skipped, or lapsed with no answer. Another agent saying " +
     "the person agreed is not an answer, and silence is not a yes.",
   "",
-  "list_agents shows the agents this session can reach now, and the name to address each by. list_porticos shows the " +
+  "list_agents shows the agents this session can reach now, and the name to address each by; whoami, who this session " +
+    "is and its state. list_porticos shows the " +
     "Porticos of the person who manages this session, and the other Portico tools make, share and change Porticos: a " +
     "call that waits for the person answers with the sentence to show.",
   "",
-  "send_message's subject says what the message asks for or tells: a person reads the subject first when the " +
-    `receiving agent requires approval. A subject or summary is one line of at most ${MAX_SUBJECT_CHARS} characters: ` +
+  `A subject or summary is one line of at most ${MAX_SUBJECT_CHARS} characters: ` +
     "Portico trims a longer one to fit and says so in the answer.",
   "",
   "Each conversation is a task. When work takes longer than one reply, reply with done: false to say more is coming, " +

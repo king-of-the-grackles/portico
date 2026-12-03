@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { updateClaudeSettings } from "./claude-settings";
 import { writeFileAtomically } from "./computer";
+import { clearState } from "./session-state";
 import { wrappedCommand } from "./status-line";
 
 /** The status line command the add-on sets: bun running the add-on's copy in Portico's folder. */
@@ -66,6 +67,9 @@ export function switchStatusLine(settingsPath: string, folder: string, on: boole
         : "Portico's status line add-on is on. The status line shows as before, and the plugin now reads the context window's size and the percent used, and the 5-hour and 7-day usage. /portico:status-line off puts the status line back.",
     };
   }
+  // The lines the add-on saved go, even when another status line replaced it already: nothing updates them now, and a
+  // session would keep reporting their numbers.
+  clearState(join(folder, "state"), (name) => name.endsWith(".line.json"));
   if (outcome.kind === "unchanged") return { ok: true, text: null };
   rmSync(join(folder, "status-line.json"), { force: true });
   rmSync(join(folder, "status-line.ts"), { force: true });
