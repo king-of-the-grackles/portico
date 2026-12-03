@@ -661,7 +661,6 @@ describe("portico doctor --record looks and changes nothing", () => {
     const file = join(dataDir, "porticos", launch.id, "content.db");
     const old = new Database(file, { strict: true });
     for (const table of ["message_signatures", "message_chain", "chain_anchor", "message_sent_files", "chain_start"]) old.run(`DROP TABLE ${table}`);
-    // The two columns of version 5 (turn reports) go too.
     for (const column of ["turn_at", "sender_told_at"]) old.run(`ALTER TABLE messages DROP COLUMN ${column}`);
     old.run("PRAGMA user_version = 3");
     old.close();
@@ -910,7 +909,6 @@ describe("existing data", () => {
     const p = makePortico({ dataDir });
     const db = p.content.find(launch.id)!.db;
     expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: CONTENT_VERSION });
-    // Version 5 adds two empty columns to each message and changes nothing else.
     expect(db.query("SELECT * FROM messages ORDER BY id").all()).toEqual(rowsBefore.map((row) => ({ ...(row as object), turn_at: null, sender_told_at: null })));
     const message = p.messages.get({ workspace: launch.id }, sent[0]!.id)!;
     expect(message.text).toBe("Revenue was 41 thousand.");

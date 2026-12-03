@@ -75,7 +75,6 @@ describe("the two kinds of database", () => {
     // One migration since the baseline: how MCP task handles ended.
     // And one more: encryption of content at rest.
     // And one more: signed messages and the chained history.
-    // And one more: turn reports, two columns on messages.
     expect(CONTENT_MIGRATIONS).toHaveLength(4);
     expect(CONTENT_VERSION).toBe(5);
     // No foreign key leaves the database: agent IDs are plain text.

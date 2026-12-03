@@ -307,8 +307,11 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
       if (outcome === "aborted") return c.body(null, 204);
       if (outcome === "gone") return unauthorized(c, deps.resolver);
     }
+    const since = deps.now().toISOString();
     const { messages: picked, updates } = messages.inbox(agent);
     const short = shortFrames(c);
+    // A session's own check_inbox: what it picked up is held by the run that asked, as with a delivery ack.
+    deps.turns.received(agent, c.get("runId") ?? agent.id, picked.map((m) => m.id), since);
     return c.json({
       messages: picked.map((m) => views.delivery(m, agent, short)),
       updates: updates.map((m) => views.update(m, agent)),

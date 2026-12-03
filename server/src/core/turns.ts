@@ -53,8 +53,8 @@ export const NEW_RUN: RunState = { blocked: null, again: false, seq: null };
  * | `blocked` left out, `waiting` list                     | unchanged                                                | the named ones still awaiting a turn are held by this run, unless a connected run holds them |
  * | connect (an empty report)                              | unchanged (none for a new run)                           | unchanged                                                                          |
  * | a late or repeated report (`seq` not above the last)   | unchanged                                                | its `finished` still marks what was unmarked (a fact, stored once); `waiting` is not read |
- * | delivery ack by the run                                | unchanged                                                | what that ack delivered is held by this run                                        |
- * | sweep                                                  | unchanged                                                | messages gone or 72 hours old leave                                                |
+ * | delivery ack or check_inbox by the run                 | unchanged                                                | what that call delivered is held by this run                                       |
+ * | sweep                                                  | unchanged; a closed run silent for 72 hours is forgotten | messages gone or 72 hours old leave                                                |
  *
  * So the cause ends in two ways only: the run says `blocked: null`, or a turn of the run newly marks a message.
  */
@@ -179,8 +179,9 @@ interface Watched {
 
 interface State {
   watched: Map<string, Watched>;
-  /** Each run that has reported turns since this process started. */
+  /** Each run that has reported turns since this process started, and when each last did (`heard`). */
   runs: Map<string, RunState>;
+  heard: Map<string, string>;
   mailed: string | null;
   /** What the pages were last told to read: a change is said once, whatever made it (a report, time alone, a message that went). */
   shown: string;
@@ -200,7 +201,7 @@ export class Turns {
   /** A run's report: finished turns are stored, and senders who were told there was none hear that there is one. */
   report(agent: Agent, runId: string, report: TurnReport): void {
     const at = this.deps.now().toISOString();
-    const state = this.states.get(agent.id) ?? { watched: new Map<string, Watched>(), runs: new Map(), mailed: null, shown: "[]" };
+    const state = this.states.get(agent.id) ?? { watched: new Map<string, Watched>(), runs: new Map(), heard: new Map(), mailed: null, shown: "[]" };
     this.states.set(agent.id, state);
     const run = state.runs.get(runId) ?? NEW_RUN;
     // A finished turn is a fact about a message, stored once whenever it is heard: only the ones marked just now count.
@@ -218,6 +219,7 @@ export class Turns {
       }
     }
     state.runs.set(runId, nextRun(run, report, finished.length, at));
+    state.heard.set(runId, at);
     state.shown = JSON.stringify(this.of(agent.id));
     this.deps.changed([agent.id, ...finished.map((m) => m.fromId)]);
   }
@@ -290,6 +292,17 @@ export class Turns {
       // Only what is still there to wait: a message removed with its conversation or its sender is watched no longer.
       const there = new Set(this.deps.messages.awaitingTurn(agentId, [...state.watched.keys()]).map((m) => m.id));
       for (const [id, w] of state.watched) if (w.at <= stale || !there.has(id)) state.watched.delete(id);
+      // A terminal that closed, holds nothing and said nothing for 72 hours is forgotten, and so is an agent with none left.
+      const holding = new Set([...state.watched.values()].map((w) => w.run));
+      for (const [run, heard] of state.heard) {
+        if (heard > stale || holding.has(run) || this.deps.connected(run)) continue;
+        state.runs.delete(run);
+        state.heard.delete(run);
+      }
+      if (state.runs.size === 0 && state.shown === "[]") {
+        this.states.delete(agentId);
+        continue;
+      }
       const changed = [agentId];
       const due = this.due(state);
       for (const [id, w] of due) {
