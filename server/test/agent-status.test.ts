@@ -152,6 +152,26 @@ describe("who reads the plugin's report", () => {
     await events.cancel();
   });
 
+  test("two terminals in one folder: the busiest by the plugin's state shows; Today's decisions follow the state, not Claude Code's status", async () => {
+    const { p, chris, kit, session, report, events } = await setup();
+    const other = await openSessionStream(p, session.token, { key: "key-000002", repo: "kit" });
+    const second = (body: unknown) => callAs(p, { token: session.token, key: "key-000002" }, "POST", "/api/agent/status", body);
+    await report({ status: "idle", state: "working" });
+    p.clock.advance(1000);
+    await second({ status: "idle", state: "available" });
+    expect(p.agents.entry(kit).state).toBe("working");
+    const today = async () => (await (await callPerson(p, signIn(p, chris), "GET", "/api/today")).json()) as { decisions: { waiting: { id: string }[] } };
+    expect((await today()).decisions.waiting).toEqual([]);
+    await report({ status: "idle", state: "blocked" });
+    expect(p.agents.entry(kit).state).toBe("blocked");
+    expect((await today()).decisions.waiting.map((a) => a.id)).toEqual([kit.id]);
+    // Claude Code says waiting, the plugin says working: not a decision.
+    await report({ status: "waiting", state: "working" });
+    expect((await today()).decisions.waiting).toEqual([]);
+    await other.events.cancel();
+    await events.cancel();
+  });
+
   test("people: the agent's own person gets the report on the agent view; another person the state alone; Not running drops it", async () => {
     const { p, chris, dana, kit, report, events } = await setup();
     await report({ status: "waiting", state: "blocked", model: "claude-fable-5-2", context_tokens: 9_000 });

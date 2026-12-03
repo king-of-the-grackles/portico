@@ -141,8 +141,12 @@ export function shownOf(report: StatusReport | null): string {
 /** Check-ins kept per agent, for the usual interval between them. */
 const CHECK_INS_KEPT = 5;
 
-/** Which run's report an agent shows when several are open: the busiest, then the latest. */
-const RANK: Record<SessionStatus, number> = { busy: 0, waiting: 1, idle: 2 };
+/**
+ * Which run's report an agent shows when several are open: the busiest, then the latest. Busiest by the plugin's own
+ * state when it sent one (a run can be idle to Claude Code and working to its plugin), else by Claude Code's status.
+ */
+const RANK: Record<SessionStatus | NonNullable<PluginFacts["state"]>, number> = { busy: 0, working: 0, waiting: 1, blocked: 1, idle: 2, available: 2, paused: 2 };
+const rank = (r: StatusReport) => RANK[r.facts?.state ?? r.status];
 
 type Report = StatusReport & { at: string };
 
@@ -173,7 +177,7 @@ export class Presence {
   get(agentId: string): Report | null {
     const open = [...(this.runs.get(agentId)?.values() ?? [])];
     if (open.length === 0) return this.last.get(agentId) ?? null;
-    return open.sort((a, b) => RANK[a.status] - RANK[b.status] || b.at.localeCompare(a.at))[0]!;
+    return open.sort((a, b) => rank(a) - rank(b) || b.at.localeCompare(a.at))[0]!;
   }
 
   /**
