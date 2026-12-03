@@ -97,7 +97,7 @@ export interface OAuthRoutesOptions {
  */
 export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<PersonEnv> {
   const route = new Hono<PersonEnv>();
-  const store = opts.store ?? new OAuthStore({ db: core.db, agents: core.agents, now: core.now, newId: core.newId });
+  const store = opts.store ?? new OAuthStore({ db: core.db, agents: core.agents, changes: core.changes, now: core.now, newId: core.newId });
   const registrations = new WindowLimiter(core.now, REGISTRATIONS_PER_HOUR, HOUR_MS);
   const base = () => core.settings.publicUrl();
   const documents =

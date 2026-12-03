@@ -22,13 +22,17 @@ function folderName(raw: unknown): string {
   return (segment || "folder").slice(0, MAX_FOLDER_NAME);
 }
 
-/** The computer behind the request's bearer token, or a 401. */
+/**
+ * The computer behind the request's bearer token, or a 401. Sets the check readJson asks once a body is read: a body
+ * held back until the computer's token stopped working (a recovery, `portico leave`) gets the 401 and does nothing.
+ */
 function currentComputer(core: Core, c: Context): Computer {
   const token = bearer(c.req.header("authorization"));
   const computer = token?.startsWith("pc_") ? core.computers.byToken(token) : null;
   if (!computer) throw new PorticoError("unauthorized", "Missing or invalid computer token.");
   // A computer that registered a signing key proves the key on every request: its token alone is no use.
   core.signingKeys.require({ computerId: computer.id }, proofInput(c, core.settings.publicUrl(), token!));
+  c.set("signedIn", () => core.computers.byToken(token!)?.id === computer.id);
   return computer;
 }
 
