@@ -123,6 +123,16 @@ export function readHookState(dir: string, session: string): HookState | null {
   return state;
 }
 
+/** When the status line add-on last saved the session's line (epoch ms); null when it hasn't. */
+export function lineSavedAt(dir: string, session: string): number | null {
+  if (!SESSION_ID.test(session)) return null;
+  try {
+    return statSync(join(dir, `${session}.line.json`)).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
 /** What the status line add-on last saved for the session; null when it's off or hasn't run there. */
 export function readLine(dir: string, session: string): Line | null {
   if (!SESSION_ID.test(session)) return null;

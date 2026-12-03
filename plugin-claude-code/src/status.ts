@@ -3,7 +3,7 @@ import { basename, resolve } from "node:path";
 import { errorName, type Logger } from "./log";
 import type { StatusReport } from "./portico-client";
 import type { OwnSession } from "./registry";
-import { type HookState, readHookState, readLine, type SessionFacts, sessionFacts } from "./session-state";
+import { type HookState, lineSavedAt, readHookState, readLine, type SessionFacts, sessionFacts } from "./session-state";
 import { TranscriptTail } from "./transcript";
 
 /** Claude Code's registry status as Portico's: `busy` and `shell` are busy, `idle` and `waiting` stay, anything else is idle. */
@@ -98,6 +98,11 @@ const POLL_MS = 5_000;
 const GIT_MS = 30_000;
 const HEARTBEAT_MS = 60_000;
 const TRANSCRIPT_RETRY_MS = 30_000;
+/**
+ * Claude Code runs the status line as the conversation changes: a saved line older than the transcript's latest entry by
+ * more than this is no longer updated (another status line runs now), and its numbers would stay as they were.
+ */
+const LINE_STALE_MS = 60_000;
 
 /**
  * Reports this session's status to Portico: when it changes, checked every poll, and as a heartbeat every 60 s, which
@@ -222,11 +227,14 @@ export class SessionWatcher {
     this.claudeCode = session?.version ?? null;
     const dir = this.deps.stateDir;
     const hooks = dir && session ? readHookState(dir, session.sessionId) : null;
+    const line = dir && session && (this.deps.lineOn?.() ?? true) ? readLine(dir, session.sessionId) : null;
+    const lineAt = line && dir && session ? (lineSavedAt(dir, session.sessionId) ?? 0) : 0;
     this.latest = sessionFacts({
       registry: session?.status ?? null,
       hooks,
-      // A line saved while the add-on was on says nothing once it is off: its numbers would stay as they were.
-      line: dir && session && (this.deps.lineOn?.() ?? true) ? readLine(dir, session.sessionId) : null,
+      // A line saved while the add-on was on says nothing once it is off, or no longer runs: its numbers would stay as
+      // they were.
+      line: line && (state?.activityAt == null || lineAt >= state.activityAt - LINE_STALE_MS) ? line : null,
       transcript: state,
       now,
     });

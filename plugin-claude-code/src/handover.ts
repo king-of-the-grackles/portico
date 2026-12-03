@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { writeFileAtomically } from "./computer";
 import { frameNotice } from "./delivery";
 import { errorName, type Logger } from "./log";
-import type { HookState, SessionFacts } from "./session-state";
+import { type HookState, readHookState, type SessionFacts } from "./session-state";
 import { SocketError } from "./socket";
 
 /** Why the session couldn't work on a message when it arrived. */
@@ -41,6 +41,23 @@ export function handOverText(cause: HandOverCause, frame: string): string {
   return `${frameNotice(`Handed over again: this message arrived while this session was ${why}. It follows as it first arrived. Act once per message ID: skip it if it was handled already.`)}\n${frame}`;
 }
 
+/**
+ * Why the session can't work right now, from the hooks' own times, fresher than the last poll: a permission prompt after
+ * everything else in the turn, or a turn that last ended on the usage limit.
+ */
+function causeNow(h: HookState): HandOverCause | null {
+  const ended = Math.max(h.stop ?? 0, h.failure?.at ?? 0);
+  if ((h.permission ?? 0) > Math.max(h.prompt ?? 0, ended)) return "blocked";
+  if (h.failure?.error === "rate_limit" && h.failure.at >= Math.max(h.prompt ?? 0, h.stop ?? 0)) return "paused";
+  return null;
+}
+
+/** The usage limit the session last stopped on: when, and its reset time when Claude Code stated one. */
+interface Pause {
+  at: number;
+  until: number | null;
+}
+
 export interface HandOverDeps {
   /** `~/.portico/state`: what waits for a hand-over is kept there per session, so a restarted plugin still hands it over. */
   dir: string | null;
@@ -64,7 +81,8 @@ export class HandOver {
   private handed: string[] = [];
   private state: SessionFacts["state"] = "available";
   private blockedSince: number | null = null;
-  private pausedUntil: number | null = null;
+  /** Kept in the session's file too: a resumed session's hooks start empty, and the limit may not be over. */
+  private pause: Pause | null = null;
   private availableSince: number | null = null;
   private handing = false;
 
@@ -75,8 +93,11 @@ export class HandOver {
   /** A message the plugin just posted into the session. */
   posted(id: string, frame: string): void {
     if (!MESSAGE_ID.test(id) || this.handed.includes(id) || this.watched.some((w) => w.id === id)) return;
-    // The state as of the last poll: a message posted into a paused or blocked session waits from the start.
-    const cause = this.state === "paused" || this.state === "blocked" ? this.state : null;
+    // A message posted into a paused or blocked session waits from the start: the hooks say so at once, the last poll
+    // up to a poll later.
+    const hooks = this.deps.dir && this.session ? readHookState(this.deps.dir, this.session) : null;
+    const cause = (hooks && causeNow(hooks)) ?? (this.state === "paused" || this.state === "blocked" ? this.state : null);
+    if (cause === "paused" && hooks?.failure) this.pause ??= { at: hooks.failure.at, until: null };
     this.watched.push({ id, at: this.now(), frame, cause });
     const loose = this.watched.filter((w) => w.cause === null);
     if (loose.length > MAX_WATCHED) this.watched = this.watched.filter((w) => w !== loose[0]);
@@ -94,11 +115,25 @@ export class HandOver {
       const permission = h.permission ?? 0;
       this.blockedSince ??= permission > Math.max(h.prompt ?? 0, stop) ? permission : now;
     } else this.blockedSince = null;
-    if (facts.state === "paused") this.pausedUntil = facts.until;
     if (facts.state === "available") this.availableSince ??= now;
     else this.availableSince = null;
 
     let changed = false;
+    const failure = h.failure?.error === "rate_limit" ? h.failure : null;
+    if (facts.state === "paused" && failure && (this.pause?.at !== failure.at || this.pause.until !== facts.until)) {
+      this.pause = { at: failure.at, until: facts.until };
+      changed = true;
+    }
+    // Available while the limit is still the latest end: the reset time Claude Code stated has passed, by now at least.
+    if (this.pause && this.pause.until === null && facts.state === "available" && failure?.at === this.pause.at && failure.at > stop) {
+      this.pause = { ...this.pause, until: now };
+      changed = true;
+    }
+    // A turn finished after the limit: it is over.
+    if (this.pause && stop > this.pause.at) {
+      this.pause = null;
+      changed = true;
+    }
     this.watched = this.watched.filter((w) => {
       if (w.cause !== null) return true;
       // A turn finished after it arrived: the session worked on it.
@@ -112,11 +147,8 @@ export class HandOver {
     if (changed) this.save();
 
     // Can work again: idle for a while, and the usage limit is over: a turn finished after it, or a minute passed since
-    // its reset time (available while the limit is the latest end means that time passed: since the session was first
-    // seen available, for a plugin that restarted meanwhile).
-    const onLimit = h.failure?.error === "rate_limit" && h.failure.at > stop;
-    const resetAt = this.pausedUntil ?? this.availableSince;
-    const limitOver = !onLimit || (resetAt !== null && now >= resetAt + RESET_GRACE_MS);
+    // its reset time. With no reset time, only a finished turn says so.
+    const limitOver = this.pause === null || (this.pause.until !== null && now >= this.pause.until + RESET_GRACE_MS);
     const ready = facts.state === "available" && this.availableSince !== null && now - this.availableSince >= SETTLE_MS && limitOver;
     if (ready && !this.handing && this.watched.some((w) => w.cause !== null)) void this.handOver(h);
   }
@@ -157,7 +189,7 @@ export class HandOver {
     this.session = sessionId;
     const path = this.path();
     if (!path) return;
-    let data: { waiting?: unknown; handed?: unknown } = {};
+    let data: { waiting?: unknown; handed?: unknown; pause?: Partial<Pause> } = {};
     try {
       data = JSON.parse(readFileSync(path, "utf8")) ?? {};
     } catch {
@@ -165,6 +197,8 @@ export class HandOver {
     }
     const handed = Array.isArray(data.handed) ? data.handed.filter((id): id is string => typeof id === "string" && MESSAGE_ID.test(id)) : [];
     this.handed = [...new Set([...handed, ...this.handed])].slice(-MAX_HANDED);
+    const pause = data.pause;
+    if (!this.pause && typeof pause?.at === "number" && (pause.until === null || typeof pause.until === "number")) this.pause = { at: pause.at, until: pause.until };
     const kept = Array.isArray(data.waiting) ? (data.waiting as Partial<Watched>[]) : [];
     for (const w of kept) {
       if (typeof w?.id !== "string" || !MESSAGE_ID.test(w.id) || typeof w.at !== "number" || typeof w.frame !== "string" || w.frame.length > MAX_FRAME_CHARS) continue;
@@ -186,7 +220,7 @@ export class HandOver {
         return;
       }
       mkdirSync(this.deps.dir, { recursive: true, mode: 0o700 });
-      writeFileAtomically(path, `${JSON.stringify({ waiting, handed: this.handed })}\n`, 0o600);
+      writeFileAtomically(path, `${JSON.stringify({ waiting, handed: this.handed, ...(this.pause ? { pause: this.pause } : {}) })}\n`, 0o600);
     } catch (err) {
       this.deps.log("warn", "hand_over_save_failed", { error: errorName(err) });
     }

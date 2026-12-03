@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HandOver, RESET_GRACE_MS, SETTLE_MS } from "../src/handover";
-import { type HookState, type SessionFacts, sessionFacts } from "../src/session-state";
+import { type HookState, recordHookEvent, type SessionFacts, sessionFacts } from "../src/session-state";
 import { SocketError } from "../src/socket";
 import { captureLog, tempDir } from "./helpers";
 
@@ -114,6 +114,35 @@ describe("hand-over of messages that arrived while the session couldn't work", (
     expect(q.posts).toEqual([]);
   });
 
+  test("a permission prompt that opened since the last poll counts: the hooks say so when the message arrives", async () => {
+    const s = setup();
+    await s.poll(T0, facts("working"), { prompt: T0 - 1_000 });
+    // The prompt opens, the message arrives, and the turn ends, all between two polls.
+    recordHookEvent(s.dir, { session: "s-1", kind: "prompt" }, T0 - 1_000);
+    recordHookEvent(s.dir, { session: "s-1", kind: "permission" }, T0 + 1_000);
+    s.post(T0 + 2_000, "m1");
+    const ended: HookState = { prompt: T0 - 1_000, permission: T0 + 1_000, stop: T0 + 3_000 };
+    await s.poll(T0 + 4_000, facts("available"), ended);
+    await s.poll(T0 + 4_000 + SETTLE_MS, facts("available"), ended);
+    expect(s.posts).toHaveLength(1);
+    expect(s.posts[0]).toContain("blocked, waiting on its person at a prompt");
+  });
+
+  test("a session resumed before its limit's reset time waits for it, though its hooks started empty", async () => {
+    const dir = tempDir();
+    const until = T0 + 3_600_000;
+    const first = setup(dir);
+    await first.poll(T0 + 1_000, facts("paused", until), { failure: { at: T0, error: "rate_limit" } });
+    first.post(T0 + 2_000, "m1");
+    // Claude Code quit and was resumed: the session's end took the hooks' file, and the session looks available.
+    const resumed = setup(dir);
+    await resumed.poll(T0 + 600_000, facts("available"), {});
+    await resumed.poll(T0 + 600_000 + SETTLE_MS, facts("available"), {});
+    expect(resumed.posts).toEqual([]);
+    await resumed.poll(until + RESET_GRACE_MS + SETTLE_MS, facts("available"), {});
+    expect(resumed.posts).toHaveLength(1);
+  });
+
   test("a restarted plugin hands over what waited, and never an ID already handed over", async () => {
     const dir = tempDir();
     const limited: HookState = { failure: { at: T0, error: "rate_limit" } };
@@ -133,7 +162,7 @@ describe("hand-over of messages that arrived while the session couldn't work", (
     await third.poll(T0 + 60_000 + RESET_GRACE_MS + SETTLE_MS, facts("available"), limited);
     third.post(T0 + 60_000 + RESET_GRACE_MS + SETTLE_MS, "m1");
     expect(third.posts).toEqual([]);
-    expect(JSON.parse(readFileSync(join(dir, "s-1.handover.json"), "utf8"))).toEqual({ waiting: [], handed: ["m1"] });
+    expect(JSON.parse(readFileSync(join(dir, "s-1.handover.json"), "utf8"))).toMatchObject({ waiting: [], handed: ["m1"] });
   });
 
   test("a post the socket didn't take waits for the next poll", async () => {

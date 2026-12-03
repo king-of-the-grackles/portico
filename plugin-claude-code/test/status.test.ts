@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { folderId } from "../src/computer";
 import { ApiError, type StatusReport } from "../src/portico-client";
@@ -176,6 +176,28 @@ describe("SessionWatcher", () => {
       on = false;
       await waitFor(() => reports.length === 2);
       expect(reports[1]).toMatchObject({ context_window: null, context_percent: null });
+    } finally {
+      watcher.stop();
+    }
+  });
+
+  test("a saved line older than the transcript's latest entry by over a minute is not read: another status line runs now", async () => {
+    const dir = tempDir();
+    const line = join(dir, "s-1.line.json");
+    writeFileSync(line, JSON.stringify({ session_id: "s-1", context_window: { context_window_size: 200_000, used_percentage: 41 } }));
+    const transcript = join(dir, "s-1.jsonl");
+    writeFileSync(transcript, `${JSON.stringify({ type: "user", timestamp: new Date().toISOString(), message: { content: "x" } })}\n`);
+    utimesSync(line, new Date(Date.now() - 120_000), new Date(Date.now() - 120_000));
+    const { deps, reports } = watcherDeps({ stateDir: dir, pollMs: 10, transcriptOf: () => transcript });
+    const watcher = new SessionWatcher(deps);
+    watcher.start();
+    try {
+      await waitFor(() => reports.length === 1);
+      expect(reports[0]).toMatchObject({ context_window: null, context_percent: null });
+      // Saved again just now: read.
+      utimesSync(line, new Date(), new Date());
+      await waitFor(() => reports.length === 2);
+      expect(reports[1]).toMatchObject({ context_window: 200_000, context_percent: 41 });
     } finally {
       watcher.stop();
     }

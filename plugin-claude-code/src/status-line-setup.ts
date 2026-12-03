@@ -67,10 +67,11 @@ export function switchStatusLine(settingsPath: string, folder: string, on: boole
         : "Portico's status line add-on is on. The status line shows as before, and the plugin now reads the context window's size and the percent used, and the 5-hour and 7-day usage. /portico:status-line off puts the status line back.",
     };
   }
+  // The lines the add-on saved go, even when another status line replaced it already: nothing updates them now, and a
+  // session would keep reporting their numbers.
+  clearState(join(folder, "state"), (name) => name.endsWith(".line.json"));
   if (outcome.kind === "unchanged") return { ok: true, text: null };
   rmSync(join(folder, "status-line.json"), { force: true });
   rmSync(join(folder, "status-line.ts"), { force: true });
-  // The lines the add-on saved go too: nothing updates them now, and a session would keep reporting their numbers.
-  clearState(join(folder, "state"), (name) => name.endsWith(".line.json"));
   return { ok: true, text: `Portico's status line add-on is off: Claude Code ${shows(wrapped)}.` };
 }
