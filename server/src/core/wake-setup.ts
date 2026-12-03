@@ -109,7 +109,7 @@ export function wakeState(agent: Pick<Agent, "type" | "checkMinutes" | "lastSeen
   const off = { on: false, tested: false, scheduleMinutes, problem: null, stopped: null, turnedOff: null };
   const { wake, events, ended } = facts;
   if (wake && !failed(wake.lastStatus)) return { ...off, on: true, how: "wake_url", tested: wake.lastStatus === "ok" };
-  if (events?.healthy) return { ...off, on: true, how: "events", tested: events.lastStatus === "ok" };
+  if (events?.healthy) return { ...off, on: true, how: "events", tested: events.tested };
   const how: WakeHow = scheduleMinutes === null ? "none" : "schedule";
   const problem = wake?.lastStatus ?? events?.lastStatus ?? null;
   if (problem !== null && wake) {

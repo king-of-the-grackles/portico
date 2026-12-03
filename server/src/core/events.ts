@@ -128,6 +128,8 @@ export interface EventsView {
   lastStatus: string | null;
   /** Some live subscription's last delivery went through, or none was tried yet: Portico still wakes the agent this way. */
   healthy: boolean;
+  /** Some live subscription's last delivery went through, whichever was tried last. */
+  tested: boolean;
   /** When the oldest live subscription started: a stop recorded before then belongs to an earlier one. */
   since: string;
 }
@@ -175,7 +177,7 @@ export interface EventSubscriptionsDeps {
   newNonce?: () => string;
   log?: (msg: string, fields: Record<string, unknown>) => void;
   /** Where "wake-ups stopped" is recorded for the agent's person. */
-  activity?: Pick<Activity, "record">;
+  activity?: Pick<Activity, "record" | "lastAt">;
 }
 
 /**
@@ -193,7 +195,7 @@ export class EventSubscriptions {
   private readonly schedule: (fn: () => void, ms: number) => void;
   private readonly newNonce: () => string;
   private readonly log: (msg: string, fields: Record<string, unknown>) => void;
-  private readonly activity: Pick<Activity, "record"> | null;
+  private readonly activity: Pick<Activity, "record" | "lastAt"> | null;
   /** Agents with a verification on its way, and each agent's recent verification times, in memory. */
   private readonly verifying = new Set<string>();
   private readonly verified = new Map<string, number[]>();
@@ -262,6 +264,7 @@ export class EventSubscriptions {
       lastAt: latest?.last_at ?? null,
       lastStatus: latest?.last_status ?? null,
       healthy: rows.some((r) => !failed(r.last_status)),
+      tested: rows.some((r) => r.last_status === "ok"),
       since: rows.map((r) => r.created_at).sort()[0]!,
     };
   }
@@ -600,18 +603,22 @@ export class EventSubscriptions {
     const now = this.now().getTime();
     const at = this.now().toISOString();
     for (const [agentId, times] of this.verified) if (times.every((t) => now - t >= HOUR_MS)) this.verified.delete(agentId);
-    const ran = this.db.query("SELECT agent_id, name, last_status FROM event_subscriptions WHERE refresh_before <= $at AND secret != ''").all({ at }) as Pick<
-      SubscriptionRow,
-      "agent_id" | "name" | "last_status"
-    >[];
+    const ran = this.db
+      .query("SELECT agent_id, name, last_status, refresh_before FROM event_subscriptions WHERE refresh_before <= $at AND secret != '' ORDER BY refresh_before")
+      .all({ at }) as Pick<SubscriptionRow, "agent_id" | "name" | "last_status" | "refresh_before">[];
     if (ran.length > 0) {
       this.db
         .query("UPDATE event_subscriptions SET secret = '', previous_secret = NULL, previous_until = NULL, url = '' WHERE refresh_before <= $at AND secret != ''")
         .run({ at });
       // Recorded when a subscription that still delivered ran out and no live one still delivers: none is left, or only
       // failing ones. Wake-ups that were failing already stopped then, and were recorded then.
-      const agents = new Set(ran.filter((row) => row.name === MESSAGE_RECEIVED && !failed(row.last_status)).map((row) => row.agent_id));
-      for (const agentId of agents) if (this.view(agentId)?.healthy !== true) this.stopped(agentId, "ran_out");
+      // What happened between the run-out and this sweep counts too: an unsubscribe since then is the person's choice,
+      // not a stop, and a stop recorded since then is the same one.
+      const ends = new Map(ran.filter((row) => row.name === MESSAGE_RECEIVED && !failed(row.last_status)).map((row) => [row.agent_id, row.refresh_before]));
+      for (const [agentId, end] of ends) {
+        if (this.view(agentId)?.healthy === true || this.ended(agentId)?.why === "unsubscribed") continue;
+        if ((this.activity?.lastAt("wake_stopped", agentId, "events") ?? "") < end) this.stopped(agentId, "ran_out");
+      }
     }
     // An unsubscribe that a later run-out followed is no longer the latest ending: it goes, so it isn't told again once that row is swept.
     const later = "later.agent_id = o.agent_id AND later.name = o.name AND later.last_status IS NOT $unsubscribed AND later.refresh_before <= $at AND later.refresh_before > o.refresh_before";

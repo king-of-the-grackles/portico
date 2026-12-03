@@ -518,7 +518,7 @@ describe("an agent's page", () => {
   });
 
   test("event subscriptions show in Details, and sessions have no wake URL", () => {
-    const events = { count: 1, lastAt: at(11, 5), lastStatus: "ok", healthy: true, since: at(9, 0) };
+    const events = { count: 1, lastAt: at(11, 5), lastStatus: "ok", healthy: true, tested: true, since: at(9, 0) };
     const t = text(render(page(grok, { woken: true, events }, { detailsOpen: true })));
     expect(t).toContain("Checks for messages When a message arrives Event subscriptions 1 subscription to message.received, last event sent at 11:05 AM");
     expect(text(render(page(claude, {}, { settingsOpen: true })))).not.toContain("Wake URL");
