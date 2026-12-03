@@ -60,20 +60,8 @@ const failed = (status: string | null) => status !== null && status !== "ok";
  */
 export function endSubscriptions(db: Database, agentIds: string[], o: { records?: boolean } = {}): void {
   const end = db.query(`DELETE FROM event_subscriptions WHERE agent_id = $id${o.records ? "" : " AND secret != ''"}`);
-  const counts = endings.get(db) ?? new Map<string, number>();
-  endings.set(db, counts);
-  for (const id of agentIds) {
-    end.run({ id });
-    counts.set(id, (counts.get(id) ?? 0) + 1);
-  }
+  for (const id of agentIds) end.run({ id });
 }
-
-/**
- * How many times each agent's subscriptions were ended, in memory. A subscribe waits on the callback's answer, which
- * its caller controls: one that started before an ending must not store its subscription after it.
- */
-const endings = new WeakMap<Database, Map<string, number>>();
-const endingsOf = (db: Database, agentId: string) => endings.get(db)?.get(agentId) ?? 0;
 
 /** The definition events/list returns. */
 export function eventDefinitions() {
@@ -349,9 +337,11 @@ export class EventSubscriptions {
 
   /**
    * events/subscribe: creates a subscription, or refreshes the one with the same agent, callback, event and
-   * arguments. A callback not verified lately must echo a signed challenge first.
+   * arguments. A callback not verified lately must echo a signed challenge first. `signedIn` says whether the
+   * credential the call came with still works: the call waits on a callback its caller controls, so it is asked again
+   * just before anything is stored.
    */
-  async subscribe(agent: Agent, params: Record<string, unknown>) {
+  async subscribe(agent: Agent, params: Record<string, unknown>, signedIn: () => boolean = () => true) {
     const name = this.checkName(params.name);
     const args = this.checkArguments(params.arguments);
     const delivery = (params.delivery && typeof params.delivery === "object" ? params.delivery : {}) as Record<string, unknown>;
@@ -361,7 +351,6 @@ export class EventSubscriptions {
     }
     const secret = delivery.secret as string;
     const id = this.subscriptionId(agent.id, url, name, args);
-    const endedBefore = endingsOf(this.db, agent.id);
     const found = this.get(id);
     const now = this.now();
     const at = now.toISOString();
@@ -401,8 +390,9 @@ export class EventSubscriptions {
     const lost = held !== null && !held.ok;
     const previous = rotating && held.ok ? await this.secrets.seal(EventSubscriptions.place(id, "previous_secret"), held.value) : null;
     const sealed = await this.secrets.seal(EventSubscriptions.place(id), secret);
-    // The caller's credentials were revoked while this call waited: nothing is stored. No wait follows this check.
-    if (endingsOf(this.db, agent.id) !== endedBefore) throw new EventsError("signed_out", "This agent's sign-in ended during the call.");
+    // The caller's credential was revoked while this call waited, on the callback's answer or on its own request:
+    // nothing is stored. No wait follows this check.
+    if (!signedIn()) throw new EventsError("signed_out", "This agent's sign-in ended during the call.");
     this.db
       .query(
         `INSERT INTO event_subscriptions (id, agent_id, name, arguments, url, secret, refresh_before, verified_at, created_at)
@@ -579,6 +569,8 @@ export class EventSubscriptions {
             const before = await this.secrets.open(EventSubscriptions.place(id, "previous_secret"), current.previous_secret);
             if (before.ok) secrets.push(before.value);
           }
+          // Ended while its secret was being read, as when the agent's credentials are revoked: nothing is posted.
+          if (!this.get(id)) return null;
           return this.signed(current.url, secrets, eventId, id, body);
         },
         onResult: (status, sentAt, tries) => {

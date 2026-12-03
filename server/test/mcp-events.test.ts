@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EVENTS_EXTENSION, MODERN_PROTOCOL_VERSION } from "../src/agent-api/mcp";
-import { ENDED_KEPT_MS, NO_END } from "../src/core/events";
+import { ENDED_KEPT_MS, endSubscriptions, NO_END } from "../src/core/events";
 import { verifyWebhook, type WebhookRequest } from "../src/core/webhooks";
 import { captureLogs } from "../src/log";
 import { addAppAgent, addComputer, addOwner, addSession, callAs, callPerson, DAY, fakeWebhooks, flush, HOUR, makePortico, MINUTE, signIn } from "./helpers";
@@ -491,6 +491,37 @@ describe("credentials revoked for the person", () => {
     hooks.answer = echoChallenge;
     hooks.sent.length = 0;
     send(p, muse, "dot");
+    await flush();
+    expect(hooks.sent).toEqual([]);
+  });
+
+  test("a subscribe whose request body arrives after recovery stores nothing and is answered 401", async () => {
+    const { p, hooks, dot } = await setup();
+    const { token } = p.accounts.createSetupLink({ reset: true });
+    const { body, headers } = modern("events/subscribe", subscribeParams({ ttlMs: null }));
+    // The headers, with the token, arrive before the recovery; the body is held back until it is through.
+    const late = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        await p.accounts.setUp(p.settings, { token, password: "a-brand-new-password" });
+        controller.enqueue(new TextEncoder().encode(JSON.stringify(body)));
+        controller.close();
+      },
+    });
+    const length = String(new TextEncoder().encode(JSON.stringify(body)).length);
+    const init = { method: "POST", headers: { authorization: `Bearer ${dot.token}`, "content-type": "application/json", "content-length": length, ...headers }, body: late, duplex: "half" };
+    const res = await p.app.request("/mcp", init as RequestInit);
+    expect(res.status).toBe(401);
+    expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions").get()).toEqual({ n: 0 });
+    expect(hooks.sent.filter((req) => !req.body.includes("verification"))).toEqual([]);
+  });
+
+  test("a delivery whose secret is being read when the subscription ends is not posted", async () => {
+    const { p, hooks, dot } = await setup();
+    await call(p, dot.token, "events/subscribe", subscribeParams({ ttlMs: null }));
+    hooks.sent.length = 0;
+    p.events.deliver(dot.agent.id, { agentName: "dot", messageId: "m1", from: "muse", waiting: 1 });
+    // The delivery has read its subscription and waits for the secret; the credentials are revoked meanwhile.
+    endSubscriptions(p.db, [dot.agent.id]);
     await flush();
     expect(hooks.sent).toEqual([]);
   });

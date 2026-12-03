@@ -935,7 +935,7 @@ async function handleModern(
           deps.events.unsubscribe(agent, params);
           return complete({});
         }
-        return complete(await deps.events.subscribe(agent, params));
+        return complete(await deps.events.subscribe(agent, params, call.valid));
       } catch (err) {
         if (!(err instanceof EventsError)) throw err;
         if (err.kind === "signed_out") throw new SignedOut();
