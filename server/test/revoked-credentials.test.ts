@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { MODERN_PROTOCOL_VERSION } from "../src/agent-api/mcp";
 import { endWakeUps } from "../src/core/wake-setup";
 import type { WebhookRequest } from "../src/core/webhooks";
-import { addAppAgent, addOwner, callAs, callPerson, fakeWebhooks, flush, makePortico, PUBLIC_URL, signIn } from "./helpers";
+import { addAppAgent, addComputer, addOwner, callAs, callPerson, fakeWebhooks, flush, makePortico, PUBLIC_URL, signIn } from "./helpers";
 
 type P = ReturnType<typeof makePortico>;
 const HOOK = "https://api.x.ai/routines/r_123/fire";
@@ -110,6 +110,21 @@ describe("a body held back until the token is revoked", () => {
     const again = await setup();
     const ok = await late(again.p, "", "PUT", `${PUBLIC_URL}/api/agents/${again.grok.agent.id}/wake`, { url: HOOK, key: "k_1" }, async () => {}, { cookie: again.cookie, origin: PUBLIC_URL, host: "portico.example.com" });
     expect(ok.status).toBe(200);
+  });
+
+  test("the computer API: a folder switch whose body arrives after recovery revoked the computer's token is answered 401 and sets nothing", async () => {
+    const { p, chris } = await setup();
+    const { token } = addComputer(p, chris);
+    const folder = "a".repeat(64);
+    const res = await late(p, token, "PUT", `/api/computer/folders/${folder}`, { joins: false, name: "secrets" }, () => recover(p));
+    expect(res.status).toBe(401);
+    expect(p.db.query("SELECT COUNT(*) AS n FROM folders").get()).toEqual({ n: 0 });
+    // While the token works, the same request sets the switch.
+    const again = await setup();
+    const computer = addComputer(again.p, again.chris);
+    const ok = await late(again.p, computer.token, "PUT", `/api/computer/folders/${folder}`, { joins: false, name: "secrets" }, async () => {});
+    expect(ok.status).toBe(200);
+    expect(again.p.db.query("SELECT COUNT(*) AS n FROM folders").get()).toEqual({ n: 1 });
   });
 
   test("the HTTP agent API: an agent revoked while the body was on its way is answered 401 too", async () => {

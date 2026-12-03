@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { Agents } from "../core/agents";
+import type { Changes } from "../core/changes";
 import { defang } from "../core/framing";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../core/limits";
 import { hashSecret, sameSecret } from "../core/tokens";
@@ -221,6 +222,8 @@ export function validChallenge(value: unknown): value is string {
 export interface OAuthStoreDeps {
   db: Database;
   agents: Agents;
+  /** Told when a reuse ends an agent's wake-ups, so its person's open pages show that without a reload. */
+  changes?: Pick<Changes, "about">;
   now: () => Date;
   newId: () => string;
 }
@@ -523,6 +526,7 @@ export class OAuthStore {
       .query("DELETE FROM agent_tokens WHERE agent_id = $agentId AND client_id IN ($clientId, $rotated)")
       .run({ agentId, clientId, rotated: ROTATED + clientId });
     endWakeUps(this.deps.db, [agentId], { wakeUrls: "agent_set" });
+    this.deps.changes?.about({ agents: [agentId] }, "agents");
   }
 
   private iso(): string {

@@ -757,10 +757,16 @@ describe("tokens", () => {
       // Whoever holds the token subscribes with no end.
       await p.events.subscribe(agent, { name: "message.received", arguments: {}, delivery, ttlMs: null });
       expect(p.events.has(agent.id)).toBe(true);
+      const heard: string[][] = [];
       // And sets the agent's wake URL with the token.
       expect((await p.app.request(`${PUBLIC_URL}/api/agent/wake`, { method: "PUT", headers: { authorization: `Bearer ${first.access_token}`, "content-type": "application/json" }, body: JSON.stringify({ url: "https://api.x.ai/routines/r_1/fire", key: "k_1" }) })).status).toBe(200);
+      await flush();
+      p.personStreams.connect(chris.id, { send: (event, data) => void (event === "changed" && heard.push(data.topics as string[])), close: () => {} });
       await reuse(a, first);
       expect((await mcpTools(p, first.access_token)).status).toBe(401);
+      // The person's open pages are told, so the agent's page shows wake-ups off without a reload.
+      await flush();
+      expect(heard.flat()).toContain("agents");
       hooks.sent.length = 0;
       const other = addAppAgent(p, chris, "muse");
       p.messages.send(p.agents.require(other.agent.id), { to: agent.name, subject: "Hi", text: "Secret details" });
