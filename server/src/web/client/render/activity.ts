@@ -48,7 +48,7 @@ export function eventText(e: ActivityView): { tag: string; line: string; who: st
     case "wake_removed":
       return { tag: "Setting", line: `Wake URL for ${agent} removed`, who: e.detail.by_agent === true ? agent : person };
     case "wake_stopped":
-      return { tag: "Warning", line: `Wake-ups stopped for ${agent}`, who: "Portico" };
+      return { tag: "Wake-ups", line: `Wake-ups stopped for ${agent}`, who: "Portico" };
     case "outbound_switched":
       return { tag: "Setting", line: `Ask before ${agent} sends to other people's agents: ${onOff(e.detail.on)}`, who: person };
     case "key_registered":
