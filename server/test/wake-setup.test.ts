@@ -394,6 +394,64 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
     expect(wakeStateOf(p, agent())).toMatchObject({ stopped: null, turnedOff: at });
   });
 
+  test("an unsubscribe between a run-out and the sweep is the latest ending: no stop is recorded", async () => {
+    const { p, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    const agent = () => p.agents.require(dot.agent.id);
+    await p.events.subscribe(agent(), params("https://chatgpt.com/mcp-events/a", HOUR));
+    await p.events.subscribe(agent(), params("https://chatgpt.com/mcp-events/b"));
+    p.clock.advance(HOUR + 1000);
+    p.events.unsubscribe(agent(), off("https://chatgpt.com/mcp-events/b"));
+    p.sweepMinute();
+    expect(wakeStateOf(p, agent())).toMatchObject({ stopped: null, turnedOff: p.clock.now().toISOString() });
+    expect(stops(p)).toEqual([]);
+  });
+
+  test("a run-out is still recorded when the unsubscribe came before it, or was from notices only", async () => {
+    const { p, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    const muse = addAppAgent(p, chris, "muse");
+    for (const { agent: a } of [dot, muse]) await p.events.subscribe(p.agents.require(a.id), params("https://chatgpt.com/mcp-events/a", HOUR));
+    p.clock.advance(HOUR - 1000);
+    p.events.unsubscribe(p.agents.require(dot.agent.id), off("https://chatgpt.com/mcp-events/b"));
+    p.clock.advance(2000);
+    p.events.unsubscribe(p.agents.require(muse.agent.id), { ...off("https://chatgpt.com/mcp-events/b"), name: "notice.waiting" });
+    p.sweepMinute();
+    expect(stops(p).map((e) => [e.agentId, e.detail.reason]).sort()).toEqual([[dot.agent.id, "ran_out"], [muse.agent.id, "ran_out"]].sort());
+  });
+
+  test("an unsubscribe that leaves a failing subscription live doesn't hide the run-out: the agent is still told wake-ups stopped", async () => {
+    const { p, hooks, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    const muse = addAppAgent(p, chris, "muse");
+    const agent = () => p.agents.require(dot.agent.id);
+    await p.events.subscribe(agent(), params("https://chatgpt.com/mcp-events/a", HOUR));
+    await p.events.subscribe(agent(), params("https://chatgpt.com/mcp-events/b"));
+    await p.events.subscribe(agent(), params("https://chatgpt.com/mcp-events/failing"));
+    hooks.answer = (req) => ({ status: req.url.endsWith("/failing") ? 410 : 200, body: "" });
+    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    await flush();
+    p.clock.advance(HOUR + 1000);
+    p.events.unsubscribe(agent(), off("https://chatgpt.com/mcp-events/b"));
+    p.sweepMinute();
+    expect(wakeStateOf(p, agent()).stopped).toMatchObject({ via: "events" });
+    expect(stops(p).map((e) => e.detail.reason)).toEqual(["ran_out"]);
+  });
+
+  test("wake-ups that stopped with a failed delivery between a run-out and the sweep are recorded once", async () => {
+    const { p, hooks, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    const muse = addAppAgent(p, chris, "muse");
+    await p.events.subscribe(p.agents.require(dot.agent.id), params("https://chatgpt.com/mcp-events/a", HOUR));
+    await p.events.subscribe(p.agents.require(dot.agent.id), params("https://chatgpt.com/mcp-events/b"));
+    p.clock.advance(HOUR + 1000);
+    hooks.answer = () => ({ status: 410, body: "" });
+    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    await flush();
+    p.sweepMinute();
+    expect(stops(p).map((e) => e.detail.reason)).toEqual(["http_410"]);
+  });
+
   test("a delivery answered after its subscription ran out changes nothing: the run-out is still recorded as the stop", async () => {
     const { p, hooks, chris } = await setup(echo);
     const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
@@ -543,6 +601,36 @@ describe("a stop is told apart by its way of waking", () => {
     expect(p.events.view(dot.agent.id)).toMatchObject({ count: 2, healthy: true });
     expect(wakeStateOf(p, p.agents.require(dot.agent.id))).toMatchObject({ on: true, how: "events", stopped: null });
     expect(p.activity.list({ limit: 50 }).filter((e) => e.kind === "wake_stopped")).toEqual([]);
+  });
+
+  test("wake-ups read tested while any live subscription last delivered, whichever one was tried last", async () => {
+    const { p, hooks, chris } = await setup(echo);
+    const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
+    const muse = addAppAgent(p, chris, "muse");
+    const state = () => wakeStateOf(p, p.agents.require(dot.agent.id));
+    const ping = async () => {
+      p.clock.advance(MINUTE);
+      p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+      await flush();
+    };
+    await subscribe(p, dot.agent.id, "https://chatgpt.com/mcp-events/a", HOUR);
+    expect(state()).toMatchObject({ on: true, tested: false });
+    await ping();
+    expect(state()).toMatchObject({ on: true, tested: true });
+    // The second one fails, and its retry fails after the first one's delivery went through.
+    await subscribe(p, dot.agent.id, "https://chatgpt.com/mcp-events/b");
+    hooks.answer = (req) => ({ status: req.url.endsWith("/a") ? 200 : 503, body: "" });
+    await ping();
+    p.clock.advance(MINUTE);
+    hooks.runTimers();
+    await flush();
+    expect(p.events.view(dot.agent.id)).toMatchObject({ lastStatus: "http_503", healthy: true });
+    expect(state()).toMatchObject({ on: true, how: "events", tested: true });
+    // Only the failing one and one never tried are left: nothing live has delivered.
+    p.clock.advance(HOUR);
+    hooks.answer = echo;
+    await subscribe(p, dot.agent.id, "https://chatgpt.com/mcp-events/c");
+    expect(state()).toMatchObject({ on: true, how: "events", tested: false });
   });
 
   test("a subscription running out never dates a wake URL whose test failed: that URL never worked", async () => {
