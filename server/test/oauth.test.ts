@@ -4,7 +4,7 @@ import { type OAuthClientProvider, UnauthorizedError } from "@modelcontextprotoc
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
-import { authorizeReturnPath, connectorKind, guessKind } from "../src/oauth";
+import { authorizeReturnPath, connectorKind } from "../src/oauth";
 import type { OAuthClient } from "../src/oauth/store";
 import { REFRESH_GRACE_MS, s256 } from "../src/oauth/store";
 import { safeNext } from "../src/web/layout";
@@ -428,12 +428,10 @@ describe("the consent page", () => {
     expect(html).not.toContain('type="radio"');
     expect(html).not.toContain('name="kind"');
     expect(html).not.toContain("Kind");
-    expect(html).toMatch(/<details class="stuck consent-more"><summary>Details<\/summary>[\s\S]*value="claude" aria-describedby="c-name-help"[\s\S]*<a href="\/help\/apps" target="_blank" rel="noopener">How Portico checks apps<\/a>[\s\S]*<\/details>/);
+    expect(html).toMatch(/<details class="stuck consent-more"><summary>Details<\/summary>[\s\S]*value="claude-duet" aria-describedby="c-name-help"[\s\S]*<a href="\/help\/apps" target="_blank" rel="noopener">How Portico checks apps<\/a>[\s\S]*<\/details>/);
     expect(html.indexOf("Only allow if")).toBeLessThan(html.indexOf("<summary>Details</summary>"));
-    // Claude Duet is named from the name the app gave; an app Portico can't name is asked once it joins.
-    expect(html).not.toContain("Portico asks the agent which app it is");
-    const cursor = await (await getAuthorize(p, authorizeQuery(await client(p, "Cursor"), pkce().challenge), cookie)).text();
-    expect(cursor).toContain("<p>Once it joins, Portico asks the agent which app it is.</p>");
+    // The name the app gave tells Portico nothing about which app it is: the agent is asked once it joins.
+    expect(html).toContain("<p>Once it joins, Portico asks the agent which app it is.</p>");
     // No handle step for a person who has one.
     expect(html).not.toContain('name="handle"');
     expect(html.indexOf(">Don't allow</a>")).toBeLessThan(html.indexOf(">Allow</button>"));
@@ -444,21 +442,22 @@ describe("the consent page", () => {
     expect(copyProblems(visibleCopy(html).replace("Only allow if you just added Portico there yourself.", " "))).toEqual([]);
   });
 
-  test("ChatGPT's agent is dots and Claude's is claude, and a taken name gets the first free form", async () => {
+  test("ChatGPT's agent is dots and Claude's is claude, by the site access goes back to; a taken name gets the first free form", async () => {
     const p = makePortico();
     const chris = await addOwner(p);
     addAppAgent(p, chris, "dots", { kind: "dots" });
-    const chatgpt = await (await getAuthorize(p, authorizeQuery(await client(p, "ChatGPT"), pkce().challenge), signIn(p, chris))).text();
-    expect(chatgpt).toContain('value="dots-2" aria-describedby');
-    const duet = await (await getAuthorize(p, authorizeQuery(await client(p, "Claude Duet"), pkce().challenge), signIn(p, chris))).text();
-    expect(duet).toContain('value="claude" aria-describedby');
-    const cursor = await (await getAuthorize(p, authorizeQuery(await client(p, "Cursor"), pkce().challenge), signIn(p, chris))).text();
-    expect(cursor).toContain('value="cursor" aria-describedby');
-    expect(guessKind("Claude Duet")).toBe("claude-duet");
-    expect(guessKind("Cursor")).toBe("other");
+    const suggested = async (name: string, uri = REDIRECT) => {
+      const query = authorizeQuery(await client(p, name, [uri]), pkce().challenge, { redirect_uri: uri });
+      return /value="([^"]*)" aria-describedby="c-name-help"/.exec(await (await getAuthorize(p, query, signIn(p, chris))).text())?.[1];
+    };
+    expect(await suggested("Anything", "https://chatgpt.com/connector_platform_oauth_redirect")).toBe("dots-2");
+    expect(await suggested("Anything", "https://claude.ai/api/mcp/auth_callback")).toBe("claude");
+    // With no site, the name the app gave is only the name suggested.
+    expect(await suggested("ChatGPT")).toBe("chatgpt");
+    expect(await suggested("Cursor")).toBe("cursor");
   });
 
-  test("the kind comes from the checked site, then the site access goes back to, then the name, else Other", () => {
+  test("the kind comes from the checked site, then the site access goes back to, else Other: never from the name", () => {
     const app = (name: string, documentHost: string | null = null) => ({ name, documentHost }) as OAuthClient;
     // The site Portico checked decides, whatever the name.
     expect(connectorKind(app("Anything", "chatgpt.com"), "https://chatgpt.com/cb")).toBe("dots");
@@ -467,10 +466,12 @@ describe("the consent page", () => {
     expect(connectorKind(app("Something"), "https://chatgpt.com/connector_platform_oauth_redirect")).toBe("dots");
     expect(connectorKind(app("Something"), "https://claude.ai/api/mcp/auth_callback")).toBe("claude-duet");
     expect(connectorKind(app("Something"), "http://chatgpt.com/cb")).toBe("other");
-    // Then the name the app gave.
-    expect(connectorKind(app("ChatGPT"), "http://localhost:4567/callback")).toBe("dots");
-    expect(connectorKind(app("Notes"), "http://localhost:4567/callback")).toBe("other");
-    // A checked site Portico doesn't know stays Other: a name never outranks a site.
+    // Any app can call itself ChatGPT: with no site it is Other.
+    for (const name of ["ChatGPT", "dots", "Claude Duet", "Notes"]) {
+      expect(connectorKind(app(name), "http://localhost:4567/callback")).toBe("other");
+      expect(connectorKind(app(name), "https://evil.example/cb")).toBe("other");
+    }
+    // So is a checked site Portico doesn't know.
     expect(connectorKind(app("ChatGPT", "chatgpt-help.example"), "https://chatgpt-help.example/cb")).toBe("other");
   });
 
@@ -530,7 +531,7 @@ describe("adding the agent", () => {
     // RFC 9207: the issuer, exactly as the authorization server metadata names it.
     const { issuer } = await json<{ issuer: string }>(p.app.request("/.well-known/oauth-authorization-server"));
     expect(back.searchParams.get("iss")).toBe(issuer);
-    expect(p.agents.byAddress("duet")).toMatchObject({ type: "connector", kind: "claude-duet", ownerId: chris.id, app: null });
+    expect(p.agents.byAddress("duet")).toMatchObject({ type: "connector", kind: "other", ownerId: chris.id, app: null });
     // An app with no identity document has no checked site.
     expect(p.agents.connectorSite(p.agents.byAddress("duet")!)).toBeNull();
   });
@@ -550,7 +551,7 @@ describe("adding the agent", () => {
     expect((await postConsent(p, cookie, consentFields(clientId, challenge, { name: "duet-2", redirect_uri: "http://localhost:1/x" }))).status).toBe(400);
     expect((p.db.query("SELECT COUNT(*) AS n FROM oauth_codes").get() as { n: number }).n).toBe(0);
     expect((await postConsent(p, cookie, consentFields(clientId, challenge, { name: "duet-2", kind: "muse" }))).status).toBe(200);
-    expect(p.agents.byAddress("duet-2")).toMatchObject({ kind: "claude-duet" });
+    expect(p.agents.byAddress("duet-2")).toMatchObject({ kind: "other" });
   });
 
   test("without JavaScript the form posts and the browser follows a redirect to the page after Allow", async () => {

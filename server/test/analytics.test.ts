@@ -727,7 +727,7 @@ describe("server events", () => {
     const bobId = p.people.byExternalId("acct-bob")!.id;
     expect((await named("welcome_completed")).map((e) => [e.distinct_id === bobId, e.properties.via])).toEqual([[false, "consent"], [true, "connector"]]);
     const connectors = (await named("agent_joined")).filter((e) => e.properties.kind === "connector");
-    expect(connectors.map((e) => [e.distinct_id, e.properties.agent_kind, e.properties.vouched])).toEqual([[bobId, "claude-duet", true], [bobId, "claude-duet", false]]);
+    expect(connectors.map((e) => [e.distinct_id, e.properties.agent_kind, e.properties.vouched])).toEqual([[bobId, "other", true], [bobId, "other", false]]);
     expect(keys(connectors[0]!)).toEqual(["agent_id", "agent_kind", "kind", "vouched"]);
     // A refused authorisation joins nothing.
     expect((await authorize(bob, { name: "duet" })).status).toBe(409);
