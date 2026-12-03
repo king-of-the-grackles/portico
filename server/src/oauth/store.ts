@@ -118,15 +118,20 @@ export function isLoopbackUrl(url: URL): boolean {
 
 /**
  * Schemes a browser registers so that other apps can hand it a web address to open: a code sent to one goes to that
- * address. Each is documented by the browser's maker or seen published:
+ * address. In an x-callback-url (`…://x-callback-url/open?url=…`) the code arrives as a parameter of its own, and what
+ * becomes of it is up to the browser, so those are refused as well. Each is documented by the browser's maker or seen
+ * published:
  * - microsoft-edge: https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-default-app
  * - microsoft-edge-http(s): https://learn.microsoft.com/en-us/intune/app-management/configuration/configure-edge-ios-android
  * - googlechrome(s): https://chromium.googlesource.com/chromium/src/+/lkgr/docs/ios/opening_links.md
+ * - googlechrome-x-callback (`x-callback-url/open?url=`): https://cocoapods.org/pods/OpenInChrome
  * - firefox, brave (`?url=`): https://github.com/brave/ios-open-thirdparty-browser
+ * - brave's `x-callback-url/open?url=` too: https://community.brave.app/t/brave-browser-x-callback-urls-no-longer-working-on-ios/40146
  * - firefox-focus (`?url=`): https://github.com/mozilla-mobile/focus-ios/issues/32
  * - opera-http(s), which Opera doesn't document: https://gist.github.com/felquis/a08ee196747f71689dcb
  * - x-safari-https, in Safari's own Info.plist: https://christiantietze.de/posts/2023/05/safari-for-mac-url-scheme/
  * - com-apple-mobilesafari-tab: https://www.reddit.com/r/iOSProgramming/comments/tpuowz/figured_out_safari_url_scheme/
+ * - x-icabmobile and icabmobile (`x-callback-url/open?url=`): http://www.icab.de/blog-archive/2012/07/01/icab-mobile-6-0-supports-x-callback-url/
  * - intent, with S.browser_fallback_url: https://developer.chrome.com/docs/android/intents
  */
 const BROWSER_SCHEMES = new Set([
@@ -135,6 +140,7 @@ const BROWSER_SCHEMES = new Set([
   "microsoft-edge-https:",
   "googlechrome:",
   "googlechromes:",
+  "googlechrome-x-callback:",
   "firefox:",
   "firefox-focus:",
   "brave:",
@@ -142,6 +148,8 @@ const BROWSER_SCHEMES = new Set([
   "opera-https:",
   "x-safari-https:",
   "com-apple-mobilesafari-tab:",
+  "x-icabmobile:",
+  "icabmobile:",
   "intent:",
 ]);
 
