@@ -22,6 +22,7 @@ import {
   addComputer,
   addMember,
   addOwner,
+  backFromAllowed,
   callAs,
   callPerson,
   copyProblems,
@@ -145,11 +146,10 @@ describe("owner recovery", () => {
       code_challenge_method: "S256",
       resource: `${PUBLIC_URL}/mcp`,
       name,
-      kind: "claude-duet",
     };
     const headers = { cookie, origin: PUBLIC_URL, host: "portico.example.com" };
     const { next } = await json<{ next: string }>(post(p, "/oauth/authorize", fields, headers));
-    return { code: new URL(next).searchParams.get("code")!, verifier };
+    return { code: new URL(await backFromAllowed(p, cookie, next)).searchParams.get("code")!, verifier };
   }
 
   function oauthToken(p: P, fields: Record<string, string>) {

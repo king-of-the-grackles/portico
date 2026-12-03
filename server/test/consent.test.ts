@@ -223,7 +223,8 @@ describe("an agent-started join, where signing in creates the account", () => {
     expect(consent.html).toMatch(/name="handle"[^>]* value="erin"/);
     expect(consent.html).toContain(">Don't allow</a>");
     expect(consent.html).toContain(">Allow</button>");
-    expect(copyProblems(visibleCopy(consent.html))).toEqual([]);
+    // The one sentence the owner chose to keep says "yourself".
+    expect(copyProblems(visibleCopy(consent.html).replace("Only allow if you just added Portico there yourself.", " "))).toEqual([]);
     const fields = { client_id: clientId, redirect_uri: "http://localhost:4567/callback", code_challenge: "a".repeat(43), code_challenge_method: "S256", name: "duet", kind: "claude-duet" };
     const post = (body: Record<string, string>) =>
       p.app.request(`${PUBLIC_URL}/oauth/authorize`, { method: "POST", headers: { "content-type": "application/json", cookie, origin: PUBLIC_URL, host: "portico.example.com" }, body: JSON.stringify(body) });

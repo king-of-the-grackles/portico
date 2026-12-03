@@ -4,7 +4,8 @@ import { type OAuthClientProvider, UnauthorizedError } from "@modelcontextprotoc
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
-import { authorizeReturnPath, guessKind } from "../src/oauth";
+import { authorizeReturnPath, connectorKind, guessKind } from "../src/oauth";
+import type { OAuthClient } from "../src/oauth/store";
 import { REFRESH_GRACE_MS, s256 } from "../src/oauth/store";
 import { safeNext } from "../src/web/layout";
 import { captureLogs } from "../src/log";
@@ -12,6 +13,7 @@ import {
   addAppAgent,
   addMember,
   addOwner,
+  backFromAllowed,
   copyProblems,
   DAY,
   flush,
@@ -81,7 +83,6 @@ function consentFields(clientId: string, challenge: string, extra: Record<string
     code_challenge_method: "S256",
     resource: `${PUBLIC_URL}/mcp`,
     name: "duet",
-    kind: "claude-duet",
     ...extra,
   };
 }
@@ -117,8 +118,9 @@ async function authorized(opts: { name?: string } = {}) {
   const clientId = await client(p, opts.name);
   const { verifier, challenge } = pkce();
   const { next } = await json<{ next: string }>(postConsent(p, cookie, consentFields(clientId, challenge)));
-  const code = new URL(next).searchParams.get("code")!;
-  return { p, chris, cookie, clientId, verifier, challenge, code, next };
+  const back = await backFromAllowed(p, cookie, next);
+  const code = new URL(back).searchParams.get("code")!;
+  return { p, chris, cookie, clientId, verifier, challenge, code, next, back };
 }
 
 function exchange(p: P, clientId: string, code: string, verifier: string) {
@@ -317,7 +319,7 @@ describe("the consent page", () => {
     expect(Object.fromEntries(back.searchParams)).toEqual(Object.fromEntries(new URLSearchParams(query)));
   });
 
-  test("a signed-in person sees the consent page: the app as a quote, a name and a kind, then Don't allow and Allow", async () => {
+  test("a signed-in person sees the consent page: nothing checked, where access goes, the name under Details, then Don't allow and Allow", async () => {
     const p = makePortico();
     const cookie = signIn(p, await addOwner(p));
     const clientId = await client(p);
@@ -327,13 +329,22 @@ describe("the consent page", () => {
     // The name is the app's own claim: never the heading, always a quote.
     expect(html).toContain("<h1>Allow this app to join?</h1>");
     expect(html).toContain("The app gave the name “Claude Duet”. Started <time");
-    // The client picks its own name; where approval sends access is what can be trusted, shown as a quote above the buttons.
-    expect(html).toContain("Access goes to <strong>“localhost:4567”</strong>. Any app can use that name: only allow if you just added Portico in your own app and that address belongs to it.");
+    // Nothing was checked: no tick. Up front, in the warning colour, where access goes, then the one caution.
+    expect(html).not.toContain("consent-checked");
+    expect(html).toMatch(
+      /<p class="consent-caution">Portico can't check where this request comes from\. Access goes to <strong>localhost:4567<\/strong>, on this computer\.<\/p>\s*<p>Only allow if you just added Portico there yourself\.<\/p>/,
+    );
     expect(html).not.toContain('name="mine"');
-    expect(html.indexOf("only allow if")).toBeLessThan(html.indexOf('type="submit"'));
-    expect(html).toContain('value="claude-duet" aria-describedby="c-name-help"');
-    expect(html).toMatch(/value="claude-duet" checked>Claude Duet/);
-    expect(html).toContain("Lowercase letters, digits and hyphens.");
+    // No Kind question: Portico picks the kind. The name, filled in, waits under Details with the help link.
+    expect(html).not.toContain('type="radio"');
+    expect(html).not.toContain('name="kind"');
+    expect(html).not.toContain("Kind");
+    expect(html).toMatch(/<details class="stuck consent-more"><summary>Details<\/summary>[\s\S]*value="claude" aria-describedby="c-name-help"[\s\S]*<a href="\/help\/apps" target="_blank" rel="noopener">How Portico checks apps<\/a>[\s\S]*<\/details>/);
+    expect(html.indexOf("Only allow if")).toBeLessThan(html.indexOf("<summary>Details</summary>"));
+    // Claude Duet is named from the name the app gave; an app Portico can't name is asked once it joins.
+    expect(html).not.toContain("Portico asks the agent which app it is");
+    const cursor = await (await getAuthorize(p, authorizeQuery(await client(p, "Cursor"), pkce().challenge), cookie)).text();
+    expect(cursor).toContain("<p>Once it joins, Portico asks the agent which app it is.</p>");
     // No handle step for a person who has one.
     expect(html).not.toContain('name="handle"');
     expect(html.indexOf(">Don't allow</a>")).toBeLessThan(html.indexOf(">Allow</button>"));
@@ -341,19 +352,37 @@ describe("the consent page", () => {
     expect(html).toContain(`href="${REDIRECT}?error=access_denied&amp;state=state-123&amp;iss=${encodeURIComponent(PUBLIC_URL)}"`);
     expect(html).toContain("Chris</span></header>");
     expect(res.headers.get("content-security-policy")).toContain("form-action 'self' http://localhost:4567;");
-    expect(copyProblems(visibleCopy(html))).toEqual([]);
+    expect(copyProblems(visibleCopy(html).replace("Only allow if you just added Portico there yourself.", " "))).toEqual([]);
   });
 
-  test("ChatGPT means Dots, and a taken name gets the first free form", async () => {
+  test("ChatGPT's agent is dots and Claude's is claude, and a taken name gets the first free form", async () => {
     const p = makePortico();
     const chris = await addOwner(p);
     addAppAgent(p, chris, "dots", { kind: "dots" });
-    const clientId = await client(p, "ChatGPT");
-    const html = await (await getAuthorize(p, authorizeQuery(clientId, pkce().challenge), signIn(p, chris))).text();
-    expect(html).toContain('value="dots-2" aria-describedby');
-    expect(html).toMatch(/value="dots" checked>ChatGPT\/Dots/);
+    const chatgpt = await (await getAuthorize(p, authorizeQuery(await client(p, "ChatGPT"), pkce().challenge), signIn(p, chris))).text();
+    expect(chatgpt).toContain('value="dots-2" aria-describedby');
+    const duet = await (await getAuthorize(p, authorizeQuery(await client(p, "Claude Duet"), pkce().challenge), signIn(p, chris))).text();
+    expect(duet).toContain('value="claude" aria-describedby');
+    const cursor = await (await getAuthorize(p, authorizeQuery(await client(p, "Cursor"), pkce().challenge), signIn(p, chris))).text();
+    expect(cursor).toContain('value="cursor" aria-describedby');
     expect(guessKind("Claude Duet")).toBe("claude-duet");
     expect(guessKind("Cursor")).toBe("other");
+  });
+
+  test("the kind comes from the checked site, then the site access goes back to, then the name, else Other", () => {
+    const app = (name: string, documentHost: string | null = null) => ({ name, documentHost }) as OAuthClient;
+    // The site Portico checked decides, whatever the name.
+    expect(connectorKind(app("Anything", "chatgpt.com"), "https://chatgpt.com/cb")).toBe("dots");
+    expect(connectorKind(app("ChatGPT", "claude.ai"), "https://claude.ai/cb")).toBe("claude-duet");
+    // With no document, the site that gets the code: over https only.
+    expect(connectorKind(app("Something"), "https://chatgpt.com/connector_platform_oauth_redirect")).toBe("dots");
+    expect(connectorKind(app("Something"), "https://claude.ai/api/mcp/auth_callback")).toBe("claude-duet");
+    expect(connectorKind(app("Something"), "http://chatgpt.com/cb")).toBe("other");
+    // Then the name the app gave.
+    expect(connectorKind(app("ChatGPT"), "http://localhost:4567/callback")).toBe("dots");
+    expect(connectorKind(app("Notes"), "http://localhost:4567/callback")).toBe("other");
+    // A checked site Portico doesn't know stays Other: a name never outranks a site.
+    expect(connectorKind(app("ChatGPT", "chatgpt-help.example"), "https://chatgpt-help.example/cb")).toBe("other");
   });
 
   test("an unknown client or an unregistered redirect URI gets a page, never a redirect", async () => {
@@ -404,18 +433,20 @@ describe("the consent page", () => {
 
 describe("adding the agent", () => {
   test("Add agent creates the connector for the signed-in person and sends a code back with the state", async () => {
-    const { p, chris, next } = await authorized();
-    const back = new URL(next);
+    const { p, chris, back: address } = await authorized();
+    const back = new URL(address);
     expect(`${back.origin}${back.pathname}`).toBe(REDIRECT);
     expect(back.searchParams.get("state")).toBe("state-123");
     expect(back.searchParams.get("code")).toMatch(/^[A-Za-z0-9_-]{43}$/);
     // RFC 9207: the issuer, exactly as the authorization server metadata names it.
     const { issuer } = await json<{ issuer: string }>(p.app.request("/.well-known/oauth-authorization-server"));
     expect(back.searchParams.get("iss")).toBe(issuer);
-    expect(p.agents.byAddress("duet")).toMatchObject({ type: "connector", kind: "claude-duet", ownerId: chris.id });
+    expect(p.agents.byAddress("duet")).toMatchObject({ type: "connector", kind: "claude-duet", ownerId: chris.id, app: null });
+    // An app with no identity document has no checked site.
+    expect(p.agents.connectorSite(p.agents.byAddress("duet")!)).toBeNull();
   });
 
-  test("another site, a signed-out browser, a taken name and an unknown kind are refused", async () => {
+  test("another site, a signed-out browser, a taken name and an unknown redirect are refused; a kind the form sends is ignored", async () => {
     const p = makePortico();
     const chris = await addOwner(p);
     const cookie = signIn(p, chris);
@@ -427,12 +458,13 @@ describe("adding the agent", () => {
     const taken = await postConsent(p, cookie, consentFields(clientId, challenge));
     expect(taken.status).toBe(409);
     expect(await taken.json()).toMatchObject({ error: "conflict", message: "The name duet is already in use." });
-    expect((await postConsent(p, cookie, consentFields(clientId, challenge, { name: "duet-2", kind: "muse" }))).status).toBe(400);
     expect((await postConsent(p, cookie, consentFields(clientId, challenge, { name: "duet-2", redirect_uri: "http://localhost:1/x" }))).status).toBe(400);
     expect((p.db.query("SELECT COUNT(*) AS n FROM oauth_codes").get() as { n: number }).n).toBe(0);
+    expect((await postConsent(p, cookie, consentFields(clientId, challenge, { name: "duet-2", kind: "muse" }))).status).toBe(200);
+    expect(p.agents.byAddress("duet-2")).toMatchObject({ kind: "claude-duet" });
   });
 
-  test("without JavaScript the form posts and the browser follows a redirect", async () => {
+  test("without JavaScript the form posts and the browser follows a redirect to the page after Allow", async () => {
     const p = makePortico();
     const cookie = signIn(p, await addOwner(p));
     const clientId = await client(p);
@@ -443,8 +475,93 @@ describe("adding the agent", () => {
       body: new URLSearchParams(fields).toString(),
     });
     expect(res.status).toBe(303);
-    expect(new URL(res.headers.get("location")!).searchParams.get("code")).toBeTruthy();
-    expect(new URL(res.headers.get("location")!).searchParams.get("iss")).toBe(PUBLIC_URL);
+    expect(res.headers.get("location")).toMatch(/^\/oauth\/allowed\/[A-Za-z0-9_-]{24}$/);
+    const back = new URL(await backFromAllowed(p, cookie, res.headers.get("location")!));
+    expect(back.searchParams.get("code")).toBeTruthy();
+    expect(back.searchParams.get("iss")).toBe(PUBLIC_URL);
+  });
+
+  test("the page after Allow says where to go back and goes there by itself; only its own person sees it, for ten minutes", async () => {
+    const p = makePortico();
+    const cookie = signIn(p, await addOwner(p));
+    const clientId = await client(p);
+    const allow = async (name: string) => (await json<{ next: string }>(postConsent(p, cookie, consentFields(clientId, pkce().challenge, { name })))).next;
+    const next = await allow("duet");
+    expect(next).toMatch(/^\/oauth\/allowed\/[A-Za-z0-9_-]{24}$/);
+    const res = await p.app.request(`${PUBLIC_URL}${next}`, { headers: { cookie } });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("<h1>Allowed</h1>");
+    expect(html).toContain('<p class="consent-lead">Go back to your agent.</p>');
+    expect(html).toContain("<p>It's on Portico as chris/duet.</p>");
+    // An app on this computer, with nothing checked: no site to name.
+    expect(html).toContain(`<a class="btn btn-primary" href="${next}/back">Back to the app</a>`);
+    expect(html).toContain("Going back in a few seconds.");
+    // The page holds no code: the button and the timer both go through Portico.
+    expect(html).not.toContain("code=");
+    expect(res.headers.get("refresh")).toBe(`3; url=${next}/back`);
+    expect(res.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(copyProblems(visibleCopy(html))).toEqual([]);
+    // Someone else, signed out, or a made-up page: the page is gone, and so is the way back.
+    const gone = async (cookie: string | undefined, path: string) => {
+      const res = await p.app.request(`${PUBLIC_URL}${path}`, { headers: cookie ? { cookie } : {} });
+      expect(res.status).toBe(404);
+      expect(res.headers.get("location")).toBeNull();
+      const html = await res.text();
+      expect(html).toContain("<h1>Page gone</h1>");
+      expect(html).not.toContain("code=");
+      expect(copyProblems(visibleCopy(html))).toEqual([]);
+    };
+    const priya = signIn(p, await addMember(p, "Priya"));
+    for (const path of [next, `${next}/back`]) {
+      await gone(priya, path);
+      await gone(undefined, path);
+    }
+    await gone(cookie, "/oauth/allowed/nope/back");
+    // The way back sends the code once. The button opened in a second tab, then the first tab's timer: the second
+    // finds the page gone, so the app never gets the code twice.
+    const back = await p.app.request(`${PUBLIC_URL}${next}/back`, { headers: { cookie } });
+    expect(back.status).toBe(303);
+    expect(new URL(back.headers.get("location")!).searchParams.get("code")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(back.headers.get("referrer-policy")).toBe("no-referrer");
+    await gone(cookie, `${next}/back`);
+    await gone(cookie, next);
+    // After the code's ten minutes, an unused page is gone too.
+    const later = await allow("duet-2");
+    p.clock.advance(10 * MINUTE);
+    await gone(cookie, later);
+    await gone(cookie, `${later}/back`);
+  });
+
+  test("once the app has taken the code, the page after Allow never sends it again: a code sent twice would end the connection", async () => {
+    const p = makePortico();
+    const cookie = signIn(p, await addOwner(p));
+    const clientId = await client(p);
+    const { verifier, challenge } = pkce();
+    const { next } = await json<{ next: string }>(postConsent(p, cookie, consentFields(clientId, challenge)));
+    const location = (await p.app.request(`${PUBLIC_URL}${next}/back`, { headers: { cookie } })).headers.get("location")!;
+    expect((await exchange(p, clientId, new URL(location).searchParams.get("code")!, verifier)).status).toBe(200);
+    // Reopened from the browser's history, the page and its way back are gone.
+    for (const path of [next, `${next}/back`]) {
+      const again = await p.app.request(`${PUBLIC_URL}${path}`, { headers: { cookie } });
+      expect(again.status).toBe(404);
+      expect(again.headers.get("refresh")).toBeNull();
+      expect(again.headers.get("location")).toBeNull();
+    }
+    // The connection the code made still works.
+    expect(p.db.query("SELECT COUNT(*) AS n FROM agent_tokens WHERE kind = 'access'").get()).toEqual({ n: 1 });
+  });
+
+  test("the help page behind every Allow page explains the checks in general, in plain words", async () => {
+    const p = makePortico();
+    await addOwner(p);
+    const res = await p.app.request(`${PUBLIC_URL}/help/apps`);
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("<h1>How Portico checks apps</h1>");
+    expect(html).toContain("<h2>A ticked site</h2>");
+    expect(html).toContain("<h2>No description</h2>");
+    expect(copyProblems(visibleCopy(html))).toEqual([]);
   });
 });
 
@@ -652,7 +769,7 @@ describe("tokens", () => {
     const tokens = await json<Tokens>(exchange(p, clientId, code, verifier));
     // A second client holding a code not yet exchanged, and a third that never got either.
     const pending = await client(p, "Pending");
-    const consent = await postConsent(p, cookie, consentFields(pending, pkce().challenge, { name: "pending", kind: "other" }));
+    const consent = await postConsent(p, cookie, consentFields(pending, pkce().challenge, { name: "pending" }));
     expect(consent.status).toBe(200);
     const unused = await client(p, "Never used");
     p.clock.advance(59 * MINUTE);
@@ -736,8 +853,8 @@ describe("an MCP SDK client end to end", () => {
       ]),
     );
     expect(hidden).toMatchObject({ client_id: provider.info!.client_id, redirect_uri: REDIRECT, state: "sdk-state" });
-    const { next } = await json<{ next: string }>(postConsent(p, cookie, { ...hidden, name: "duet", kind: "claude-duet" }));
-    const back = new URL(next);
+    const { next } = await json<{ next: string }>(postConsent(p, cookie, { ...hidden, name: "duet" }));
+    const back = new URL(await backFromAllowed(p, cookie, next));
     expect(back.searchParams.get("state")).toBe("sdk-state");
 
     const transport = new StreamableHTTPClientTransport(serverUrl, { authProvider: provider, fetch: fetchApp });

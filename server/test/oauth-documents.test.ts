@@ -7,7 +7,7 @@ import { makeProof, newKeyPair } from "../../plugin-claude-code/src/signing";
 import type { SafeGet } from "../src/core/webhooks";
 import { isDocumentClientId } from "../src/oauth/client-documents";
 import { s256 } from "../src/oauth/store";
-import { addOwner, HOUR, makePortico, PUBLIC_URL, signIn } from "./helpers";
+import { addOwner, backFromAllowed, copyProblems, HOUR, makePortico, PUBLIC_URL, signIn, visibleCopy } from "./helpers";
 
 type P = ReturnType<typeof makePortico>;
 type Json = Record<string, any>;
@@ -88,17 +88,17 @@ function token(p: P, fields: Record<string, string>, headers: Record<string, str
   return p.app.request(`${PUBLIC_URL}/oauth/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", ...headers }, body: new URLSearchParams(fields).toString() });
 }
 
-/** A person allows the client on the consent page, as its own script posts the form: a code comes back. */
+/** A person allows the client on the consent page, as its own script posts the form: back at the app, a code. */
 let allowed = 0;
-async function allow(p: P, cookie: string, clientId: string, redirectUri: string, challenge: string, kind = "dots"): Promise<string> {
-  const name = `${kind === "other" ? "app" : kind}-${++allowed}`;
+async function allow(p: P, cookie: string, clientId: string, redirectUri: string, challenge: string): Promise<string> {
   const res = await p.app.request(`${PUBLIC_URL}/oauth/authorize`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: PUBLIC_URL, host: "portico.example.com", cookie },
-    body: JSON.stringify({ client_id: clientId, redirect_uri: redirectUri, state: "s", code_challenge: challenge, code_challenge_method: "S256", name, kind }),
+    body: JSON.stringify({ client_id: clientId, redirect_uri: redirectUri, state: "s", code_challenge: challenge, code_challenge_method: "S256", name: `app-${++allowed}` }),
   });
   expect(res.status).toBe(200);
-  return new URL(((await res.json()) as { next: string }).next).searchParams.get("code")!;
+  const back = await backFromAllowed(p, cookie, ((await res.json()) as { next: string }).next);
+  return new URL(back).searchParams.get("code")!;
 }
 
 async function scene() {
@@ -126,12 +126,28 @@ describe("a client known by a document at its own address", () => {
     const page = await p.app.request(`${PUBLIC_URL}/oauth/authorize?${query(CHATGPT_REDIRECT)}`, { headers: { cookie } });
     expect(page.status).toBe(200);
     const html = await page.text();
-    // Two short lines up front; how it was checked waits under Details, closed.
-    expect(html).toContain("<strong>Verified: this request comes from “chatgpt.com”.</strong><br>Only allow if you just added Portico there yourself.");
-    expect(html).toContain('<details class="stuck"><summary>Details</summary>');
-    expect(html).toContain("<li>Portico read this app's description from “https://chatgpt.com/oauth/client.json”, which only “chatgpt.com” can publish, and access goes back to “chatgpt.com”.</li>");
-    expect(html).toContain("<li>The app signs its requests for access with its own key.</li>");
-    expect(html).toContain("<li>Portico checked the site, not the name the app gave.</li>");
+    // The heading names the app from the site Portico checked, beside that app's logo. Up front, only the ticked line
+    // and the one caution; one line on the check, the agent's name and the help link wait under Details, closed.
+    expect(html).toContain("<title>Let ChatGPT join?");
+    expect(html).toContain("<h1>Let ChatGPT join?</h1>");
+    expect(html).toContain('<img class="logo logo-lg" src="/assets/icons/dots.svg" alt="">');
+    expect(html).toMatch(/<p class="consent-checked"><svg [^>]*aria-label="Checked">[\s\S]*?<\/svg><span>This request comes from <strong>chatgpt\.com<\/strong>\.<\/span><\/p>\s*<p>Only allow if you just added Portico there yourself\.<\/p>/);
+    expect(html).not.toContain("consent-where");
+    expect(html).toContain('<details class="stuck consent-more"><summary>Details</summary>');
+    expect(html).toContain("<p>Portico checked the site, chatgpt.com. Access goes back there only.</p>");
+    // ChatGPT is named from its site: Portico never asks its agent which app it runs in.
+    expect(html).not.toContain("Portico asks the agent which app it is");
+    // The rest of the detail is behind the general help link: no Kind, nothing the app says about itself.
+    expect(html).not.toContain("<li>");
+    expect(html).not.toContain("signs its requests");
+    expect(html).not.toContain("shows in Portico as");
+    expect(html).not.toContain('name="kind"');
+    expect(html).not.toContain('type="radio"');
+    expect(html).toMatch(/<details class="stuck consent-more">[\s\S]*id="c-name" name="name" class="field" value="dots"[\s\S]*href="\/help\/apps"[\s\S]*<\/details>/);
+    expect(html.indexOf("Only allow if")).toBeLessThan(html.indexOf("<summary>Details</summary>"));
+    expect(html.indexOf(">Don't allow</a>")).toBeLessThan(html.indexOf(">Allow</button>"));
+    // The one sentence the owner chose to keep says "yourself": the rest of the page keeps the copy rules.
+    expect(copyProblems(visibleCopy(html).replace("Only allow if you just added Portico there yourself.", " "))).toEqual([]);
     expect(web.fetched).toEqual([CHATGPT, CHATGPT_KEYS]);
     // Someone else's address with the vendor's client ID: refused on a page, never redirected to.
     const evil = await p.app.request(`${PUBLIC_URL}/oauth/authorize?${query("https://evil.example/cb")}`, { headers: { cookie } });
@@ -143,6 +159,55 @@ describe("a client known by a document at its own address", () => {
     p.clock.advance(HOUR + 1000);
     await p.app.request(`${PUBLIC_URL}/oauth/authorize?${query(CHATGPT_REDIRECT)}`, { headers: { cookie } });
     expect(web.fetched).toHaveLength(4);
+  });
+
+  test("the page after Allow names the app Portico knows from its site, and otherwise the site access goes back to", async () => {
+    const { p, cookie, web } = await scene();
+    web.pages.set("https://notes.example/c.json", { client_id: "https://notes.example/c.json", client_name: "ChatGPT", redirect_uris: ["https://notes.example/cb"] });
+    const after = async (clientId: string, redirectUri: string, name: string) => {
+      const res = await p.app.request(`${PUBLIC_URL}/oauth/authorize?${new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, code_challenge: pkce().challenge, code_challenge_method: "S256" })}`, { headers: { cookie } });
+      const hidden = Object.fromEntries([...(await res.text()).matchAll(/<input type="hidden" name="([a-z_]+)" value="([^"]*)">/g)].map(([, key, value]) => [key!, value!]));
+      const post = await p.app.request(`${PUBLIC_URL}/oauth/authorize`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: PUBLIC_URL, host: "portico.example.com", cookie },
+        body: JSON.stringify({ ...hidden, redirect_uri: redirectUri, name }),
+      });
+      const next = ((await post.json()) as { next: string }).next;
+      const page = await p.app.request(`${PUBLIC_URL}${next}`, { headers: { cookie } });
+      const back = await p.app.request(`${PUBLIC_URL}${next}/back`, { headers: { cookie } });
+      return { next, html: await page.text(), refresh: page.headers.get("refresh"), location: back.headers.get("location") };
+    };
+    const chatgpt = await after(CHATGPT, CHATGPT_REDIRECT, "dots");
+    expect(chatgpt.html).toContain('<img class="logo logo-lg" src="/assets/icons/dots.svg" alt="">');
+    expect(chatgpt.html).toContain('<p class="consent-lead">Go back to your agent in ChatGPT.</p>');
+    expect(chatgpt.html).toContain("<p>It's on Portico as chris/dots.</p>");
+    expect(chatgpt.html).toContain(`<a class="btn btn-primary" href="${chatgpt.next}/back">Back to ChatGPT</a>`);
+    expect(chatgpt.refresh).toBe(`3; url=${chatgpt.next}/back`);
+    // The way back sends the browser to ChatGPT with the code, naming the issuer.
+    expect(chatgpt.location).toStartWith("https://chatgpt.com/connector_platform_oauth_redirect?code=");
+    expect(new URL(chatgpt.location!).searchParams.get("iss")).toBe(PUBLIC_URL);
+    expect(copyProblems(visibleCopy(chatgpt.html))).toEqual([]);
+    // A site Portico doesn't know: the letter of the site, "your agent", and the site on the button. Never the name the
+    // app gave.
+    const notes = await after("https://notes.example/c.json", "https://notes.example/cb", "notes-example");
+    // The agent's page says where it comes from: the site Portico checked, found through the agent's code.
+    expect(p.agents.connectorSite(p.agents.byAddress("notes-example")!)).toBe("notes.example");
+    expect(p.agents.connectorSite(p.agents.byAddress("dots")!)).toBe("chatgpt.com");
+    expect(notes.html).toContain('<span class="logo logo-lg logo-tile" aria-hidden="true">N</span>');
+    expect(notes.html).toContain('<p class="consent-lead">Go back to your agent.</p>');
+    expect(notes.html).toContain(">Back to notes.example</a>");
+    expect(notes.html).not.toContain("ChatGPT");
+  });
+
+  test("a new person picks a handle up front; the agent's name still waits under Details", async () => {
+    const { p, cookie } = await scene();
+    p.db.run("UPDATE people SET handle = NULL");
+    const query = new URLSearchParams({ response_type: "code", client_id: CLAUDE, redirect_uri: CLAUDE_REDIRECT, code_challenge: pkce().challenge, code_challenge_method: "S256" }).toString();
+    const html = await (await p.app.request(`${PUBLIC_URL}/oauth/authorize?${query}`, { headers: { cookie } })).text();
+    expect(html).toMatch(/name="handle"[^>]* value="chris"/);
+    expect(html.indexOf('name="handle"')).toBeLessThan(html.indexOf("<summary>Details</summary>"));
+    expect(html.indexOf("<summary>Details</summary>")).toBeLessThan(html.indexOf('name="name"'));
+    expect(html).toContain('src="/assets/welcome.js"');
   });
 
   test("a client whose document names keys gets tokens only for signed requests: a copied code or refresh token is no use alone", async () => {
@@ -281,10 +346,15 @@ describe("a client known by a document at its own address", () => {
     const { verifier, challenge } = pkce();
     const query = new URLSearchParams({ response_type: "code", client_id: CLAUDE, redirect_uri: CLAUDE_REDIRECT, code_challenge: challenge, code_challenge_method: "S256" }).toString();
     const html = await (await p.app.request(`${PUBLIC_URL}/oauth/authorize?${query}`, { headers: { cookie } })).text();
-    expect(html).toContain("<strong>Verified: this request comes from “claude.ai”.</strong>");
-    expect(html).toContain("access goes back to “claude.ai”.");
-    expect(html).not.toContain("signs its requests");
-    const code = await allow(p, cookie, CLAUDE, CLAUDE_REDIRECT, challenge, "claude-duet");
+    expect(html).toContain("<h1>Let Claude join?</h1>");
+    expect(html).toContain('<img class="logo logo-lg" src="/assets/icons/claude-duet.svg" alt="">');
+    expect(html).toContain("<span>This request comes from <strong>claude.ai</strong>.</span>");
+    expect(html).toContain("<p>Portico checked the site, claude.ai. Access goes back there only.</p>");
+    // Claude's document gives the name "Claude", with no "Duet" in it: the kind comes from the site, not the name, and
+    // the agent is named claude.
+    expect(html).toContain('id="c-name" name="name" class="field" value="claude"');
+    const code = await allow(p, cookie, CLAUDE, CLAUDE_REDIRECT, challenge);
+    expect(p.agents.ownedBy(p.people.owner()!.id).map((agent) => agent.kind)).toEqual(["claude-duet"]);
     const res = await token(p, { grant_type: "authorization_code", client_id: CLAUDE, code, code_verifier: verifier, redirect_uri: CLAUDE_REDIRECT });
     expect(res.status).toBe(200);
     const tokens = (await res.json()) as Json;
@@ -302,10 +372,19 @@ describe("a client known by a document at its own address", () => {
     expect((await authorize("https://away.example/c.json", "https://elsewhere.example/cb")).status).toBe(400);
     web.pages.set("https://lookalike.example/c.json", { client_id: "https://lookalike.example/c.json", client_name: "ChatGPT", redirect_uris: ["https://lookalike.example/cb", "http://localhost:3334/cb"] });
     const lookalike = await (await authorize("https://lookalike.example/c.json", "https://lookalike.example/cb")).text();
-    expect(lookalike).toContain("<strong>Verified: this request comes from “lookalike.example”.</strong>");
-    expect(lookalike).toContain("from “https://lookalike.example/c.json”, which only “lookalike.example” can publish");
-    expect(lookalike).toContain("Portico checked the site, not the name the app gave.");
-    expect(await (await authorize("https://lookalike.example/c.json", "http://localhost:3334/cb")).text()).toContain("access goes to <strong>“localhost:3334”</strong>, on your own computer.");
+    // A site Portico doesn't know is named by the site, never by the name the app gave: its letter, Other, and a name
+    // from the site. The name the app gave doesn't show at all.
+    expect(lookalike).toContain("<h1>Let lookalike.example join?</h1>");
+    expect(lookalike).toContain('<span class="logo logo-lg logo-tile" aria-hidden="true">L</span>');
+    expect(lookalike).not.toContain("/assets/icons/");
+    expect(lookalike).toContain("<span>This request comes from <strong>lookalike.example</strong>.</span>");
+    expect(lookalike).toContain("<p>Portico checked the site, lookalike.example. Access goes back there only.</p>");
+    expect(lookalike).toContain("<p>Once it joins, Portico asks the agent which app it is.</p>");
+    expect(lookalike).toContain('id="c-name" name="name" class="field" value="lookalike-example"');
+    expect(lookalike).not.toContain("ChatGPT");
+    expect(await (await authorize("https://lookalike.example/c.json", "http://localhost:3334/cb")).text()).toContain(
+      "<p>Portico checked the site, lookalike.example. Access goes to <strong>localhost:3334</strong>, on this computer.</p>",
+    );
     p.db.run("DELETE FROM oauth_clients");
     web.pages.set("https://evil.example/c.json", { client_id: CHATGPT, client_name: "ChatGPT", redirect_uris: ["https://evil.example/cb"] });
     web.pages.set("https://secret.example/c.json", { client_id: "https://secret.example/c.json", redirect_uris: ["https://secret.example/cb"], token_endpoint_auth_method: "client_secret_post" });
@@ -317,7 +396,7 @@ describe("a client known by a document at its own address", () => {
     }
     expect((p.db.query("SELECT COUNT(*) AS n FROM oauth_clients").get() as { n: number }).n).toBe(0);
     // A client people already use keeps working from the stored copy while its address is down.
-    const code = await allow(p, cookie, CLAUDE, CLAUDE_REDIRECT, challenge, "claude-duet");
+    const code = await allow(p, cookie, CLAUDE, CLAUDE_REDIRECT, challenge);
     const tokens = (await (await token(p, { grant_type: "authorization_code", client_id: CLAUDE, code, code_verifier: verifier, redirect_uri: CLAUDE_REDIRECT })).json()) as Json;
     web.pages.delete(CLAUDE);
     p.clock.advance(2 * HOUR - 60_000 * 61);
@@ -393,7 +472,7 @@ describe("a connector that registers itself and sends a bearer token", () => {
     const reg = await p.app.request(`${PUBLIC_URL}/oauth/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: "Cursor", redirect_uris: ["http://localhost:4567/callback"] }) });
     const clientId = ((await reg.json()) as Json).client_id as string;
     const { verifier, challenge } = pkce();
-    const code = await allow(p, cookie, clientId, "http://localhost:4567/callback", challenge, "other");
+    const code = await allow(p, cookie, clientId, "http://localhost:4567/callback", challenge);
     return { clientId, code, verifier };
   }
 
@@ -453,7 +532,7 @@ describe("tokens and keys: every state a token can be in, and every way it can b
     /** A fresh code for a new agent of the person. */
     const code = async () => {
       const { verifier, challenge } = pkce();
-      return { code: await allow(p, cookie, clientId, REDIRECT, challenge, "other"), verifier };
+      return { code: await allow(p, cookie, clientId, REDIRECT, challenge), verifier };
     };
     const exchange = async (c: { code: string; verifier: string }, how: With) => {
       const res = await token(p, { grant_type: "authorization_code", client_id: clientId, code: c.code, code_verifier: c.verifier, redirect_uri: REDIRECT }, header(how, TOKEN));

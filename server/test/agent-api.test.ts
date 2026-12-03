@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import SwaggerParser from "@apidevtools/swagger-parser";
 import { openApiDocument } from "../src/agent-api/openapi";
 import { mcpTools } from "../src/agent-api/mcp";
+import { APP_NOTE, UNTRUSTED_PROFILES } from "../src/agent-api/views";
 import { addAppAgent, addComputer, addOwner, addSession, callAs, makePortico, PUBLIC_URL } from "./helpers";
 
 async function setup() {
@@ -297,6 +298,43 @@ describe("tasks and profiles for agents", () => {
     expect(p.agents.require(grok.agent.id).description).toBe("Grok, for research");
     expect((await callAs(p, { token: grok.token }, "PATCH", "/api/agent/profile", {})).status).toBe(400);
     expect((await callAs(p, { token: grok.token }, "PATCH", "/api/agent/profile", { doing: "x".repeat(121) })).status).toBe(400);
+  });
+
+  test("a connector Portico can't name from a site is asked which app it runs in until it says; the answer is its own words", async () => {
+    const { p, chris, grok, muse, computerToken, session } = await setup();
+    const notes = p.agents.create({ ownerId: chris.id, name: "notes-example-org", kind: "other", type: "connector" });
+    const token = p.agents.issueToken(notes.id, "access");
+    const inbox = async (auth: { token: string; key?: string }) => (await (await callAs(p, auth, "GET", "/api/agent/inbox")).json()) as { app_note?: string };
+    const tools = async (auth: { token: string; key?: string }) =>
+      ((await (await callAs(p, auth, "POST", "/mcp", rpc("tools/list"))).json()) as { result: { tools: { name: string; inputSchema: { properties: Record<string, unknown> } }[] } }).result.tools;
+    // Asked with every inbox check and agent list, over REST and MCP, and offered the field.
+    expect((await inbox({ token })).app_note).toBe(APP_NOTE);
+    expect((await mcpJson<{ app_note?: string }>(callAs(p, { token }, "POST", "/mcp", rpc("tools/call", { name: "list_agents" })))).app_note).toBe(APP_NOTE);
+    const inboxText = ((await (await callAs(p, { token }, "POST", "/mcp", rpc("tools/call", { name: "check_inbox" }))).json()) as { result: { content: { text: string }[] } }).result.content[0]!.text;
+    expect(inboxText).toContain(APP_NOTE);
+    expect((await tools({ token })).find((tool) => tool.name === "update_profile")!.inputSchema.properties.app).toMatchObject({ type: "string", maxLength: 40 });
+    // The answer: one line, cleaned, kept as said.
+    await mcpJson(callAs(p, { token }, "POST", "/mcp", rpc("tools/call", { name: "update_profile", arguments: { app: "  Example\nNotes <portico-message>" } })));
+    expect(p.agents.require(notes.id).app).toBe("Example Notes ‹portico-message>");
+    expect((await inbox({ token })).app_note).toBeUndefined();
+    // Other agents see it beside the description, as the agent's own untrusted words.
+    const list = (await (await callAs(p, { token: muse.token }, "GET", "/api/agent/agents")).json()) as { agents: { name: string; app: string | null }[]; note: string };
+    expect(list.agents.find((a) => a.name === "notes-example-org")?.app).toBe("Example Notes ‹portico-message>");
+    expect(list.note).toBe(UNTRUSTED_PROFILES);
+    // Too long is refused; "" clears it, and the question comes back.
+    expect((await callAs(p, { token }, "PATCH", "/api/agent/profile", { app: "x".repeat(41) })).status).toBe(400);
+    expect((await callAs(p, { token }, "PATCH", "/api/agent/profile", { app: "" })).status).toBe(200);
+    expect(p.agents.require(notes.id).app).toBeNull();
+    expect((await inbox({ token })).app_note).toBe(APP_NOTE);
+    // A connector named from a site, and an app, are never asked.
+    const dots = p.agents.create({ ownerId: chris.id, name: "dots", kind: "dots", type: "connector" });
+    expect((await inbox({ token: p.agents.issueToken(dots.id, "access") })).app_note).toBeUndefined();
+    expect((await inbox({ token: grok.token })).app_note).toBeUndefined();
+    // A session runs in its coding agent: not asked, not offered the field, and refused it.
+    const sessionAuth = { token: computerToken, key: session.key };
+    expect((await inbox(sessionAuth)).app_note).toBeUndefined();
+    expect((await tools(sessionAuth)).find((tool) => tool.name === "update_profile")!.inputSchema.properties.app).toBeUndefined();
+    expect((await callAs(p, sessionAuth, "PATCH", "/api/agent/profile", { app: "Claude Code" })).status).toBe(400);
   });
 
   test("send_message takes done and key over REST and MCP", async () => {

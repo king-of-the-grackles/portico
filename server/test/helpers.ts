@@ -213,6 +213,17 @@ export function together(p: Portico, ...agents: Agent[]): Workspace {
   return workspace;
 }
 
+/** After a connector's Allow: the page it goes to, then its button, which sends the browser back to the app with the code. */
+export async function backFromAllowed(p: Portico, cookie: string, next: string): Promise<string> {
+  const page = await p.app.request(`${PUBLIC_URL}${next}`, { headers: { cookie } });
+  const href = /<a class="btn btn-primary" href="([^"]+)">/.exec(await page.text())?.[1];
+  if (!href) throw new Error(`no way back to the app on ${next}`);
+  const back = await p.app.request(`${PUBLIC_URL}${href.replace(/&amp;/g, "&")}`, { headers: { cookie } });
+  const location = back.headers.get("location");
+  if (back.status !== 303 || !location) throw new Error(`the way back on ${next} answered ${back.status}`);
+  return location;
+}
+
 export function addComputer(p: Portico, owner: Person, name = "macbook"): { computer: Computer; token: string } {
   return p.computers.create(owner.id, name);
 }

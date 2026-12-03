@@ -70,6 +70,10 @@ export interface AgentView {
   joinFromFolder: boolean | null;
   status: LiveStatus | null;
   doing: string | null;
+  /** A connector's site, which Portico checked: null for an app with no identity document, and for other agents. */
+  site: string | null;
+  /** The app the agent says it runs in, in its own words: never checked. */
+  app: string | null;
   repo: string | null;
   branch: string | null;
   lastSeen: string | null;
@@ -370,6 +374,8 @@ export function personViews(deps: ViewDeps, me: Person) {
       joinFromFolder: agents.joinsFromFolder(a),
       status: entry.status,
       doing: entry.doing,
+      site: agents.connectorSite(a),
+      app: a.app,
       repo: entry.repo,
       branch: entry.branch,
       lastSeen: entry.lastSeen,

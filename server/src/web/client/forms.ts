@@ -59,6 +59,17 @@ async function submit(form: HTMLFormElement, submitter: HTMLElement | null): Pro
   }
 }
 
+// A field the browser won't take, inside a closed Details: open it, so the browser can point at the field. Closed, the
+// press does nothing and says nothing.
+document.addEventListener(
+  "invalid",
+  (event) => {
+    const details = event.target instanceof Element ? event.target.closest("details") : null;
+    if (details) details.open = true;
+  },
+  true,
+);
+
 document.addEventListener("submit", (event) => {
   const form = event.target;
   if (!(form instanceof HTMLFormElement) || !form.dataset.api) return;

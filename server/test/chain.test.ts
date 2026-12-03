@@ -842,7 +842,15 @@ describe("existing data", () => {
 
     const db = openDb(path);
     expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
-    for (const table of unchanged) expect(db.query(`SELECT * FROM ${table} ORDER BY 1`).all()).toEqual(rowsBefore[table]!);
+    // The database opens at the latest version: 209 then adds agents.app, empty (its own test is in db.test.ts).
+    const rowsAt208 = (table: string) =>
+      (db.query(`SELECT * FROM ${table} ORDER BY 1`).all() as Record<string, unknown>[]).map((row): unknown => {
+        if (table !== "agents") return row;
+        const { app, ...rest } = row;
+        expect(app).toBeNull();
+        return rest;
+      });
+    for (const table of unchanged) expect(rowsAt208(table)).toEqual(rowsBefore[table]!);
     const schemaAfter = db.query("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string; sql: string }[];
     const altered = new Set(["agent_tokens", "oauth_clients"]);
     const added = schemaAfter.filter((item) => !schemaBefore.some((was) => was.name === item.name)).map((item) => item.name);
@@ -862,7 +870,8 @@ describe("existing data", () => {
       "signing_keys_computer",
       "signing_keys_computer_all",
     ]);
-    for (const was of schemaBefore) if (!altered.has(was.name)) expect(schemaAfter.find((item) => item.name === was.name)).toEqual(was);
+    const without209 = (item: { name: string; sql: string } | undefined) => (item?.name === "agents" ? { ...item, sql: item.sql.replace(/, app TEXT\)$/, ")") } : item);
+    for (const was of schemaBefore) if (!altered.has(was.name)) expect(without209(schemaAfter.find((item) => item.name === was.name))).toEqual(was);
     // The existing token and client: every new column empty, which reads as "no key, as before".
     expect(db.query("SELECT key_thumbprint FROM agent_tokens").get()).toEqual({ key_thumbprint: null });
     expect(db.query("SELECT metadata_url, auth_method, jwks_uri, jwks, fetched_at FROM oauth_clients").get()).toEqual({ metadata_url: null, auth_method: "none", jwks_uri: null, jwks: null, fetched_at: null });

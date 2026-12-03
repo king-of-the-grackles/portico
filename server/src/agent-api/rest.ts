@@ -51,7 +51,7 @@ const QuestionBody = z.object({
   task: z.string().nullish(),
   expires_in_minutes: z.number().nullish(),
 });
-const ProfileBody = z.object({ description: z.string().nullish(), doing: z.string().nullish() });
+const ProfileBody = z.object({ description: z.string().nullish(), doing: z.string().nullish(), app: z.string().nullish() });
 const WakeBody = z.union([z.object({ url: z.string(), key: z.string() }), z.object({ schedule_minutes: z.number().nullable() })]);
 const AckIds = z.array(z.string()).max(DELIVERY_BATCH_MAX).default([]);
 const AckBody = z.object({ messages: AckIds, updates: AckIds, notices: AckIds });
@@ -273,6 +273,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
       ...views.heldForPerson(agent),
       ...views.inputNeeded(agent),
       ...views.wakeStatus(agent),
+      ...views.appStatus(agent),
     });
   });
 
