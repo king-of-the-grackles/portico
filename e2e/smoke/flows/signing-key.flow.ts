@@ -1,6 +1,6 @@
 // An agent joins with a signing key: what the person is told on the Allow page, a task's messages with no marks on
-// them, the key under Settings, a Portico's page with its link to "How Portico protects you", and a request for a new
-// key sent with the token alone.
+// them, the key under Settings, a Portico's page, "How Portico protects you" as a row in Settings, Account, and a
+// request for a new key sent with the token alone.
 import { finishKeyedJoin, readJoinCode, sayStartedThisJoin, startKeyedJoin } from "../../lib/agent";
 import { newKeyPair } from "../../lib/signing-key";
 import { expect, test } from "../lib/recorder";
@@ -24,7 +24,7 @@ test("An agent joins with a signing key, people's pages stay quiet, and a plain 
   const line = page.getByText("This agent made a signing key that stays on the machine it runs on.");
   await expect(line).toBeVisible();
   await line.scrollIntoViewIfNeeded();
-  await rec.step("allow-with-key", "An agent asks to join and brings a signing key. Under Details the page says the token then works only with that key, and its messages are signed.", { hold: 6000 });
+  await rec.step("allow-with-key", "An agent asks to join with a signing key. Under Details: its token then works only with that key, and its messages are signed.", { hold: 6000 });
   // As the suite does for a join that isn't the subject: the person says "started this", so the newcomer's first
   // message isn't held for being new.
   await sayStartedThisJoin(page);
@@ -56,12 +56,18 @@ test("An agent joins with a signing key, people's pages stay quiet, and a plain 
   const porticos = (await (await page.request.get("/api/porticos")).json()).workspaces as { id: string; kind: string }[];
   await page.goto(`/p/${porticos.find((w) => w.kind === "personal")!.id}`);
   await expect(page.getByRole("button", { name: "Check the record" })).toHaveCount(0);
-  const link = page.getByRole("link", { name: "How Portico protects you" });
-  await link.scrollIntoViewIfNeeded();
-  await rec.step("record", "A Portico's page: its record, with no check button and no codes. At the foot, How Portico protects you.", { hold: 5000 });
-  await link.click();
+  await expect(page.getByRole("link", { name: "How Portico protects you" })).toHaveCount(0);
+  await page.getByRole("heading", { name: "Record" }).evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await rec.step("record", "A Portico's page: its record, with no check button and no codes, and nothing at the foot.", { hold: 5000, shot: false });
+
+  await page.goto("/settings#account");
+  const protection = page.locator('[data-key="acct-protection"]');
+  await expect(protection).toContainText("Who can reach your agents, and how your work is kept safe.");
+  await page.getByRole("heading", { level: 2, name: "Account" }).scrollIntoViewIfNeeded();
+  await rec.step("protection-row", "Settings, Account: How Portico protects you is a row of its own, just above Sign out, with Read.", { hold: 5000 });
+  await protection.getByRole("link", { name: "Read How Portico protects you" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "How Portico protects you" })).toBeVisible();
-  await rec.step("protects-you", "The plain page: who can reach your agents, every agent named by Portico, a stolen token no use alone, storage encrypted, and a sealed record watched for tampering.", { hold: 8000 });
+  await rec.step("protects-you", "The plain page: who reaches your agents, agents named by Portico, a stolen token no use alone, encrypted storage, a sealed record.", { hold: 8000 });
 
   // The agent asks for a new key with its token alone, as after losing its key, and as someone with a copy of the
   // token could. The page says in one line who should allow it; Allow is the main button.

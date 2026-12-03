@@ -316,6 +316,5 @@ export function renderWorkspace(s: HomeState, id: string): string {
       </ul>
     </section>`,
     )}
-    <p class="page-foot"><a href="/protection">How Portico protects you</a></p>
   </div>`;
 }

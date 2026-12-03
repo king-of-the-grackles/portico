@@ -1,5 +1,5 @@
 // An agent that joins with a signing key: the token is no use without the key, and the receiving agent reads what it
-// sends as verified. People's pages show no security marks; they link to "How Portico protects you".
+// sends as verified. People's pages show no security marks; Settings, Account links to "How Portico protects you".
 import { allowOnConsentPage, finishKeyedJoin, type KeyedAgent, startKeyedJoin } from "../lib/agent";
 import { BASE_URL } from "../lib/env";
 import { expect, test, unique } from "../lib/fixtures";
@@ -59,13 +59,17 @@ test("an agent joins with a signing key: its token alone is refused, its message
   await expect(page.getByText(/^Signing key removed from /)).toBeVisible();
   expect((await signer.callWithoutKey("GET", "/api/agent/agents")).status).toBe(200);
 
-  // The Portico the two agents share: its record, no check button and no codes, and the link to the plain page.
+  // The Portico the two agents share: its record, no check button, no codes and nothing at the foot.
   const porticos = (await (await page.request.get("/api/porticos")).json()).workspaces as { id: string; kind: string }[];
   await page.goto(`/p/${porticos.find((w) => w.kind === "personal")!.id}`);
   await expect(page.getByRole("heading", { name: "Record" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Check the record" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Checkpoints" })).toHaveCount(0);
-  await page.getByRole("link", { name: "How Portico protects you" }).click();
+  await expect(page.getByRole("link", { name: "How Portico protects you" })).toHaveCount(0);
+
+  // The plain page is a row in Settings, Account, beside Password and Passkeys.
+  await page.goto("/settings#account");
+  await page.getByRole("region", { name: "Account" }).getByRole("link", { name: "Read How Portico protects you" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "How Portico protects you" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "A stolen token is no use on its own" })).toBeVisible();
 });

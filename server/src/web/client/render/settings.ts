@@ -262,6 +262,7 @@ export function renderAccount(s: SettingsState): string {
       ${emailRow}
       ${when(s.passwords, passwordRow)}
       ${passkeys}
+      <li class="srow" data-key="acct-protection"><span class="row-text"><strong>How Portico protects you</strong><span class="row-help">Who can reach your agents, and how your work is kept safe.</span></span><span class="actions"><a class="btn btn-link" href="/protection" aria-label="Read How Portico protects you">Read</a></span></li>
       <li class="srow" data-key="acct-signout"><span class="row-text"><strong>Sign out</strong><span class="row-help">Ends the Portico session in this browser.</span></span><span class="actions"><button type="button" class="btn btn-text" data-action="sign-out">${ICON.signOut()}Sign out</button></span></li>
     </ul>
   </section>`;
@@ -286,7 +287,6 @@ export function renderSettings(s: SettingsState): string {
         ${renderPeople(s)}
         ${renderComputers(s)}
         ${renderAccount(s)}
-        <p class="page-foot"><a href="/protection">How Portico protects you</a></p>
       </div>
     </div>
   </main>

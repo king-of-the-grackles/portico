@@ -159,8 +159,6 @@ html:has(.sheet-wrap) { overflow: hidden; }
 .h-settings { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em; }
 .h-settings.mb12 { margin-bottom: 12px; }
 .sec-help { margin: 0 0 12px; font-size: 14px; line-height: 20px; color: var(--muted); }
-/* The line at the foot of a Portico's page and Settings: where "How Portico protects you" is. */
-.page-foot { margin: 32px 0 0; font-size: 14px; line-height: 20px; color: var(--muted); }
 .settings-notice { margin-bottom: 12px; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 12px; background: var(--card); }
 .settings-notice svg { flex: none; color: var(--teal); }
 .settings-notice span { font-weight: 600; }
