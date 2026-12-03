@@ -1,5 +1,5 @@
 // Settings: People, Computers and Account. Pure: state in, HTML out.
-import { ago, clock, date, dayLabel, esc, ICON, kindInfo, logo, monogram, personColor, plural, renderAddSheet, renderHeader, when } from "./common.js";
+import { ago, clock, date, dayLabel, esc, ICON, kindInfo, logo, monogram, personColor, plural, renderAddSheet, renderHeader, rowApp, when } from "./common.js";
 import type { AgentView, ClaimView, ComputerView, InviteView, PasskeyView, PersonRow, SettingsState } from "./types.js";
 
 function notice(text: string, key: string): string {
@@ -123,9 +123,9 @@ function agentLine(s: SettingsState, a: AgentView): string {
     a.signingKey,
     `<button type="button" class="btn btn-text" data-action="sagent-key-remove" data-id="${esc(a.id)}"${when(s.busy === `key:${a.id}`, " disabled")}>Remove key</button>`,
   );
-  return `<li class="sagent" data-key="sa-${esc(a.id)}">${logo(a.kind, "logo-sm", kindInfo(a.kind).label)}<span class="row-text"><a class="row-link" href="${href}"><strong>${esc(a.label)}</strong></a><span class="row-help tnum">${esc(where)}${esc(seen)}${esc(key)}</span></span>${removeKey}${confirmPair(
+  return `<li class="sagent" data-key="sa-${esc(a.id)}">${logo(a.kind, "logo-sm", kindInfo(a.kind).label)}<span class="row-text"><a class="row-link" href="${href}"><strong>${esc(a.display)}</strong></a>${rowApp(a)}<span class="row-help tnum">${esc(where)}${esc(seen)}${esc(key)}</span></span>${removeKey}${confirmPair(
     s.confirmAgent === a.id,
-    a.label,
+    a.display,
     "sagent-remove",
     "sagent-cancel",
     "sagent-confirm",

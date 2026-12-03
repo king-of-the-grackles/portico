@@ -1,7 +1,7 @@
 // A Portico's page (/p/:id; a workspace, in this code), the Agents page (/agents), and the cards for what an agent
 // asked about a Portico.
 // Pure: state in, HTML out.
-import { agentState, date, esc, expiresIn, ICON, kindInfo, logo, monogram, personColor, plural, porticoHeading, when } from "./common.js";
+import { agentState, date, esc, expiresIn, ICON, kindInfo, logo, monogram, personColor, plural, porticoHeading, rowApp, when } from "./common.js";
 import { renderTaskRow, taskHead } from "./tasks.js";
 import type { AgentView, HomeState, PersonRef, ShareView, WorkspaceForm, WorkspaceView } from "./types.js";
 
@@ -30,7 +30,7 @@ function ticks(s: HomeState, agents: AgentView[], chosen: string[]): string {
   return `<ul class="ticks">${agents
     .map((a) => {
       const on = chosen.includes(a.id);
-      return `<li><button type="button" class="tick${when(on, " is-on")}" role="checkbox" aria-checked="${on}" data-action="ws-tick" data-id="${esc(a.id)}"><span class="tick-box" aria-hidden="true">${when(on, ICON.check(14))}</span>${logo(a.kind, "logo-sm", "")}<span class="tick-name">${esc(a.label)}</span></button></li>`;
+      return `<li><button type="button" class="tick${when(on, " is-on")}" role="checkbox" aria-checked="${on}" data-action="ws-tick" data-id="${esc(a.id)}"><span class="tick-box" aria-hidden="true">${when(on, ICON.check(14))}</span>${logo(a.kind, "logo-sm", "")}<span class="tick-text"><span class="tick-name">${esc(a.display)}</span>${when(a.runsIn, () => `<span class="tick-app">${esc(a.runsIn!)}</span>`)}</span></button></li>`;
     })
     .join("")}</ul>`;
 }
@@ -106,7 +106,7 @@ function agentRow(s: HomeState, w: WorkspaceView, a: AgentView): string {
   // Out of any Portico: the person who manages the agent, or the Portico's owner. Out of the person's own, the agent
   // is reached only through its other Porticos.
   const removable = a.mine || w.isOwner;
-  return `<li class="srow" data-key="wa-${esc(a.id)}">${logo(a.kind, "", kindInfo(a.kind).label)}<span class="row-text"><a class="row-link" href="${href}" data-action="go" data-href="${href}"><strong>${esc(a.label)}</strong></a>${sub}</span>${when(
+  return `<li class="srow" data-key="wa-${esc(a.id)}">${logo(a.kind, "", kindInfo(a.kind).label)}<span class="row-text"><a class="row-link" href="${href}" data-action="go" data-href="${href}"><strong>${esc(a.display)}</strong></a>${rowApp(a)}${sub}</span>${when(
     removable,
     `<span class="actions"><button type="button" class="btn btn-text" data-action="ws-agent-remove" data-id="${esc(a.id)}"${when(s.busy === `ws-agent:${a.id}`, " disabled")}>Take out</button></span>`,
   )}</li>`;
@@ -117,7 +117,7 @@ function outRow(s: HomeState, a: AgentView): string {
   const href = `/a/${encodeURIComponent(a.id)}`;
   const elsewhere = s.workspaces.filter((w) => w.kind === "shared" && w.agentIds.includes(a.id)).map((w) => w.name);
   const reach = elsewhere.length === 0 ? "In no Portico: no agent reaches this one." : `Reached only through ${elsewhere.join(", ")}.`;
-  return `<li class="srow" data-key="wo-${esc(a.id)}">${logo(a.kind, "", kindInfo(a.kind).label)}<span class="row-text"><a class="row-link" href="${href}" data-action="go" data-href="${href}"><strong>${esc(a.label)}</strong></a><span class="row-help">${esc(reach)}</span></span><span class="actions"><button type="button" class="btn btn-secondary" data-action="ws-agent-add" data-id="${esc(a.id)}"${when(s.busy === `ws-agent:${a.id}`, " disabled")}>Put back</button></span></li>`;
+  return `<li class="srow" data-key="wo-${esc(a.id)}">${logo(a.kind, "", kindInfo(a.kind).label)}<span class="row-text"><a class="row-link" href="${href}" data-action="go" data-href="${href}"><strong>${esc(a.display)}</strong></a>${rowApp(a)}<span class="row-help">${esc(reach)}</span></span><span class="actions"><button type="button" class="btn btn-secondary" data-action="ws-agent-add" data-id="${esc(a.id)}"${when(s.busy === `ws-agent:${a.id}`, " disabled")}>Put back</button></span></li>`;
 }
 
 function personRow(s: HomeState, w: WorkspaceView, p: PersonRef): string {

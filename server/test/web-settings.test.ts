@@ -37,6 +37,7 @@ function sessionOn(id: string, computer: { id: string; name: string }, status: A
     address: `dialog-claude@${computer.name}`,
     display: "dialog-claude",
     label: "Claude Code (dialog)",
+    runsIn: `Claude Code on ${computer.name}`,
     liveRuns: 0,
     kind: "claude-code",
     type: "session",
@@ -185,7 +186,8 @@ describe("Settings renders every board state", () => {
     const html = render(settings({ computers: [COMPUTERS[0]!, on] }));
     const mac = html.slice(html.indexOf('data-key="m-c-macbook"'), html.indexOf('data-key="m-c-studio"'));
     const studio = html.slice(html.indexOf('data-key="m-c-studio"'));
-    inOrder(text(mac), "macbook", "Remove computer", "Always allow", "Off. The first message from each new session here waits for a decision.", "Always allow", "Claude Code (dialog)", "Folder dialog.", "Remove");
+    inOrder(text(mac), "macbook", "Remove computer", "Always allow", "Off. The first message from each new session here waits for a decision.", "Always allow", "dialog-claude", "Claude Code on macbook", "Folder dialog.", "Remove");
+    expect(text(mac)).not.toContain("Claude Code (dialog)");
     expect(mac).toContain('data-action="computer-allow" data-id="c-macbook"');
     expect(mac).not.toContain('data-action="computer-unallow"');
     expect((mac.match(/data-action="sagent-remove"/g) ?? []).length).toBe(3);
@@ -193,15 +195,19 @@ describe("Settings renders every board state", () => {
     expect(studio).toContain('data-action="computer-unallow" data-id="c-studio"');
     // Removing an agent asks first.
     const asked = render(settings({ confirmAgent: "s4" }));
-    inOrder(asked.slice(asked.indexOf('data-key="sa-s4"')), ">Cancel<", "Confirm: remove Claude Code (dialog)");
+    inOrder(asked.slice(asked.indexOf('data-key="sa-s4"')), ">Cancel<", "Confirm: remove dialog-claude");
   });
 
   test("agents on no computer, apps and connectors, are listed under Other agents", () => {
-    const app: AgentView = { ...sessionOn("a-muse", MACBOOK, null), name: "muse", label: "Muse", kind: "muse", type: "app", computer: null, folder: null, repo: null };
+    const app: AgentView = { ...sessionOn("a-muse", MACBOOK, null), name: "muse", display: "muse", label: "Muse", runsIn: "Muse", kind: "muse", type: "app", computer: null, folder: null, repo: null };
     const theirs: AgentView = { ...app, id: "a-theirs", label: "Dots", mine: false, owner: { id: "p-maya", name: "Maya Okafor" } };
-    const html = render(settings({ agents: [app, theirs, COMPUTERS[0]!.sessions[0]!] }));
+    // A connector that only says which app it is: its own words never stand as its app, so only its name shows.
+    const says: AgentView = { ...app, id: "a-says", name: "chatgpt", display: "chatgpt", label: "chatgpt", runsIn: null, app: "ChatGPT", kind: "other", type: "connector" };
+    const html = render(settings({ agents: [app, theirs, says, COMPUTERS[0]!.sessions[0]!] }));
     const part = html.slice(html.indexOf("Other agents"));
-    inOrder(text(part), "Other agents", "Apps and connectors", "Muse", "Remove");
+    inOrder(text(part), "Other agents", "Apps and connectors", "muse", "Muse", "Remove", "chatgpt", "Remove");
+    expect(part).toContain('data-key="sa-a-says"');
+    expect(part).not.toContain("ChatGPT");
     expect(part).toContain('data-key="sa-a-muse"');
     expect(part).not.toContain('data-key="sa-a-theirs"');
     expect(part).not.toContain('data-key="sa-s1"');

@@ -1576,7 +1576,7 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
             `key:${id}`,
             async () => {
               const { agent } = await api<{ agent: AgentView }>("DELETE", `/api/agents/${encodeURIComponent(id)}/key`);
-              page.set({ agents: s().agents.map((a) => (a.id === id ? agent : a)), compNotice: `Signing key removed from ${agent.label}. Its token works alone again.` });
+              page.set({ agents: s().agents.map((a) => (a.id === id ? agent : a)), compNotice: `Signing key removed from ${agent.display}. Its token works alone again.` });
             },
             (message) => page.set({ compNotice: message }),
           );
@@ -1591,7 +1591,7 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
             `sagent:${id}`,
             async () => {
               await api("DELETE", `/api/agents/${encodeURIComponent(id)}`);
-              page.set({ agents: s().agents.filter((a) => a.id !== id), confirmAgent: null, compNotice: `${agent.label} removed and signed out.` });
+              page.set({ agents: s().agents.filter((a) => a.id !== id), confirmAgent: null, compNotice: `${agent.display} removed and signed out.` });
               void loadComputers();
             },
             (message) => page.set({ compNotice: message }),
