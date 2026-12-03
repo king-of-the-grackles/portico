@@ -232,7 +232,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     newId,
     log: logInfo,
     isConnected: (id) => agentStreams.isConnected(id),
-    liveRuns: (id) => agentStreams.liveRuns(id),
+    openRuns: (id) => agentStreams.runsOf(id),
     isRunLive: (runId) => agentStreams.isRunConnected(runId),
     canWake: (id) => agentStreams.canWake(id),
     disconnect: (ids) => {

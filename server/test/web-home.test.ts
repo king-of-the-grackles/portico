@@ -81,7 +81,7 @@ const claude = agent({
   repo: "portico",
   branch: "main",
   joinFromFolder: true,
-  status: "busy",
+  status: "busy", state: "working",
   doing: "Running the tests",
   liveRuns: 2,
 });
@@ -93,10 +93,10 @@ const asking = agent({
   type: "session",
   computer: { id: "c1", name: "macbook" },
   folder: "portico",
-  status: "waiting",
+  status: "waiting", state: "blocked",
   doing: "Which migration path",
 });
-const gone = agent({ id: "a-gone", name: "api-claude", label: "Claude Code (api)", kind: "claude-code", type: "session", status: "offline", lastSeen: at(18, 4, 1) });
+const gone = agent({ id: "a-gone", name: "api-claude", label: "Claude Code (api)", kind: "claude-code", type: "session", status: "offline", state: "not_running", lastSeen: at(18, 4, 1) });
 const mayaDot = agent({ id: "a-dot", name: "maya-dot", label: "Dots", kind: "dots", owner: MAYA, mine: false });
 const AGENTS = [claude, asking, grok, codex, gone, mayaDot];
 
@@ -566,7 +566,7 @@ describe("an agent's page", () => {
 
   test("a session agent can be removed once no terminal is open in the folder", () => {
     expect(text(render(page(claude, {}, { settingsOpen: true })))).not.toContain("Remove portico-claude");
-    const stopped = { ...claude, status: "offline" as const, liveRuns: 0 };
+    const stopped = { ...claude, status: "offline" as const, state: "not_running" as const, liveRuns: 0 };
     expect(text(render(page(stopped, {}, { settingsOpen: true })))).toContain(
       "Remove portico-claude Deletes the agent and the agent's tasks. A new session in portico adds the agent back.",
     );
@@ -759,7 +759,7 @@ describe("rendering rules", () => {
   test("agent states in plain words", () => {
     expect(agentState(claude, NOW).label).toBe("Working");
     expect(agentState(asking, NOW).label).toBe("Blocked");
-    expect(agentState({ ...claude, status: "idle" }, NOW).label).toBe("Available");
+    expect(agentState({ ...claude, status: "idle", state: "available" }, NOW).label).toBe("Available");
     expect(agentState(gone, NOW)).toMatchObject({ label: "Not running", online: false });
     expect(agentState({ ...grok, lastSeen: null }, NOW).label).toBe("Waiting to join");
   });
@@ -1014,14 +1014,8 @@ describe("a session's status, as its plugin reports it", () => {
 
   test("the agent's page: a block headed with where it came from, under the status line", () => {
     const t = text(render(state({ agents: [paused, grok], route: { page: "agent", id: paused.id } })));
-    inOrder(
-      t,
-      "Paused on its usage limit",
-      "Reported by the plugin on macbook",
-      "Paused on its usage limit until about 2:00 PM",
-      "Model claude-fable-5-2 · Context 412,000 tokens (86% of 1M) · Last turn finished at 9:07 AM",
-      "Plugin 0.17.0 (0.17.1 is out: restart the session) · Claude Code 2.1.334",
-    );
+    inOrder(t, "Paused on its usage limit", "Reported by the plugin on macbook", "Paused on its usage limit until about 2:00 PM",
+      "Model claude-fable-5-2 · Context 412,000 tokens (86% of 1M) · Last turn finished at 9:07 AM", "Plugin 0.17.0 (0.17.1 is out: restart the session) · Claude Code 2.1.334");
     // Without the status line add-on: tokens only. With nothing reported: no block.
     const plain = { ...paused, state: "working" as const, reported: [{ ...REPORTED, state: "working" as const, contextWindow: null, contextPercent: null, newerPlugin: null }] };
     const t2 = text(render(state({ agents: [plain], route: { page: "agent", id: plain.id } })));
@@ -1029,7 +1023,7 @@ describe("a session's status, as its plugin reports it", () => {
     expect(t2).toContain("Plugin 0.17.0 · Claude Code 2.1.334");
     expect(t2).not.toContain("Paused");
     expect(render(state({ route: { page: "agent", id: claude.id } }))).not.toContain("Reported by the plugin");
-    // Its plugin went silent with the terminal still open.
+    // Its plugin went silent with the session still open.
     const silent = { ...paused, state: "not_responding" as const, reported: [{ ...REPORTED, state: "not_responding" as const }] };
     inOrder(text(render(state({ agents: [silent], route: { page: "agent", id: silent.id } }))), "Not responding", "Reported by the plugin on macbook", "Not responding: nothing from its plugin since 9:12 AM");
   });
@@ -1039,16 +1033,8 @@ describe("a session's status, as its plugin reports it", () => {
     const two = { ...REPORTED, startedAt: at(9, 2), state: "paused" as const };
     const both = { ...paused, state: "working" as const, reported: [one, two] };
     const t = text(render(state({ agents: [both], route: { page: "agent", id: both.id } })));
-    inOrder(
-      t,
-      "portico-claude, 2 sessions",
-      "Session started 8:02 AM, reported by the plugin on macbook",
-      "Working",
-      "Context 100,000 tokens (10% of 1M)",
-      "Session started 9:02 AM, reported by the plugin on macbook",
-      "Paused on its usage limit until about 2:00 PM",
-      "Context 412,000 tokens (86% of 1M)",
-    );
+    inOrder(t, "portico-claude, 2 sessions", "Session started 8:02 AM, reported by the plugin on macbook", "Working", "Context 100,000 tokens (10% of 1M)",
+      "Session started 9:02 AM, reported by the plugin on macbook", "Paused on its usage limit until about 2:00 PM", "Context 412,000 tokens (86% of 1M)");
     // Today: any session at 80% or more has its line, naming the session; one below it has none.
     const today = text(render(state({ agents: [both] })));
     expect(today).toContain("portico-claude: Context 86% full in the session started 9:02 AM, reported by the plugin on macbook.");

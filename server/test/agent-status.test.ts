@@ -2,7 +2,8 @@
 // state in one vocabulary; and who reads what. The agent's own person and that person's agents read the model, the
 // context and the versions; other people's agents and people read the state word alone.
 import { describe, expect, test } from "bun:test";
-import { liveState, newerPlugin, NOT_RESPONDING_AFTER_MS, parsePluginFacts, parseStatusReport, shownOf } from "../src/core/presence";
+import { liveState, newerPlugin, NOT_RESPONDING_AFTER_MS, parsePluginFacts, parseStatusReport, shownOf, stateOf } from "../src/core/presence";
+import type { DirectoryEntry, SessionReport } from "../src/core/types";
 import { addAppAgent, addComputer, addMember, addOwner, callAs, callPerson, makePortico, openSessionStream, signIn, together } from "./helpers";
 
 const REPORT = {
@@ -16,6 +17,12 @@ const REPORT = {
   last_turn_at: "2026-10-27T09:07:00Z",
   plugin_version: "0.0.1",
   claude_code_version: "2.1.334",
+};
+
+/** Closes a session's stream and lets the server see it go. */
+const close = async (s: { events: { cancel(): Promise<void> } }) => {
+  await s.events.cancel();
+  await new Promise((done) => setTimeout(done, 20));
 };
 
 async function setup() {
@@ -54,40 +61,36 @@ describe("the plugin's fields in a status report", () => {
     }
   });
 
-  test("one vocabulary: not running with no terminal open, not responding when its plugin goes silent, else the plugin's state over Claude Code's status", () => {
+  test("one vocabulary: not running with no session open, not responding when its plugin goes silent, else the plugin's state over Claude Code's status", () => {
     const facts = parsePluginFacts(REPORT)!;
     const at = "2026-10-27T12:00:00.000Z";
     const t = Date.parse(at);
-    expect(liveState(false, { status: "busy", facts, at }, t)).toEqual({ state: "not_running", until: null });
-    expect(liveState(true, { status: "idle", facts, at }, t)).toEqual({ state: "paused", until: "2026-10-27T14:00:00.000Z" });
-    expect(liveState(true, { status: "busy", at }, t).state).toBe("working");
-    expect(liveState(true, { status: "waiting", at }, t).state).toBe("blocked");
-    expect(liveState(true, null, t).state).toBe("available");
+    // The agent's state comes from its live sessions alone: none is Not running; else the busiest, a silent one last.
+    const live = (...states: SessionReport["state"][]) => states.map((state, i) => ({ runId: `r${i}`, startedAt: null, at, state, until: null, facts: null }));
+    expect(stateOf([])).toEqual({ status: "offline", state: "not_running", until: null });
+    expect(stateOf(live("not_responding", "available", "blocked"))).toMatchObject({ status: "waiting", state: "blocked" });
+    expect(stateOf(live("not_responding", "available")).state).toBe("available");
+    expect(liveState({ status: "idle", facts, at }, t)).toEqual({ state: "paused", until: "2026-10-27T14:00:00.000Z" });
+    expect(liveState({ status: "busy", at }, t).state).toBe("working");
+    expect(liveState({ status: "waiting", at }, t).state).toBe("blocked");
+    expect(liveState(null, t).state).toBe("available");
     // Three minutes is three missed heartbeats: the next millisecond is Not responding, for a plugin that sends its fields.
-    expect(liveState(true, { status: "busy", facts, at }, t + NOT_RESPONDING_AFTER_MS).state).toBe("paused");
-    expect(liveState(true, { status: "busy", facts, at }, t + NOT_RESPONDING_AFTER_MS + 1)).toEqual({ state: "not_responding", until: null });
+    expect(liveState({ status: "busy", facts, at }, t + NOT_RESPONDING_AFTER_MS).state).toBe("paused");
+    expect(liveState({ status: "busy", facts, at }, t + NOT_RESPONDING_AFTER_MS + 1)).toEqual({ state: "not_responding", until: null });
     // An older plugin sends none of the fields, and nothing is said of its silence.
-    expect(liveState(true, { status: "busy", at }, t + 60 * NOT_RESPONDING_AFTER_MS).state).toBe("working");
+    expect(liveState({ status: "busy", at }, t + 60 * NOT_RESPONDING_AFTER_MS).state).toBe("working");
   });
 
   test("a newer plugin is named only when the reported one is older; a heartbeat that changes nothing shown is the same", () => {
-    expect(newerPlugin("0.16.1", "0.17.0")).toBe("0.17.0");
-    expect(newerPlugin("0.17.0", "0.17.0")).toBeNull();
-    expect(newerPlugin("0.18.0-beta.1", "0.17.0")).toBeNull();
-    expect(newerPlugin("0.9.9", "0.10.0")).toBe("0.10.0");
-    expect(newerPlugin(null, "0.17.0")).toBeNull();
-    // A prerelease comes before its release, and prereleases follow semantic versioning's order. Build metadata doesn't count.
-    expect(newerPlugin("0.17.0-beta.1", "0.17.0")).toBe("0.17.0");
-    expect(newerPlugin("0.17.0", "0.17.0-beta.1")).toBeNull();
-    expect(newerPlugin("0.17.0-beta.2", "0.17.0-beta.10")).toBe("0.17.0-beta.10");
-    expect(newerPlugin("0.17.0-alpha", "0.17.0-alpha.1")).toBe("0.17.0-alpha.1");
-    expect(newerPlugin("0.17.0-1", "0.17.0-alpha")).toBe("0.17.0-alpha");
-    expect(newerPlugin("0.17.0-beta", "0.17.0-alpha")).toBeNull();
-    expect(newerPlugin("0.17.0+build.5", "0.17.0")).toBeNull();
-    expect(newerPlugin("0.16.9-rc.1", "0.17.0")).toBe("0.17.0");
-    const at = parseStatusReport({ ...REPORT, context_tokens: 412_000 });
-    expect(shownOf(parseStatusReport({ ...REPORT, context_tokens: 413_000 }))).toBe(shownOf(at));
-    expect(shownOf(parseStatusReport({ ...REPORT, context_tokens: 430_000 }))).not.toBe(shownOf(at));
+    // [reported, latest, newer]: a prerelease comes before its release, prereleases in semantic versioning's order; build metadata doesn't count.
+    const cases: [string | null, string, string | null][] = [["0.16.1", "0.17.0", "0.17.0"], ["0.17.0", "0.17.0", null], ["0.18.0-beta.1", "0.17.0", null], ["0.9.9", "0.10.0", "0.10.0"],
+      [null, "0.17.0", null], ["0.17.0-beta.1", "0.17.0", "0.17.0"], ["0.17.0", "0.17.0-beta.1", null], ["0.17.0-beta.2", "0.17.0-beta.10", "0.17.0-beta.10"], ["0.17.0-alpha", "0.17.0-alpha.1", "0.17.0-alpha.1"],
+      ["0.17.0-1", "0.17.0-alpha", "0.17.0-alpha"], ["0.17.0-beta", "0.17.0-alpha", null], ["0.17.0+build.5", "0.17.0", null], ["0.16.9-rc.1", "0.17.0", "0.17.0"]];
+    for (const [reported, latest, newer] of cases) expect(newerPlugin(reported, latest), `${reported} < ${latest}`).toBe(newer);
+    const facts = parseStatusReport(REPORT).facts!;
+    const shown = (tokens: number) => shownOf({ state: "paused", sessions: [{ runId: "r", at: `${tokens}`, state: "paused", facts: { ...facts, contextTokens: tokens } }] } as DirectoryEntry);
+    expect(shown(413_000)).toBe(shown(412_000));
+    expect(shown(430_000)).not.toBe(shown(412_000));
   });
 });
 
@@ -130,7 +133,7 @@ describe("who reads the plugin's report", () => {
     await events.cancel();
   });
 
-  test("two terminals in one folder: the busiest by the plugin's state shows; Today's decisions follow the state, not Claude Code's status", async () => {
+  test("two sessions in one folder: the busiest by the plugin's state shows; Today's decisions follow the state, not Claude Code's status", async () => {
     const { p, chris, kit, session, report, events } = await setup();
     const other = await openSessionStream(p, session.token, { key: "key-000002", repo: "kit" });
     const second = (body: unknown) => callAs(p, { token: session.token, key: "key-000002" }, "POST", "/api/agent/status", body);
@@ -150,7 +153,7 @@ describe("who reads the plugin's report", () => {
     await events.cancel();
   });
 
-  test("a terminal whose plugin goes silent: Not responding, its silent run shown only after a live one, and the next report ends it", async () => {
+  test("a session whose plugin goes silent: Not responding, after any live session, even one not reported yet; the next report ends it", async () => {
     const { p, chris, kit, session, report, events } = await setup();
     await report({ status: "busy", state: "working", plugin_version: "0.0.1" });
     const view = async () => ((await (await callPerson(p, signIn(p, chris), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] }).agents.find((a) => a.id === kit.id)!;
@@ -158,12 +161,12 @@ describe("who reads the plugin's report", () => {
     expect(first.stateRecheckAt).toBe(new Date(Date.parse(first.reported[0].at) + NOT_RESPONDING_AFTER_MS).toISOString());
     p.clock.advance(NOT_RESPONDING_AFTER_MS + 1000);
     expect(await view()).toMatchObject({ state: "not_responding", stateRecheckAt: null, reported: [{ state: "not_responding", at: first.reported[0].at }] });
-    // Another terminal in the folder that still reports is the one shown.
+    // Another session in the folder is the one the state comes from, from the moment it opens.
     const other = await openSessionStream(p, session.token, { key: "key-000002", repo: "kit" });
+    expect(p.agents.entry(kit)).toMatchObject({ status: "idle", state: "available" });
     await callAs(p, { token: session.token, key: "key-000002" }, "POST", "/api/agent/status", { status: "idle", state: "available" });
     expect(p.agents.entry(kit).state).toBe("available");
-    await other.events.cancel();
-    await new Promise((done) => setTimeout(done, 20));
+    await close(other);
     expect(p.agents.entry(kit).state).toBe("not_responding");
     // The silent one reports the same as before: the pages hear of it, though nothing else changed.
     const heard: string[][] = [];
@@ -172,7 +175,13 @@ describe("who reads the plugin's report", () => {
     off();
     expect(p.agents.entry(kit).state).toBe("working");
     expect(heard).toContainEqual(["agents"]);
-    await events.cancel();
+    // A closed session's kept report lends no state: blocked, then closed, leaves the new session available.
+    await report({ status: "waiting", state: "blocked" });
+    const third = await openSessionStream(p, session.token, { key: "key-000003", repo: "kit" });
+    await close({ events });
+    expect(p.agents.entry(kit)).toMatchObject({ status: "idle", state: "available", sessions: [{ state: "available", facts: null }] });
+    await close(third);
+    expect(p.agents.entry(kit)).toMatchObject({ status: "offline", state: "not_running", sessions: [] });
   });
 
   test("two sessions: whoami answers each its own; list_agents the count and each state, detail each; pages one each, and hear of either", async () => {
@@ -212,14 +221,13 @@ describe("who reads the plugin's report", () => {
     await reportB(95);
     off();
     expect(heard).toContainEqual(["agents"]);
-    const own = (await (await callPerson(p, signIn(p, chris), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] };
-    expect((own.agents.find((a) => a.id === kit.id)!.reported as any[]).map((t) => [t.state, t.contextPercent, typeof t.startedAt])).toEqual([["working", 10, "string"], ["available", 95, "string"]]);
+    const page = async () => ((await (await callPerson(p, signIn(p, chris), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] }).agents.find((a) => a.id === kit.id)!;
+    expect(((await page()).reported as any[]).map((t) => [t.state, t.contextPercent, typeof t.startedAt])).toEqual([["working", 10, "string"], ["available", 95, "string"]]);
     // A third session, open but not reported yet (or on an older plugin): counted, available, with no values.
     p.clock.advance(1000);
     const third = await openSessionStream(p, session.token, { key: "key-000003", repo: "kit" });
     expect((await list(grok.token, false)).agents.find((l: string) => l.startsWith("kit-claude"))).toContain("3 sessions: working, available, available,");
-    const again = (await (await callPerson(p, signIn(p, chris), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] };
-    expect(again.agents.find((a) => a.id === kit.id)!.reported[2]).toMatchObject({ state: "available", model: null, contextPercent: null });
+    expect((await page()).reported[2]).toMatchObject({ state: "available", model: null, contextPercent: null });
     await third.events.cancel();
     await other.events.cancel();
     await events.cancel();
@@ -228,12 +236,9 @@ describe("who reads the plugin's report", () => {
   test("people: the agent's own person gets the report on the agent view; another person the state alone; Not running drops it", async () => {
     const { p, chris, dana, kit, report, events } = await setup();
     await report({ status: "waiting", state: "blocked", model: "claude-fable-5-2", context_tokens: 9_000 });
-    const own = (await (await callPerson(p, signIn(p, chris), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] };
-    const mine = own.agents.find((a) => a.id === kit.id)!;
-    expect(mine).toMatchObject({ state: "blocked", reported: [{ state: "blocked", startedAt: expect.any(String), model: "claude-fable-5-2", contextTokens: 9_000, contextWindow: null, contextPercent: null, until: null }] });
-    const other = (await (await callPerson(p, signIn(p, dana), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] };
-    const theirs = other.agents.find((a) => a.id === kit.id)!;
-    expect(theirs).toMatchObject({ state: "blocked", reported: [] });
+    const viewOf = async (person: typeof chris) => ((await (await callPerson(p, signIn(p, person), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] }).agents.find((a) => a.id === kit.id)!;
+    expect(await viewOf(chris)).toMatchObject({ state: "blocked", reported: [{ state: "blocked", startedAt: expect.any(String), model: "claude-fable-5-2", contextTokens: 9_000, contextWindow: null, contextPercent: null, until: null }] });
+    expect(await viewOf(dana)).toMatchObject({ state: "blocked", reported: [] });
     await events.cancel();
     p.clock.advance(1000);
     await new Promise((done) => setTimeout(done, 20));

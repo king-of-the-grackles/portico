@@ -61,7 +61,9 @@ describe("fixes from the code review", () => {
     const p = makePortico();
     const chris = await addOwner(p);
     const { computer, token } = addComputer(p, chris);
-    const { key } = addSession(p, computer);
+    const { agent, key } = addSession(p, computer);
+    // A live session: what pages show comes from the sessions with a stream open.
+    p.agentStreams.connect(agent.id, p.agents.runs(agent.id)[0]!.id, { send() {}, close() {} });
     await flush(); // registration's own change goes out first
     const topics: string[][] = [];
     p.changes.on((t) => topics.push(t));

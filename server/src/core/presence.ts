@@ -2,7 +2,7 @@ import pluginPackage from "../../../plugin-claude-code/package.json";
 import { PorticoError } from "./errors";
 import { defang } from "./framing";
 import { LIMITS } from "./limits";
-import type { AgentStateWord, PluginFacts, SessionStatus, StatusReport } from "./types";
+import type { AgentStateWord, DirectoryEntry, LiveStatus, PluginFacts, SessionReport, SessionStatus, StatusReport } from "./types";
 
 const STATUSES = new Set(["busy", "idle", "waiting"]);
 
@@ -121,11 +121,11 @@ export function silent(report: Pick<Report, "facts" | "at">, now: number): boole
 }
 
 /**
- * A session's state in the one vocabulary: not running with no stream open, not responding when its plugin went silent,
- * else the plugin's own state, or for an older plugin Claude Code's status (busy working, waiting blocked, idle available).
+ * A live session's state in the one vocabulary: available until its first report, not responding when its plugin went
+ * silent, else the plugin's own state, or for an older plugin Claude Code's status (busy working, waiting blocked, idle
+ * available).
  */
-export function liveState(connected: boolean, report: Pick<Report, "status" | "facts" | "at"> | null, now: number): { state: AgentStateWord; until: string | null } {
-  if (!connected) return { state: "not_running", until: null };
+export function liveState(report: Pick<Report, "status" | "facts" | "at"> | null, now: number): { state: AgentStateWord; until: string | null } {
   if (report && silent(report, now)) return { state: "not_responding", until: null };
   const own = report?.facts?.state ?? null;
   if (own) return { state: own, until: own === "paused" ? (report?.facts?.until ?? null) : null };
@@ -133,22 +133,38 @@ export function liveState(connected: boolean, report: Pick<Report, "status" | "f
   return { state: status === "busy" ? "working" : status === "waiting" ? "blocked" : "available", until: null };
 }
 
-/** What the pages show of a report, as one string (tokens in steps of 10,000): an unchanged heartbeat is no refetch. */
-export function shownOf(report: StatusReport | null): string {
-  if (!report) return "";
-  const f = report.facts ?? null;
-  return JSON.stringify([report.status, report.doing, report.repo, report.branch, f && { ...f, contextTokens: f.contextTokens === null ? null : Math.round(f.contextTokens / 10_000) }]);
+/** The busiest first: working, blocked, then the rest, a session gone silent after them. */
+const RANK: Record<AgentStateWord, number> = { working: 0, blocked: 1, available: 2, paused: 2, not_responding: 3, not_running: 4 };
+const STATUS: Record<AgentStateWord, LiveStatus> = { working: "busy", blocked: "waiting", available: "idle", paused: "idle", not_responding: "idle", not_running: "offline" };
+
+/** The session an agent's state comes from: the busiest of its live sessions, then the latest. Null with none live. */
+export function busiest(sessions: SessionReport[]): SessionReport | null {
+  return [...sessions].sort((a, b) => RANK[a.state] - RANK[b.state] || b.at.localeCompare(a.at))[0] ?? null;
+}
+
+/**
+ * An agent's state, from its list of live sessions and nothing else: a report a closed session left behind never
+ * counts. The status (busy, waiting, idle, offline) follows the state, so the two never disagree.
+ */
+export function stateOf(sessions: SessionReport[]): Pick<DirectoryEntry, "status" | "state" | "until"> {
+  const s = busiest(sessions);
+  return s ? { status: STATUS[s.state], state: s.state, until: s.until } : { status: "offline", state: "not_running", until: null };
+}
+
+/** whoami's view: the calling session alone in the same list, with its own state; Not running once it has closed. */
+export function sessionOf(e: DirectoryEntry, runId: string): DirectoryEntry {
+  const own = e.sessions.filter((s) => s.runId === runId);
+  return { ...e, ...stateOf(own), sessions: own };
+}
+
+/** What the pages show of an agent, as one string (tokens in steps of 10,000): an unchanged heartbeat is no refetch. */
+export function shownOf(e: DirectoryEntry): string {
+  const sessions = e.sessions.map(({ at: _at, facts: f, ...s }) => [s, f && { ...f, contextTokens: f.contextTokens === null ? null : Math.round(f.contextTokens / 10_000) }]);
+  return JSON.stringify([e.state, e.until, e.doing, e.repo, e.branch, sessions]);
 }
 
 /** Check-ins kept per agent, for the usual interval between them. */
 const CHECK_INS_KEPT = 5;
-
-/**
- * Which run's report an agent shows when several are open: the busiest, then the latest. Busiest by the plugin's own
- * state when it sent one (a run can be idle to Claude Code and working to its plugin), else by Claude Code's status.
- */
-const RANK: Record<SessionStatus | NonNullable<PluginFacts["state"]>, number> = { busy: 0, working: 0, waiting: 1, blocked: 1, idle: 2, available: 2, paused: 2 };
-const rank = (r: StatusReport) => RANK[r.facts?.state ?? r.status];
 
 /** A run's report and when it came. */
 export type Report = StatusReport & { at: string };
@@ -176,17 +192,9 @@ export class Presence {
     this.last.set(agentId, { ...report, at });
   }
 
-  /** The busiest open run's report (then the latest; a silent run last), or with none open, the last from any run. */
-  get(agentId: string, now: number = Date.now()): Report | null {
-    const open = [...(this.runs.get(agentId)?.values() ?? [])];
-    if (open.length === 0) return this.last.get(agentId) ?? null;
-    const quiet = (r: Report) => (silent(r, now) ? 1 : 0);
-    return open.sort((a, b) => quiet(a) - quiet(b) || rank(a) - rank(b) || b.at.localeCompare(a.at))[0]!;
-  }
-
-  /** Each open run's own report, by run ID. */
-  openRuns(agentId: string): [string, Report][] {
-    return [...(this.runs.get(agentId) ?? [])];
+  /** The last report from any run, open or closed: details kept (repo, branch, when last seen), never the state. */
+  get(agentId: string): Report | null {
+    return this.last.get(agentId) ?? null;
   }
 
   /** What one run itself last reported, while it is open. */

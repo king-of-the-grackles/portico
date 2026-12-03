@@ -617,7 +617,7 @@ interface Call {
   held?: boolean;
   /** The MCP client, as it named itself, for analytics. */
   client?: ClientInfo;
-  /** The session's run (terminal) the request came from: null for an agent without runs. */
+  /** The session the request came from (its run): null for an agent without runs. */
   runId?: string | null;
   /** The request declared the Tasks extension: its handles. Null for every other request. */
   tasks?: McpTasks | null;

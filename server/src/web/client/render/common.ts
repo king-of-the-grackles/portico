@@ -192,9 +192,6 @@ const TEAL = "#1F6F5C";
 const MUTED = "#4E625C";
 const OCHRE = "#8A4F0E";
 
-/** A session's state when the page has none to read: Claude Code's own status, as older pages had it. */
-const FROM_STATUS = { busy: "working", waiting: "blocked", idle: "available", offline: "not_running" } as const;
-
 /**
  * How an agent shows everywhere: sessions by their state (one vocabulary for people and agents); a Codex app
  * conversation says it gets messages when each turn ends. The person's own app or connector by how messages
@@ -205,7 +202,7 @@ export function agentState(agent: AgentView, now: number): AgentState {
   const seen = agent.lastSeen ? `Seen ${ago(agent.lastSeen, now)}` : null;
   const wake = agent.wake;
   if (agent.type === "session") {
-    switch (agent.state ?? FROM_STATUS[agent.status ?? "idle"]) {
+    switch (agent.state) {
       case "working":
         return { label: "Working", dot: "dot-working", ink: TEAL, online: true, seen };
       case "blocked":

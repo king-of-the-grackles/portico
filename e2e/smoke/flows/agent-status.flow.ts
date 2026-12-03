@@ -22,18 +22,8 @@ test("An agent's status as its plugin reports it: paused on its usage limit, the
       const res = await computer.call("POST", "/api/agent/status", kit.as, body);
       expect(res.status).toBe(200);
     };
-    await report({
-      status: "idle",
-      state: "paused",
-      until: new Date(now + 3 * 3_600_000).toISOString(),
-      model: "claude-fable-5-2",
-      context_tokens: 860_000,
-      context_window: 1_000_000,
-      context_percent: 86,
-      last_turn_at: new Date(now - 5 * 60_000).toISOString(),
-      plugin_version: "0.16.0",
-      claude_code_version: "2.1.334",
-    });
+    await report({ status: "idle", state: "paused", until: new Date(now + 3 * 3_600_000).toISOString(), model: "claude-fable-5-2", context_tokens: 860_000, context_window: 1_000_000,
+      context_percent: 86, last_turn_at: new Date(now - 5 * 60_000).toISOString(), plugin_version: "0.16.0", claude_code_version: "2.1.334" });
 
     await page.goto("/");
     const full = page.getByText(/^kit-claude: Context 86% full, reported by the plugin on e2e-/);

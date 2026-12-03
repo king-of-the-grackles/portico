@@ -313,10 +313,9 @@ const TICKED =
 
 /**
  * Under the status line, for the person's own agent: what each open session's plugin reported, headed with where it
- * came from; with several sessions, "kit, 2 sessions" and a block each, never one set of numbers for both. "Paused on its usage limit until about 2:00 PM" (or "Blocked: waiting on you at a prompt", or "Not responding:
- * nothing from its plugin since 9:12 AM"), then "Model claude-fable-5-2 · Context 412,000 tokens (41% of
- * 1M) · Last turn finished at 9:07 AM", then "Plugin 0.17.0 (0.17.1 is out: restart the session) · Claude Code 2.1.334".
- * Plain text only: none of it is checked.
+ * came from; with several sessions, "kit, 2 sessions" and a block each, never one set of numbers for both. Its state
+ * when it says more than the status line, then "Model … · Context … · Last turn finished at …", then "Plugin … · Claude
+ * Code …". Plain text only: none of it is checked.
  */
 /** "2:00 PM" today, "Dec 9 at 2:00 PM" on another day: a weekly limit can reset days later. */
 function timeOf(iso: string, now: number): string {
@@ -329,16 +328,12 @@ export function reportedBlocks(s: HomeState, a: AgentView): string {
   const blocks = a.reported
     .map((r, i) => {
       // One session: the status line above already says Working or Available. Several: each says its own.
-      const state =
-        r.state === "paused"
-          ? `Paused on its usage limit${r.until ? ` until about ${timeOf(r.until, s.now)}` : ""}`
-          : r.state === "blocked"
-            ? "Blocked: waiting on you at a prompt"
-            : r.state === "not_responding"
-              ? `Not responding: nothing from its plugin since ${timeOf(r.at, s.now)}`
-              : several
-                ? agentState({ ...a, state: r.state }, s.now).label
-                : null;
+      const said: Partial<Record<typeof r.state, string>> = {
+        paused: `Paused on its usage limit${r.until ? ` until about ${timeOf(r.until, s.now)}` : ""}`,
+        blocked: "Blocked: waiting on you at a prompt",
+        not_responding: `Not responding: nothing from its plugin since ${timeOf(r.at, s.now)}`,
+      };
+      const state = said[r.state] ?? (several ? agentState({ ...a, state: r.state }, s.now).label : null);
       const work = [r.model && `Model ${r.model}`, contextWords(r), r.lastTurnAt && `Last turn finished ${atWhen(r.lastTurnAt, s.now)}`];
       const versions = [r.pluginVersion && `Plugin ${r.pluginVersion}${r.newerPlugin ? ` (${r.newerPlugin} is out: restart the session)` : ""}`, r.claudeCodeVersion && `Claude Code ${r.claudeCodeVersion}`];
       const lines = [state, work.filter(Boolean).join(" · "), versions.filter(Boolean).join(" · ")].filter(Boolean) as string[];

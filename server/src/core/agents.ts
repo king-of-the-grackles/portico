@@ -10,7 +10,7 @@ import { defang } from "./framing";
 import { isBroadcast } from "./guards";
 import { DAY_MS, HOUR_MS, LIMITS, NAME } from "./limits";
 import { nameKey, requireUnreservedName } from "./names";
-import { liveState, type Presence } from "./presence";
+import { busiest, liveState, type Presence, stateOf } from "./presence";
 import { hashSecret, newToken, sessionKeyHash } from "./tokens";
 import { endWakeUps, SCHEDULE_MINUTES, scheduleRunsUntil } from "./wake-setup";
 import { AGENT_KINDS } from "./types";
@@ -252,8 +252,8 @@ export interface AgentsDeps {
   activity?: Activity;
   /** Whether the agent has an open stream. A connected session stays listed however long ago its row was written. */
   isConnected?: (agentId: string) => boolean;
-  /** How many of the agent's runs have a stream open, and whether one run does. */
-  liveRuns?: (agentId: string) => number;
+  /** The agent's runs with a stream open (its live sessions), and whether one run has. */
+  openRuns?: (agentId: string) => string[];
   isRunLive?: (runId: string) => boolean;
   /** Whether a run of the agent can start a turn when a message arrives: a Codex conversation Portico can wake. */
   canWake?: (agentId: string) => boolean;
@@ -283,6 +283,7 @@ export class Agents {
   private readonly activity: Activity | undefined;
   private readonly isConnected: (agentId: string) => boolean;
   readonly liveRuns: (agentId: string) => number;
+  private readonly openRuns: (agentId: string) => string[];
   readonly isRunLive: (runId: string) => boolean;
   private readonly canWake: (agentId: string) => boolean;
   private readonly disconnect: (agentIds: string[]) => void;
@@ -300,7 +301,8 @@ export class Agents {
     this.content = deps.content;
     this.activity = deps.activity;
     this.isConnected = deps.isConnected ?? (() => false);
-    this.liveRuns = deps.liveRuns ?? ((id) => (this.isConnected(id) ? 1 : 0));
+    this.openRuns = deps.openRuns ?? ((id) => (this.isConnected(id) ? [id] : []));
+    this.liveRuns = (id) => this.openRuns(id).length;
     this.isRunLive = deps.isRunLive ?? (() => false);
     this.canWake = deps.canWake ?? (() => false);
     this.disconnect = deps.disconnect ?? (() => {});
@@ -485,7 +487,7 @@ export class Agents {
   /**
    * A session shows its reported status while its stream is open (idle until the first report), otherwise offline.
    * Presence keeps the last report after the stream closes, so `doing` and the sessions show only while connected;
-   * repo and branch stay the last known. The state is liveState's. Apps and connectors show when they last checked in.
+   * repo and branch stay the last known. Apps and connectors show when they last checked in.
    */
   entry(agent: Agent): DirectoryEntry {
     const base = { agent, address: addressOf(agent), display: this.display(agent) };
@@ -504,42 +506,36 @@ export class Agents {
         checkInMinutes: this.presence.checkInMinutes(agent.id),
       };
     }
-    const connected = this.isConnected(agent.id);
-    const now = this.now().getTime();
-    const report = this.presence.get(agent.id, now);
+    // One list of live sessions: the state comes from it alone. Kept reports only fill in the repo and branch.
+    const sessions = this.sessionReports(agent.id, this.now().getTime());
+    const shown = busiest(sessions);
+    const report = shown ? this.presence.ofRun(agent.id, shown.runId) : null;
+    const kept = report ?? this.presence.get(agent.id);
     return {
       ...base,
-      status: connected ? (report?.status ?? "idle") : "offline",
-      ...liveState(connected, report, now),
-      sessions: connected ? this.sessionReports(agent.id, now) : [],
-      doing: connected ? (report?.doing ?? this.ownDoing(agent)) : null,
-      repo: report?.repo ?? agent.folder,
-      branch: report?.branch ?? null,
-      lastSeen: later(report?.at ?? null, agent.lastSeenAt),
+      ...stateOf(sessions),
+      sessions,
+      doing: shown ? (report?.doing ?? this.ownDoing(agent)) : null,
+      repo: kept?.repo ?? agent.folder,
+      branch: kept?.branch ?? null,
+      lastSeen: later(this.presence.get(agent.id)?.at ?? null, agent.lastSeenAt),
       checkInMinutes: null,
     };
   }
 
-  /** Each session whose stream is open, oldest first, with its own state and report: available until its first report. */
-  private sessionReports(agentId: string, now: number): SessionReport[] {
-    const reports = new Map(this.presence.openRuns(agentId));
-    const open = this.db.query("SELECT id, started_at FROM agent_runs WHERE agent_id = $agentId AND ended_at IS NULL ORDER BY started_at, id").all({ agentId }) as { id: string; started_at: string }[];
-    return open
-      .filter((run) => this.isRunLive(run.id))
-      .map((run) => ({ r: reports.get(run.id) ?? null, run }))
-      .map(({ r, run }) => ({ runId: run.id, startedAt: run.started_at, at: r?.at ?? run.started_at, ...liveState(true, r, now), facts: r?.facts ?? null }));
-  }
-
   /**
-   * The calling session's own state and report, for whoami: a session reads its own context, never another session's
-   * in the same folder. `runId` is null for an agent without runs.
+   * The agent's live sessions, the one list every reader takes state from: each run with a stream open, oldest first,
+   * with its own state and report (available until its first report).
    */
-  runReport(agent: Agent, runId: string | null): Pick<DirectoryEntry, "state" | "until" | "sessions"> {
-    const now = this.now().getTime();
-    const live = runId ? this.isRunLive(runId) : this.isConnected(agent.id);
-    const r = live ? this.presence.ofRun(agent.id, runId ?? agent.id) : null;
-    const own = { ...liveState(live, r, now) };
-    return { ...own, sessions: r ? [{ runId: runId ?? agent.id, startedAt: null, at: r.at, ...own, facts: r.facts ?? null }] : [] };
+  private sessionReports(agentId: string, now: number): SessionReport[] {
+    const ids = this.openRuns(agentId);
+    if (ids.length === 0) return [];
+    const rows = this.db.query(`SELECT id, started_at FROM agent_runs WHERE id IN (${ids.map(() => "?").join(", ")})`).all(...ids) as { id: string; started_at: string }[];
+    const starts = new Map(rows.map((row) => [row.id, row.started_at]));
+    return ids
+      .map((runId) => ({ runId, r: this.presence.ofRun(agentId, runId), startedAt: starts.get(runId) ?? null }))
+      .map(({ runId, r, startedAt }) => ({ runId, startedAt, at: r?.at ?? startedAt ?? new Date(now).toISOString(), ...liveState(r, now), facts: r?.facts ?? null }))
+      .sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? "") || a.runId.localeCompare(b.runId));
   }
 
   /**

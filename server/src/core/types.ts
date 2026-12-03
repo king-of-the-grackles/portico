@@ -119,16 +119,12 @@ export interface StatusReport {
   facts?: PluginFacts;
 }
 
-/**
- * The state one vocabulary names for people and agents alike: Working, Available, Blocked (waiting on its person at a
- * prompt), Paused on its usage limit, Not responding, Not running.
- */
+/** One vocabulary for people and agents: Working, Available, Blocked, Paused on its usage limit, Not responding, Not running. */
 export type AgentStateWord = "working" | "available" | "blocked" | "paused" | "not_responding" | "not_running";
 
 /**
- * What a session's plugin reported about the session: typed values only, each checked against a fixed list, a range or
- * a strict pattern. A changed plugin could still send anything that passes, so these are shown as "reported by the
- * plugin on <computer>" and never decide trust, approval, routing or a logo. Null: not reported.
+ * What a session's plugin reported (null: not reported), typed and checked. A changed plugin could send anything that
+ * passes, so it shows as "reported by the plugin on <computer>" and never decides trust, approval, routing or a logo.
  */
 export interface PluginFacts {
   /** The plugin's side of the state: Not responding and Not running are Portico's to say. */
@@ -136,24 +132,19 @@ export interface PluginFacts {
   /** When the usage limit resets, while paused and when the plugin knows it. */
   until: string | null;
   model: string | null;
-  /** Tokens in context at the latest reply. */
+  /** Tokens in context at the latest reply; the window's size and the whole percent used come with the status line add-on. */
   contextTokens: number | null;
-  /** The context window's size and the whole percent of it used: only with the plugin's status line add-on. */
   contextWindow: number | null;
   contextPercent: number | null;
-  /** When the latest turn finished. */
   lastTurnAt: string | null;
   pluginVersion: string | null;
   claudeCodeVersion: string | null;
 }
 
-/**
- * One session of a session agent: a terminal (a run) open in the agent's folder, with its own state and what its own
- * plugin last reported. The folder is the agent; its sessions never share one set of numbers.
- */
+/** A live session of an agent (a run with its stream open), its own state and report: never merged with another's. */
 export interface SessionReport {
   runId: string;
-  /** When the session started, to tell several apart: null only for whoami's own. */
+  /** When the session started, to tell several apart. */
   startedAt: string | null;
   at: string;
   state: AgentStateWord;

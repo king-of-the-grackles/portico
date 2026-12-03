@@ -62,17 +62,14 @@ export interface AgentRef {
   kind: AgentKind;
 }
 
-/**
- * What a session's plugin reported about the session, shown under "Reported by the plugin on <computer>": typed values,
- * never checked by Portico and never used for trust, approval, routing or a logo.
- */
+/** A session on an older plugin: its place and state, with no values. */
 const NO_VALUES = { model: null, contextTokens: null, contextWindow: null, contextPercent: null, lastTurnAt: null, pluginVersion: null, claudeCodeVersion: null };
 
-export type ReportedView = Omit<SessionReport, "runId" | "facts"> &
-  Omit<PluginFacts, "state" | "until"> & {
-    /** A newer plugin is out: restarting the session picks it up. */
-    newerPlugin: string | null;
-  };
+/**
+ * One session's state, and what its plugin reported under "Reported by the plugin on <computer>": typed values, never
+ * checked by Portico and never used for trust, approval, routing or a logo. newerPlugin: restarting the session gets it.
+ */
+export type ReportedView = Omit<SessionReport, "runId" | "facts"> & Omit<PluginFacts, "state" | "until"> & { newerPlugin: string | null };
 
 export interface AgentView {
   id: string;
@@ -435,17 +432,12 @@ export function personViews(deps: ViewDeps, me: Person) {
       reported:
         a.ownerId === me.id
           ? entry.sessions.map(({ runId: _run, facts, ...session }) => {
-              // A session on an older plugin keeps its place and state, with no values.
               const { state: _state, until: _until, ...f } = facts ?? { state: null, until: null, ...NO_VALUES };
               return { ...session, ...f, newerPlugin: newerPlugin(f.pluginVersion) };
             })
           : [],
       // The first session that would go silent, unless a report comes first.
-      stateRecheckAt:
-        entry.sessions
-          .filter((t) => t.facts && t.state !== "not_responding")
-          .map((t) => new Date(Date.parse(t.at) + NOT_RESPONDING_AFTER_MS).toISOString())
-          .sort()[0] ?? null,
+      stateRecheckAt: entry.sessions.filter((t) => t.facts && t.state !== "not_responding").map((t) => new Date(Date.parse(t.at) + NOT_RESPONDING_AFTER_MS).toISOString()).sort()[0] ?? null,
       doing: entry.doing,
       site: agents.connectorSite(a),
       app: a.app,

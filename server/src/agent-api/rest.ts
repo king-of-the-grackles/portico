@@ -15,7 +15,7 @@ import type { Feedback } from "../core/feedback";
 import type { AgentNotices } from "../core/notices";
 import type { People } from "../core/people";
 import type { Questions } from "../core/questions";
-import { parseStatusReport, type Presence, shownOf, silent } from "../core/presence";
+import { parseStatusReport, type Presence, shownOf } from "../core/presence";
 import { errorName, log } from "../log";
 import { type AgentEnv, bearer, KEY_REPLACED, requireAgent, requireSession, type Resolver, unauthorized } from "./auth";
 import { jsonBodyLimit } from "./limits";
@@ -371,15 +371,13 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const agent = c.get("agent");
     requireSession(agent, "report status");
     const report = parseStatusReport(await readJson(c));
-    const now = deps.now();
-    // Every session is shown (a block each on the person's page), so a change in any of them is worth a refetch, and so
-    // is a session coming back from Not responding; a heartbeat that changes none of it is not.
-    const shown = () => [presence.get(agent.id, now.getTime()), ...presence.openRuns(agent.id).map(([, r]) => r)].map((r) => `${shownOf(r)}${r && silent(r, now.getTime())}`).join("|");
-    const before = shown();
+    // Pages refetch when what they show of the agent changed, in any of its sessions (one coming back from Not responding
+    // too), compared as every reader gets it; a heartbeat that changes none of it is no reason to.
+    const before = shownOf(agents.entry(agent));
     const runId = c.get("runId");
-    presence.report(agent.id, runId ?? agent.id, report, now.toISOString());
+    presence.report(agent.id, runId ?? agent.id, report, deps.now().toISOString());
     agents.touch(agent, runId);
-    if (shown() !== before) deps.changes.about({ agents: [agent.id] }, "agents");
+    if (shownOf(agents.entry(agent)) !== before) deps.changes.about({ agents: [agent.id] }, "agents");
     return c.json({ ok: true });
   });
 
