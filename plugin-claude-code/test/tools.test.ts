@@ -70,7 +70,7 @@ test("list_agents passes the Portico asked for, and send_message's answer names 
   expect((await runTool(client, "list_agents", { portico: "Nowhere" })).isError).toBe(true);
   const sent = data(await runTool(client, "send_message", { to: "muse", subject: "Hello", text: "x" }));
   expect(sent.portico).toEqual({ id: p.workspaces.personal(owner.id).id, name: "Chris's Portico" });
-  expect(sent.message.portico).toEqual(sent.portico);
+  expect(sent.message.to).toBe("muse");
 });
 
 test("the plugin's copy follows the rules: the tools, the instructions and every note", () => {

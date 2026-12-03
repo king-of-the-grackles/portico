@@ -134,24 +134,24 @@ export const LINE_BREAK = /[\r\n\u0085\u2028\u2029]/;
 
 /**
  * A subject as given: trimmed, one line, 1 to 120 characters. A longer one is cut to fit at a word boundary, and
- * `notes` gets a sentence saying so.
+ * `warnings` gets a warning that quotes what was cut.
  */
-export function checkSubject(value: unknown, notes?: string[]): string {
+export function checkSubject(value: unknown, warnings?: string[]): string {
   if (typeof value !== "string" || value.trim() === "") {
     throw new PorticoError("bad_request", "subject is required: one line saying what the message asks for.");
   }
   if (LINE_BREAK.test(value.trim())) throw new PorticoError("bad_request", "subject must be one line.");
-  return trimField("subject", value.trim(), LIMITS.maxSubjectChars, notes);
+  return trimField("subject", value.trim(), LIMITS.maxSubjectChars, warnings);
 }
 
 /** An optional summary: trimmed, one line, at most 120 characters, a longer one cut to fit; empty or absent is none. */
-export function checkSummary(value: unknown, notes?: string[]): string | null {
+export function checkSummary(value: unknown, warnings?: string[]): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== "string") throw new PorticoError("bad_request", "summary must be a string.");
   const summary = value.trim();
   if (summary === "") return null;
   if (LINE_BREAK.test(summary)) throw new PorticoError("bad_request", "summary must be one line.");
-  return trimField("summary", summary, LIMITS.maxSubjectChars, notes);
+  return trimField("summary", summary, LIMITS.maxSubjectChars, warnings);
 }
 
 /** An optional key: trimmed, one line, at most 200 characters; empty or absent is none. */
@@ -334,12 +334,14 @@ export class Messages {
       /** The address the request itself came to: a sender signs for the address it reaches Portico at, which behind a proxy or on a local port isn't always the public one. */
       origin?: string;
     },
-  ): { message: Message; delivery: DeliveryTier; note: string | null; workspace: Workspace | null; keyRemoved?: boolean } {
-    // What the sender hears besides the message: first, anything Portico trimmed to fit.
+  ): { message: Message; delivery: DeliveryTier; warnings: string[]; note: string | null; workspace: Workspace | null; keyRemoved?: boolean } {
+    // What the sender hears besides the message: warnings first (anything Portico cut to fit, words that say no reply
+    // is needed on a message that waits for one), then notes. Neither ever stops the send.
+    const warnings: string[] = [];
     const notes: string[] = [];
-    const subject = checkSubject(input.subject, notes);
+    const subject = checkSubject(input.subject, warnings);
     const text = checkText(input.text);
-    const summary = checkSummary(input.summary, notes);
+    const summary = checkSummary(input.summary, warnings);
     const sendKey = checkSendKey(input.key);
     if (input.done !== undefined && input.done !== null && typeof input.done !== "boolean") {
       throw new PorticoError("bad_request", "done must be true or false.");
@@ -386,11 +388,13 @@ export class Messages {
           );
         }
         const receiver = this.agents.get(first.toId);
+        // The first answer may never have arrived: the retry repeats its warnings.
+        const unflagged = receiver ? replyWarning(first, this.agents.nameFor(receiver, caller.ownerId)) : null;
         return {
           message: first,
           delivery: first.status === "held" || !receiver ? "held" : this.agents.tier(receiver),
+          warnings: unflagged ? [...warnings, unflagged] : warnings,
           note: [
-            ...notes,
             "Already sent with this key, so nothing new was sent. This is the first message.",
             ...(receiver && first.noReplyNeeded && first.status !== "held" ? [noReplyNote(first, this.agents.nameFor(receiver, caller.ownerId))] : []),
           ].join(" "),
@@ -547,7 +551,9 @@ export class Messages {
     else if (noReplyNeeded) notes.push(noReplyNote(message, name));
     const review = delivery === "held" ? this.heldReview(message, caller, receiver) : null;
     if (review) notes.push(review);
-    return { message, delivery, note: notes.length > 0 ? notes.join(" ") : null, workspace, ...(keyRemoved ? { keyRemoved } : {}) };
+    const unflagged = replyWarning(message, name);
+    if (unflagged) warnings.push(unflagged);
+    return { message, delivery, warnings, note: notes.length > 0 ? notes.join(" ") : null, workspace, ...(keyRemoved ? { keyRemoved } : {}) };
   }
 
   /**
@@ -1520,6 +1526,25 @@ export class Messages {
  */
 function noReplyNote(m: Pick<Message, "id" | "rootId">, receiver: string): string {
   return m.rootId === m.id ? `No reply is expected. The task shows as done once \`${receiver}\` picks the message up.` : "No reply is expected.";
+}
+
+/** Words that say a message needs no answer. Only ever a warning: a false match costs the sender one line. */
+const NO_REPLY_WORDS =
+  /\b(no (?:reply|response|answer)s? (?:is |are )?(?:needed|necessary|required|expected)|no need to (?:reply|respond|answer)|(?:don['’]t|do not) (?:need to )?(?:reply|respond)|fyi only|just fyi|for your information only)\b/i;
+
+/**
+ * A warning for a message that starts a conversation and says no reply is needed, without no_reply_needed: the task
+ * waits for a reply that won't come. Null for every other message.
+ */
+function replyWarning(m: Pick<Message, "id" | "rootId" | "subject" | "text" | "final" | "noReplyNeeded">, receiver: string): string | null {
+  if (m.noReplyNeeded || !m.final || m.rootId !== m.id) return null;
+  const said = NO_REPLY_WORDS.exec(`${m.subject}\n${m.text}`)?.[0];
+  if (!said) return null;
+  return (
+    `Warning: the message says "${said}", but no_reply_needed isn't set, so the task waits for a reply from \`${receiver}\` ` +
+    `and ends as failed (no_answer) if none comes within ${LIMITS.messageExpiryHours / 24} days of pickup. The message was sent. ` +
+    "Next time, send a message that needs no reply with no_reply_needed: true."
+  );
 }
 
 /** When a message was sent: what an inbox is ordered by. */

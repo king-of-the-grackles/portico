@@ -41,7 +41,7 @@ describe("PorticoClient", () => {
     const client = session();
     const { message, delivery } = await client.sendMessage({ to: "grok", subject: "Release date", text: "When is the release?" });
     expect(delivery).toBe("queued");
-    expect(message).toMatchObject({ from: "api-claude", to: "grok", subject: "Release date", status: "pending" });
+    expect(message).toMatchObject({ to: "grok", status: "pending" });
 
     const grokClient = new PorticoClient({ url: p.url, token: grok.token });
     const inbox = await grokClient.checkInbox();

@@ -232,7 +232,7 @@ describe("sending with no_reply_needed", () => {
     const flagged = await mcp(p, pm.token, "send_message", { to: "builder", subject: "Port moved", text: "3001 now.", no_reply_needed: true });
     expect(flagged.isError).toBeFalsy();
     expect(flagged.content.map((c) => c.text).slice(1)).toEqual(["No reply is expected. The task shows as done once `builder` picks the message up."]);
-    expect(JSON.parse(flagged.content[0]!.text)).toMatchObject({ message: { no_reply_needed: true, subject: "Port moved" }, delivery: "queued" });
+    expect(JSON.parse(flagged.content[0]!.text)).toMatchObject({ message: { no_reply_needed: true, to: "builder" }, delivery: "queued" });
     expect(JSON.parse(plain.content[0]!.text).message.no_reply_needed).toBe(false);
     const both = await mcp(p, builder.token, "send_message", { reply_to: JSON.parse(plain.content[0]!.text).message.id, subject: "s", text: "t", done: false, no_reply_needed: true });
     expect(both.isError).toBe(true);

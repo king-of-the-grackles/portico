@@ -20,6 +20,7 @@ import { errorName, log } from "../log";
 import { type AgentEnv, bearer, KEY_REPLACED, requireAgent, requireSession, type Resolver, unauthorized } from "./auth";
 import { jsonBodyLimit } from "./limits";
 import { questionOutcome } from "./question-outcome";
+import { SERVER_VERSION } from "./mcp";
 import { findAgentTask, getAgentTask, listAgentTasks } from "./tasks";
 import { type AgentViews, UNTRUSTED_PROFILES } from "./views";
 import { runPorticoTool, PORTICO_TOOL_NAMES, type PorticoToolDeps, porticoFilter } from "./portico-tools";
@@ -150,7 +151,14 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
   api.get("/agents", (c) => {
     const agent = c.get("agent");
     agents.checkedIn(agent);
-    return c.json(views.list(agent, porticoFilter(deps.porticoTools.workspaces, agent, c.req.query("portico"))));
+    // In full unless the caller asks for one line per agent: the plugin passes this answer on as it is.
+    return c.json(views.list(agent, porticoFilter(deps.porticoTools.workspaces, agent, c.req.query("portico")), c.req.query("detail") !== "false"));
+  });
+
+  api.get("/whoami", (c) => {
+    const agent = c.get("agent");
+    agents.checkedIn(agent);
+    return c.json(views.whoami(agent, { server: SERVER_VERSION, client: null }));
   });
 
   // The Portico tools, one route for all: the body is the tool's arguments, as on /mcp.
@@ -175,7 +183,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const body = SendBody.parse(await readJson(c));
     const agent = c.get("agent");
     await deps.files.settle(agent, body.attachments);
-    const { message, delivery, note, workspace, keyRemoved } = messages.send(agent, {
+    const { message, delivery, warnings, note, workspace, keyRemoved } = messages.send(agent, {
       to: body.to,
       subject: body.subject,
       text: body.text,
@@ -189,8 +197,10 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
       origin: new URL(c.req.url).origin,
     });
     agents.checkedIn(agent);
-    // `signing_key: "none"` tells a sender that still signs that its key was taken off: it stops signing.
-    return c.json({ ...views.sent(message, delivery, workspace, agent), ...(note ? { note } : {}), ...(keyRemoved ? { signing_key: "none" } : {}) }, 201);
+    // `signing_key: "none"` tells a sender that still signs that its key was taken off: it stops signing. Warnings
+    // open the note, which the plugin passes on as its own line.
+    const said = [...warnings, ...(note ? [note] : [])].join(" ");
+    return c.json({ ...(said ? { note: said } : {}), ...views.sent(message, delivery, workspace, agent), ...(keyRemoved ? { signing_key: "none" } : {}) }, 201);
   });
 
   // Starts a file to attach. Small text comes in the call; anything else gets an address to PUT the bytes to.

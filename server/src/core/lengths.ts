@@ -49,17 +49,23 @@ export function trimToLimit(text: string, limit: number): { text: string; origin
   return { text: head.trimEnd() + ELLIPSIS, originalLength: length };
 }
 
+/** How much of a lost end a warning quotes. */
+const MAX_QUOTED_TAIL = 200;
+
 /**
- * `trimToLimit` for a field of a message: a text over the limit is trimmed, logged as `limit_hit`, and a sentence for
- * the sender, with the original length, is added to `notes`.
+ * `trimToLimit` for a field of a message: a text over the limit is trimmed, logged as `limit_hit`, and a warning for
+ * the sender, with the limit and the words that were cut off, is added to `warnings`.
  */
-export function trimField(field: string, text: string, limit: number, notes?: string[]): string {
+export function trimField(field: string, text: string, limit: number, warnings?: string[]): string {
   const trimmed = trimToLimit(text, limit);
   if (trimmed.originalLength === null) return text;
   log("info", "limit_hit", { field, limit, length: trimmed.originalLength, action: "trimmed" });
-  notes?.push(
-    `The ${field} was ${trimmed.originalLength} characters and the limit is ${limit}, so Portico saved the ${field} ` +
-      `trimmed to ${charCount(trimmed.text)} characters.`,
+  // What is kept, without the ellipsis, is the start of the text as given: the rest is what was lost.
+  const lost = text.slice(trimmed.text.length - ELLIPSIS.length).trim();
+  const quoted = charCount(lost) > MAX_QUOTED_TAIL ? `${Array.from(lost).slice(0, MAX_QUOTED_TAIL).join("")}…` : lost;
+  warnings?.push(
+    `Warning: the ${field} was ${trimmed.originalLength} characters and the limit is ${limit}, so Portico cut the end off ` +
+      `and saved ${charCount(trimmed.text)} characters. Lost: "${quoted}". Put what matters first in the ${field}.`,
   );
   return trimmed.text;
 }

@@ -431,7 +431,8 @@ describe("taking a signed message in: every signed field is exactly the one subm
     // And each of the three, submitted as signed, goes through and is verified.
     for (const body of [full, bare, note]) {
       const res = await w.submit({ ...body, signed: w.sign(body) });
-      expect([body.subject, res.status, res.body.message?.signature?.state]).toEqual([body.subject, 201, "verified"]);
+      const stored = w.p.messages.get({ agent: w.session.agent.id }, res.body.message.id)!;
+      expect([body.subject, res.status, w.p.messages.signatureOf(stored).state]).toEqual([body.subject, 201, "verified"]);
     }
     expect(w.count()).toBe(before + 3);
   });
@@ -499,8 +500,8 @@ describe("taking a signed message in: every signed field is exactly the one subm
     const res = await w.submit({ ...reply, signed: w.sign(reply) });
     expect(res.status).toBe(201);
     expect(res.body.note).toContain("started a new conversation");
-    expect([res.body.message.reply_to, res.body.message.signature.state]).toEqual([null, "verified"]);
     const stored = p.messages.get({ agent: session.agent.id }, res.body.message.id)!;
+    expect([res.body.message.reply_to, p.messages.signatureOf(stored).state]).toEqual([null, "verified"]);
     const db = p.content.find(stored.workspaceId)!.db;
     expect(db.query("SELECT moved FROM message_signatures WHERE message_id = $id").get({ id: stored.id })).toEqual({ moved: 1 });
     // Delivered, it says so to a receiver that checks for itself.
@@ -595,7 +596,7 @@ describe("taking a key off in Settings", () => {
     const told = (await late.json()) as Json;
     expect(told.signing_key).toBe("none");
     expect(told.note).toContain("This agent's signing key was removed on Portico, so the message was sent without a signature and shows as relayed, not verified.");
-    expect(told.message.signature).toEqual({ state: "relayed" });
+    expect(p.messages.signatureOf(p.messages.get({ agent: session.agent.id }, told.message.id)!).state).toBe("unsigned");
     // A plain send says nothing of it.
     const plain = (await (await callAs(p, { token, key: session.key }, "POST", "/api/agent/messages", { to: "muse", subject: "Plain again", text: "x" })).json()) as Json;
     expect([plain.signing_key, plain.note]).toEqual([undefined, undefined]);

@@ -37,12 +37,16 @@ test("an agent connects to /mcp with its token, lists agents and sends a message
   const tools = (await rpc(probe.token, "tools/list")).body.result.tools.map((t: any) => t.name);
   expect(tools).toEqual(expect.arrayContaining(["list_agents", "send_message", "check_inbox", "list_porticos"]));
 
+  // One line per agent by default, each in full with detail.
   const listed = await tool(probe.token, "list_agents");
-  expect(listed.agents.map((a: any) => a.name)).toContain("helper");
+  expect(listed.agents.some((line: string) => line.startsWith("helper"))).toBe(true);
+  const full = await tool(probe.token, "list_agents", { detail: true });
+  expect(full.agents.map((a: any) => a.name)).toContain("helper");
 
   const subject = unique("Sent over MCP");
   const sent = await tool(probe.token, "send_message", { to: "helper", subject, text: "Hello from the MCP side." });
-  expect(sent.message.subject).toBe(subject);
+  expect(sent.message).toMatchObject({ to: "helper" });
+  expect(sent.message).not.toHaveProperty("text");
   expect((await helper.receive(subject)).text).toBe("Hello from the MCP side.");
 });
 

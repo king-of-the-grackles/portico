@@ -117,7 +117,7 @@ describe("the plugin's MCP server", () => {
     expect(agents.map((a) => a.name)).not.toContain("api-claude");
   });
 
-  test("send_message passes through with its subject and returns the tier", async () => {
+  test("send_message passes through and returns the tier, without echoing the message's words", async () => {
     const grok = appAgent(p, "grok", { kind: "grok-bot" });
     const { host, sock } = await registered();
     const sent = await host.callTool({
@@ -126,7 +126,8 @@ describe("the plugin's MCP server", () => {
     });
     expect(sent.isError).toBeFalsy();
     const { message, delivery } = JSON.parse(text(sent)) as { message: { id: string; to: string; subject: string }; delivery: string };
-    expect(message).toMatchObject({ to: "grok", subject: "Release date" });
+    expect(message).toMatchObject({ to: "grok" });
+    expect(message).not.toHaveProperty("subject");
     expect(delivery).toBe("queued");
     expect(p.messages.get({ person: p.owner.id }, message.id)?.text).toBe("Ready when you are");
 

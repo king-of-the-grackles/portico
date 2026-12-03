@@ -64,7 +64,7 @@ describe("the worked example", () => {
     expect((await callAs(p, dots, "GET", `/api/agent/agents?portico=${own.id}`)).status).toBe(404);
 
     // The same over MCP.
-    const res = await callAs(p, grok, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_agents", arguments: { portico: "Launch" } } });
+    const res = await callAs(p, grok, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_agents", arguments: { portico: "Launch", detail: true } } });
     const viaMcp = JSON.parse(((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]!.text) as Listed;
     expect(viaMcp.portico).toEqual({ id: launch.id, name: "Launch" });
     expect(viaMcp.agents.map((a) => a.name).sort()).toEqual(["bill/scout", "dana/muse", "robert/dots"]);
@@ -77,7 +77,6 @@ describe("the worked example", () => {
     expect((await send(grok, "claude-code")).portico).toEqual({ id: own.id, name: "Chris's Portico" });
     const toDots = await send(grok, "robert/dots");
     expect(toDots.portico).toEqual({ id: pair.id, name: "Chris and Robert" });
-    expect(toDots.message.portico).toEqual(toDots.portico);
     expect((await send(grok, "bill/scout")).portico).toEqual({ id: launch.id, name: "Launch" });
     // Robert's and Bill's agents talk in Launch: readable by Robert and Bill, not by Chris.
     const between = await send(dots, "bill/scout");

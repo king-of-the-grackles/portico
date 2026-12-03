@@ -349,7 +349,7 @@ describe("what is stored, with encryption on", () => {
     const sent = await callAs(p, muse, "POST", "/api/agent/messages", { to: "bob/scout", subject: SUBJECT, text: TEXT });
     expect(sent.status).toBe(201);
     const body = (await sent.json()) as { message: Record<string, unknown> };
-    expect(body.message.subject).toBe(SUBJECT);
+    expect(body.message).not.toHaveProperty("subject");
     expect(Object.keys(body.message).some((key) => key.startsWith("enc"))).toBe(false);
     const inbox = (await (await callAs(p, scout, "GET", "/api/agent/inbox")).json()) as { messages: { subject: string; framed_message: string }[] };
     expect(inbox.messages[0]!.subject).toBe(SUBJECT);

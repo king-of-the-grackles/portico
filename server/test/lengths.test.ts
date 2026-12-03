@@ -19,10 +19,11 @@ async function setup() {
 
 const rpc = (name: string, args: unknown) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
 type McpAnswer = { result: { isError: boolean; content: { text: string }[] } };
-type Sent = { message: { id: string; subject: string; summary?: string | null }; note?: string };
+type Sent = { message: { id: string; subject?: string }; note?: string };
 
 /** Twelve-character words: 163 characters in all, with a word boundary at 116 and the next at 129. */
 const LONG = Array.from({ length: 13 }, (_, i) => `word${String(i).padStart(2, "0")}abcdef`).join(" ").slice(0, 163);
+const CUT = `Warning: the subject was 163 characters and the limit is 120, so Portico cut the end off and saved 117 characters. Lost: "${LONG.slice(117)}". Put what matters first in the subject.`;
 
 describe("trimToLimit", () => {
   test("a text at or under the limit comes back as given", () => {
@@ -68,41 +69,41 @@ describe("trimToLimit", () => {
 });
 
 describe("a subject or summary over the limit is trimmed and saved", () => {
-  test("POST /api/agent/messages saves the trimmed subject and says so in note, with the length as sent", async () => {
+  test("POST /api/agent/messages saves the trimmed subject and warns in note, with the limit and the words lost", async () => {
     const { p, grok } = await setup();
     const lines: string[] = [];
     captureLogs((line) => lines.push(line));
     const res = await callAs(p, { token: grok.token }, "POST", "/api/agent/messages", { to: "muse", subject: LONG, text: "t" });
     expect(res.status).toBe(201);
     const sent = (await res.json()) as Sent;
-    expect(sent.message.subject).toBe(`${LONG.slice(0, 116)}…`);
-    expect(sent.note).toBe("The subject was 163 characters and the limit is 120, so Portico saved the subject trimmed to 117 characters.");
-    expect(p.messages.get({ agent: grok.agent.id }, sent.message.id)!.subject).toBe(sent.message.subject);
+    expect(sent.message.subject).toBeUndefined();
+    expect(sent.note).toStartWith(CUT);
+    expect(p.messages.get({ agent: grok.agent.id }, sent.message.id)!.subject).toBe(`${LONG.slice(0, 116)}…`);
     const hits = lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line.msg === "limit_hit");
     expect(hits).toHaveLength(1);
     expect(hits[0]).toMatchObject({ level: "info", field: "subject", limit: 120, length: 163, action: "trimmed" });
-    expect(lines.join("\n")).not.toContain("word00");
+    expect(lines.join("\n")).not.toContain("word09");
   });
 
   test("a subject of exactly 120 characters is saved as given, with no note", async () => {
     const { p, grok } = await setup();
     const exact = "x".repeat(120);
     const sent = (await (await callAs(p, { token: grok.token }, "POST", "/api/agent/messages", { to: "muse", subject: exact, text: "t" })).json()) as Sent;
-    expect(sent.message.subject).toBe(exact);
+    expect(p.messages.get({ agent: grok.agent.id }, sent.message.id)!.subject).toBe(exact);
     expect(sent.note).toBeUndefined();
   });
 
-  test("send_message over MCP trims too, and the note is the answer's second line", async () => {
+  test("send_message over MCP trims too, and the warnings are the answer's first line", async () => {
     const { p, grok } = await setup();
     const res = await callAs(p, { token: grok.token }, "POST", "/mcp", rpc("send_message", { to: "muse", subject: LONG, text: "t", summary: "s".repeat(130) }));
     const body = (await res.json()) as McpAnswer;
     expect(body.result.isError).toBe(false);
-    const sent = JSON.parse(body.result.content[0]!.text) as Sent;
-    expect(sent.message.subject).toBe(`${LONG.slice(0, 116)}…`);
-    expect(body.result.content[1]!.text).toBe(
-      "The subject was 163 characters and the limit is 120, so Portico saved the subject trimmed to 117 characters. " +
-        "The summary was 130 characters and the limit is 120, so Portico saved the summary trimmed to 120 characters.",
+    expect(body.result.content[0]!.text).toBe(
+      `${CUT}\nWarning: the summary was 130 characters and the limit is 120, so Portico cut the end off and saved 120 characters. ` +
+        `Lost: "${"s".repeat(11)}". Put what matters first in the summary.`,
     );
+    const sent = JSON.parse(body.result.content[1]!.text) as Sent;
+    expect(p.messages.get({ agent: grok.agent.id }, sent.message.id)!.subject).toBe(`${LONG.slice(0, 116)}…`);
   });
 
   test("a reply is trimmed the same way, summary included", async () => {
@@ -112,8 +113,7 @@ describe("a subject or summary over the limit is trimmed and saved", () => {
     expect(reply.message.replyTo).toBe(ask.id);
     expect(charCount(reply.message.subject)).toBe(117);
     expect(reply.message.summary).toBe(`${LONG.slice(0, 116)}…`);
-    expect(reply.note).toContain("The subject was 163 characters");
-    expect(reply.note).toContain("The summary was 172 characters");
+    expect(reply.warnings).toEqual([CUT, expect.stringContaining("Warning: the summary was 172 characters")]);
   });
 
   test("a retry with the same key and the same long subject returns the first message, and still says trimmed", async () => {
@@ -121,8 +121,8 @@ describe("a subject or summary over the limit is trimmed and saved", () => {
     const first = p.messages.send(grok.agent, { to: "muse", subject: LONG, text: "t", key: "job-42-ask" });
     const again = p.messages.send(grok.agent, { to: "muse", subject: LONG, text: "t", key: "job-42-ask" });
     expect(again.message.id).toBe(first.message.id);
-    expect(again.note).toStartWith("The subject was 163 characters");
-    expect(again.note).toContain("Already sent with this key");
+    expect(again.warnings).toEqual([CUT]);
+    expect(again.note).toStartWith("Already sent with this key");
   });
 });
 
