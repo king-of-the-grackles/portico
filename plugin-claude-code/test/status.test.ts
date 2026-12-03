@@ -127,13 +127,11 @@ describe("SessionWatcher", () => {
     const dir = tempDir();
     recordHookEvent(dir, { session: "s-1", kind: "stop" }, Date.parse("2026-12-03T09:07:00Z"));
     recordHookEvent(dir, { session: "s-1", kind: "permission" }, Date.now());
-    const seen: string[] = [];
     const { deps, reports } = watcherDeps({
       locate: () => ({ ...fakeSession("busy"), version: "2.1.334" }),
       stateDir: dir,
       pollMs: 10,
       pluginVersion: "0.17.0",
-      onFacts: (facts, hooks, session) => seen.push(`${facts.state} ${hooks?.permission !== undefined} ${session}`),
     });
     const watcher = new SessionWatcher(deps);
     watcher.start();
@@ -145,7 +143,6 @@ describe("SessionWatcher", () => {
         state: "blocked", until: null, model: null, context_tokens: null, context_window: null, context_percent: null,
         last_turn_at: "2026-12-03T09:07:00.000Z", plugin_version: "0.17.0", claude_code_version: "2.1.334",
       });
-      expect(seen[0]).toBe("blocked true s-1");
     } finally {
       watcher.stop();
     }

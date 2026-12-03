@@ -3,7 +3,7 @@ import { basename, resolve } from "node:path";
 import { errorName, type Logger } from "./log";
 import type { StatusReport } from "./portico-client";
 import type { OwnSession } from "./registry";
-import { type HookState, lineSavedAt, readHookState, readLine, type SessionFacts, sessionFacts } from "./session-state";
+import { lineSavedAt, readHookState, readLine, type SessionFacts, sessionFacts } from "./session-state";
 import { TranscriptTail } from "./transcript";
 
 /** Claude Code's registry status as Portico's: `busy` and `shell` are busy, `idle` and `waiting` stay, anything else is idle. */
@@ -65,8 +65,6 @@ export interface SessionWatcherDeps {
   lineOn?: () => boolean;
   /** This plugin's version, reported beside Claude Code's. */
   pluginVersion?: string;
-  /** Told the facts after each poll, with the hooks' own times and the session's ID: the hand-over (handover.ts) reads them. */
-  onFacts?: (facts: SessionFacts, hooks: HookState | null, sessionId: string | null) => void;
 }
 
 /** The bounds Portico checks each typed field against (POST /api/agent/status). A value outside them goes as null. */
@@ -238,7 +236,6 @@ export class SessionWatcher {
       transcript: state,
       now,
     });
-    this.deps.onFacts?.(this.latest, hooks, session?.sessionId ?? null);
   }
 
   private transcriptPath(sessionId: string, now: number): string | null {

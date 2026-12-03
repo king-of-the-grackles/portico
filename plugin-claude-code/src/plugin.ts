@@ -158,8 +158,6 @@ export interface PorticoPluginDeps {
   joining?: boolean;
   /** Codex only: makes the link to the conversation, given the plugin's hooks. Absent, Portico can't start turns. */
   conversation?: (hooks: ConversationHooks) => ConversationLink;
-  /** Told of each message posted into the session's inbox socket: the hand-over watches it (handover.ts). */
-  posted?: (id: string, frame: string) => void;
   /** Test override for the pauses before retrying a post the socket didn't take. */
   deliveryRetryMs?: number[];
   /** Test overrides for the live stream. */
@@ -344,9 +342,6 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
         log,
         retryMs: deps.deliveryRetryMs,
         onFailure: () => stream.reconnect(),
-        onPosted: (item) => {
-          if (item.kind === "message") deps.posted?.(item.id, item.text);
-        },
       })
     : null;
 

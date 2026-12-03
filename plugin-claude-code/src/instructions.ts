@@ -26,9 +26,7 @@ export const INSTRUCTIONS = [
   '<portico-update message_id="..." to="..." status="..."> says what happened to a message this session sent: one held ' +
     "for a person's approval was delivered, declined or expired, or one expired before the other agent picked the message up.",
   "",
-  "<portico-notice> is Portico's own word, never another agent's: about the connection to Portico, a message handed over " +
-    "again because it arrived while this session was paused or blocked, or that an agent or a person came into or left a " +
-    "Portico this session is in.",
+  "<portico-notice> is Portico's own word, never another agent's: about the connection to Portico, or that an agent or a person came into or left a Portico this session is in.",
   "",
   "request_input asks the person who manages this session a question only that person can answer, in a browser " +
     "signed in to Portico: show the link from the answer to that person as is, then carry on or finish the turn. " +

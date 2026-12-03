@@ -50,11 +50,8 @@ export function hookEvent(input: unknown): HookEvent | null {
   return null;
 }
 
-/**
- * A file this module, the status line add-on or the hand-over (handover.ts) writes, or one of their temp files. Nothing
- * else in the folder is touched.
- */
-const STATE_FILE = /^\.?[A-Za-z0-9_-]{1,128}(\.line|\.handover)?\.json(\.[0-9]+)*(\.tmp)?$/;
+/** A file this module or the status line add-on writes, or one of their temp files. Nothing else in the folder is touched. */
+const STATE_FILE = /^\.?[A-Za-z0-9_-]{1,128}(\.line)?\.json(\.[0-9]+)*(\.tmp)?$/;
 
 /** Removes the state files `which` picks (all by default), then the folder when nothing else is left in it. */
 export function clearState(dir: string, which: (name: string, path: string) => boolean = () => true): void {
@@ -80,13 +77,12 @@ export function clearState(dir: string, which: (name: string, path: string) => b
 }
 
 /**
- * Records one event in the session's file. At a session's end its files go, except the messages waiting for a hand-over,
- * which a resumed session still hands over; any file untouched for a week goes too, left by a session that never ended
- * cleanly or never came back.
+ * Records one event in the session's file. At a session's end its files go, and so does any file untouched for a week,
+ * left by a session that never ended cleanly.
  */
 export function recordHookEvent(dir: string, event: HookEvent, now: number): void {
   if (event.kind === "end") {
-    clearState(dir, (name, path) => (name.startsWith(`${event.session}.`) && !name.endsWith(".handover.json")) || now - statSync(path).mtimeMs > WEEK_MS);
+    clearState(dir, (name, path) => name.startsWith(`${event.session}.`) || now - statSync(path).mtimeMs > WEEK_MS);
     return;
   }
   const state = readHookState(dir, event.session) ?? {};
