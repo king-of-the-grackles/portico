@@ -49,6 +49,20 @@ const VERIFICATIONS_PER_HOUR = 10;
 /** A delivery that didn't go through: any outcome but "ok". */
 const failed = (status: string | null) => status !== null && status !== "ok";
 
+/**
+ * Ends the agents' event subscriptions because their credentials were revoked: whoever held a credential may have
+ * made the subscription, so nothing is delivered to it afterwards. Every row with a secret and a callback goes, and a
+ * delivery waiting to be retried finds none. No "stopped" row is kept and nothing is recorded as wake-ups stopping: no
+ * subscription ran out and the person stopped none, and the agent has no credential to be told with. An agent that
+ * signs in again finds wake-ups not set up, as after joining. What was kept of earlier endings stays, the person's
+ * unsubscribe included, unless `records` is set: for an agent revoked for good, those go too.
+ * Every path that takes an agent's or a client's credentials away calls this, inside its transaction.
+ */
+export function endSubscriptions(db: Database, agentIds: string[], o: { records?: boolean } = {}): void {
+  const end = db.query(`DELETE FROM event_subscriptions WHERE agent_id = $id${o.records ? "" : " AND secret != ''"}`);
+  for (const id of agentIds) end.run({ id });
+}
+
 /** The definition events/list returns. */
 export function eventDefinitions() {
   return [
@@ -96,7 +110,7 @@ export function eventDefinitions() {
 /** Why a subscribe failed, as the events extension names the reasons. mcp.ts picks the JSON-RPC code. */
 export class EventsError extends Error {
   constructor(
-    readonly kind: "invalid_params" | "callback" | "limited",
+    readonly kind: "invalid_params" | "callback" | "limited" | "signed_out",
     message: string,
     readonly reason?: string,
   ) {
@@ -326,9 +340,11 @@ export class EventSubscriptions {
 
   /**
    * events/subscribe: creates a subscription, or refreshes the one with the same agent, callback, event and
-   * arguments. A callback not verified lately must echo a signed challenge first.
+   * arguments. A callback not verified lately must echo a signed challenge first. `signedIn` says whether the
+   * credential the call came with still works: the call waits on a callback its caller controls, so it is asked again
+   * just before anything is stored.
    */
-  async subscribe(agent: Agent, params: Record<string, unknown>) {
+  async subscribe(agent: Agent, params: Record<string, unknown>, signedIn: () => boolean = () => true) {
     const name = this.checkName(params.name);
     const args = this.checkArguments(params.arguments);
     const delivery = (params.delivery && typeof params.delivery === "object" ? params.delivery : {}) as Record<string, unknown>;
@@ -377,6 +393,9 @@ export class EventSubscriptions {
     const lost = held !== null && !held.ok;
     const previous = rotating && held.ok ? await this.secrets.seal(EventSubscriptions.place(id, "previous_secret"), held.value) : null;
     const sealed = await this.secrets.seal(EventSubscriptions.place(id), secret);
+    // The caller's credential was revoked while this call waited, on the callback's answer or on its own request:
+    // nothing is stored. No wait follows this check.
+    if (!signedIn()) throw new EventsError("signed_out", "This agent's sign-in ended during the call.");
     this.db
       .query(
         `INSERT INTO event_subscriptions (id, agent_id, name, arguments, url, secret, refresh_before, verified_at, created_at)
@@ -553,6 +572,8 @@ export class EventSubscriptions {
             const before = await this.secrets.open(EventSubscriptions.place(id, "previous_secret"), current.previous_secret);
             if (before.ok) secrets.push(before.value);
           }
+          // Ended while its secret was being read, as when the agent's credentials are revoked: nothing is posted.
+          if (!this.get(id)) return null;
           return this.signed(current.url, secrets, eventId, id, body);
         },
         onResult: (status, sentAt, tries) => {

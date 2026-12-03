@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { Agents } from "../core/agents";
+import { endSubscriptions } from "../core/events";
 import { defang } from "../core/framing";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../core/limits";
 import { hashSecret, sameSecret } from "../core/tokens";
@@ -511,10 +512,16 @@ export class OAuthStore {
     return { access_token: access, token_type: keyThumbprint ? "DPoP" : "Bearer", expires_in: ACCESS_TOKEN_MS / 1000, refresh_token: refresh };
   }
 
+  /**
+   * A code or refresh token came back a second time, so someone else may hold the client's tokens: every token of the
+   * agent and client goes, and so do the agent's event subscriptions, which that someone may have made. A subscription
+   * names its agent, not its client, so all of the agent's end; a client still signed in subscribes again.
+   */
   private revokeClientTokens(agentId: string, clientId: string): void {
     this.deps.db
       .query("DELETE FROM agent_tokens WHERE agent_id = $agentId AND client_id IN ($clientId, $rotated)")
       .run({ agentId, clientId, rotated: ROTATED + clientId });
+    endSubscriptions(this.deps.db, [agentId]);
   }
 
   private iso(): string {

@@ -8,6 +8,7 @@ import { PorticoError } from "./errors";
 import { checkLength } from "./lengths";
 import { defang } from "./framing";
 import { isBroadcast } from "./guards";
+import { endSubscriptions } from "./events";
 import { DAY_MS, HOUR_MS, LIMITS, NAME } from "./limits";
 import { nameKey, requireUnreservedName } from "./names";
 import type { Presence } from "./presence";
@@ -1096,7 +1097,7 @@ export class Agents {
       this.db.query("DELETE FROM agent_tokens WHERE agent_id = $id").run({ id: agent.id });
       this.db.query("DELETE FROM oauth_codes WHERE agent_id = $id").run({ id: agent.id });
       this.db.query("DELETE FROM wake_urls WHERE agent_id = $id").run({ id: agent.id });
-      this.db.query("DELETE FROM event_subscriptions WHERE agent_id = $id").run({ id: agent.id });
+      endSubscriptions(this.db, [agent.id], { records: true });
       // What the agent asked a person, and what was asked about putting the agent somewhere, stops waiting.
       this.db
         .query(

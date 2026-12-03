@@ -15,6 +15,8 @@ import {
   addOwner,
   backFromAllowed,
   copyProblems,
+  type FakeWebhooks,
+  fakeWebhooks,
   DAY,
   flush,
   HOUR,
@@ -170,8 +172,8 @@ interface Tokens {
 }
 
 /** Signed in, a registered client, consent given: a code ready to exchange. */
-async function authorized(opts: { name?: string } = {}) {
-  const p = makePortico();
+async function authorized(opts: { name?: string; webhooks?: FakeWebhooks } = {}) {
+  const p = makePortico({ webhooks: opts.webhooks });
   const chris = await addOwner(p);
   const cookie = signIn(p, chris);
   const clientId = await client(p, opts.name);
@@ -734,6 +736,37 @@ describe("tokens", () => {
     expect((await mcpTools(p, thiefNext.access_token)).status).toBe(401);
     expect(await json(token(p, { grant_type: "refresh_token", refresh_token: thiefNext.refresh_token }))).toMatchObject({ error: "invalid_grant" });
     expect((p.db.query("SELECT COUNT(*) AS n FROM agent_tokens").get() as { n: number }).n).toBe(0);
+  });
+
+  test("a reused code or refresh token also ends the agent's event subscriptions: nothing more is delivered", async () => {
+    const reuses: ((a: Awaited<ReturnType<typeof authorized>>, first: Tokens) => unknown)[] = [
+      (a) => exchange(a.p, a.clientId, a.code, a.verifier),
+      async (a, first) => {
+        await token(a.p, { grant_type: "refresh_token", refresh_token: first.refresh_token });
+        a.p.clock.advance(REFRESH_GRACE_MS + 1);
+        await token(a.p, { grant_type: "refresh_token", client_id: a.clientId, refresh_token: first.refresh_token });
+      },
+    ];
+    for (const reuse of reuses) {
+      const hooks = fakeWebhooks((req) => ({ status: 200, body: JSON.stringify({ challenge: (JSON.parse(req.body) as { challenge?: string }).challenge }) }));
+      const a = await authorized({ webhooks: hooks });
+      const { p, chris } = a;
+      const first = await json<Tokens>(exchange(p, a.clientId, a.code, a.verifier));
+      const agent = p.agents.ownedBy(chris.id).find((one) => one.type === "connector")!;
+      const delivery = { mode: "webhook", url: "https://chatgpt.com/mcp-events/callback_123", secret: `whsec_${Buffer.alloc(32, 1).toString("base64")}` };
+      // Whoever holds the token subscribes with no end.
+      await p.events.subscribe(agent, { name: "message.received", arguments: {}, delivery, ttlMs: null });
+      expect(p.events.has(agent.id)).toBe(true);
+      await reuse(a, first);
+      expect((await mcpTools(p, first.access_token)).status).toBe(401);
+      hooks.sent.length = 0;
+      const other = addAppAgent(p, chris, "muse");
+      p.messages.send(p.agents.require(other.agent.id), { to: agent.name, subject: "Hi", text: "Secret details" });
+      await flush();
+      expect(hooks.sent).toEqual([]);
+      expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions").get()).toEqual({ n: 0 });
+      expect(p.activity.list({ limit: 500 }).some((entry) => entry.kind === "wake_stopped")).toBe(false);
+    }
   });
 
   test("a client that retries a refresh within the grace minute gets the same tokens again, and stays signed in", async () => {

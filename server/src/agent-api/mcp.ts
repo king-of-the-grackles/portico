@@ -935,9 +935,10 @@ async function handleModern(
           deps.events.unsubscribe(agent, params);
           return complete({});
         }
-        return complete(await deps.events.subscribe(agent, params));
+        return complete(await deps.events.subscribe(agent, params, call.valid));
       } catch (err) {
         if (!(err instanceof EventsError)) throw err;
+        if (err.kind === "signed_out") throw new SignedOut();
         if (err.kind === "invalid_params") return { status: 200, body: rpcError(id, -32602, err.message) };
         // Too many callback checks for this agent: a server-side refusal, nothing wrong with the request itself.
         if (err.kind === "limited") return { status: 200, body: rpcError(id, -32000, err.message, { reason: "rate_limited" }) };
