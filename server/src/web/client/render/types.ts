@@ -147,6 +147,8 @@ export type WorkspaceForm =
 
 /** What Today, Activity and the agent pages render. */
 export interface HomeState {
+  /** The link in an agent's wake-ups banner was just copied. */
+  wakeLinkCopied: boolean;
   now: number;
   me: PersonView;
   /** The Porticos opened or closed by hand in the navigation, by ID. One not listed is open while it is being looked at. */

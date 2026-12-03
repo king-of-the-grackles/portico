@@ -51,6 +51,7 @@ export function homeState(data: Omit<HomeData, "page"> & { now: number }): HomeS
     peopleOpen: false,
     wsConfirm: null,
     wsCopied: {},
+    wakeLinkCopied: false,
     wsMail: {},
     route: data.route,
     today: data.today,

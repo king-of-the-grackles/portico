@@ -185,11 +185,14 @@ const MUTED = "#4E625C";
 const OCHRE = "#8A4F0E";
 
 /**
- * How an agent shows everywhere: sessions by their live status while a terminal is open, Not running otherwise. Apps
- * and connectors are Available once they've checked in, and Waiting to join until then.
+ * How an agent shows everywhere: sessions by their live status while a terminal is open, Not running otherwise; a
+ * Codex app conversation says it gets messages when each turn ends. The person's own app or connector by how messages
+ * reach it: right away, on its schedule, or "Wake-ups stopped" with the day. Others are Available once they've checked
+ * in, and Waiting to join until then.
  */
 export function agentState(agent: AgentView, now: number): AgentState {
   const seen = agent.lastSeen ? `Seen ${ago(agent.lastSeen, now)}` : null;
+  const wake = agent.wake;
   if (agent.type === "session") {
     switch (agent.status) {
       case "busy":
@@ -199,10 +202,15 @@ export function agentState(agent: AgentView, now: number): AgentState {
       case "offline":
         return { label: "Not running", dot: "dot-offline", ink: MUTED, online: false, seen };
       default:
-        return { label: "Available", dot: "dot-idle", ink: MUTED, online: true, seen };
+        return { label: wake?.how === "turn_end" ? "Available. Gets messages when each turn ends" : "Available", dot: "dot-idle", ink: MUTED, online: true, seen };
     }
   }
   const joined = `Joined ${ago(agent.createdAt, now)}`;
+  if (wake?.stopped) return { label: `Wake-ups stopped ${date(wake.stopped.at, now)}`, dot: "dot-pending", ink: OCHRE, online: true, seen: seen ?? joined };
+  if (wake?.on) return { label: "Messages reach it right away", dot: "dot-checkin", ink: TEAL, online: true, seen: seen ?? joined };
+  if (wake?.how === "schedule" && wake.checkMinutes !== null) {
+    return { label: `Checks for messages every ${wake.checkMinutes} minutes`, dot: "dot-checkin", ink: MUTED, online: true, seen: seen ?? joined };
+  }
   if (agent.lastSeen) return { label: "Available", dot: "dot-checkin", ink: MUTED, online: true, seen };
   return { label: "Waiting to join", dot: "dot-pending", ink: OCHRE, online: true, seen: joined };
 }

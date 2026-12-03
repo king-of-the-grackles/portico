@@ -1,5 +1,5 @@
 import type { EventsEnded, EventsView } from "./events";
-import { LIMITS, MINUTE_MS } from "./limits";
+import { DAY_MS, HOUR_MS, LIMITS, MINUTE_MS } from "./limits";
 import type { Agent, AgentKind } from "./types";
 import type { WakeUrlView } from "./wake-urls";
 
@@ -39,6 +39,51 @@ export const SCHEDULE_MINUTES = { min: 5, max: 24 * 60 } as const;
 
 /** A schedule counts as stopped once this many of its checks are missed in a row. */
 export const SCHEDULE_MISSED_CHECKS = 3;
+
+/**
+ * The last moment an agent's stated schedule still counts as running, in ms: counted from the agent's last call, or
+ * from when the agent joined. Null for an agent that stated none.
+ */
+export function scheduleRunsUntil(agent: Pick<Agent, "type" | "checkMinutes" | "lastSeenAt" | "createdAt">): number | null {
+  if (agent.type === "session" || agent.checkMinutes === null) return null;
+  return Date.parse(agent.lastSeenAt ?? agent.createdAt) + SCHEDULE_MISSED_CHECKS * agent.checkMinutes * MINUTE_MS;
+}
+
+/** The person's banner about stopped wake-ups waits this long for the agent to turn them back on itself... */
+export const BANNER_AFTER_STOPPED_MS = DAY_MS;
+/** ...or until a message has waited this long for the agent, whichever comes first. */
+export const BANNER_AFTER_WAITING_MS = HOUR_MS;
+
+/**
+ * Whether the person is asked to step in: wake-ups stopped and the agent hasn't turned them back on itself within
+ * BANNER_AFTER_STOPPED_MS, or a message has waited BANNER_AFTER_WAITING_MS. Until then the person sees only the calm
+ * "Wake-ups stopped" line. `oldestWaiting` is when the oldest message waiting for the agent became deliverable.
+ */
+export function bannerDue(stopped: WakeStopped | null, oldestWaiting: string | null, now: number): boolean {
+  if (!stopped) return false;
+  if (now - Date.parse(stopped.at) >= BANNER_AFTER_STOPPED_MS) return true;
+  return oldestWaiting !== null && now - Date.parse(oldestWaiting) >= BANNER_AFTER_WAITING_MS;
+}
+
+/**
+ * The next moment the person's view of the agent's wake-ups changes with time alone, so an open page can read it again
+ * then: the banner falling due, or a schedule's checks counting as missed. Null when only an event can change it.
+ */
+export function wakeRecheckAt(
+  state: WakeState,
+  agent: Pick<Agent, "type" | "checkMinutes" | "lastSeenAt" | "createdAt">,
+  oldestWaiting: string | null,
+  now: number,
+): string | null {
+  if (state.stopped) {
+    if (bannerDue(state.stopped, oldestWaiting, now)) return null;
+    const times = [Date.parse(state.stopped.at) + BANNER_AFTER_STOPPED_MS];
+    if (oldestWaiting !== null) times.push(Date.parse(oldestWaiting) + BANNER_AFTER_WAITING_MS);
+    return new Date(Math.min(...times)).toISOString();
+  }
+  const until = state.how === "schedule" ? scheduleRunsUntil(agent) : null;
+  return until === null ? null : new Date(until + 1).toISOString();
+}
 
 /** What Portico holds about an app's or connector's wake-ups, read in one place. */
 export interface WakeFacts {
@@ -83,10 +128,8 @@ export function wakeState(agent: Pick<Agent, "type" | "checkMinutes" | "lastSeen
   }
   // A subscription that ran out stopped wake-ups, unless the agent has since said it checks on a schedule instead.
   if (ended?.why === "ran_out" && scheduleMinutes === null) return { ...off, how, stopped: { via: "events", at: ended.at, reason: "ran_out" } };
-  const lastCall = agent.lastSeenAt ?? agent.createdAt;
-  if (scheduleMinutes !== null && facts.now - Date.parse(lastCall) > SCHEDULE_MISSED_CHECKS * scheduleMinutes * MINUTE_MS) {
-    return { ...off, how, stopped: { via: "schedule", at: lastCall, reason: null } };
-  }
+  const until = scheduleRunsUntil(agent);
+  if (until !== null && facts.now > until) return { ...off, how, stopped: { via: "schedule", at: agent.lastSeenAt ?? agent.createdAt, reason: null } };
   return { ...off, how, turnedOff: ended?.why === "unsubscribed" ? ended.at : null };
 }
 

@@ -39,6 +39,7 @@ function agent(o: Partial<AgentView> & { id: string; name: string }): AgentView 
     label: o.name,
     liveRuns: 0,
     signingKey: null,
+    wake: null,
     kind: "muse",
     type: "app",
     description: "",
