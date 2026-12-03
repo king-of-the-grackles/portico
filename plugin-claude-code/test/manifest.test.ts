@@ -154,3 +154,22 @@ test("the address shape in join.md accepts real addresses and nothing a shell wo
     expect(bad).not.toMatch(shape);
   }
 });
+
+test("hooks.json runs the hook script for the five events the plugin keeps, and status-line.md has no ! line", () => {
+  const hooks = json(join(PLUGIN, "hooks/hooks.json")).hooks as Record<string, { matcher?: string; hooks: unknown[] }[]>;
+  expect(Object.keys(hooks).sort()).toEqual(["Notification", "SessionEnd", "Stop", "StopFailure", "UserPromptSubmit"]);
+  for (const [event, groups] of Object.entries(hooks)) {
+    expect(groups.map((group) => group.matcher)).toEqual([event === "Notification" ? "permission_prompt" : undefined]);
+    expect(groups[0]!.hooks).toEqual([{ type: "command", command: 'bun "${CLAUDE_PLUGIN_ROOT}/src/hook.ts"', timeout: 10 }]);
+  }
+  const text = readCommand("status-line");
+  expect(text).not.toMatch(/(?:^|\s)!`/m);
+  expect(text).not.toContain("allowed-tools");
+  expect(text).toContain("disable-model-invocation: true");
+  expect(text).toContain('`bun "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" status-line <word>`');
+});
+
+test("the status line add-on is copied alone, so it imports only node:*", () => {
+  const text = readFileSync(join(PLUGIN, "src/status-line.ts"), "utf8");
+  for (const match of text.matchAll(/from\s+"([^"]+)"/g)) expect(match[1]).toMatch(/^node:/);
+});

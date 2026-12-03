@@ -164,3 +164,46 @@ function keepBackup(backup: string, text: string): boolean {
   chmodSync(backup, 0o600); // the mode above is reduced by the umask
   return true;
 }
+
+export type SettingsOutcome = { kind: "written" | "unchanged" } | { kind: "manual"; why: string };
+
+/**
+ * Applies `change` to Claude Code's user settings: it returns the new settings, null to leave the file as it is, or why
+ * the file has to be changed by hand. Written as the allow rule is: atomically, through a symlink to its target, after
+ * the one-time backup. A missing file counts as empty settings.
+ */
+export function updateClaudeSettings(
+  path: string,
+  change: (settings: Record<string, unknown>) => Record<string, unknown> | string | null,
+): SettingsOutcome {
+  let target = path;
+  let text: string | null = null;
+  try {
+    target = realpathSync(path);
+    text = readFileSync(target, "utf8");
+  } catch (err) {
+    if (code(err) !== "ENOENT") return { kind: "manual", why: `unreadable (${code(err)})` };
+    if (isSymlink(path)) return { kind: "manual", why: "a symlink to a missing file" };
+  }
+  let settings: unknown = {};
+  if (text !== null && text.trim() !== "") {
+    try {
+      settings = JSON.parse(text);
+    } catch {
+      return { kind: "manual", why: "not valid JSON" };
+    }
+  }
+  if (!isObject(settings)) return { kind: "manual", why: "not a JSON object" };
+  const next = change(settings);
+  if (next === null) return { kind: "unchanged" };
+  if (typeof next === "string") return { kind: "manual", why: next };
+  try {
+    if (text !== null) accessSync(target, constants.W_OK);
+    if (text !== null) keepBackup(`${path}.portico.bak`, text);
+    mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+    writeFileAtomically(target, `${JSON.stringify(next, null, 2)}\n`, text === null ? 0o600 : statSync(target).mode & 0o777);
+    return { kind: "written" };
+  } catch (err) {
+    return { kind: "manual", why: `not writable (${code(err)})` };
+  }
+}

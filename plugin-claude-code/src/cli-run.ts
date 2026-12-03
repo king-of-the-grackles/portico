@@ -1,7 +1,7 @@
 // Runs before the plugin's dependencies are installed (the join, off, on and leave commands, and the server's
 // `portico join` and `portico leave`), so it imports only node:* and the files beside it. No side effects: src/cli.ts
 // is the entry that calls runCli.
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { allowLine, allowPorticoTools, claudeSettingsPath } from "./claude-settings";
 import { codexHome } from "./codex-config";
 import { ComputerFileError, computerConfigPath, readComputerFile, realFolder } from "./computer";
@@ -11,6 +11,7 @@ import { type JoinDeps, joinComputer, JoinWaiting } from "./join";
 import { storageWords } from "./keystore";
 import { findOnPath, LEFT, leaveComputer, type LeaveDeps } from "./leave";
 import { QUESTION_CLIENTS, QUESTION_ID, readQuestion } from "./question";
+import { statusLineState, switchStatusLine } from "./status-line-setup";
 
 /** What a command needs from the outside world, so tests can run commands without a real process. */
 export interface CliIo {
@@ -56,6 +57,10 @@ Commands:
                   nothing on stdout when there is no such question for that agent or Portico can't be asked. For
                   scripts: exit 0 and "status":"answered" say only that the person answered, and the answer can be a
                   no. Check "answer.choice" (or "answer.option") and "answer.text" before going on.
+  status-line [on|off]
+                  Turn the status line add-on on or off, or say whether it is on. While on, Claude Code's status line
+                  runs the add-on, which keeps the context window's size and percent used and the 5-hour and 7-day usage
+                  for the plugin, then runs the status line command set before, so the status line shows as before.
   status          Show the computer, the Portico address and the folders that are off.
   help            Show this message.`;
 
@@ -74,6 +79,8 @@ export async function runCli(argv: string[], io: CliIo, deps: CliDeps = {}): Pro
         return await leave(args, io, deps);
       case "status":
         return status(args, io);
+      case "status-line":
+        return statusLine(args, io);
       case "question":
         return await question(args, io, deps);
       case undefined:
@@ -231,6 +238,25 @@ async function leave(args: string[], io: CliIo, deps: CliDeps): Promise<number> 
   for (const line of lines) io.out(line);
   // Refused by Portico with nothing removed here: the computer hasn't left, and the command says so by its exit too.
   return lines.at(-1) === LEFT ? 0 : 1;
+}
+
+function statusLine(args: string[], io: CliIo): number {
+  const [word, ...rest] = args;
+  if (rest.length > 0 || (word !== undefined && word !== "on" && word !== "off")) return usageError(io, "status-line takes on, off or nothing.", "status-line [on|off]");
+  const path = computerConfigPath(io.env);
+  const settings = claudeSettingsPath(io.env);
+  if (word === undefined) {
+    io.out(statusLineState(settings, dirname(path)));
+    return 0;
+  }
+  if (word === "on" && !readComputerFile(path)) {
+    io.err(notJoined(path));
+    return 1;
+  }
+  const result = switchStatusLine(settings, dirname(path), word === "on");
+  if (!result.ok) io.err(result.text!);
+  else io.out(result.text ?? "Portico's status line add-on wasn't on. Nothing changed.");
+  return result.ok ? 0 : 1;
 }
 
 function status(args: string[], io: CliIo): number {

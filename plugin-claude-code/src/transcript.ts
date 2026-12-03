@@ -1,7 +1,8 @@
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { MODEL_ID } from "./status-line";
 
-/** What the status line takes from a session's transcript, and nothing else. */
+/** What the plugin takes from a session's transcript, and nothing else. */
 export interface TranscriptState {
   /** The latest `ai-title`. */
   title: string | null;
@@ -9,6 +10,49 @@ export interface TranscriptState {
   task: string | null;
   /** The in-progress task's ID, from TaskCreate or TaskUpdate, so its completion can clear it. */
   taskId: string | null;
+  /** The latest reply's `message.model`, when it is a model ID. */
+  model: string | null;
+  /** Tokens in context at the latest reply: its usage's input, cache-creation and cache-read tokens. */
+  tokens: number | null;
+  /** When the latest user or assistant entry was written (epoch ms). */
+  activityAt: number | null;
+  /** The latest usage-limit record: when it was written, and `quotaLimits.resetsAt` (epoch ms) when it says. */
+  limit: { at: number; resetsAt: number | null } | null;
+  /** When the context was last compacted (`compact_boundary`). */
+  compactedAt: number | null;
+}
+
+export const emptyTranscriptState = (): TranscriptState => ({
+  title: null, task: null, taskId: null, model: null, tokens: null, activityAt: null, limit: null, compactedAt: null,
+});
+
+const stamp = (value: unknown): number | null => {
+  const at = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(at) ? at : null;
+};
+const count = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0);
+
+/**
+ * From an assistant entry, typed fields only, never the text: its time; a usage-limit record's reset time; else, for the
+ * session's own replies, the model and the tokens in context.
+ */
+function applyReply(record: Record<string, unknown>, state: TranscriptState): void {
+  const at = stamp(record.timestamp);
+  if (at !== null) state.activityAt = at;
+  if (record.error === "rate_limit") {
+    const resetsAt = count((record.quotaLimits as { resetsAt?: unknown } | null | undefined)?.resetsAt);
+    state.limit = { at: at ?? 0, resetsAt: resetsAt > 0 ? resetsAt * 1000 : null };
+    return;
+  }
+  if (record.isSidechain === true || record.isApiErrorMessage === true) return;
+  const message = record.message as { model?: unknown; usage?: Record<string, unknown> | null } | undefined;
+  // A synthetic entry's model is "<synthetic>", which is no model ID.
+  if (typeof message?.model !== "string" || !MODEL_ID.test(message.model)) return;
+  state.model = message.model;
+  const usage = message.usage;
+  if (usage && typeof usage === "object") {
+    state.tokens = count(usage.input_tokens) + count(usage.cache_creation_input_tokens) + count(usage.cache_read_input_tokens);
+  }
 }
 
 const text = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value : null);
@@ -94,8 +138,8 @@ function applyTaskResult(record: Record<string, unknown>, names: TaskNames): voi
 }
 
 /**
- * Updates the state from one transcript line: an `ai-title` entry, an assistant message's to-do tool calls, or the
- * user entry that gives a created task its ID. `names` carries task names from line to line; pass the same one for
+ * Updates the state from one transcript line: an `ai-title` entry, an assistant message's to-do tool calls, model and
+ * usage, the user entry that gives a created task its ID, an entry's time, or a compaction. `names` carries task names from line to line; pass the same one for
  * every line of a transcript.
  */
 export function applyTranscriptLine(line: string, state: TranscriptState, names: TaskNames = new TaskNames()): void {
@@ -112,11 +156,17 @@ export function applyTranscriptLine(line: string, state: TranscriptState, names:
     if (title) state.title = title;
     return;
   }
+  if (record.type === "system" && record.subtype === "compact_boundary") {
+    state.compactedAt = stamp(record.timestamp) ?? state.compactedAt;
+    return;
+  }
   if (record.type === "user") {
+    state.activityAt = stamp(record.timestamp) ?? state.activityAt;
     applyTaskResult(record, names);
     return;
   }
   if (record.type !== "assistant") return;
+  applyReply(record, state);
   const content = (record.message as { content?: unknown } | undefined)?.content;
   if (!Array.isArray(content)) return;
   for (const part of content) {
@@ -143,7 +193,7 @@ export class TranscriptTail {
   private partial = "";
   private skipFirst = false;
   private decoder = new TextDecoder();
-  private state: TranscriptState = { title: null, task: null, taskId: null };
+  private state: TranscriptState = emptyTranscriptState();
   private names = new TaskNames();
 
   constructor(opts: { firstReadBytes?: number } = {}) {
@@ -159,7 +209,7 @@ export class TranscriptTail {
     }
     if (path !== this.path || size < this.offset) {
       this.path = path;
-      this.state = { title: null, task: null, taskId: null };
+      this.state = emptyTranscriptState();
       this.names = new TaskNames();
       this.offset = Math.max(0, size - this.firstReadBytes);
       this.partial = "";

@@ -22,6 +22,7 @@ import { keyNotice, keyTrouble, sessionSigner } from "./session-key";
 import { checkAndFrame } from "./checks";
 import { InboxSocket, socketTarget } from "./socket";
 import { PorticoSkills } from "./skills";
+import { stateDir } from "./session-state";
 import { gitInfo, SessionWatcher } from "./status";
 import { findTranscript } from "./transcript";
 
@@ -59,6 +60,7 @@ function joinedPlugin(config: PluginConfig, file: ComputerFile, opts: { server?:
     git: (dir) => gitInfo(dir),
     report: (r) => client.reportStatus(r),
     log,
+    stateDir: stateDir(env),
   });
   const token = config.token;
   let registration: Promise<StreamRegistration> | null = null;
