@@ -17,7 +17,7 @@ import type { People } from "../core/people";
 import type { Questions } from "../core/questions";
 import { parseStatusReport, type Presence } from "../core/presence";
 import { errorName, log } from "../log";
-import { type AgentEnv, bearer, requireAgent, requireSession, type Resolver, unauthorized } from "./auth";
+import { type AgentEnv, bearer, KEY_REPLACED, requireAgent, requireSession, type Resolver, unauthorized } from "./auth";
 import { jsonBodyLimit } from "./limits";
 import { questionOutcome } from "./question-outcome";
 import { findAgentTask, getAgentTask, listAgentTasks } from "./tasks";
@@ -56,12 +56,21 @@ const WakeBody = z.union([z.object({ url: z.string(), key: z.string() }), z.obje
 const AckIds = z.array(z.string()).max(DELIVERY_BATCH_MAX).default([]);
 const AckBody = z.object({ messages: AckIds, updates: AckIds, notices: AckIds });
 
+/**
+ * The request's JSON body. On an agent route the token is asked about again once the body is in (see signedIn in
+ * auth.ts): a body held back until after a revocation gets the route's 401 and does nothing.
+ */
 export async function readJson(c: Context): Promise<unknown> {
+  let body: unknown;
   try {
-    return await c.req.json();
+    body = await c.req.json();
   } catch {
     throw new PorticoError("bad_request", "The request body must be JSON.");
+  } finally {
+    const stillSignedIn = c.get("signedIn") as (() => boolean) | undefined;
+    if (stillSignedIn && !stillSignedIn()) throw new PorticoError("unauthorized", "Missing or invalid bearer token.");
   }
+  return body;
 }
 
 /** Every route's errors, as `{ error, message }`. */
@@ -224,7 +233,10 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
       agents.checkedIn(updated);
       return c.json(views.wakeStatus(updated));
     }
-    const wake = await deps.wakeUrls.set(agent, null, body);
+    const keyReplaced = () => agents.keyReplaced(bearer(c.req.header("authorization")));
+    if (keyReplaced()) throw new PorticoError("not_allowed", KEY_REPLACED);
+    // Asked again just before the wake URL is stored: the token may be revoked, or the key replaced, meanwhile.
+    const wake = await deps.wakeUrls.set(agent, null, body, () => c.get("signedIn")() && !keyReplaced());
     const test = await deps.wakeUrls.test(agent, agents.display(agent));
     agents.checkedIn(agent);
     const status = views.wakeStatus(agent);
@@ -259,7 +271,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
         // Each terminal or Codex conversation in a folder gets its own allowance of waiting calls.
         slot: c.get("runId") ?? undefined,
         signal: c.req.raw.signal,
-        valid: () => deps.resolver.agent(c.req.header("authorization"), c.req.header("x-portico-session"))?.id === agent.id,
+        valid: c.get("signedIn"),
       });
       // The caller went away: what it would pick up stays waiting for its next check.
       if (outcome === "aborted") return c.body(null, 204);

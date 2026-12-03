@@ -1,11 +1,11 @@
 import type { Database } from "bun:sqlite";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { Agents } from "../core/agents";
-import { endSubscriptions } from "../core/events";
 import { defang } from "../core/framing";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "../core/limits";
 import { hashSecret, sameSecret } from "../core/tokens";
 import type { Agent } from "../core/types";
+import { endWakeUps } from "../core/wake-setup";
 import { log } from "../log";
 
 /** Access tokens last an hour; refresh tokens 90 days, and each refresh replaces both. */
@@ -514,14 +514,15 @@ export class OAuthStore {
 
   /**
    * A code or refresh token came back a second time, so someone else may hold the client's tokens: every token of the
-   * agent and client goes, and so do the agent's event subscriptions, which that someone may have made. A subscription
-   * names its agent, not its client, so all of the agent's end; a client still signed in subscribes again.
+   * agent and client goes, and so do the agent's event subscriptions and the wake URL the agent set, which that
+   * someone may have made. Neither names its client, so all of the agent's end; a client still signed in sets wake-ups
+   * up again. A wake URL the person set on the agent's page stays.
    */
   private revokeClientTokens(agentId: string, clientId: string): void {
     this.deps.db
       .query("DELETE FROM agent_tokens WHERE agent_id = $agentId AND client_id IN ($clientId, $rotated)")
       .run({ agentId, clientId, rotated: ROTATED + clientId });
-    endSubscriptions(this.deps.db, [agentId]);
+    endWakeUps(this.deps.db, [agentId], { wakeUrls: "agent_set" });
   }
 
   private iso(): string {

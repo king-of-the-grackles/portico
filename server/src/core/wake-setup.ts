@@ -1,3 +1,4 @@
+import type { Database } from "bun:sqlite";
 import type { EventsEnded, EventsView } from "./events";
 import { DAY_MS, HOUR_MS, LIMITS, MINUTE_MS } from "./limits";
 import type { Agent, AgentKind } from "./types";
@@ -131,6 +132,29 @@ export function wakeState(agent: Pick<Agent, "type" | "checkMinutes" | "lastSeen
   const until = scheduleRunsUntil(agent);
   if (until !== null && facts.now > until) return { ...off, how, stopped: { via: "schedule", at: agent.lastSeenAt ?? agent.createdAt, reason: null } };
   return { ...off, how, turnedOff: ended?.why === "unsubscribed" ? ended.at : null };
+}
+
+/**
+ * Ends what wakes the agents because a credential of theirs was taken away: whoever held it may have subscribed the
+ * agent to events or set its wake URL, so nothing is sent to either afterwards. Every path that takes an agent's or a
+ * client's credentials away calls this, inside its transaction.
+ *
+ * Subscriptions: every row with a secret and a callback goes, and a delivery waiting to be retried finds none. Wake
+ * URLs: `all` when the person's own sign-in may have been used too (a recovery, a revoked agent); `agent_set` when
+ * only an agent's credential was, which leaves a wake URL the person set on the agent's page and removes one set
+ * with a token, which is also what a token holder's overwrite of the person's leaves.
+ *
+ * No "stopped" row is kept and nothing is recorded as wake-ups stopping: nothing ran out and the person stopped
+ * nothing. An agent that signs in again finds wake-ups not set up, as after joining. What was kept of earlier endings
+ * stays, the person's unsubscribe included, unless `records` is set: for an agent revoked for good, those go too.
+ */
+export function endWakeUps(db: Database, agentIds: string[], o: { wakeUrls: "all" | "agent_set"; records?: boolean }): void {
+  const subscriptions = db.query(`DELETE FROM event_subscriptions WHERE agent_id = $id${o.records ? "" : " AND secret != ''"}`);
+  const wakeUrls = db.query(`DELETE FROM wake_urls WHERE agent_id = $id${o.wakeUrls === "all" ? "" : " AND set_by IS NULL"}`);
+  for (const id of agentIds) {
+    subscriptions.run({ id });
+    wakeUrls.run({ id });
+  }
 }
 
 /** What wakeStateOf reads. */

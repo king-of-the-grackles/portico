@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { EVENTS_EXTENSION, MODERN_PROTOCOL_VERSION } from "../src/agent-api/mcp";
-import { ENDED_KEPT_MS, endSubscriptions, NO_END } from "../src/core/events";
+import { ENDED_KEPT_MS, NO_END } from "../src/core/events";
+import { endWakeUps } from "../src/core/wake-setup";
 import { verifyWebhook, type WebhookRequest } from "../src/core/webhooks";
 import { captureLogs } from "../src/log";
 import { addAppAgent, addComputer, addOwner, addSession, callAs, callPerson, DAY, fakeWebhooks, flush, HOUR, makePortico, MINUTE, signIn } from "./helpers";
@@ -521,7 +522,7 @@ describe("credentials revoked for the person", () => {
     hooks.sent.length = 0;
     p.events.deliver(dot.agent.id, { agentName: "dot", messageId: "m1", from: "muse", waiting: 1 });
     // The delivery has read its subscription and waits for the secret; the credentials are revoked meanwhile.
-    endSubscriptions(p.db, [dot.agent.id]);
+    endWakeUps(p.db, [dot.agent.id], { wakeUrls: "agent_set" });
     await flush();
     expect(hooks.sent).toEqual([]);
   });

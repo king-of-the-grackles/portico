@@ -738,7 +738,7 @@ describe("tokens", () => {
     expect((p.db.query("SELECT COUNT(*) AS n FROM agent_tokens").get() as { n: number }).n).toBe(0);
   });
 
-  test("a reused code or refresh token also ends the agent's event subscriptions: nothing more is delivered", async () => {
+  test("a reused code or refresh token also ends the agent's event subscriptions and the wake URL it set: nothing more is sent", async () => {
     const reuses: ((a: Awaited<ReturnType<typeof authorized>>, first: Tokens) => unknown)[] = [
       (a) => exchange(a.p, a.clientId, a.code, a.verifier),
       async (a, first) => {
@@ -757,6 +757,8 @@ describe("tokens", () => {
       // Whoever holds the token subscribes with no end.
       await p.events.subscribe(agent, { name: "message.received", arguments: {}, delivery, ttlMs: null });
       expect(p.events.has(agent.id)).toBe(true);
+      // And sets the agent's wake URL with the token.
+      expect((await p.app.request(`${PUBLIC_URL}/api/agent/wake`, { method: "PUT", headers: { authorization: `Bearer ${first.access_token}`, "content-type": "application/json" }, body: JSON.stringify({ url: "https://api.x.ai/routines/r_1/fire", key: "k_1" }) })).status).toBe(200);
       await reuse(a, first);
       expect((await mcpTools(p, first.access_token)).status).toBe(401);
       hooks.sent.length = 0;
@@ -765,8 +767,19 @@ describe("tokens", () => {
       await flush();
       expect(hooks.sent).toEqual([]);
       expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions").get()).toEqual({ n: 0 });
-      expect(p.activity.list({ limit: 500 }).some((entry) => entry.kind === "wake_stopped")).toBe(false);
+      expect(p.wakeUrls.has(agent.id)).toBe(false);
+      expect(p.activity.list({ limit: 500 }).some((entry) => entry.kind === "wake_stopped" || entry.kind === "wake_removed")).toBe(false);
     }
+  });
+
+  test("a reused code leaves a wake URL the person set on the agent's page: no token could have made it", async () => {
+    const a = await authorized({ webhooks: fakeWebhooks() });
+    const { p, chris } = a;
+    await exchange(p, a.clientId, a.code, a.verifier);
+    const agent = p.agents.ownedBy(chris.id).find((one) => one.type === "connector")!;
+    await p.wakeUrls.set(agent, chris.id, { url: "https://api.x.ai/routines/r_1/fire", key: "k_1" });
+    await exchange(p, a.clientId, a.code, a.verifier);
+    expect(p.wakeUrls.has(agent.id)).toBe(true);
   });
 
   test("a client that retries a refresh within the grace minute gets the same tokens again, and stays signed in", async () => {

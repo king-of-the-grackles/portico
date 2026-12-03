@@ -15,7 +15,7 @@ import { FEEDBACK_KINDS, type Feedback } from "../core/feedback";
 import type { AgentNotices } from "../core/notices";
 import type { Questions } from "../core/questions";
 import { clip, errorName, log } from "../log";
-import { type Resolver, unauthorized } from "./auth";
+import { bearer, KEY_REPLACED, type Resolver, signedIn, unauthorized } from "./auth";
 import { type JsonRpcId, type JsonRpcRequest, parseRequest, rpcError, rpcResult } from "./jsonrpc";
 import { jsonBodyLimit } from "./limits";
 import { findAgentTask, getAgentTask, listAgentTasks, TASK_FILTERS } from "./tasks";
@@ -550,6 +550,11 @@ interface Call {
   signal: AbortSignal;
   /** Whether the request's credential still names the caller. */
   valid: () => boolean;
+  /**
+   * Whether the call's app key was replaced: it then sets up no wake URL and no event subscription. Asked when the
+   * call starts and again just before either is stored, since a key can be replaced while the call waits.
+   */
+  keyReplaced: () => boolean;
   /** Set by send_message when the message was held, for analytics: the answer's text is never read back. */
   held?: boolean;
   /** The MCP client, as it named itself, for analytics. */
@@ -688,7 +693,8 @@ async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<
         agents.checkedIn(agent);
         return json({ wake: null, removed });
       }
-      const wake = await deps.wakeUrls.set(agent, null, { url: args.url, key: args.key });
+      if (call.keyReplaced()) throw new PorticoError("not_allowed", KEY_REPLACED);
+      const wake = await deps.wakeUrls.set(agent, null, { url: args.url, key: args.key }, () => call.valid() && !call.keyReplaced());
       const test = await deps.wakeUrls.test(agent, agents.display(agent));
       agents.checkedIn(agent);
       const status = views.wakeStatus(agent);
@@ -789,6 +795,8 @@ async function handle(deps: McpDeps, all: Tool[], agent: Agent, req: JsonRpcRequ
           structured = { structuredContent: answer.structuredContent };
         } else content = await callTool(deps, agent, name, args, call);
       } catch (err) {
+        // The caller's credential stopped working during the call: the route's 401, not a tool's error.
+        if (err instanceof PorticoError && err.code === "unauthorized") throw new SignedOut();
         if (!(err instanceof PorticoError)) {
           if (!(err instanceof SignedOut)) called(name, "error", "internal");
           throw err;
@@ -935,7 +943,8 @@ async function handleModern(
           deps.events.unsubscribe(agent, params);
           return complete({});
         }
-        return complete(await deps.events.subscribe(agent, params, call.valid));
+        if (call.keyReplaced()) return { status: 200, body: rpcError(id, -32000, KEY_REPLACED, { reason: "key_replaced" }) };
+        return complete(await deps.events.subscribe(agent, params, () => call.valid() && !call.keyReplaced()));
       } catch (err) {
         if (!(err instanceof EventsError)) throw err;
         if (err.kind === "signed_out") throw new SignedOut();
@@ -1005,12 +1014,16 @@ export function mcpRoutes(deps: McpDeps): Hono {
       throw err;
     }
     if (!agent) return unauthorized(c, deps.resolver);
+    const valid = signedIn(c, deps.resolver, agent);
     let body: unknown;
     try {
       body = await c.req.json();
     } catch {
-      return c.json(rpcError(null, -32700, "Parse error"), 400);
+      body = undefined;
     }
+    // The body may have been held back until after the token was revoked: asked again before anything is done with it.
+    if (!valid()) return unauthorized(c, deps.resolver);
+    if (body === undefined) return c.json(rpcError(null, -32700, "Parse error"), 400);
     const req = parseRequest(body);
     if (!req) return c.json(rpcError(null, -32600, "Invalid request"), 400);
 
@@ -1044,11 +1057,10 @@ export function mcpRoutes(deps: McpDeps): Hono {
     const key = callKey(agent, req.id);
     const cancel = new AbortController();
     if (req.method === "tools/call") inFlight.set(key, cancel);
-    const authorization = c.req.header("authorization");
-    const sessionKey = c.req.header("x-portico-session");
     const call: Call = {
       signal: AbortSignal.any([c.req.raw.signal, cancel.signal]),
-      valid: () => deps.resolver.agent(authorization, sessionKey)?.id === agent.id,
+      valid,
+      keyReplaced: () => deps.agents.keyReplaced(bearer(c.req.header("authorization"))),
       client: clients.get(agent.id)?.name ? clients.get(agent.id) : clientFromUserAgent(c.req.header("user-agent")),
       tasks: declaresTasks(req.params) ? mcpTasks : null,
     };

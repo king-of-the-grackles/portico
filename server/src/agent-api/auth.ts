@@ -85,7 +85,7 @@ export function makeResolver(agents: Agents, computers: Computers, publicUrl: ()
   };
 }
 
-export type AgentEnv = { Variables: { agent: Agent; runId: string | null } };
+export type AgentEnv = { Variables: { agent: Agent; runId: string | null; signedIn: () => boolean } };
 
 /** For a computer token whose session key isn't registered: before the first hello, or after a refused registration. */
 export const NOT_REGISTERED =
@@ -101,7 +101,26 @@ export function unauthorized(c: Context, resolver: Pick<Resolver, "publicUrl">, 
   });
 }
 
-/** Answers 401 without a valid bearer token, or without the proof a key-bound one needs; otherwise sets c.var.agent. */
+/**
+ * Whether the request's token still names this agent, for asking again later in the same request. The token is
+ * checked when a request's headers arrive, and its body can arrive long after: a caller that holds the body back
+ * could otherwise act, with a tool and arguments it picks then, after the token was revoked. So every agent route
+ * that reads a body asks this once the body is in (readJson for the HTTP API, the /mcp route for MCP), and a call
+ * that waits on something its caller controls asks it again before it stores anything.
+ */
+export function signedIn(c: Context, resolver: Pick<Resolver, "agent">, agent: Agent): () => boolean {
+  const authorization = c.req.header("authorization");
+  const sessionKey = c.req.header("x-portico-session");
+  return () => resolver.agent(authorization, sessionKey)?.id === agent.id;
+}
+
+/** What a replaced app key is told when it tries to set up wake-ups. */
+export const KEY_REPLACED = "This key was replaced, so it sets up no wake-ups. Use the key that replaced it.";
+
+/**
+ * Answers 401 without a valid bearer token, or without the proof a key-bound one needs; otherwise sets c.var.agent,
+ * and c.var.signedIn for asking again once the body is read.
+ */
 export function requireAgent(resolver: Resolver): MiddlewareHandler<AgentEnv> {
   return async (c, next) => {
     let found: Principal | null;
@@ -116,6 +135,7 @@ export function requireAgent(resolver: Resolver): MiddlewareHandler<AgentEnv> {
       return unauthorized(c, resolver, computerToken ? NOT_REGISTERED : undefined);
     }
     c.set("agent", found.agent);
+    c.set("signedIn", signedIn(c, resolver, found.agent));
     c.set("runId", found.runId);
     await next();
   };
