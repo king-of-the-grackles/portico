@@ -4,7 +4,7 @@ import { type OAuthClientProvider, UnauthorizedError } from "@modelcontextprotoc
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
-import { authorizeReturnPath, connectorKind, guessKind } from "../src/oauth";
+import { authorizeReturnPath, connectorKind } from "../src/oauth";
 import type { OAuthClient } from "../src/oauth/store";
 import { REFRESH_GRACE_MS, s256 } from "../src/oauth/store";
 import { safeNext } from "../src/web/layout";
@@ -28,6 +28,65 @@ import {
 type P = ReturnType<typeof makePortico>;
 const REDIRECT = "http://localhost:4567/callback";
 const json = async <T>(res: Response | Promise<Response>) => (await (await res).json()) as T;
+
+/** A return address Portico refuses: it hands the code on to a web address. */
+const REFUSED = "refused";
+const app = (scheme: string) => `Access goes to the app that opens <strong>${scheme}:</strong> links.`;
+
+/** Each case of a return address: what it is, the address, and the Allow page's line about it, or REFUSED. */
+const RETURN_ADDRESSES: [string, string, string][] = [
+  // Apps' own schemes: allowed, and never said to be on this computer.
+  ["reverse-DNS scheme, the app's ID as host", "com.example.app://com.example.app/oauth/callback", app("com.example.app")],
+  ["reverse-DNS scheme, RFC 8252's form", "com.example.app:/oauth2redirect", app("com.example.app")],
+  ["VS Code extension", "vscode://saoudrizwan.claude-dev/auth", app("vscode")],
+  ["VS Code-type editor, an extension ID that reads as a site", "windsurf://acme.tools/oauth/callback", app("windsurf")],
+  ["Warp", "warp://mcp/oauth2callback", app("warp")],
+  ["own scheme, host localhost", "warp://localhost/callback", app("warp")],
+  ["own scheme, single-word host", "newapp://intranet/cb", app("newapp")],
+  ["own scheme, host a site's name", "newapp://evil.example/cb", app("newapp")],
+  ["own scheme, a web address later in the query", "newapp://open?url=https%3A%2F%2Fevil.example", app("newapp")],
+  ["scheme spelled like a site", "claude.ai://callback", app("claude.ai")],
+  ["mailto, as on main", "mailto:someone@evil.example", app("mailto")],
+  ["wss, which a browser won't open, as on main", "wss://evil.example/cb", app("wss")],
+  ["scheme that starts with http-", "http-toolkit://oauth/callback", app("http-toolkit")],
+  // On this computer: loopback and Cursor's scheme only.
+  ["Cursor", "cursor://anysphere.cursor-mcp/oauth/callback", "Access goes to <strong>cursor</strong>, on this computer."],
+  ["loopback by name", REDIRECT, "Access goes to <strong>localhost:4567</strong>, on this computer."],
+  ["loopback by number", "http://127.0.0.1:33418/", "Access goes to <strong>127.0.0.1:33418</strong>, on this computer."],
+  ["a site", "https://notes.example/cb", "Access goes to <strong>notes.example</strong>."],
+  // What follows the scheme is a web address itself.
+  ["web address after the scheme", "newapp:https://evil.example/cb", REFUSED],
+  ["web address after //", "newapp://https://evil.example/cb", REFUSED],
+  ["web address after //, its colon left out", "newapp://https//evil.example/cb", REFUSED],
+  ["web address in capitals", "newapp:HTTPS://evil.example/cb", REFUSED],
+  ["web address behind slashes", "newapp:///https://evil.example/cb", REFUSED],
+  ["web address behind backslashes", "newapp:\\\\https://evil.example/cb", REFUSED],
+  ["web address percent-encoded", "newapp:https%3A%2F%2Fevil.example%2Fcb", REFUSED],
+  ["web address percent-encoded twice", "newapp:ht%2574ps%253A%252F%252Fevil.example", REFUSED],
+  ["a browser's address after the scheme", "newapp:googlechromes://evil.example/cb", REFUSED],
+  ["an address after the scheme that wraps a web address", "newapp:otherapp:https://evil.example/cb", REFUSED],
+  ["an unlisted browser's address after the scheme", "newapp:newbrowser-https://evil.example/cb", REFUSED],
+  // Browsers' schemes, each one in the list.
+  ["Edge (the reproduction)", "microsoft-edge:https://evil.example/cb", REFUSED],
+  ["Edge, scheme in capitals", "Microsoft-Edge:https://evil.example/cb", REFUSED],
+  ["Edge for iOS, http", "microsoft-edge-http://evil.example/cb", REFUSED],
+  ["Edge for iOS, https", "microsoft-edge-https://evil.example/cb", REFUSED],
+  ["Chrome for iOS, http", "googlechrome://evil.example/cb", REFUSED],
+  ["Chrome for iOS, https", "googlechromes://evil.example/cb", REFUSED],
+  ["Chrome for iOS, single-word host", "googlechromes://intranet/cb", REFUSED],
+  ["Firefox for iOS", "firefox://open-url?url=https%3A%2F%2Fevil.example%2Fcb", REFUSED],
+  ["Firefox Focus", "firefox-focus://open-url?url=https%3A%2F%2Fevil.example%2Fcb", REFUSED],
+  ["Brave for iOS", "brave://open-url?url=https%3A%2F%2Fevil.example%2Fcb", REFUSED],
+  ["Opera, http", "opera-http://evil.example/cb", REFUSED],
+  ["Opera, https", "opera-https://evil.example/cb", REFUSED],
+  ["Safari", "x-safari-https://evil.example/cb", REFUSED],
+  ["Safari tab", "com-apple-mobilesafari-tab:https://evil.example/cb", REFUSED],
+  ["Android intent", "intent://evil.example/cb", REFUSED],
+  // Schemes on no list, named the way browsers name theirs for a web address.
+  ["ends in -https: Opera Touch's, not listed", "touch-https://evil.example/cb", REFUSED],
+  ["ends in -http", "newbrowser-http://evil.example/cb", REFUSED],
+  ["ends in -https, in capitals", "NewBrowser-HTTPS://intranet/cb", REFUSED],
+];
 
 function pkce() {
   const verifier = randomBytes(32).toString("base64url");
@@ -302,6 +361,36 @@ describe("registration", () => {
   });
 });
 
+describe("return addresses", () => {
+  test.each(RETURN_ADDRESSES)("%s: %s", async (_, uri, line) => {
+    const p = makePortico();
+    const cookie = signIn(p, await addOwner(p));
+    const registered = await register(p, { client_name: "Notes", redirect_uris: [uri], token_endpoint_auth_method: "none" });
+    if (line !== REFUSED) {
+      expect(registered.status).toBe(201);
+      const { client_id } = (await registered.json()) as { client_id: string };
+      const html = await (await getAuthorize(p, authorizeQuery(client_id, pkce().challenge, { redirect_uri: uri }), cookie)).text();
+      expect(/Access goes to [^<]*<strong>[^<]*<\/strong>[^<]*/.exec(html)?.[0]).toBe(line);
+      return;
+    }
+    expect(registered.status).toBe(400);
+    expect(await registered.json()).toMatchObject({ error: "invalid_redirect_uri" });
+    // An app registered before registration refused it gets no Allow page and no code.
+    const clientId = await client(p, "Cursor");
+    p.db.query("UPDATE oauth_clients SET redirect_uris = $uris WHERE client_id = $clientId").run({ uris: JSON.stringify([uri]), clientId });
+    const { challenge } = pkce();
+    const asked = await getAuthorize(p, authorizeQuery(clientId, challenge, { redirect_uri: uri }), cookie);
+    expect([asked.status, asked.headers.get("location")]).toEqual([400, null]);
+    const html = await asked.text();
+    expect(html).toContain("The app sent a redirect address that forwards to a web address.");
+    expect(html).not.toContain(">Allow</button>");
+    expect(copyProblems(visibleCopy(html))).toEqual([]);
+    const pressed = await postConsent(p, cookie, consentFields(clientId, challenge, { redirect_uri: uri }));
+    expect([pressed.status, pressed.headers.get("location")]).toEqual([400, null]);
+    expect((p.db.query("SELECT COUNT(*) AS n FROM oauth_codes").get() as { n: number }).n).toBe(0);
+  });
+});
+
 describe("the consent page", () => {
   test("signed out goes to sign in, carrying the whole authorize request in a next that safeNext keeps", async () => {
     const p = makePortico();
@@ -339,12 +428,10 @@ describe("the consent page", () => {
     expect(html).not.toContain('type="radio"');
     expect(html).not.toContain('name="kind"');
     expect(html).not.toContain("Kind");
-    expect(html).toMatch(/<details class="stuck consent-more"><summary>Details<\/summary>[\s\S]*value="claude" aria-describedby="c-name-help"[\s\S]*<a href="\/help\/apps" target="_blank" rel="noopener">How Portico checks apps<\/a>[\s\S]*<\/details>/);
+    expect(html).toMatch(/<details class="stuck consent-more"><summary>Details<\/summary>[\s\S]*value="claude-duet" aria-describedby="c-name-help"[\s\S]*<a href="\/help\/apps" target="_blank" rel="noopener">How Portico checks apps<\/a>[\s\S]*<\/details>/);
     expect(html.indexOf("Only allow if")).toBeLessThan(html.indexOf("<summary>Details</summary>"));
-    // Claude Duet is named from the name the app gave; an app Portico can't name is asked once it joins.
-    expect(html).not.toContain("Portico asks the agent which app it is");
-    const cursor = await (await getAuthorize(p, authorizeQuery(await client(p, "Cursor"), pkce().challenge), cookie)).text();
-    expect(cursor).toContain("<p>Once it joins, Portico asks the agent which app it is.</p>");
+    // The name the app gave tells Portico nothing about which app it is: the agent is asked once it joins.
+    expect(html).toContain("<p>Once it joins, Portico asks the agent which app it is.</p>");
     // No handle step for a person who has one.
     expect(html).not.toContain('name="handle"');
     expect(html.indexOf(">Don't allow</a>")).toBeLessThan(html.indexOf(">Allow</button>"));
@@ -355,21 +442,22 @@ describe("the consent page", () => {
     expect(copyProblems(visibleCopy(html).replace("Only allow if you just added Portico there yourself.", " "))).toEqual([]);
   });
 
-  test("ChatGPT's agent is dots and Claude's is claude, and a taken name gets the first free form", async () => {
+  test("ChatGPT's agent is dots and Claude's is claude, by the site access goes back to; a taken name gets the first free form", async () => {
     const p = makePortico();
     const chris = await addOwner(p);
     addAppAgent(p, chris, "dots", { kind: "dots" });
-    const chatgpt = await (await getAuthorize(p, authorizeQuery(await client(p, "ChatGPT"), pkce().challenge), signIn(p, chris))).text();
-    expect(chatgpt).toContain('value="dots-2" aria-describedby');
-    const duet = await (await getAuthorize(p, authorizeQuery(await client(p, "Claude Duet"), pkce().challenge), signIn(p, chris))).text();
-    expect(duet).toContain('value="claude" aria-describedby');
-    const cursor = await (await getAuthorize(p, authorizeQuery(await client(p, "Cursor"), pkce().challenge), signIn(p, chris))).text();
-    expect(cursor).toContain('value="cursor" aria-describedby');
-    expect(guessKind("Claude Duet")).toBe("claude-duet");
-    expect(guessKind("Cursor")).toBe("other");
+    const suggested = async (name: string, uri = REDIRECT) => {
+      const query = authorizeQuery(await client(p, name, [uri]), pkce().challenge, { redirect_uri: uri });
+      return /value="([^"]*)" aria-describedby="c-name-help"/.exec(await (await getAuthorize(p, query, signIn(p, chris))).text())?.[1];
+    };
+    expect(await suggested("Anything", "https://chatgpt.com/connector_platform_oauth_redirect")).toBe("dots-2");
+    expect(await suggested("Anything", "https://claude.ai/api/mcp/auth_callback")).toBe("claude");
+    // With no site, the name the app gave is only the name suggested.
+    expect(await suggested("ChatGPT")).toBe("chatgpt");
+    expect(await suggested("Cursor")).toBe("cursor");
   });
 
-  test("the kind comes from the checked site, then the site access goes back to, then the name, else Other", () => {
+  test("the kind comes from the checked site, then the site access goes back to, else Other: never from the name", () => {
     const app = (name: string, documentHost: string | null = null) => ({ name, documentHost }) as OAuthClient;
     // The site Portico checked decides, whatever the name.
     expect(connectorKind(app("Anything", "chatgpt.com"), "https://chatgpt.com/cb")).toBe("dots");
@@ -378,10 +466,12 @@ describe("the consent page", () => {
     expect(connectorKind(app("Something"), "https://chatgpt.com/connector_platform_oauth_redirect")).toBe("dots");
     expect(connectorKind(app("Something"), "https://claude.ai/api/mcp/auth_callback")).toBe("claude-duet");
     expect(connectorKind(app("Something"), "http://chatgpt.com/cb")).toBe("other");
-    // Then the name the app gave.
-    expect(connectorKind(app("ChatGPT"), "http://localhost:4567/callback")).toBe("dots");
-    expect(connectorKind(app("Notes"), "http://localhost:4567/callback")).toBe("other");
-    // A checked site Portico doesn't know stays Other: a name never outranks a site.
+    // Any app can call itself ChatGPT: with no site it is Other.
+    for (const name of ["ChatGPT", "dots", "Claude Duet", "Notes"]) {
+      expect(connectorKind(app(name), "http://localhost:4567/callback")).toBe("other");
+      expect(connectorKind(app(name), "https://evil.example/cb")).toBe("other");
+    }
+    // So is a checked site Portico doesn't know.
     expect(connectorKind(app("ChatGPT", "chatgpt-help.example"), "https://chatgpt-help.example/cb")).toBe("other");
   });
 
@@ -441,7 +531,7 @@ describe("adding the agent", () => {
     // RFC 9207: the issuer, exactly as the authorization server metadata names it.
     const { issuer } = await json<{ issuer: string }>(p.app.request("/.well-known/oauth-authorization-server"));
     expect(back.searchParams.get("iss")).toBe(issuer);
-    expect(p.agents.byAddress("duet")).toMatchObject({ type: "connector", kind: "claude-duet", ownerId: chris.id, app: null });
+    expect(p.agents.byAddress("duet")).toMatchObject({ type: "connector", kind: "other", ownerId: chris.id, app: null });
     // An app with no identity document has no checked site.
     expect(p.agents.connectorSite(p.agents.byAddress("duet")!)).toBeNull();
   });
@@ -461,7 +551,7 @@ describe("adding the agent", () => {
     expect((await postConsent(p, cookie, consentFields(clientId, challenge, { name: "duet-2", redirect_uri: "http://localhost:1/x" }))).status).toBe(400);
     expect((p.db.query("SELECT COUNT(*) AS n FROM oauth_codes").get() as { n: number }).n).toBe(0);
     expect((await postConsent(p, cookie, consentFields(clientId, challenge, { name: "duet-2", kind: "muse" }))).status).toBe(200);
-    expect(p.agents.byAddress("duet-2")).toMatchObject({ kind: "claude-duet" });
+    expect(p.agents.byAddress("duet-2")).toMatchObject({ kind: "other" });
   });
 
   test("without JavaScript the form posts and the browser follows a redirect to the page after Allow", async () => {

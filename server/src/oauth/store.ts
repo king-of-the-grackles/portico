@@ -109,11 +109,75 @@ export interface TokenSet {
   refresh_token: string;
 }
 
-function isLoopback(hostname: string): boolean {
-  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+/** An http or https address on the person's own computer. */
+export function isLoopbackUrl(url: URL): boolean {
+  return (url.protocol === "http:" || url.protocol === "https:") && (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]");
 }
 
-/** A redirect URI a client may register: absolute, no fragment, https (http only on loopback) or a private-use scheme. */
+/**
+ * Schemes a browser registers so that other apps can hand it a web address to open: a code sent to one goes to that
+ * address. Each is documented by the browser's maker or seen published:
+ * - microsoft-edge: https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-default-app
+ * - microsoft-edge-http(s): https://learn.microsoft.com/en-us/intune/app-management/configuration/configure-edge-ios-android
+ * - googlechrome(s): https://chromium.googlesource.com/chromium/src/+/lkgr/docs/ios/opening_links.md
+ * - firefox, brave (`?url=`): https://github.com/brave/ios-open-thirdparty-browser
+ * - firefox-focus (`?url=`): https://github.com/mozilla-mobile/focus-ios/issues/32
+ * - opera-http(s), which Opera doesn't document: https://gist.github.com/felquis/a08ee196747f71689dcb
+ * - x-safari-https, in Safari's own Info.plist: https://christiantietze.de/posts/2023/05/safari-for-mac-url-scheme/
+ * - com-apple-mobilesafari-tab: https://www.reddit.com/r/iOSProgramming/comments/tpuowz/figured_out_safari_url_scheme/
+ * - intent, with S.browser_fallback_url: https://developer.chrome.com/docs/android/intents
+ */
+const BROWSER_SCHEMES = new Set([
+  "microsoft-edge:",
+  "microsoft-edge-http:",
+  "microsoft-edge-https:",
+  "googlechrome:",
+  "googlechromes:",
+  "firefox:",
+  "firefox-focus:",
+  "brave:",
+  "opera-http:",
+  "opera-https:",
+  "x-safari-https:",
+  "com-apple-mobilesafari-tab:",
+  "intent:",
+]);
+
+/** A browser's scheme: one on the list, or one named the way browsers name theirs for a web address (`touch-https:`). */
+const isBrowserScheme = (protocol: string) => BROWSER_SCHEMES.has(protocol) || /-https?:$/.test(protocol);
+
+/**
+ * Whether a return address in a scheme of its own hands the code on to a web address. Two things say so: the scheme is
+ * a browser's (`isBrowserScheme`), or what follows the scheme is itself a web address, as in `newapp:https://…` and
+ * `newapp://https//…`, also percent-encoded, or an address that does the same (`newapp:googlechromes://…`). Nothing
+ * else does: a host like `com.example.app://com.example.app/…` or `vscode://acme.tools/…` is the app's own and says
+ * nothing about where the code goes.
+ */
+export function forwardsToWeb(uri: string): boolean {
+  const url = new URL(uri);
+  if (url.protocol === "https:" || url.protocol === "http:") return false;
+  if (isBrowserScheme(url.protocol)) return true;
+  // Read as it is, then each time percent-encoding is taken off, as whatever opens it might.
+  for (let rest = url.href.slice(url.protocol.length); ; ) {
+    if (wrapsWebAddress(rest)) return true;
+    const plain = rest.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+    if (plain === rest) return false;
+    rest = plain;
+  }
+}
+
+/** Whether what follows a scheme starts with a web address, or with an address that `forwardsToWeb` would refuse. */
+function wrapsWebAddress(rest: string): boolean {
+  const inner = rest.replace(/[\u0000-\u0020]/g, "").replace(/^[\\/]+/, "");
+  if (/^https?(:|[\\/]{2})/i.test(inner)) return true;
+  const [, scheme, after] = /^([a-z][a-z0-9+.-]*):(.*)$/is.exec(inner) ?? [];
+  return scheme !== undefined && (isBrowserScheme(`${scheme.toLowerCase()}:`) || wrapsWebAddress(after ?? ""));
+}
+
+/**
+ * A redirect URI a client may register: absolute, no fragment, https (http only on loopback) or a private-use scheme
+ * that doesn't forward to a web address.
+ */
 export function checkRedirectUri(value: unknown): string {
   if (typeof value !== "string" || value.length > MAX_URI_CHARS) {
     throw new OAuthProblem("invalid_redirect_uri", "Each redirect URI must be a string of at most 2000 characters.");
@@ -128,8 +192,11 @@ export function checkRedirectUri(value: unknown): string {
   if (FORBIDDEN_SCHEMES.has(url.protocol)) {
     throw new OAuthProblem("invalid_redirect_uri", `A redirect URI can't use the ${url.protocol} scheme.`);
   }
-  if (url.protocol === "http:" && !isLoopback(url.hostname)) {
+  if (url.protocol === "http:" && !isLoopbackUrl(url)) {
     throw new OAuthProblem("invalid_redirect_uri", "A redirect URI must use https, or http on localhost.");
+  }
+  if (forwardsToWeb(value)) {
+    throw new OAuthProblem("invalid_redirect_uri", "A redirect URI's scheme can't forward to a web address. Use the https address itself.");
   }
   return value;
 }

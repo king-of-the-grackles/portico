@@ -19,7 +19,7 @@ import { allowedGonePage, allowedPage, appsHelpPage, type AuthorizeRequest, badR
 import { readJws } from "../../../plugin-claude-code/src/signing";
 import { safeGet } from "../core/webhooks";
 import { ASSERTION_ALGS, ClientDocuments, isDocumentClientId } from "./client-documents";
-import { CODE_MS, OAuthProblem, type OAuthClient, OAuthStore, validChallenge } from "./store";
+import { CODE_MS, forwardsToWeb, OAuthProblem, type OAuthClient, OAuthStore, validChallenge } from "./store";
 
 /**
  * Registrations are open to anyone, so they're capped: this many an hour per address, and at most this many clients
@@ -60,21 +60,13 @@ function redirectWith(redirectUri: string, params: Record<string, string | null 
   return url.href;
 }
 
-/** Dots run in ChatGPT; Claude Duet names itself. Anything else is Other. */
-export function guessKind(clientName: string): AgentKind {
-  if (/\b(dots|chatgpt|openai)\b/i.test(clientName)) return "dots";
-  if (/\bduet\b/i.test(clientName)) return "claude-duet";
-  return "other";
-}
-
 /**
- * A connector's kind, which nobody is asked: from the site Portico checked, then the site access goes back to, then
- * the name the app gave, else Other. A checked site Portico doesn't know stays Other: a name never outranks a site.
+ * A connector's kind, and so its logo, which nobody is asked: from the site Portico checked, or else the site access
+ * goes back to. Never from the name the app gave, which any app can give: without a site it is Other, and its page shows
+ * what the agent says it runs in.
  */
 export function connectorKind(client: OAuthClient, redirectUri: string): AgentKind {
-  const known = knownApp(client, redirectUri);
-  if (known) return known.kind;
-  return client.documentHost ? "other" : guessKind(client.name);
+  return knownApp(client, redirectUri)?.kind ?? "other";
 }
 
 /**
@@ -225,6 +217,8 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     if (!redirectUri || !client.redirectUris.includes(redirectUri)) {
       return { problem: "The app sent a redirect address that doesn't match the one registered." };
     }
+    // Registration refuses these too. An app registered before it did is stopped here, before any code is made.
+    if (forwardsToWeb(redirectUri)) return { problem: "The app sent a redirect address that forwards to a web address." };
     return { client, redirectUri };
   };
 
