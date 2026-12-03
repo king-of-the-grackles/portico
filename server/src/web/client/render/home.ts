@@ -26,7 +26,7 @@ export function renderHome(s: HomeState): string {
   ${renderPhoneBar(s)}
   ${renderNav(s)}
   ${when(s.navOpen, `<button type="button" class="nav-scrim phone-only" aria-label="Close navigation" data-action="nav-close" tabindex="-1"></button>`)}
-  ${renderAddSheet(s.add, { publicUrl: s.publicUrl, now: s.now })}
+  ${renderAddSheet(s.add, { publicUrl: s.publicUrl, now: s.now, agents: s.agents })}
   <main id="main" class="control-main">
     ${renderReconnecting(s.reconnecting)}
     ${renderNotice(s.notice)}

@@ -932,28 +932,33 @@ describe("the Add agent sheet", () => {
   const add = (over: Partial<AddState> = {}): AddState => ({ copied: null, stage: "pick", joined: null, joinedComputer: null, ...over });
   const ctx = { publicUrl: "https://portico.example.com", now: Date.parse("2026-10-27T12:00:00.000Z") };
 
-  test("what to tell each kind of agent: Claude Code, Codex, an app agent and a connector, each with a Copy, and no secret", () => {
+  test("one link to copy, where it can be pasted, and why only there; no secret", () => {
     const html = renderAddSheet(add(), ctx);
     const t = text(html);
-    inOrder(t, "Claude Code", "Codex", "Muse, Grok Bot or another app", "ChatGPT or Claude Duet");
-    expect(html).toContain('value="Join Portico at https://portico.example.com. The steps for Claude Code are at https://portico.example.com/join"');
-    expect(html).toContain('value="Join Portico at https://portico.example.com. The steps for Codex are at https://portico.example.com/join"');
-    expect(html).toContain('value="Join Portico at https://portico.example.com. The steps for app agents are at https://portico.example.com/join"');
-    expect(html).toContain('value="https://portico.example.com/mcp"');
-    expect(html.match(/data-action="add-copy/g)).toHaveLength(4);
+    expect(t).toContain("One link for any agent.");
+    expect(t).toContain("Paste this link into the agent you want on Portico. It walks you through the rest.");
+    expect(html).toContain('value="https://portico.example.com/join"');
+    expect(html.match(/data-action="add-copy/g)).toHaveLength(1);
+    inOrder(t, "Paste it here", "ChatGPT", "In a Dot, not an ordinary chat", "Claude", "In Claude Duet", "Claude Code or Codex", "On your computer. Codex in a terminal.", "Muse, Grok Bot or another app", "In a chat with it", "Why only these?");
+    expect(html).toContain('href="https://portico.example.com/join#why" target="_blank" rel="noopener"');
     for (const kind of ["claude-code", "codex", "muse", "grok-bot", "dots", "claude-duet"]) expect(html).toContain(`/assets/icons/${kind}.svg`);
     // Nothing here is a credential: the agent asks, the person allows the join on one page and gives the agent the code the page shows.
-    expect(html).not.toMatch(/join#|share#/);
-    expect(t).not.toMatch(/join line|works once|expires/i);
-    expect(t).toContain("Your agent shows a link. Open it, choose Allow, then give your agent the code.");
-    expect(t).not.toContain("Waiting for the agent to join");
+    expect(html).not.toMatch(/share#/);
+    expect(t).not.toMatch(/works once|expires/i);
+    expect(t).not.toContain("Waiting for your agent");
     expect(copyProblems(visibleCopy(html))).toEqual([]);
   });
 
-  test("waits once a sentence is copied, then says what joined: an agent, or a computer with no session yet", () => {
-    const copied = renderAddSheet(add({ copied: "codex" }), ctx);
-    expect(text(copied)).toContain("Waiting for the agent to join");
+  test("waits once the link is copied, then says what joined, and the card follows the agent while it is open", () => {
+    const copied = renderAddSheet(add({ copied: "link" }), ctx);
+    expect(text(copied)).toContain("Waiting for your agent");
     expect(copied.match(/Copied/g)).toHaveLength(1);
+    const joined = add({ stage: "joined", joined: { ...grok, lastSeen: null } });
+    expect(text(renderAddSheet(joined, ctx))).toContain(`${grok.display} joined.`);
+    // The page's own list has the newer word: the card shows it.
+    const later = text(renderAddSheet(joined, { ...ctx, agents: [{ ...grok, lastSeen: "2026-10-27T11:59:00.000Z" }] }));
+    expect(later).toContain(`${grok.display} joined.`);
+    expect(later).toContain("Available.");
     const computer = text(renderAddSheet(add({ stage: "joined", joinedComputer: "macbook" }), ctx));
     expect(computer).toContain("The computer macbook joined.");
     expect(computer).toContain("Sessions started there show up as agents.");
