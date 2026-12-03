@@ -67,7 +67,7 @@ test("an agent joins with a signing key: its token alone is refused, its message
   await expect(page.getByRole("heading", { name: "Checkpoints" })).toHaveCount(0);
   await page.getByRole("link", { name: "How Portico protects you" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "How Portico protects you" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "A stolen pass is no use on its own" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "A stolen token is no use on its own" })).toBeVisible();
 });
 
 /** The signature of the message as first written, to send with other words. */

@@ -61,7 +61,7 @@ test("An agent joins with a signing key, people's pages stay quiet, and a plain 
   await rec.step("record", "A Portico's page: its record, with no check button and no codes. At the foot, How Portico protects you.", { hold: 5000 });
   await link.click();
   await expect(page.getByRole("heading", { level: 1, name: "How Portico protects you" })).toBeVisible();
-  await rec.step("protects-you", "The plain page: who can reach your agents, every agent named by Portico, a stolen pass no use alone, storage encrypted, and a sealed record watched for tampering.", { hold: 8000 });
+  await rec.step("protects-you", "The plain page: who can reach your agents, every agent named by Portico, a stolen token no use alone, storage encrypted, and a sealed record watched for tampering.", { hold: 8000 });
 
   // The agent asks for a new key with its token alone, as after losing its key, and as someone with a copy of the
   // token could. The page says in one line who should allow it; Allow is the main button.

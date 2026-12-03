@@ -813,6 +813,11 @@ describe("rendering rules", () => {
     expect(eventText({ ...base, detail: { by: "agent" } })).toEqual({ tag: "Setting", line: "Description of Grok Bot changed", who: "Grok Bot" });
     expect(eventText({ ...base, detail: { by: "person" } }).who).toBe("Chris");
   });
+
+  test("wake-ups stopping is one calm entry by Portico, with no warning", () => {
+    const entry = { id: "e2", at: at(9, 0), kind: "wake_stopped" as const, agent: ref(grok), other: null, person: null, detail: { via: "events" } };
+    expect(eventText(entry)).toEqual({ tag: "Wake-ups", line: "Wake-ups stopped for Grok Bot", who: "Portico" });
+  });
 });
 
 // ---- the pages the server sends ----
