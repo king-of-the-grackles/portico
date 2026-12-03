@@ -163,6 +163,16 @@ describe("wake URLs end with the credentials", () => {
     expect(again.hooks.sent).toEqual([]);
   });
 
+  test("a test wake reading its key when the wake URL ended is not posted", async () => {
+    const { p, hooks, grok } = await setup();
+    const agent = p.agents.require(grok.agent.id);
+    await p.wakeUrls.set(agent, null, { url: HOOK, key: "k_1" });
+    const testing = p.wakeUrls.test(agent, "grok");
+    endWakeUps(p.db, [agent.id], { wakeUrls: "all" });
+    expect(await testing).toBeNull();
+    expect(hooks.sent).toEqual([]);
+  });
+
   test("a wake whose answer comes after its wake URL ended records nothing", async () => {
     const { p, hooks, grok, muse } = await setup();
     await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: "k_1" });

@@ -196,6 +196,8 @@ export class WakeUrls {
       this.unreadable(agent.id, key.reason);
       return SECRET_UNREADABLE;
     }
+    // Removed while its key was being read, as when the agent's credentials are revoked: nothing is posted.
+    if (!this.row(agent.id)) return null;
     const sentAt = this.now();
     let result: WebhookResult;
     try {

@@ -772,6 +772,28 @@ describe("tokens", () => {
     }
   });
 
+  test("a consent form held back until recovery ended the person's session allows nothing", async () => {
+    const p = makePortico();
+    const chris = await addOwner(p);
+    const cookie = signIn(p, chris);
+    const clientId = await client(p);
+    const fields = consentFields(clientId, pkce().challenge) as Record<string, unknown>;
+    const bytes = new TextEncoder().encode(new URLSearchParams(Object.entries(fields).map(([key, value]) => [key, String(value)])).toString());
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const { token } = p.accounts.createSetupLink({ reset: true });
+        await p.accounts.setUp(p.settings, { token, password: "a-brand-new-password" });
+        controller.enqueue(bytes);
+        controller.close();
+      },
+    });
+    const headers = { "content-type": "application/x-www-form-urlencoded", "content-length": String(bytes.length), origin: PUBLIC_URL, host: "portico.example.com", cookie };
+    const res = await p.app.request(`${PUBLIC_URL}/oauth/authorize`, { method: "POST", headers, body, duplex: "half" } as RequestInit);
+    expect(res.status).toBe(401);
+    expect(p.agents.ownedBy(chris.id).filter((agent) => agent.type === "connector")).toEqual([]);
+    expect(p.db.query("SELECT COUNT(*) AS n FROM oauth_codes").get()).toEqual({ n: 0 });
+  });
+
   test("a reused code leaves a wake URL the person set on the agent's page: no token could have made it", async () => {
     const a = await authorized({ webhooks: fakeWebhooks() });
     const { p, chris } = a;

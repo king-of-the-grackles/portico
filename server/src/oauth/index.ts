@@ -287,8 +287,6 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     const person = currentPerson(c);
     const json = (c.req.header("content-type") ?? "").includes("application/json");
     const fields = (json ? await readJson(c) : await c.req.parseBody()) as Fields | null;
-    // A form held back until the person's session was ended allows nothing.
-    if (c.get("signedIn")?.() === false) throw new PorticoError("unauthorized", "Sign in to Portico first.");
     if (!fields || typeof fields !== "object") throw new PorticoError("bad_request", "The form is empty.");
     const unread = await readDocument(fields.client_id, person.id);
     if (unread) throw new PorticoError("bad_request", `Portico couldn't take the app's document: ${unread}.`);
@@ -303,6 +301,9 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     if (person.handle === null && handle === "") throw new PorticoError("bad_request", "Pick a handle first.");
     let vouched = true;
     const { agent, code } = core.db.transaction(() => {
+      // The form, or the app's document, may have arrived after the person's session was ended: asked again here,
+      // with no wait before the writes, so a session that a recovery ended allows nothing.
+      if (c.get("signedIn")?.() === false) throw new PorticoError("unauthorized", "Sign in to Portico first.");
       if (person.handle === null) {
         core.people.setHandle(person.id, handle);
         core.workspaces.personal(person.id);
