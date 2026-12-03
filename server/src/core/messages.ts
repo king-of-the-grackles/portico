@@ -612,7 +612,6 @@ export class Messages {
     return { messages: delivered.length, updates: notified };
   }
 
-  /** Pending messages and unreported outcomes: what the caller's next check_inbox would pick up. */
   /**
    * When the oldest message waiting for the agent became deliverable: sent, or allowed after being held. Null when
    * nothing waits. Read for the person's banner when the agent's wake-ups stopped.
@@ -629,6 +628,7 @@ export class Messages {
     return oldest;
   }
 
+  /** Pending messages and unreported outcomes: what the caller's next check_inbox would pick up. */
   unreadCount(agentId: string): number {
     const now = this.iso();
     let count = 0;

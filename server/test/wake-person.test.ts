@@ -80,6 +80,96 @@ describe("an open page reads the wake-ups view again when time alone changes it"
   });
 });
 
+describe("an open page hears every way wake-ups that stopped work again", () => {
+  const HOOK = "https://api.x.ai/routines/r_123/fire";
+  type World = { p: ReturnType<typeof makePortico>; hooks: ReturnType<typeof fakeWebhooks>; id: string; token: string; subscribe(ttlMs?: number): Promise<unknown>; ping(): Promise<void> };
+  const schedule = async (w: World) => {
+    await callAs(w.p, w, "PUT", "/api/agent/wake", { schedule_minutes: 30 });
+    w.p.clock.advance(25 * HOUR);
+  };
+  const ranOut = async (w: World) => {
+    await w.subscribe(HOUR);
+    w.p.clock.advance(25 * HOUR);
+    w.p.sweepMinute();
+  };
+  const failing = async (w: World) => {
+    w.hooks.answer = () => ({ status: 410, body: "" });
+    await w.ping();
+    w.hooks.answer = echo;
+  };
+  const eventsFail = async (w: World) => {
+    await w.subscribe();
+    await failing(w);
+  };
+  const urlFails = async (w: World) => {
+    await callAs(w.p, w, "PUT", "/api/agent/wake", { url: HOOK, key: "k_1" });
+    await failing(w);
+  };
+  const ways: [string, (w: World) => Promise<void>, (w: World) => Promise<unknown>][] = [
+    ["scheduled checks resume, with nothing in the inbox", schedule, (w) => callAs(w.p, w, "GET", "/api/agent/inbox")],
+    [
+      "scheduled checks resume over MCP, with nothing in the inbox",
+      schedule,
+      (w) => callAs(w.p, w, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "check_inbox", arguments: {} } }),
+    ],
+    ["the schedule is stated again", schedule, (w) => callAs(w.p, w, "PUT", "/api/agent/wake", { schedule_minutes: 60 })],
+    ["the app watches again after its watch ran out", ranOut, (w) => w.subscribe()],
+    ["the app watches again after a failed delivery", eventsFail, (w) => w.subscribe()],
+    ["a delivery to the failing watch goes through", eventsFail, (w) => w.ping()],
+    ["a wake to the failing wake URL goes through", urlFails, (w) => w.ping()],
+    ["the wake URL is set again", urlFails, (w) => callAs(w.p, w, "PUT", "/api/agent/wake", { url: HOOK, key: "k_2" })],
+  ];
+  for (const [name, stop, recover] of ways) {
+    test(name, async () => {
+      const hooks = fakeWebhooks(echo);
+      const p = makePortico({ webhooks: hooks });
+      const robin = await addOwner(p, "Robin Hale");
+      const cookie = signIn(p, robin);
+      const larkspur = addAppAgent(p, robin, "larkspur", { kind: "other" });
+      const muse = addAppAgent(p, robin, "muse");
+      const id = larkspur.agent.id;
+      const w: World = {
+        p,
+        hooks,
+        id,
+        token: larkspur.token,
+        subscribe: (ttlMs) =>
+          p.events.subscribe(p.agents.require(id), { name: "message.received", arguments: {}, delivery: { mode: "webhook", url: CALLBACK, secret: SECRET }, ...(ttlMs ? { ttlMs } : {}) }),
+        ping: async () => {
+          p.clock.advance(MINUTE);
+          p.messages.send(p.agents.require(muse.agent.id), { to: "larkspur", subject: "Ping", text: "Hello" });
+          await flush();
+        },
+      };
+      const wake = async () => ((await (await callPerson(p, cookie, "GET", "/api/agents")).json()) as { agents: AgentView[] }).agents.find((a) => a.id === id)!.wake!;
+      await stop(w);
+      await flush();
+      expect((await wake()).stopped).not.toBeNull();
+      // The person's open page: it reads the agents again when it hears "agents", and must then find them working.
+      const read: Promise<AgentView["wake"]>[] = [];
+      p.personStreams.connect(robin.id, { send: (event, data) => void (event === "changed" && (data.topics as string[]).includes("agents") && read.push(wake())), close: () => {}, live: () => true });
+      await recover(w);
+      await flush();
+      expect(read.length).toBeGreaterThan(0);
+      expect(await read.at(-1)!).toMatchObject({ stopped: null, banner: false });
+    });
+  }
+
+  test("a check on time tells the page nothing", async () => {
+    const p = makePortico();
+    const robin = await addOwner(p, "Robin Hale");
+    const larkspur = addAppAgent(p, robin, "larkspur", { kind: "other" });
+    await callAs(p, larkspur, "PUT", "/api/agent/wake", { schedule_minutes: 30 });
+    await flush();
+    const heard: string[][] = [];
+    p.changes.on((topics) => heard.push(topics));
+    p.clock.advance(90 * MINUTE);
+    await callAs(p, larkspur, "GET", "/api/agent/inbox");
+    await flush();
+    expect(heard).toEqual([]);
+  });
+});
+
 describe("what the person sees", () => {
   const NOW = Date.parse("2026-12-31T12:00:00.000Z");
   const STOPPED = "2026-12-30T09:00:00.000Z";

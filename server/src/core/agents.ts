@@ -12,7 +12,7 @@ import { DAY_MS, HOUR_MS, LIMITS, NAME } from "./limits";
 import { nameKey, requireUnreservedName } from "./names";
 import type { Presence } from "./presence";
 import { hashSecret, newToken, sessionKeyHash } from "./tokens";
-import { SCHEDULE_MINUTES } from "./wake-setup";
+import { SCHEDULE_MINUTES, scheduleRunsUntil } from "./wake-setup";
 import { AGENT_KINDS } from "./types";
 import type { Agent, AgentKind, AgentType, Computer, DeliveryTier, DirectoryEntry, LiveStatus } from "./types";
 import { slugify } from "./words";
@@ -741,13 +741,18 @@ export class Agents {
     this.changes.about({ agents: [agentId] }, "agents");
   }
 
-  /** Writes a session's last_seen_at for a status report, at most once a minute, on the agent and its run. */
+  /**
+   * Writes when the agent was last here, at most once a minute, on the agent and its run. Pages hear of it only when it
+   * ends a schedule that read as stopped: the call itself may change nothing else, such as a check of an empty inbox.
+   */
   touch(agent: Agent, runId?: string | null): void {
     const now = this.now();
     if (agent.lastSeenAt && now.getTime() - Date.parse(agent.lastSeenAt) < TOUCH_INTERVAL_MS) return;
     const at = now.toISOString();
     this.db.query("UPDATE agents SET last_seen_at = $at WHERE id = $id").run({ id: agent.id, at });
     if (runId) this.db.query("UPDATE agent_runs SET last_seen_at = $at WHERE id = $id").run({ id: runId, at });
+    const until = scheduleRunsUntil(agent);
+    if (until !== null && now.getTime() > until) this.changes.about({ agents: [agent.id] }, "agents");
   }
 
   // ---- apps and connectors ----

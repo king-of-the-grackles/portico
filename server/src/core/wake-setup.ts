@@ -40,6 +40,15 @@ export const SCHEDULE_MINUTES = { min: 5, max: 24 * 60 } as const;
 /** A schedule counts as stopped once this many of its checks are missed in a row. */
 export const SCHEDULE_MISSED_CHECKS = 3;
 
+/**
+ * The last moment an agent's stated schedule still counts as running, in ms: counted from the agent's last call, or
+ * from when the agent joined. Null for an agent that stated none.
+ */
+export function scheduleRunsUntil(agent: Pick<Agent, "type" | "checkMinutes" | "lastSeenAt" | "createdAt">): number | null {
+  if (agent.type === "session" || agent.checkMinutes === null) return null;
+  return Date.parse(agent.lastSeenAt ?? agent.createdAt) + SCHEDULE_MISSED_CHECKS * agent.checkMinutes * MINUTE_MS;
+}
+
 /** The person's banner about stopped wake-ups waits this long for the agent to turn them back on itself... */
 export const BANNER_AFTER_STOPPED_MS = DAY_MS;
 /** ...or until a message has waited this long for the agent, whichever comes first. */
@@ -62,7 +71,7 @@ export function bannerDue(stopped: WakeStopped | null, oldestWaiting: string | n
  */
 export function wakeRecheckAt(
   state: WakeState,
-  agent: Pick<Agent, "lastSeenAt" | "createdAt">,
+  agent: Pick<Agent, "type" | "checkMinutes" | "lastSeenAt" | "createdAt">,
   oldestWaiting: string | null,
   now: number,
 ): string | null {
@@ -72,11 +81,8 @@ export function wakeRecheckAt(
     if (oldestWaiting !== null) times.push(Date.parse(oldestWaiting) + BANNER_AFTER_WAITING_MS);
     return new Date(Math.min(...times)).toISOString();
   }
-  if (state.how === "schedule" && state.scheduleMinutes !== null) {
-    // Stopped is "more than" the missed checks: a millisecond past them.
-    return new Date(Date.parse(agent.lastSeenAt ?? agent.createdAt) + SCHEDULE_MISSED_CHECKS * state.scheduleMinutes * MINUTE_MS + 1).toISOString();
-  }
-  return null;
+  const until = state.how === "schedule" ? scheduleRunsUntil(agent) : null;
+  return until === null ? null : new Date(until + 1).toISOString();
 }
 
 /** What Portico holds about an app's or connector's wake-ups, read in one place. */
@@ -122,10 +128,8 @@ export function wakeState(agent: Pick<Agent, "type" | "checkMinutes" | "lastSeen
   }
   // A subscription that ran out stopped wake-ups, unless the agent has since said it checks on a schedule instead.
   if (ended?.why === "ran_out" && scheduleMinutes === null) return { ...off, how, stopped: { via: "events", at: ended.at, reason: "ran_out" } };
-  const lastCall = agent.lastSeenAt ?? agent.createdAt;
-  if (scheduleMinutes !== null && facts.now - Date.parse(lastCall) > SCHEDULE_MISSED_CHECKS * scheduleMinutes * MINUTE_MS) {
-    return { ...off, how, stopped: { via: "schedule", at: lastCall, reason: null } };
-  }
+  const until = scheduleRunsUntil(agent);
+  if (until !== null && facts.now > until) return { ...off, how, stopped: { via: "schedule", at: agent.lastSeenAt ?? agent.createdAt, reason: null } };
   return { ...off, how, turnedOff: ended?.why === "unsubscribed" ? ended.at : null };
 }
 
