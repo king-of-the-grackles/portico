@@ -122,6 +122,16 @@ describe("Settings renders every board state", () => {
     inOrder(html, ">Sign out<", "Ends the Portico session in this browser.", 'data-action="sign-out"');
   });
 
+  test("How Portico protects you is a row in Account, after Passkeys and before Sign out, and nothing sits at the foot", () => {
+    for (const html of [render(settings()), render(settings({ passkeys: null, passwords: false }))]) {
+      expect(text(html)).toContain("How Portico protects you Who can reach your agents, and how your work is kept safe. Read");
+      inOrder(html, 'id="account-h"', ">How Portico protects you<", '<a class="btn btn-link" href="/protection" aria-label="Read How Portico protects you">Read</a>', ">Sign out<");
+      expect(html.match(/href="\/protection"/g)).toHaveLength(1);
+      expect(html).not.toContain("page-foot");
+    }
+    inOrder(render(settings()), ">Passkeys<", ">How Portico protects you<");
+  });
+
   test("I1: naming the person to invite", () => {
     const html = render(settings({ invite: { name: "Priya", error: "" } }));
     const t = text(html);
@@ -219,7 +229,6 @@ describe("Settings renders every board state", () => {
     expect(t).toContain("Signing key On since");
     expect(t).toContain("kept in the keychain on this computer. The computer's token works only together with the key.");
     for (const word of ["signed", "verified", "relayed"]) expect(t).not.toContain(word);
-    expect(html).toContain('<p class="page-foot"><a href="/protection">How Portico protects you</a></p>');
     expect(t).toContain("kept in a private file on this computer.");
     expect(html).toContain('data-action="computer-key-remove" data-id="c-macbook"');
     const none = render(settings({ computers: COMPUTERS.slice(0, 1) }));

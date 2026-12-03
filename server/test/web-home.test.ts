@@ -670,13 +670,13 @@ describe("security on a Portico's page and on messages: running quietly, nothing
       }),
     );
 
-  test("the owner and a member see the record, no check button, no codes, and the link to How Portico protects you", () => {
+  test("the owner and a member see the record, no check button and no codes; How Portico protects you is in Settings, not at the foot", () => {
     for (const html of [page(true), page(false)]) {
       const t = text(html);
       expect(t).toContain("Record Joins, shares and held messages. Never what a message says.");
       for (const word of ["Check the record", "Checkpoints", "code", "Nothing was changed", "Something does not match"]) expect(t).not.toContain(word);
       expect(html).not.toContain("ws-record-check");
-      expect(html).toContain('<p class="page-foot"><a href="/protection">How Portico protects you</a></p>');
+      expect(html).not.toContain('href="/protection"');
     }
   });
 
