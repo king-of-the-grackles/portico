@@ -1051,6 +1051,21 @@ describe("a held message's page", () => {
       expect(copy).toContain("The message was withdrawn before anyone decided: the Portico it came through was paused or deleted, or one of the two agents left it.");
       expect(copy).not.toContain("You allowed");
     }
+    // Robert let it go on its way out, then it lapsed waiting for Chris: Robert did decide, so not "nobody decided".
+    {
+      const { p, chris, robert, muse, dots, cookies } = await world(makePortico());
+      acquaint(p, chris.id, robert.id);
+      p.agents.update(chris.id, muse.agent.id, { approvalRequired: true });
+      p.agents.update(robert.id, dots.agent.id, { outboundHold: true });
+      const message = p.messages.send(p.agents.require(dots.agent.id), { to: "chris/muse", subject: "Out", text: "The text." }).message;
+      p.approvals.decide(robert.id, message.id, "allow_once");
+      expect(p.messages.get({ person: chris.id }, message.id)).toMatchObject({ status: "held", decision: null, decidedBy: robert.id });
+      p.clock.advance(LIMITS.messageExpiryHours * HOUR + MINUTE);
+      expect(p.messages.expireDue().map((m) => m.id)).toEqual([message.id]);
+      const copy = await copyOf(p, message.id, cookies.chris);
+      expect(copy).toContain("This message waited too long and lapsed.");
+      expect(copy).not.toContain("Nobody decided");
+    }
   });
 
   test("Don't allow: the page says the message was not delivered, and that the sender is told", async () => {

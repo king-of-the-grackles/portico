@@ -518,6 +518,9 @@ ${files.length > 0 ? html`<p class="quiet">Files</p><ul>${files.map((file) => ht
       const allowedWords = allowedByMe && message.decidedAt ? html`You allowed this message at ${at(message.decidedAt)}` : html`This message was allowed`;
       // What withdraws a message (portico.ts): its Portico paused or deleted, or a person or agent taken out of it.
       const stopped = "the Portico it came through was paused or deleted, or one of the two agents left it";
+      // Let go on its way out, then held again for this side: `releaseOutbound` keeps who let it go in `decidedBy`, with
+      // no decision. Lapsed after that, "nobody decided" would be wrong.
+      const letGo = message.decision === null && message.decidedBy !== null;
       const result =
         message.status === "delivered"
           ? { title: "Allowed", line: html`Delivered: ${quote(to)} has the message.` }
@@ -536,7 +539,9 @@ ${files.length > 0 ? html`<p class="quiet">Files</p><ul>${files.map((file) => ht
                       message.status === "expired"
                         ? allowed
                           ? html`${allowedWords}, but it expired before ${quote(to)} picked it up.`
-                          : html`Nobody decided within ${LIMITS.messageExpiryHours / 24} days, so the message lapsed.`
+                          : letGo
+                            ? "This message waited too long and lapsed."
+                            : html`Nobody decided within ${LIMITS.messageExpiryHours / 24} days, so the message lapsed.`
                         : allowed
                           ? html`${allowedWords}, but it was withdrawn before ${quote(to)} picked it up: ${stopped}.`
                           : html`The message was withdrawn before anyone decided: ${stopped}.`,
