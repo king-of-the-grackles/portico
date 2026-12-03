@@ -383,7 +383,10 @@ describe("Activity", () => {
     expect(t).toContain("All 4");
     inOrder(t, "Needs a decision 1", "In progress 1", "Done 1", "Didn't go through 1");
     expect(html).toContain('<option value="portico">portico</option>');
-    expect(html).toContain('<option value="a-grok">Grok Bot</option>');
+    // The Agent filter: each agent's name, then its app when Portico knows it, on the one line an option has.
+    expect(html).toContain('<option value="a-grok">chris-grokbot, Grok Bot</option>');
+    expect(html).toContain('<option value="a-claude">portico-claude, Claude Code on macbook</option>');
+    expect(html).toContain('<option value="a-codex">codex</option>');
     inOrder(t, "Status Task Who When", "Today, Tuesday, October 27", "Deploy the People export", "Yesterday, Monday, October 26", "Clean up old worktrees");
     expect(t).toContain("Not allowed by Chris.");
   });
@@ -391,7 +394,7 @@ describe("Activity", () => {
   test("the chosen filters show as pressed and selected", () => {
     const html = render(activity({ filter: { outcome: "done", agent: "a-grok", project: "portico" } }));
     expect(html).toMatch(/aria-pressed="true" data-action="outcome" data-id="done"/);
-    expect(html).toContain('<option value="a-grok" selected>Grok Bot</option>');
+    expect(html).toContain('<option value="a-grok" selected>chris-grokbot, Grok Bot</option>');
     expect(html).toContain('<option value="portico" selected>portico</option>');
   });
 
@@ -414,13 +417,15 @@ describe("Activity", () => {
       { id: "e2", at: at(11, 40), kind: "approval_switched", agent: ref(grok), other: null, person: CHRIS, detail: { on: true } },
       { id: "e3", at: at(9, 0), kind: "decision", agent: ref(codex), other: ref(claude), person: CHRIS, detail: { decision: "deny" } },
     ];
-    expect(text(render(activity({ events })))).not.toContain("Claude Code (portico) started");
+    expect(text(render(activity({ events })))).not.toContain("portico-claude started");
     const t = text(render(activity({ showEvents: true, events })));
-    inOrder(t, "Deploy the People export", "Setting New contacts need approval for Grok Bot: on Chris", "Session Claude Code (portico) started", "Schema migration plan");
-    expect(t).toContain("Decision Not allowed: Claude Code (portico) to Codex Chris");
+    // Each line names the agents by name, as the task rows around them do.
+    inOrder(t, "Deploy the People export", "Setting New contacts need approval for chris-grokbot: on Chris", "Session portico-claude started", "Schema migration plan");
+    expect(t).toContain("Decision Not allowed: portico-claude to codex Chris");
+    expect(t).not.toContain("Claude Code (portico)");
     const narrowed = text(render(activity({ showEvents: true, events, filter: { outcome: null, agent: null, project: "portico" } })));
-    expect(narrowed).toContain("Claude Code (portico) started");
-    expect(narrowed).not.toContain("for Grok Bot: on");
+    expect(narrowed).toContain("portico-claude started");
+    expect(narrowed).not.toContain("for chris-grokbot: on");
   });
 
   test("filters that match nothing say so; more tasks show a button", () => {
@@ -642,6 +647,19 @@ describe("a Portico's page heading", () => {
   });
 });
 
+describe("a Portico's page names agents first", () => {
+  test("each row has the agent's name, the app small under it, then its state; the New Portico ticks the same", () => {
+    const launch: WorkspaceView = { ...PERSONAL, id: "w-launch", name: "Launch", kind: "shared", phrase: "the Portico “Launch”", people: [inPortico(CHRIS), inPortico(MAYA)] };
+    const html = render(state({ workspaces: [PERSONAL, launch], route: { page: "workspace", id: "w-launch" }, tasks: TASKS, workspacePage: { workspace: launch, shares: [], record: [], asks: [] } }));
+    const t = text(html);
+    inOrder(t, "Chris's agents", "portico-claude Claude Code on macbook Working Take out", "chris-grokbot Grok Bot Available Take out", "codex Available Take out");
+    expect(t).not.toContain("Claude Code (portico)");
+    const form = render(state({ workspaces: [PERSONAL], route: { page: "workspace", id: PERSONAL.id }, tasks: TASKS, wsForm: { kind: "new", name: "", agentIds: [], thenShare: false, error: "" } }));
+    expect(form).toContain('<span class="tick-text"><span class="tick-name">portico-claude</span><span class="tick-app">Claude Code on macbook</span></span>');
+    expect(form).toContain('<span class="tick-text"><span class="tick-name">codex</span></span>');
+  });
+});
+
 describe("the navigation", () => {
   test("Home with its count, Activity, the Porticos with who else is there, and Settings: no Agents item", () => {
     const launch: WorkspaceView = { id: "w-launch", name: "Launch", phrase: "the Portico “Launch”", named: true, starter: false, kind: "shared", owner: CHRIS, isOwner: true, people: [inPortico(CHRIS), inPortico(MAYA)], pausedAt: null, agentIds: [], needs: true };
@@ -815,13 +833,13 @@ describe("rendering rules", () => {
 
   test("a description change names who made it: the agent itself, or the person", () => {
     const base = { id: "e1", at: at(9, 0), kind: "description_changed" as const, agent: ref(grok), other: null, person: CHRIS };
-    expect(eventText({ ...base, detail: { by: "agent" } })).toEqual({ tag: "Setting", line: "Description of Grok Bot changed", who: "Grok Bot" });
+    expect(eventText({ ...base, detail: { by: "agent" } })).toEqual({ tag: "Setting", line: "Description of chris-grokbot changed", who: "chris-grokbot" });
     expect(eventText({ ...base, detail: { by: "person" } }).who).toBe("Chris");
   });
 
   test("wake-ups stopping is one calm entry by Portico, with no warning", () => {
     const entry = { id: "e2", at: at(9, 0), kind: "wake_stopped" as const, agent: ref(grok), other: null, person: null, detail: { via: "events" } };
-    expect(eventText(entry)).toEqual({ tag: "Wake-ups", line: "Wake-ups stopped for Grok Bot", who: "Portico" });
+    expect(eventText(entry)).toEqual({ tag: "Wake-ups", line: "Wake-ups stopped for chris-grokbot", who: "Portico" });
   });
 });
 

@@ -11,8 +11,8 @@ function keyHolder(detail: ActivityView["detail"]): string {
 
 /** An activity entry's tag and line, in plain words. */
 export function eventText(e: ActivityView): { tag: string; line: string; who: string } {
-  const agent = e.agent?.label ?? (typeof e.detail.name === "string" ? e.detail.name : "An agent");
-  const other = e.other?.label ?? "another agent";
+  const agent = e.agent?.display ?? (typeof e.detail.name === "string" ? e.detail.name : "An agent");
+  const other = e.other?.display ?? "another agent";
   const person = e.person?.name ?? "";
   const onOff = (on: unknown) => (on === true ? "on" : "off");
   switch (e.kind) {
@@ -123,7 +123,8 @@ export function renderActivity(s: HomeState): string {
     const on = s.filter.outcome === outcome;
     return `<button type="button" class="fchip${when(on, " is-on")}" aria-pressed="${on}" data-action="outcome" data-id="${outcome ?? ""}">${label} <span class="tnum fchip-n">${n}</span></button>`;
   };
-  const agentOptions: [string, string][] = s.agents.map((a) => [a.id, a.label]);
+  // The name first and then the app, on one line: an option can't hold a second one.
+  const agentOptions: [string, string][] = s.agents.map((a) => [a.id, a.runsIn ? `${a.display}, ${a.runsIn}` : a.display]);
   const projectOptions: [string, string][] = (list?.projects ?? []).map((p) => [p, p]);
   const tasks: TaskView[] = list?.tasks ?? [];
   const rows: Row[] = tasks.map((t) => ({ at: t.startedAt, html: renderTaskRow(s, t) }));

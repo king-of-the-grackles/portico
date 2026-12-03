@@ -112,7 +112,7 @@ export class World {
    * With a share link, a new agent joins straight into that Portico, and an agent already on Portico comes in with
    * join_portico; either way the person allows it on the consent page, picking a handle there the first time.
    */
-  async agent(role: string, name: string, opts: { shareLink?: string; mine?: boolean } = {}): Promise<AgentClient> {
+  async agent(role: string, name: string, opts: { shareLink?: string; mine?: boolean; client?: string } = {}): Promise<AgentClient> {
     // A newcomer picks the handle on the consent page, with the first Allow.
     const person = await this.newcomer(role);
     const handle = this.handleFor(role);
@@ -128,7 +128,7 @@ export class World {
         }
         return agent;
       }
-      const join = await startJoin(name, opts.shareLink);
+      const join = await startJoin(name, opts.shareLink, opts.client);
       const token = await joinThroughPage(await context!.newPage(), join, { handle, mine: opts.mine });
       this.tookHandle(role);
       return this.adopt(role, name, token);

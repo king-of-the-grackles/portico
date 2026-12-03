@@ -41,8 +41,9 @@ export interface Join {
 }
 
 /** POST /api/join: counts against the server's limit of starts per address per 15 minutes (10, unless the deployment raised it). */
-export async function startJoin(name: string, shareLink?: string): Promise<Join> {
-  const { status, body } = await http("POST", "/api/join", { body: { kind: "agent", name, client: "other", ...(shareLink ? { link: shareLink } : {}) } });
+/** `client` is the app the agent says it runs in ("muse", "grok-bot"): "other" unless a scenario needs a known one. */
+export async function startJoin(name: string, shareLink?: string, client = "other"): Promise<Join> {
+  const { status, body } = await http("POST", "/api/join", { body: { kind: "agent", name, client, ...(shareLink ? { link: shareLink } : {}) } });
   if (status === 429) throw new Error("The server's join limit is used up for this address (starts per 15 minutes). On a test deployment, raise PORTICO_JOIN_STARTS_PER_ADDRESS (e2e/README.md); otherwise wait, then run with E2E_KEEP=1 so reruns reuse their agents.");
   if (status !== 201) throw new ApiError(status, body, "POST /api/join");
   return body;

@@ -42,6 +42,14 @@ export function iconUrl(kind: string): string {
   return `/assets/icons/${KINDS[kind as AgentKind] ? kind : "other"}.svg`;
 }
 
+/**
+ * Under an agent's name in a row, the app it runs in, small, as on its own page: "Muse", "Claude Code on studio".
+ * Nothing when Portico doesn't know the app: what an agent says about itself is never shown as its app.
+ */
+export function rowApp(a: { runsIn?: string | null }): string {
+  return when(a.runsIn, () => `<span class="row-help">${esc(a.runsIn!)}</span>`);
+}
+
 /** An agent's logo. `alt` is empty where a name sits beside it. */
 export function logo(kind: string, cls = "", alt = ""): string {
   return `<img class="logo${cls ? ` ${cls}` : ""}" src="${iconUrl(kind)}" alt="${esc(alt)}">`;
