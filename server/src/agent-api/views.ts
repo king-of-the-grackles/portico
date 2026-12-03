@@ -253,7 +253,8 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
     signature: signatureView(signatureOf(m)),
   });
 
-  const delivery = (m: Message, viewer: Agent): DeliveredView => {
+  /** With `short`, the message's frame is the short one: only for a client that asked for it (SHORT_FRAMES_HEADER). */
+  const delivery = (m: Message, viewer: Agent, short = false): DeliveredView => {
     const signature = signatureOf(m);
     const view = { ...message(m, viewer), signature: signatureView(signature) };
     const sender = agents.get(m.fromId);
@@ -272,6 +273,7 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
         portico: porticoOf(m.workspaceId)?.phrase ?? "a Portico that is gone now",
         signature: signature.state === "verified" ? { state: "verified", holder: signature.holder, computer: sender?.computer ?? null } : { state: signature.state },
       },
+      short,
     });
     // With the signed note and the key, a receiver that holds its own copy of the sender's key checks for itself.
     const check =

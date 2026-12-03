@@ -23,6 +23,7 @@ import { questionOutcome } from "./question-outcome";
 import { SERVER_VERSION } from "./mcp";
 import { findAgentTask, getAgentTask, listAgentTasks } from "./tasks";
 import { type AgentViews, UNTRUSTED_PROFILES } from "./views";
+import { SHORT_FRAMES_HEADER } from "../core/framing";
 import { runPorticoTool, PORTICO_TOOL_NAMES, type PorticoToolDeps, porticoFilter } from "./portico-tools";
 
 const SendBody = z.object({
@@ -73,6 +74,15 @@ export async function readJson(c: Context): Promise<unknown> {
     if (stillSignedIn && !stillSignedIn()) throw new PorticoError("unauthorized", "Missing or invalid bearer token.");
   }
   return body;
+}
+
+/**
+ * Whether the request gets the short message frame: only a session whose plugin asked for it with SHORT_FRAMES_HEADER,
+ * saying its standing instructions explain the frame's attributes. Apps, connectors and older plugins get the long
+ * frame, unchanged.
+ */
+function shortFrames(c: Context<AgentEnv>): boolean {
+  return c.get("agent").type === "session" && c.req.header(SHORT_FRAMES_HEADER) === "short";
 }
 
 /** Every route's errors, as `{ error, message }`. */
@@ -229,7 +239,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     );
   });
 
-  api.get("/tasks/:id", async (c) => c.json(await getAgentTask(deps, c.get("agent"), c.req.param("id"))));
+  api.get("/tasks/:id", async (c) => c.json(await getAgentTask(deps, c.get("agent"), c.req.param("id"), shortFrames(c))));
 
   // The agent's own description and doing line; the person who manages it can still change the description.
   api.patch("/profile", async (c) => {
@@ -296,8 +306,9 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
       if (outcome === "gone") return unauthorized(c, deps.resolver);
     }
     const { messages: picked, updates } = messages.inbox(agent);
+    const short = shortFrames(c);
     return c.json({
-      messages: picked.map((m) => views.delivery(m, agent)),
+      messages: picked.map((m) => views.delivery(m, agent, short)),
       updates: updates.map((m) => views.update(m, agent)),
       notices: deps.notices.take(agent.id).map(views.notice),
       ...views.heldForPerson(agent),
@@ -312,8 +323,9 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const agent = c.get("agent");
     requireSession(agent, "use deliveries; apps and connectors call check_inbox");
     const pending = messages.pending(agent);
+    const short = shortFrames(c);
     return c.json({
-      messages: pending.messages.map((m) => views.delivery(m, agent)),
+      messages: pending.messages.map((m) => views.delivery(m, agent, short)),
       updates: pending.updates.map((m) => views.update(m, agent)),
       notices: deps.notices.waiting(agent.id, DELIVERY_BATCH_MAX).map(views.notice),
     });

@@ -34,11 +34,13 @@ test("the plugin's send_message offers no_reply_needed in Portico's own words", 
   expect(TOOLS.find((tool) => tool.name === "list_tasks")!.description).toContain("done (a final answer, or a message that needed no reply and was picked up) or failed");
 });
 
-test("the plugin's instructions say one sentence about the flag", () => {
+test("the plugin's instructions say one sentence about the flag for the sender, and one about the attribute for the receiver", () => {
   expect(INSTRUCTIONS).toContain(
     "A message that needs no answer, such as a note, can set no_reply_needed: true: Portico tells the receiver not to reply only to acknowledge, and the task is done once the receiver picks the message up.",
   );
-  expect(INSTRUCTIONS.match(/no_reply_needed/g)).toHaveLength(1);
+  // The short frame carries only the attribute: what it asks of the receiver is said once, here.
+  expect(INSTRUCTIONS).toContain('no_reply_needed="true": reply only to report a problem or ask a question, never to acknowledge.');
+  expect(INSTRUCTIONS.match(/no_reply_needed/g)).toHaveLength(2);
   expect(wordProblems(INSTRUCTIONS)).toEqual([]);
 });
 

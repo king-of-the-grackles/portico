@@ -8,6 +8,7 @@ import { sessionBaseName } from "../../server/src/core/agents";
 import { buildBridge } from "../../server/src/web/codex-bridge";
 import { writeComputerFile } from "../src/computer";
 import { CODEX_FOLDER_OFF_NOTE, CODEX_HOST, CODEX_INSTRUCTIONS } from "../src/codex/server";
+import { SHORT_FRAME_ATTRIBUTES } from "../src/framing";
 import { WAIT_HINT } from "../src/tools";
 import { copyProblems } from "../../server/test/helpers";
 import { agentAt, appAgent, connected, joinTestComputer, startPortico, type TestPortico, waitFor } from "./helpers";
@@ -127,6 +128,11 @@ describe("the Codex bridge over stdio", () => {
 
   test("the first paragraph of the instructions, which Codex shows with the tools, fits in 512 characters", () => {
     expect(CODEX_INSTRUCTIONS.split("\n\n")[0]!.length).toBeLessThanOrEqual(512);
+  });
+
+  test("the instructions say what the short frame's attributes mean, and how to reply", () => {
+    expect(CODEX_INSTRUCTIONS).toContain(SHORT_FRAME_ATTRIBUTES);
+    expect(CODEX_INSTRUCTIONS).toContain("reply with reply_to set to the message's ID");
   });
 
   test("what the bridge says has no pronouns", () => {
