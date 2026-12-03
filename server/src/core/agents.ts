@@ -10,7 +10,7 @@ import { defang } from "./framing";
 import { isBroadcast } from "./guards";
 import { DAY_MS, HOUR_MS, LIMITS, NAME } from "./limits";
 import { nameKey, requireUnreservedName } from "./names";
-import type { Presence } from "./presence";
+import { liveState, type Presence } from "./presence";
 import { hashSecret, newToken, sessionKeyHash } from "./tokens";
 import { endWakeUps, SCHEDULE_MINUTES, scheduleRunsUntil } from "./wake-setup";
 import { AGENT_KINDS } from "./types";
@@ -484,8 +484,8 @@ export class Agents {
 
   /**
    * A session shows its reported status while its stream is open (idle until the first report), otherwise offline.
-   * Presence keeps the last report after the stream closes, so `doing` shows only while connected; repo and branch stay
-   * the last known. Apps and connectors show when they last checked in.
+   * Presence keeps the last report after the stream closes, so `doing` and the plugin's facts show only while connected;
+   * repo and branch stay the last known. The state is liveState's. Apps and connectors show when they last checked in.
    */
   entry(agent: Agent): DirectoryEntry {
     const base = { agent, address: addressOf(agent), display: this.display(agent) };
@@ -494,6 +494,9 @@ export class Agents {
       return {
         ...base,
         status: null,
+        state: null,
+        until: null,
+        facts: null,
         doing: this.ownDoing(agent),
         repo: null,
         branch: null,
@@ -506,6 +509,8 @@ export class Agents {
     return {
       ...base,
       status: connected ? (report?.status ?? "idle") : "offline",
+      ...liveState(connected, report),
+      facts: connected ? (report?.facts ?? null) : null,
       doing: connected ? (report?.doing ?? this.ownDoing(agent)) : null,
       repo: report?.repo ?? agent.folder,
       branch: report?.branch ?? null,

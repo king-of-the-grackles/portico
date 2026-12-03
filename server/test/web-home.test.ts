@@ -49,6 +49,8 @@ function agent(o: Partial<AgentView> & { id: string; name: string }): AgentView 
     folder: null,
     joinFromFolder: null,
     status: null,
+    state: null,
+    reported: null,
     doing: null,
     site: null,
     app: null,
@@ -342,7 +344,7 @@ describe("Today", () => {
     expect(html).toContain('<a class="btn btn-primary" href="/c/s1">Review</a>');
     // A held message has its own page too.
     expect(html).toContain('href="/held/m-held"');
-    expect(t).toContain("portico-codex has a question");
+    expect(t).toContain("portico-codex is blocked: waiting on you at a prompt");
     expect(t).toContain("Which migration path. Answer in the terminal on macbook.");
   });
 
@@ -755,7 +757,7 @@ describe("rendering rules", () => {
 
   test("agent states in plain words", () => {
     expect(agentState(claude, NOW).label).toBe("Working");
-    expect(agentState(asking, NOW).label).toBe("Has a question");
+    expect(agentState(asking, NOW).label).toBe("Blocked");
     expect(agentState({ ...claude, status: "idle" }, NOW).label).toBe("Available");
     expect(agentState(gone, NOW)).toMatchObject({ label: "Not running", online: false });
     expect(agentState({ ...grok, lastSeen: null }, NOW).label).toBe("Waiting to join");
@@ -994,5 +996,53 @@ describe("the Add agent sheet", () => {
     expect(computer).toContain("Sessions started there show up as agents.");
     expect(computer).not.toContain("Join Portico at");
     expect(copyProblems(computer)).toEqual([]);
+  });
+});
+
+describe("a session's status, as its plugin reports it", () => {
+  const REPORTED = {
+    until: new Date(2026, 9, 27, 14, 0).toISOString(),
+    model: "claude-fable-5-2",
+    contextTokens: 412_000,
+    contextWindow: 1_000_000,
+    contextPercent: 86,
+    lastTurnAt: at(9, 7),
+    pluginVersion: "0.17.0",
+    newerPlugin: "0.17.1",
+    claudeCodeVersion: "2.1.334",
+  };
+  const paused = { ...claude, status: "idle" as const, state: "paused" as const, doing: null, reported: REPORTED };
+
+  test("one vocabulary for the states, wherever the agent shows", () => {
+    expect(agentState(paused, NOW).label).toBe("Paused on its usage limit");
+    expect(agentState({ ...claude, state: "not_responding" }, NOW).label).toBe("Not responding");
+    expect(agentState({ ...claude, state: "blocked" }, NOW).label).toBe("Blocked");
+    expect(agentState({ ...claude, state: "not_running", status: "offline" }, NOW)).toMatchObject({ label: "Not running", online: false });
+  });
+
+  test("the agent's page: a block headed with where it came from, under the status line", () => {
+    const t = text(render(state({ agents: [paused, grok], route: { page: "agent", id: paused.id } })));
+    inOrder(
+      t,
+      "Paused on its usage limit",
+      "Reported by the plugin on macbook",
+      "Paused on its usage limit until about 2:00 PM",
+      "Model claude-fable-5-2 · Context 412,000 tokens (86% of 1M) · Last turn finished at 9:07 AM",
+      "Plugin 0.17.0 (0.17.1 is out: restart the session) · Claude Code 2.1.334",
+    );
+    // Without the status line add-on: tokens only. With nothing reported: no block.
+    const plain = { ...paused, state: "working" as const, reported: { ...REPORTED, contextWindow: null, contextPercent: null, newerPlugin: null } };
+    const t2 = text(render(state({ agents: [plain], route: { page: "agent", id: plain.id } })));
+    expect(t2).toContain("Model claude-fable-5-2 · Context 412,000 tokens · Last turn finished at 9:07 AM");
+    expect(t2).toContain("Plugin 0.17.0 · Claude Code 2.1.334");
+    expect(t2).not.toContain("Paused");
+    expect(render(state({ route: { page: "agent", id: claude.id } }))).not.toContain("Reported by the plugin");
+  });
+
+  test("Today says so only when the context is nearly full; the agent list shows the state alone", () => {
+    const html = render(state({ agents: [paused, grok] }));
+    expect(text(html)).toContain("portico-claude: Context 86% full, reported by the plugin on macbook.");
+    expect(html).not.toContain("claude-fable-5-2");
+    expect(render(state({ agents: [{ ...paused, reported: { ...REPORTED, contextPercent: 41 } }] }))).not.toContain("full, reported");
   });
 });

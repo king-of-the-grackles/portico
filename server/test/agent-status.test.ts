@@ -1,0 +1,169 @@
+// A session's status as its plugin reports it: the typed fields a status report may carry, checked and bounded; the
+// state in one vocabulary; and who reads what. The agent's own person and that person's agents read the model, the
+// context and the versions; other people's agents and people read the state word alone.
+import { describe, expect, test } from "bun:test";
+import { liveState, newerPlugin, parsePluginFacts, parseStatusReport, shownOf } from "../src/core/presence";
+import { addAppAgent, addComputer, addMember, addOwner, callAs, callPerson, makePortico, openSessionStream, signIn, together } from "./helpers";
+
+const REPORT = {
+  status: "idle",
+  state: "paused",
+  until: "2026-10-27T14:00:00Z",
+  model: "claude-fable-5-2",
+  context_tokens: 412_000,
+  context_window: 1_000_000,
+  context_percent: 41.2,
+  last_turn_at: "2026-10-27T09:07:00Z",
+  compacted_at: "2026-10-27T08:00:00Z",
+  plugin_version: "0.0.1",
+  claude_code_version: "2.1.334",
+};
+
+async function setup() {
+  const p = makePortico();
+  const chris = p.people.setHandle((await addOwner(p)).id, "chris");
+  const dana = p.people.setHandle((await addMember(p, "Dana Lee")).id, "dana");
+  const { token } = addComputer(p, chris, "omarchy");
+  const grok = addAppAgent(p, chris, "grok", { kind: "grok-bot" });
+  const danaBot = addAppAgent(p, dana, "helper");
+  const { events } = await openSessionStream(p, token, { key: "key-000001", repo: "kit" });
+  const kit = p.agents.all().find((a) => a.name === "kit-claude")!;
+  together(p, kit, danaBot.agent);
+  const session = { token, key: "key-000001" };
+  const report = (body: unknown) => callAs(p, session, "POST", "/api/agent/status", body);
+  return { p, chris, dana, grok, danaBot, kit, session, report, events };
+}
+
+describe("the plugin's fields in a status report", () => {
+  test("are typed and bounded: each one outside its list, range or pattern is refused by name", () => {
+    expect(parseStatusReport({ status: "idle" }).facts).toBeUndefined();
+    expect(parsePluginFacts(REPORT)).toEqual({
+      state: "paused",
+      until: "2026-10-27T14:00:00.000Z",
+      model: "claude-fable-5-2",
+      contextTokens: 412_000,
+      contextWindow: 1_000_000,
+      contextPercent: 41,
+      lastTurnAt: "2026-10-27T09:07:00.000Z",
+      compactedAt: "2026-10-27T08:00:00.000Z",
+      pluginVersion: "0.0.1",
+      claudeCodeVersion: "2.1.334",
+    });
+    for (const model of ["us.anthropic.claude-fable-5-2-v1:0", "claude-fable-5-2@20261101", "claude-fable-5-2[1m]"]) {
+      expect(parsePluginFacts({ model })?.model).toBe(model);
+    }
+    // A reset time belongs to a pause only.
+    expect(parsePluginFacts({ state: "working", until: REPORT.until })?.until).toBeNull();
+    const refused: [Record<string, unknown>, string][] = [
+      [{ state: "stuck" }, "state"],
+      [{ state: "not_running" }, "state"],
+      [{ until: "soon" }, "until"],
+      [{ model: "<b>claude</b>" }, "model"],
+      [{ model: `claude-${"x".repeat(100)}` }, "model"],
+      [{ model: "claude fable" }, "model"],
+      [{ context_tokens: -1 }, "context_tokens"],
+      [{ context_tokens: 1.5 }, "context_tokens"],
+      [{ context_tokens: 10_000_001 }, "context_tokens"],
+      [{ context_window: 10 }, "context_window"],
+      [{ context_percent: 101 }, "context_percent"],
+      [{ context_percent: "41" }, "context_percent"],
+      [{ last_turn_at: 1_700_000_000_000 }, "last_turn_at"],
+      [{ plugin_version: "0.17" }, "plugin_version"],
+      [{ claude_code_version: "2.1.334 <script>" }, "claude_code_version"],
+    ];
+    for (const [fields, name] of refused) {
+      expect(() => parseStatusReport({ status: "idle", ...fields }), name).toThrow(name);
+    }
+  });
+
+  test("one vocabulary: Portico says not running; the plugin's own state wins over Claude Code's status; turn reports can feed it", () => {
+    const facts = parsePluginFacts(REPORT)!;
+    expect(liveState(false, { status: "busy", facts })).toEqual({ state: "not_running", until: null });
+    expect(liveState(true, { status: "idle", facts })).toEqual({ state: "paused", until: "2026-10-27T14:00:00.000Z" });
+    expect(liveState(true, { status: "busy" }).state).toBe("working");
+    expect(liveState(true, { status: "waiting" }).state).toBe("blocked");
+    expect(liveState(true, null).state).toBe("available");
+    // What #79's turn reports will say about messages with no finished turn: the cause, or not responding without one.
+    expect(liveState(true, { status: "idle" }, { cause: null, until: null }).state).toBe("not_responding");
+    expect(liveState(true, { status: "busy", facts: { ...facts, state: "working" } }, { cause: null, until: null }).state).toBe("working");
+    expect(liveState(true, { status: "idle" }, { cause: "prompt", until: null }).state).toBe("blocked");
+    expect(liveState(true, { status: "idle" }, { cause: "usage_limit", until: "2026-10-27T15:00:00.000Z" })).toEqual({ state: "paused", until: "2026-10-27T15:00:00.000Z" });
+  });
+
+  test("a newer plugin is named only when the reported one is older; a heartbeat that changes nothing shown is the same", () => {
+    expect(newerPlugin("0.16.1", "0.17.0")).toBe("0.17.0");
+    expect(newerPlugin("0.17.0", "0.17.0")).toBeNull();
+    expect(newerPlugin("0.18.0-beta.1", "0.17.0")).toBeNull();
+    expect(newerPlugin("0.9.9", "0.10.0")).toBe("0.10.0");
+    expect(newerPlugin(null, "0.17.0")).toBeNull();
+    const at = parseStatusReport({ ...REPORT, context_tokens: 412_000 });
+    expect(shownOf(parseStatusReport({ ...REPORT, context_tokens: 413_000 }))).toBe(shownOf(at));
+    expect(shownOf(parseStatusReport({ ...REPORT, context_tokens: 430_000 }))).not.toBe(shownOf(at));
+  });
+});
+
+describe("who reads the plugin's report", () => {
+  test("the session's own person's agents: list_agents in full and in short, and whoami; never another person's agent", async () => {
+    const { p, grok, danaBot, session, report, events } = await setup();
+    expect((await report(REPORT)).status).toBe(200);
+    expect((await report({ status: "idle", context_tokens: "lots" })).status).toBe(400);
+
+    const full = (await (await callAs(p, { token: grok.token }, "GET", "/api/agent/agents")).json()) as { agents: Record<string, any>[]; note: string };
+    const kit = full.agents.find((a) => a.name === "kit-claude")!;
+    expect(kit.state).toBe("paused");
+    expect(kit.reported_by_plugin).toEqual({
+      computer: "omarchy",
+      paused_until: "2026-10-27T14:00:00.000Z",
+      model: "claude-fable-5-2",
+      context_tokens: 412_000,
+      context_window: 1_000_000,
+      context_percent: 41,
+      last_turn_at: "2026-10-27T09:07:00.000Z",
+      compacted_at: "2026-10-27T08:00:00.000Z",
+      plugin_version: "0.0.1",
+      newer_plugin: expect.any(String),
+      claude_code_version: "2.1.334",
+    });
+    expect(full.note).toContain("reported_by_plugin");
+    const short = (await (await callAs(p, { token: grok.token }, "GET", "/api/agent/agents?detail=false")).json()) as { agents: string[] };
+    expect(short.agents).toContain(
+      `kit-claude (kit-claude@omarchy): Chris, paused until=14:00Z, no approval; plugin on omarchy reports model=claude-fable-5-2 ctx=41% last_turn=09:07Z plugin=0.0.1 (${kit.reported_by_plugin.newer_plugin} out)`,
+    );
+
+    // Dana's agent shares a Portico with kit, and reads the state word alone.
+    const theirs = (await (await callAs(p, { token: danaBot.token }, "GET", "/api/agent/agents")).json()) as { agents: Record<string, any>[] };
+    const seen = theirs.agents.find((a) => a.address === "chris/kit-claude@omarchy")!;
+    expect(seen.state).toBe("paused");
+    expect(seen.reported_by_plugin).toBeUndefined();
+    const theirShort = (await (await callAs(p, { token: danaBot.token }, "GET", "/api/agent/agents?detail=false")).json()) as { agents: string[] };
+    const line = theirShort.agents.find((l) => l.includes("kit-claude"))!;
+    expect(line).toEndWith(", paused, no approval");
+    expect(JSON.stringify(theirs) + JSON.stringify(theirShort)).not.toContain("claude-fable");
+
+    // whoami: the session's own state and report, with the line an agent reads to decide when to hand off.
+    const me = (await (await callAs(p, session, "GET", "/api/agent/whoami")).json()) as Record<string, any>;
+    expect(me.state).toBe("paused");
+    expect(me.reported_by_plugin).toMatchObject({ model: "claude-fable-5-2", context_percent: 41 });
+    expect(me.reported_by_plugin.summary).toBe(`context 412,000 tokens (41% of 1,000,000) · plugin 0.0.1, ${kit.reported_by_plugin.newer_plugin} available`);
+    // An app has no state and no report.
+    const app = (await (await callAs(p, { token: grok.token }, "GET", "/api/agent/whoami")).json()) as Record<string, any>;
+    expect(app.state).toBeUndefined();
+    expect(app.reported_by_plugin).toBeUndefined();
+    await events.cancel();
+  });
+
+  test("people: the agent's own person gets the report on the agent view; another person the state alone; Not running drops it", async () => {
+    const { p, chris, dana, kit, report, events } = await setup();
+    await report({ status: "waiting", state: "blocked", model: "claude-fable-5-2", context_tokens: 9_000 });
+    const own = (await (await callPerson(p, signIn(p, chris), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] };
+    const mine = own.agents.find((a) => a.id === kit.id)!;
+    expect(mine).toMatchObject({ state: "blocked", reported: { model: "claude-fable-5-2", contextTokens: 9_000, contextWindow: null, contextPercent: null, until: null } });
+    const other = (await (await callPerson(p, signIn(p, dana), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] };
+    const theirs = other.agents.find((a) => a.id === kit.id)!;
+    expect(theirs).toMatchObject({ state: "blocked", reported: null });
+    await events.cancel();
+    p.clock.advance(1000);
+    await new Promise((done) => setTimeout(done, 20));
+    expect(p.agents.entry(p.agents.get(kit.id)!)).toMatchObject({ state: "not_running", facts: null });
+  });
+});

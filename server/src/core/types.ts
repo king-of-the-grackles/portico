@@ -115,6 +115,37 @@ export interface StatusReport {
   /** A basename, never a path. */
   repo: string | null;
   branch: string | null;
+  /** What the session's plugin reported beyond Claude Code's status: absent from an older plugin. */
+  facts?: PluginFacts;
+}
+
+/**
+ * The state one vocabulary names for people and agents alike: Working, Available, Blocked (waiting on its person at a
+ * prompt), Paused on its usage limit, Not responding, Not running.
+ */
+export type AgentStateWord = "working" | "available" | "blocked" | "paused" | "not_responding" | "not_running";
+
+/**
+ * What a session's plugin reported about the session: typed values only, each checked against a fixed list, a range or
+ * a strict pattern. A changed plugin could still send anything that passes, so these are shown as "reported by the
+ * plugin on <computer>" and never decide trust, approval, routing or a logo. Null: not reported.
+ */
+export interface PluginFacts {
+  /** The plugin's side of the state: Not responding and Not running are Portico's to say. */
+  state: "working" | "available" | "blocked" | "paused" | null;
+  /** When the usage limit resets, while paused and when the plugin knows it. */
+  until: string | null;
+  model: string | null;
+  /** Tokens in context at the latest reply. */
+  contextTokens: number | null;
+  /** The context window's size and the whole percent of it used: only with the plugin's status line add-on. */
+  contextWindow: number | null;
+  contextPercent: number | null;
+  /** When the latest turn finished, and when the context was last compacted. */
+  lastTurnAt: string | null;
+  compactedAt: string | null;
+  pluginVersion: string | null;
+  claudeCodeVersion: string | null;
 }
 
 /** One agent as the agent list shows it. */
@@ -126,6 +157,11 @@ export interface DirectoryEntry {
   display: string;
   /** Null for apps and connectors, which check in rather than stay connected. */
   status: LiveStatus | null;
+  /** Sessions' state in the one vocabulary, with when a usage limit resets while paused. Null for apps and connectors. */
+  state: AgentStateWord | null;
+  until: string | null;
+  /** What the session's plugin last reported, while the session runs: for the agent's own person and that person's agents only. */
+  facts: PluginFacts | null;
   doing: string | null;
   repo: string | null;
   branch: string | null;

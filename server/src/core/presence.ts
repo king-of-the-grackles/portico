@@ -1,7 +1,8 @@
+import pluginPackage from "../../../plugin-claude-code/package.json";
 import { PorticoError } from "./errors";
 import { defang } from "./framing";
 import { LIMITS } from "./limits";
-import type { SessionStatus, StatusReport } from "./types";
+import type { AgentStateWord, PluginFacts, SessionStatus, StatusReport } from "./types";
 
 const STATUSES = new Set(["busy", "idle", "waiting"]);
 
@@ -19,13 +20,122 @@ export function parseStatusReport(body: unknown): StatusReport {
     throw new PorticoError("bad_request", "status must be busy, idle or waiting.");
   }
   const repo = oneLine(b.repo, 100);
+  const facts = parsePluginFacts(b);
   return {
     status: b.status as SessionStatus,
     doing: oneLine(b.doing, LIMITS.maxDoingChars),
     // A basename only, even if a client sends a path.
     repo: repo?.split(/[\\/]/).filter(Boolean).pop() ?? null,
     branch: oneLine(b.branch, 100),
+    ...(facts ? { facts } : {}),
   };
+}
+
+const PLUGIN_STATES = new Set(["working", "available", "blocked", "paused"]);
+/** A model ID as Claude Code and the cloud providers write one: `claude-fable-5-2`, `us.anthropic.claude-…-v1:0`, `claude-…@2026…`, `…[1m]`. */
+const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,99}$/;
+const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+][0-9A-Za-z.-]{1,40})?$/;
+const MAX_TOKENS = 10_000_000;
+const FACT_FIELDS = ["state", "until", "model", "context_tokens", "context_window", "context_percent", "last_turn_at", "compacted_at", "plugin_version", "claude_code_version"];
+
+/**
+ * The plugin's typed fields in a status report, each checked: a state from a fixed list, times, whole numbers in range,
+ * a model ID and versions matched to strict patterns. A value that fails is refused, naming the field; one left out or
+ * null is "not reported". Undefined when the report has none of them: an older plugin.
+ */
+export function parsePluginFacts(b: Record<string, unknown>): PluginFacts | undefined {
+  if (!FACT_FIELDS.some((field) => b[field] !== undefined && b[field] !== null)) return undefined;
+  const given = (field: string) => b[field] !== undefined && b[field] !== null;
+  const refuse = (field: string, what: string): never => {
+    throw new PorticoError("bad_request", `${field} must be ${what}.`);
+  };
+  const matching = (field: string, pattern: RegExp, what: string) => {
+    if (!given(field)) return null;
+    const value = b[field];
+    return typeof value === "string" && pattern.test(value) ? value : refuse(field, what);
+  };
+  const time = (field: string) => {
+    if (!given(field)) return null;
+    const at = typeof b[field] === "string" ? Date.parse(b[field] as string) : Number.NaN;
+    return Number.isNaN(at) ? refuse(field, "a time, such as 2026-12-03T14:00:00Z") : new Date(at).toISOString();
+  };
+  const whole = (field: string, min: number, max: number) => {
+    if (!given(field)) return null;
+    const n = b[field];
+    return typeof n === "number" && Number.isInteger(n) && n >= min && n <= max ? n : refuse(field, `a whole number from ${min} to ${max}`);
+  };
+  if (given("state") && !PLUGIN_STATES.has(b.state as string)) refuse("state", "working, available, blocked or paused");
+  const state = given("state") ? (b.state as PluginFacts["state"]) : null;
+  const until = time("until");
+  const percent = b.context_percent;
+  if (given("context_percent") && (typeof percent !== "number" || !Number.isFinite(percent) || percent < 0 || percent > 100)) {
+    refuse("context_percent", "a number from 0 to 100");
+  }
+  return {
+    state,
+    // A reset time belongs to a pause only.
+    until: state === "paused" ? until : null,
+    model: matching("model", MODEL, "a model ID: letters, digits and . _ : @ / [ ] -, at most 100 characters"),
+    contextTokens: whole("context_tokens", 0, MAX_TOKENS),
+    contextWindow: whole("context_window", 1_000, MAX_TOKENS),
+    contextPercent: given("context_percent") ? Math.round(percent as number) : null,
+    lastTurnAt: time("last_turn_at"),
+    compactedAt: time("compacted_at"),
+    pluginVersion: matching("plugin_version", VERSION, "a version such as 0.17.0"),
+    claudeCodeVersion: matching("claude_code_version", VERSION, "a version such as 2.1.334"),
+  };
+}
+
+/** The plugin's version in the Portico release that is running: the newest one out, as far as this server knows. */
+export const LATEST_PLUGIN: string = pluginPackage.version;
+
+/** The newer plugin to tell a session about, when its own is older than LATEST_PLUGIN; otherwise null. */
+export function newerPlugin(reported: string | null, latest: string = LATEST_PLUGIN): string | null {
+  if (!reported) return null;
+  const parts = (v: string) => v.split(/[-+]/)[0]!.split(".").map(Number);
+  const [a, b] = [parts(reported), parts(latest)];
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! < b[i]! ? latest : null;
+  return null;
+}
+
+/**
+ * What #79's turn reports say about an agent that received messages and has finished no turn since: why, when its
+ * plugin gave a cause, and when a usage limit resets. Not wired in yet: see liveState.
+ */
+export interface NoTurnState {
+  cause: "usage_limit" | "prompt" | null;
+  until: string | null;
+}
+
+/**
+ * A session's state in the one vocabulary. Not running while no terminal is open. Then what messages with no finished
+ * turn say (`noTurn`, from turn reports when they are wired in): paused or blocked by the cause, and not responding
+ * when there is none, unless the plugin says the session is working right now. Otherwise the plugin's own state, and
+ * for an older plugin, Claude Code's status: busy is working, waiting is blocked, idle is available.
+ */
+export function liveState(
+  connected: boolean,
+  report: Pick<StatusReport, "status" | "facts"> | null,
+  noTurn: NoTurnState | null = null,
+): { state: AgentStateWord; until: string | null } {
+  if (!connected) return { state: "not_running", until: null };
+  const own = report?.facts?.state ?? null;
+  if (noTurn?.cause === "usage_limit") return { state: "paused", until: noTurn.until ?? report?.facts?.until ?? null };
+  if (noTurn?.cause === "prompt") return { state: "blocked", until: null };
+  if (noTurn && own !== "working") return { state: "not_responding", until: null };
+  if (own) return { state: own, until: own === "paused" ? (report?.facts?.until ?? null) : null };
+  const status = report?.status ?? "idle";
+  return { state: status === "busy" ? "working" : status === "waiting" ? "blocked" : "available", until: null };
+}
+
+/**
+ * What the pages show of a report, as one string: a heartbeat that changes none of it is no reason for every open page
+ * to fetch again. Tokens in context count in steps of 10,000, since they change with every reply.
+ */
+export function shownOf(report: StatusReport | null): string {
+  if (!report) return "";
+  const f = report.facts ?? null;
+  return JSON.stringify([report.status, report.doing, report.repo, report.branch, f && { ...f, contextTokens: f.contextTokens === null ? null : Math.round(f.contextTokens / 10_000) }]);
 }
 
 /** Check-ins kept per agent, for the usual interval between them. */

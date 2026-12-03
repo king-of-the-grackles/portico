@@ -15,7 +15,7 @@ import type { Feedback } from "../core/feedback";
 import type { AgentNotices } from "../core/notices";
 import type { People } from "../core/people";
 import type { Questions } from "../core/questions";
-import { parseStatusReport, type Presence } from "../core/presence";
+import { parseStatusReport, type Presence, shownOf } from "../core/presence";
 import { errorName, log } from "../log";
 import { type AgentEnv, bearer, KEY_REPLACED, requireAgent, requireSession, type Resolver, unauthorized } from "./auth";
 import { jsonBodyLimit } from "./limits";
@@ -365,7 +365,8 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     return c.json({ acked: { ...messages.ack(agent, body), notices: deps.notices.ack(agent.id, body.notices) } });
   });
 
-  // Sessions' live status, kept in memory. The text is cleaned here; nothing about it is logged.
+  // Sessions' live status, kept in memory, with what the plugin reports about the session (parsePluginFacts). The text
+  // is cleaned here; nothing about it is logged.
   api.post("/status", async (c) => {
     const agent = c.get("agent");
     requireSession(agent, "report status");
@@ -376,15 +377,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     agents.touch(agent, runId);
     // The plugin repeats an unchanged report as a heartbeat; only a change in what the agent shows (the busiest run's
     // report) is worth every open page's refetch.
-    const after = presence.get(agent.id);
-    const changed =
-      !before ||
-      !after ||
-      before.status !== after.status ||
-      before.doing !== after.doing ||
-      before.repo !== after.repo ||
-      before.branch !== after.branch;
-    if (changed) deps.changes.about({ agents: [agent.id] }, "agents");
+    if (!before || shownOf(before) !== shownOf(presence.get(agent.id))) deps.changes.about({ agents: [agent.id] }, "agents");
     return c.json({ ok: true });
   });
 

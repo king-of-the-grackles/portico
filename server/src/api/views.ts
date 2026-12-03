@@ -8,11 +8,13 @@ import type { People } from "../core/people";
 import type { AnswerLevel, AnswerVia, Question, Questions, QuestionStatus } from "../core/questions";
 import { neverSent, type Task, type TaskOutcome, type TaskReason, type Tasks, type TaskStepKind } from "../core/tasks";
 import type { Workspaces } from "../core/workspaces";
+import { newerPlugin } from "../core/presence";
 import type { SigningKey, SigningKeys } from "../core/signing-keys";
 import { bannerDue, type WakeHow, type WakeSources, wakeRecheckAt, wakeStateOf } from "../core/wake-setup";
 import type {
   Agent,
   AgentKind,
+  AgentStateWord,
   AgentType,
   Decision,
   HeldFor,
@@ -58,6 +60,24 @@ export interface AgentRef {
   kind: AgentKind;
 }
 
+/**
+ * What a session's plugin reported about the session, shown under "Reported by the plugin on <computer>": typed values,
+ * never checked by Portico and never used for trust, approval, routing or a logo.
+ */
+export interface ReportedView {
+  /** When the usage limit resets, while paused and when the plugin knows. */
+  until: string | null;
+  model: string | null;
+  contextTokens: number | null;
+  contextWindow: number | null;
+  contextPercent: number | null;
+  lastTurnAt: string | null;
+  pluginVersion: string | null;
+  /** A newer plugin is out: restarting the session picks it up. */
+  newerPlugin: string | null;
+  claudeCodeVersion: string | null;
+}
+
 export interface AgentView {
   id: string;
   name: string;
@@ -82,6 +102,10 @@ export interface AgentView {
   /** Sessions: the folder's "Join from the folder" switch. Null for apps and connectors. */
   joinFromFolder: boolean | null;
   status: LiveStatus | null;
+  /** Sessions: Working, Available, Blocked, Paused on its usage limit, Not responding or Not running, as one word. */
+  state: AgentStateWord | null;
+  /** What the session's plugin reported, while it runs: for the agent's own person only. */
+  reported: ReportedView | null;
   doing: string | null;
   /** A connector's site, which Portico checked: null for an app with no identity document, and for other agents. */
   site: string | null;
@@ -409,6 +433,21 @@ export function personViews(deps: ViewDeps, me: Person) {
       folder: a.folder,
       joinFromFolder: agents.joinsFromFolder(a),
       status: entry.status,
+      state: entry.state,
+      reported:
+        a.ownerId === me.id && entry.facts
+          ? {
+              until: entry.state === "paused" ? entry.until : null,
+              model: entry.facts.model,
+              contextTokens: entry.facts.contextTokens,
+              contextWindow: entry.facts.contextWindow,
+              contextPercent: entry.facts.contextPercent,
+              lastTurnAt: entry.facts.lastTurnAt,
+              pluginVersion: entry.facts.pluginVersion,
+              newerPlugin: newerPlugin(entry.facts.pluginVersion),
+              claudeCodeVersion: entry.facts.claudeCodeVersion,
+            }
+          : null,
       doing: entry.doing,
       site: agents.connectorSite(a),
       app: a.app,

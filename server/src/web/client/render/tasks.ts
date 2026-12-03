@@ -302,7 +302,7 @@ export function renderWaitingCard(s: HomeState, a: AgentView): string {
   const where = a.computer ? ` on ${a.computer.name}` : "";
   return `<article class="dcard" aria-labelledby="dw-${esc(a.id)}" data-key="dw-${esc(a.id)}">
     <div class="dcard-head">${logo(a.kind, "", kindInfo(a.kind).label)}<div class="grow">
-      <h3 id="dw-${esc(a.id)}" class="dcard-title">${esc(a.display)} has a question</h3>
+      <h3 id="dw-${esc(a.id)}" class="dcard-title">${esc(a.display)} is blocked: waiting on you at a prompt</h3>
       ${runsInLine(a.runsIn)}
       <p class="dcard-why">${a.doing ? `${esc(a.doing)}. ` : ""}Answer in the terminal${esc(where)}.</p>
     </div></div>
@@ -315,7 +315,7 @@ export function managedBy(owner: { id: string; name: string }): string {
   return `<span class="managed">${pav(owner)}Managed by ${esc(owner.name)}</span>`;
 }
 
-/** The signed-in person's coding agents stopped on a question in their terminal. */
+/** The signed-in person's coding agents that are blocked: waiting on the person at a prompt in their terminal. */
 export function waitingAgents(s: HomeState): AgentView[] {
-  return s.agents.filter((a) => a.mine && a.type === "session" && agentState(a, s.now).label === "Has a question");
+  return s.agents.filter((a) => a.mine && a.type === "session" && agentState(a, s.now).label === "Blocked");
 }
