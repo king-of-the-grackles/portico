@@ -5,6 +5,7 @@ import { expect, test } from "../lib/recorder";
 test("A note that needs no reply is done once it is picked up", async ({ world, rec }) => {
   const { page } = rec;
   rec.cannotShow("The agents' side. They send the note and check for messages over the network, off screen.");
+  rec.cannotShow("The line on Today when an agent received a message and has finished no turn for 5 minutes ('kit is paused on its usage limit until 2:00 PM. 2 messages are waiting for it.'). It needs a Claude Code session whose plugin reports turns, and a five-minute wait. The tests check the words.");
   rec.cannotShow("What the receiving agent reads: the message tells it not to reply only to acknowledge. That text is checked by the tests.");
 
   // A test person of this run with three agents. The third joined without the person's "I started this", so its first
@@ -31,16 +32,16 @@ test("A note that needs no reply is done once it is picked up", async ({ world, 
   await builder.receive(subject);
   await page.reload();
   const done = page.getByRole("region", { name: "Done today" }).getByRole("listitem").filter({ hasText: subject });
-  await expect(done).toContainText(/No reply needed\. Picked up at \d{1,2}:\d{2} [AP]M\./);
+  await expect(done).toContainText(/No reply needed\. Received at \d{1,2}:\d{2} [AP]M\./);
   await done.scrollIntoViewIfNeeded();
-  await rec.step("done-at-pickup", "builder picks the note up and sends nothing back. The task is under Done today: 'No reply needed. Picked up at…'", { hold: 5000 });
+  await rec.step("done-at-pickup", "builder picks the note up and sends nothing back. The task is under Done today: 'No reply needed. Received at…'", { hold: 5000 });
 
   await done.getByText(subject, { exact: true }).click();
   const message = done.getByRole("list", { name: "Messages" }).getByRole("listitem").first();
   await expect(message.getByText("No reply needed", { exact: true })).toBeVisible();
   await expect(done.getByRole("list", { name: "Steps" })).not.toContainText("Answered");
   await message.scrollIntoViewIfNeeded();
-  await rec.step("message-tag", "Opened: the steps are Sent and Picked up, with no Answered step, and the message carries the tag.", { hold: 6000 });
+  await rec.step("message-tag", "Opened: the steps are Sent and Received, with no Answered step, and the message carries the tag.", { hold: 6000 });
 
   const heldSubject = "Notes from the first run";
   const held = await newcomer.send({ to: "builder", subject: heldSubject, text: "The first run finished without errors.", no_reply_needed: true });

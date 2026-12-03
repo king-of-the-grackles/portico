@@ -329,4 +329,11 @@ export const CONTENT_MIGRATIONS: readonly Migration[] = [
     db.run("CREATE TABLE chain_start (one INTEGER PRIMARY KEY CHECK (one = 1), at TEXT NOT NULL, place INTEGER NOT NULL, sig TEXT)");
     db.run("INSERT INTO chain_start (one, at, place) SELECT 1, COALESCE(MAX(created_at), ''), COALESCE(MAX(rowid), 0) FROM messages");
   },
+  // 5: turn reports. Two columns on `messages`, both empty for every message there is and nothing else altered.
+  // `turn_at`: when the receiving session's plugin reported the first turn that finished after the session received the
+  // message. `sender_told_at`: when Portico told the sender that the message was received and no turn had finished.
+  (db) => {
+    db.run("ALTER TABLE messages ADD COLUMN turn_at TEXT");
+    db.run("ALTER TABLE messages ADD COLUMN sender_told_at TEXT");
+  },
 ];

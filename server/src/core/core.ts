@@ -18,6 +18,7 @@ import type { Files } from "./files";
 import type { Messages } from "./messages";
 import type { People } from "./people";
 import type { Presence } from "./presence";
+import type { Turns } from "./turns";
 import type { Settings } from "./settings";
 import type { SigningKeys } from "./signing-keys";
 import type { Tasks } from "./tasks";
@@ -69,6 +70,7 @@ export interface Core {
   activity: Activity;
   tasks: Tasks;
   presence: Presence;
+  turns: Turns;
   agentStreams: AgentStreams;
   personStreams: PersonStreams;
   wakeUrls: WakeUrls;

@@ -75,8 +75,9 @@ describe("the two kinds of database", () => {
     // One migration since the baseline: how MCP task handles ended.
     // And one more: encryption of content at rest.
     // And one more: signed messages and the chained history.
-    expect(CONTENT_MIGRATIONS).toHaveLength(3);
-    expect(CONTENT_VERSION).toBe(4);
+    // And one more: turn reports, two columns on messages.
+    expect(CONTENT_MIGRATIONS).toHaveLength(4);
+    expect(CONTENT_VERSION).toBe(5);
     // No foreign key leaves the database: agent IDs are plain text.
     const foreign = tablesOf(db).flatMap((table) => db.query(`PRAGMA foreign_key_list(${table})`).all() as { table: string }[]);
     expect([...new Set(foreign.map((key) => key.table))].sort()).toEqual(["files", "messages", "threads"]);

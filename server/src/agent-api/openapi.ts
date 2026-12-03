@@ -234,7 +234,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
           type: "object",
           required: [
             "id", "subject", "direction", "with", "outcome", "reason", "started_at", "updated_at", "ended_at", "picked_up_at",
-            "answer", "no_reply_needed", "messages",
+            "turn_finished_at", "no_turn", "answer", "no_reply_needed", "messages",
           ],
           properties: {
             id: { type: "string", description: "The first message's ID." },
@@ -250,7 +250,16 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
             started_at: { type: "string", format: "date-time" },
             updated_at: { type: "string", format: "date-time" },
             ended_at: nullableTime,
-            picked_up_at: nullableTime,
+            picked_up_at: { ...nullableTime, description: "When the agent asked received the first message." },
+            turn_finished_at: { ...nullableTime, description: "When the agent asked finished its first turn after receiving the first message, as its session's plugin reported. Null when none was reported." },
+            no_turn: {
+              type: ["object", "null"],
+              description: "The agent asked received the first message at least five minutes ago and has finished no turn since.",
+              properties: {
+                status: { type: "string", enum: ["paused", "blocked", "not_responding"], description: "paused on its usage limit, blocked waiting on its person at a prompt, or not responding." },
+                until: { ...nullableTime, description: "For paused: when the usage limit resets, when known." },
+              },
+            },
             answer: {
               type: ["object", "null"],
               description: "The latest answer. done is false when more is coming.",

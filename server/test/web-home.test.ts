@@ -34,6 +34,7 @@ const ME: PersonView = { ...CHRIS, role: "owner", status: "active", isMe: true, 
 
 function agent(o: Partial<AgentView> & { id: string; name: string }): AgentView {
   return {
+    noTurn: null,
     address: o.name,
     display: o.name,
     label: o.name,
@@ -139,6 +140,8 @@ const ASKED: ConsentCard = {
 
 function task(o: Partial<TaskView> & { id: string; from: AgentView; to: AgentView }): TaskView {
   return {
+    turnAt: null,
+    noTurn: null,
     workspaceId: "w-personal",
     portico: "Personal Portico",
     readOnly: false,
@@ -348,7 +351,7 @@ describe("Today", () => {
 
   test("task rows read status, task, who, when; a done task shows the answer's summary and how long it took", () => {
     const t = text(render(state()));
-    expect(t).toContain("In progress Schema migration plan Picked up at 10:01 AM, no answer yet. portico-codex → portico-claude 11:25 AM");
+    expect(t).toContain("In progress Schema migration plan Received at 10:01 AM, no answer yet. portico-codex → portico-claude 11:25 AM");
     expect(t).toContain("Done Review request: Wingman Event Bot Two bugs found, both fixed chris-grokbot → codex 9:09 AM, 8 min");
   });
 
@@ -404,7 +407,7 @@ describe("Activity", () => {
       message({ id: "m2", from: codex, to: grok, subject: "Review done", text: "Two bugs, both fixed.", createdAt: at(9, 17) }),
     ];
     const t = text(render(activity({ openTasks: { "t-review": { task: REVIEW, messages }, "m-held": null } })));
-    expect(t).toContain("Asked 9:09 AM Picked up by codex 9:09 AM Answered 9:17 AM");
+    expect(t).toContain("Asked 9:09 AM Received by codex 9:09 AM Answered 9:17 AM");
     inOrder(t, "Please review the bots.", "Two bugs, both fixed.");
     expect(t).toContain("Loading the messages.");
     inOrder(t, "Deploy the People export", "Don't allow", "Allow");
@@ -763,7 +766,7 @@ describe("rendering rules", () => {
 
   test("each task's line, from the outcome, the reason and what happened", () => {
     expect(taskLine({ ...OPEN, pickedUpAt: null })).toBe("Queued until portico-claude checks for messages.");
-    expect(taskLine(OPEN)).toBe("Picked up at 10:01 AM, no answer yet.");
+    expect(taskLine(OPEN)).toBe("Received at 10:01 AM, no answer yet.");
     const update = { id: "m-u", subject: "On it", summary: null, final: false, createdAt: at(10, 3) };
     expect(taskLine({ ...OPEN, answer: update })).toBe("Update from portico-claude: On it");
     expect(taskLine({ ...OPEN, outcome: "failed", reason: "no_answer" })).toBe("No answer within 3 days.");
@@ -782,7 +785,7 @@ describe("rendering rules", () => {
     ];
     const NOTE = task({ id: "t-note", from: grok, to: codex, subject: "FYI: deploy window moved to Thursday", outcome: "done", noReplyNeeded: true, startedAt: at(18, 2), endedAt: at(18, 2), pickedUpAt: at(18, 2), steps });
     const QUEUED = task({ id: "t-queued", from: grok, to: codex, subject: "FYI: standup notes", noReplyNeeded: true, startedAt: at(18, 3), pickedUpAt: null, steps: [steps[0]!] });
-    expect(taskLine(NOTE)).toBe("No reply needed. Picked up at 6:02 PM.");
+    expect(taskLine(NOTE)).toBe("No reply needed. Received at 6:02 PM.");
     expect(taskLine(QUEUED)).toBe("No reply needed. Queued until codex checks for messages.");
     // An answer sent anyway is what the line shows, as on any task; so is an update.
     expect(taskLine({ ...NOTE, answer: REVIEW.answer })).toBe("Two bugs found, both fixed");
@@ -802,10 +805,10 @@ describe("rendering rules", () => {
     const today: TodayData = { ...TODAY, counts: { ...TODAY.counts, inProgress: 1, done: 2 }, inProgress: [QUEUED], done: [NOTE, REVIEW] };
     const html = render(state({ today, openTasks: { "t-note": { task: NOTE, messages }, "t-review": { task: REVIEW, messages: plain } } }));
     const t = text(html);
-    inOrder(t, "In progress", "FYI: standup notes", "No reply needed. Queued until codex checks for messages.", "Done today", "FYI: deploy window moved to Thursday", "No reply needed. Picked up at 6:02 PM.");
+    inOrder(t, "In progress", "FYI: standup notes", "No reply needed. Queued until codex checks for messages.", "Done today", "FYI: deploy window moved to Thursday", "No reply needed. Received at 6:02 PM.");
     // Sent, not Asked, and no Answered step; the plain task keeps Asked.
-    expect(t).toContain("Sent 6:02 PM Picked up by codex 6:02 PM chris-grokbot No reply needed 6:02 PM");
-    expect(t).toContain("Asked 9:09 AM Picked up by codex 9:09 AM Answered 9:17 AM");
+    expect(t).toContain("Sent 6:02 PM Received by codex 6:02 PM chris-grokbot No reply needed 6:02 PM");
+    expect(t).toContain("Asked 9:09 AM Received by codex 9:09 AM Answered 9:17 AM");
     // The When column: no duration for a task that ended at pickup.
     expect(html).toContain('<span class="trow-when tnum">6:02 PM</span>');
     expect(html).toContain('<span class="trow-when tnum">9:09 AM, 8 min</span>');

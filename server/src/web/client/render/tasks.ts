@@ -1,6 +1,6 @@
 // Tasks and decisions, shared by Today, Activity and the agent pages: one row per task (status, task, who, when) whose
 // steps open inside the row, and the cards for what needs a person's decision. Pure: state in, HTML out.
-import { agentState, clock, date, duration, esc, expiresIn, kindInfo, logo, pav, when } from "./common.js";
+import { agentState, clock, date, duration, esc, expiresIn, kindInfo, logo, pav, plural, when } from "./common.js";
 import type { AgentRef, AgentView, ConsentCard, FileView, HeldCard, HomeState, MessageView, QuestionCard, TaskDetail, TaskOutcome, TaskView } from "./types.js";
 
 /** The four outcomes, in plain words. */
@@ -26,6 +26,29 @@ function taskPill(t: TaskView): string {
   return statusPill(t.outcome);
 }
 
+/**
+ * An agent that received a message and has finished no turn since, by its cause: "kit is paused on its usage limit
+ * until 2:00 PM", "kit is blocked: waiting on you at a prompt on omarchy", or "kit is not responding" when its plugin
+ * gave no cause. No full stop: the caller ends the sentence.
+ */
+export function noTurnWords(name: string, state: { cause: "usage_limit" | "prompt" | null; until: string | null }, person: "you" | "its person", computer: string | null = null): string {
+  if (state.cause === "usage_limit") return `${name} is paused on its usage limit${state.until ? ` until ${clock(state.until)}` : ""}`;
+  if (state.cause === "prompt") return `${name} is blocked: waiting on ${person} at a prompt${computer ? ` on ${computer}` : ""}`;
+  return `${name} is not responding`;
+}
+
+/** Today's line for one of the person's own agents that received messages and has finished no turn since. */
+export function renderNoTurn(a: AgentView): string {
+  const state = a.noTurn;
+  if (!state) return "";
+  const words = noTurnWords(a.display, state, "you", a.computer?.name ?? null);
+  const rest =
+    state.cause === null
+      ? `: it received ${plural(state.count, "message")} ${state.count === 1 ? "at" : "since"} ${clock(state.since)} and has finished no turn since.`
+      : `. ${plural(state.count, "message is", "messages are")} waiting for it.`;
+  return `<p class="notice" role="status" data-key="no-turn-${esc(a.id)}">${esc(words + rest)}</p>`;
+}
+
 /** The task's second line: the answer's summary when done, otherwise where it stands. */
 export function taskLine(t: TaskView): string {
   switch (t.outcome) {
@@ -35,11 +58,13 @@ export function taskLine(t: TaskView): string {
       // Who asked whom and when: never what was asked, which is between an agent and its own person.
       if (t.waitingOn) return `${t.waitingOn.agent.display} asked ${t.waitingOn.person.name || "a person"} a question at ${clock(t.waitingOn.askedAt)}. No answer yet.`;
       if (t.answer) return `Update from ${t.to.display}: ${t.answer.summary ?? t.answer.subject}`;
-      if (t.pickedUpAt) return `Picked up at ${clock(t.pickedUpAt)}, no answer yet.`;
+      if (t.pickedUpAt && t.noTurn) return `Received at ${clock(t.pickedUpAt)}. ${noTurnWords(t.to.display, t.noTurn, "its person")}.`;
+      if (t.pickedUpAt && t.turnAt) return `Received at ${clock(t.pickedUpAt)}. ${t.to.display} finished a turn at ${clock(t.turnAt)}, no answer yet.`;
+      if (t.pickedUpAt) return `Received at ${clock(t.pickedUpAt)}, no answer yet.`;
       return `${when(t.noReplyNeeded, "No reply needed. ")}Queued until ${t.to.display} checks for messages.`;
     case "done":
       // A message that needed no reply is done at pickup, with no answer to show.
-      if (!t.answer && t.noReplyNeeded && t.pickedUpAt) return `No reply needed. Picked up at ${clock(t.pickedUpAt)}.`;
+      if (!t.answer && t.noReplyNeeded && t.pickedUpAt) return `No reply needed. Received at ${clock(t.pickedUpAt)}.`;
       return t.answer?.summary ?? t.answer?.subject ?? "Answered.";
     case "failed":
       if (t.reason === "not_allowed") {
@@ -74,7 +99,7 @@ const STEP_LABEL: Record<TaskView["steps"][number]["kind"], (t: TaskView, by: st
   asked: (t) => (t.noReplyNeeded ? "Sent" : "Asked"),
   allowed: (_t, by, always) => `${always ? "Always allowed" : "Allowed once"}${by ? ` by ${by}` : ""}`,
   denied: (_t, by) => `Not allowed${by ? ` by ${by}` : ""}`,
-  picked_up: (t) => `Picked up by ${t.to.display}`,
+  picked_up: (t) => `Received by ${t.to.display}`,
   expired: () => "Expired",
   withdrawn: () => "Withdrawn",
   answered: () => "Answered",

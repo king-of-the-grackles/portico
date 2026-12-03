@@ -209,6 +209,10 @@ export interface Message {
   withdrawnAt: string | null;
   /** When the sender was told how a held message ended. */
   senderNotifiedAt: string | null;
+  /** When the receiving session's plugin reported the first turn that finished after the session received the message. */
+  turnAt: string | null;
+  /** When Portico told the sender that the message was received and no turn had finished. */
+  senderToldAt: string | null;
 }
 
 /** Things the outside world acts on: stream nudges, wake URLs and person updates. portico.ts routes them. */

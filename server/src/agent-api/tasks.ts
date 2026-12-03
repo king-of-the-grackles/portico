@@ -31,8 +31,15 @@ export interface AgentTaskView {
   started_at: string;
   updated_at: string;
   ended_at: string | null;
-  /** When the agent asked picked the first message up. */
+  /** When the agent asked received the first message. */
   picked_up_at: string | null;
+  /** When the agent asked finished its first turn after receiving the first message, as its session's plugin reported. Null when none was reported. */
+  turn_finished_at: string | null;
+  /**
+   * The agent asked received the first message at least five minutes ago and has finished no turn since: paused (on its
+   * usage limit, until `until` when known), blocked (waiting on its person at a prompt) or not_responding. Null otherwise.
+   */
+  no_turn: { status: "paused" | "blocked" | "not_responding"; until: string | null } | null;
   /** The latest answer. done is false when the agent asked said more is coming. */
   answer: { message_id: string; subject: string; summary: string | null; done: boolean; at: string } | null;
   /** The first message said no reply is needed: the task is done once that message is picked up. */
@@ -77,6 +84,8 @@ export function agentTaskView(views: AgentViews, agent: Agent, t: Task): AgentTa
     updated_at: t.updatedAt,
     ended_at: t.endedAt,
     picked_up_at: t.pickedUpAt,
+    turn_finished_at: t.turnAt,
+    no_turn: t.noTurn ? { status: t.noTurn.cause === "usage_limit" ? "paused" : t.noTurn.cause === "prompt" ? "blocked" : "not_responding", until: t.noTurn.until } : null,
     answer: t.answer
       ? { message_id: t.answer.id, subject: t.answer.subject, summary: t.answer.summary, done: t.answer.final, at: t.answer.createdAt }
       : null,

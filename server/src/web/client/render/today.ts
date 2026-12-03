@@ -1,6 +1,6 @@
 // Today: what needs a decision, what's in progress, and what got done today. Pure: state in, HTML out.
 import { esc, ICON, longDate, PICK_ORDER, logo, plural, when } from "./common.js";
-import { renderConsentCard, renderHeldCard, renderQuestionCard, renderTaskRow, renderWaitingCard, taskHead, waitingAgents } from "./tasks.js";
+import { renderConsentCard, renderHeldCard, renderNoTurn, renderQuestionCard, renderTaskRow, renderWaitingCard, taskHead, waitingAgents } from "./tasks.js";
 import type { HomeState, TaskView } from "./types.js";
 
 function joinNames(list: string[]): string {
@@ -54,6 +54,7 @@ export function renderToday(s: HomeState): string {
       <div class="cchips">${chips}</div>
     </header>
     ${when(first, () => renderFirst(s))}
+    ${s.agents.filter((a) => a.mine).map(renderNoTurn).join("")}
     <section id="decide" aria-labelledby="h-decide" class="block">
       <h2 id="h-decide" class="h-section">Needs a decision</h2>
       ${

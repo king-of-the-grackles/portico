@@ -9,6 +9,7 @@ import type { AnswerLevel, AnswerVia, Question, Questions, QuestionStatus } from
 import { neverSent, type Task, type TaskOutcome, type TaskReason, type Tasks, type TaskStepKind } from "../core/tasks";
 import type { Workspaces } from "../core/workspaces";
 import type { SigningKey, SigningKeys } from "../core/signing-keys";
+import type { NoTurn, TurnCause, Turns } from "../core/turns";
 import { bannerDue, type WakeHow, type WakeSources, wakeRecheckAt, wakeStateOf } from "../core/wake-setup";
 import type {
   Agent,
@@ -106,6 +107,11 @@ export interface AgentView {
    * stopped too long for the agent to have fixed them itself (see bannerDue). Null for another person's agent.
    */
   wake: AgentWakeView | null;
+  /**
+   * For the person's own agent: it received messages at least five minutes ago and has finished no turn since, as its
+   * session's plugin reports. `cause` is null when the plugin gave none: not responding. Null otherwise.
+   */
+  noTurn: NoTurn | null;
 }
 
 /**
@@ -245,6 +251,10 @@ export interface TaskView extends Place {
   /** When the first message was held for a decision, and when the agent asked picked it up. */
   heldAt: string | null;
   pickedUpAt: string | null;
+  /** When the agent asked finished its first turn after receiving the message, when its session's plugin reported one. */
+  turnAt: string | null;
+  /** The agent asked received the message at least five minutes ago and has finished no turn since: why, when its plugin said. */
+  noTurn: { cause: TurnCause | null; until: string | null } | null;
   /** The latest answer: its subject, the one-line summary its sender wrote, and whether more is coming. */
   answer: { id: string; subject: string; summary: string | null; final: boolean; createdAt: string } | null;
   /** The first message said no reply is needed: the task is done once that message is picked up. */
@@ -351,6 +361,8 @@ export interface ViewDeps {
   events?: WakeSources["events"];
   activity?: WakeSources["activity"];
   now?: () => Date;
+  /** Which sessions received messages and have finished no turn since. */
+  turns?: Turns;
 }
 
 /** The longest text a reply quote or a thread's last line carries; the page clips further. */
@@ -423,6 +435,7 @@ export function personViews(deps: ViewDeps, me: Person) {
       liveRuns: agents.liveRuns(a.id),
       signingKey: a.ownerId === me.id && a.type === "app" ? keyView(deps.signingKeys?.active({ agentId: a.id }) ?? null) : null,
       wake: a.ownerId === me.id ? wakeView(a) : null,
+      noTurn: a.ownerId === me.id && a.revokedAt === null ? (deps.turns?.of(a.id) ?? null) : null,
     };
   };
 
@@ -598,6 +611,8 @@ export function personViews(deps: ViewDeps, me: Person) {
     endedAt: t.endedAt,
     heldAt: t.heldAt,
     pickedUpAt: t.pickedUpAt,
+    turnAt: t.turnAt,
+    noTurn: t.noTurn,
     answer: t.answer,
     noReplyNeeded: t.noReplyNeeded,
     heldMessageId: t.heldMessageId,

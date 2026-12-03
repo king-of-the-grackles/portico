@@ -37,6 +37,8 @@ interface MessageRow {
   created_at: string;
   expires_at: string;
   delivered_at: string | null;
+  turn_at: string | null;
+  sender_told_at: string | null;
   withdrawn_at: string | null;
   sender_notified_at: string | null;
   /** 1: subject, text and summary are stored encrypted under the workspace's key. */
@@ -85,6 +87,8 @@ function toMessage(row: MessageRow, workspaceId: string, keys: ContentKeys): Mes
     createdAt: row.created_at,
     expiresAt: row.expires_at,
     deliveredAt: row.delivered_at,
+    turnAt: row.turn_at,
+    senderToldAt: row.sender_told_at,
     withdrawnAt: row.withdrawn_at,
     senderNotifiedAt: row.sender_notified_at,
   };
@@ -508,6 +512,8 @@ export class Messages {
         createdAt: at,
         expiresAt: this.iso(LIMITS.messageExpiryHours * HOUR_MS),
         deliveredAt: null,
+        turnAt: null,
+        senderToldAt: null,
         withdrawnAt: null,
         senderNotifiedAt: null,
       };
@@ -616,6 +622,42 @@ export class Messages {
     }
     this.afterDelivery(delivered);
     return { messages: delivered.length, updates: notified };
+  }
+
+  /**
+   * A session's plugin says a turn finished after the session received these messages: stored once, on the caller's
+   * own delivered messages only. Returns the ones this call marked.
+   */
+  turnFinished(caller: Agent, ids: string[], at: string): Message[] {
+    const marked: Message[] = [];
+    for (const content of this.content.of({ agent: caller.id })) {
+      const mark = content.db.query("UPDATE messages SET turn_at = $at WHERE id = $id AND to_id = $agent AND status = 'delivered' AND turn_at IS NULL");
+      for (const id of ids) {
+        if (mark.run({ id, agent: caller.id, at }).changes === 0) continue;
+        const m = this.getIn(content, id);
+        if (m) marked.push(m);
+      }
+    }
+    return marked;
+  }
+
+  /** Among these IDs, the caller's own delivered messages that no turn has finished after. */
+  awaitingTurn(caller: Agent, ids: string[]): Message[] {
+    return this.content
+      .of({ agent: caller.id })
+      .flatMap((content) => ids.map((id) => this.getIn(content, id)))
+      .filter((m): m is Message => m !== null && m.toId === caller.id && m.status === "delivered" && m.turnAt === null);
+  }
+
+  /** Marks that the sender was told the receiver has finished no turn after this message. Null when there is nothing to tell (any more). */
+  senderTold(receiverId: string, id: string, at: string): Message | null {
+    for (const content of this.content.of({ agent: receiverId })) {
+      const told = content.db
+        .query("UPDATE messages SET sender_told_at = $at WHERE id = $id AND to_id = $agent AND status = 'delivered' AND turn_at IS NULL AND sender_told_at IS NULL")
+        .run({ id, agent: receiverId, at });
+      if (told.changes > 0) return this.getIn(content, id);
+    }
+    return null;
   }
 
   /**
@@ -1458,7 +1500,7 @@ export class Messages {
   }
 
   private insert(db: Database, m: Message): void {
-    const { workspaceId, noReplyNeeded: _flag, ...row } = m;
+    const { workspaceId, noReplyNeeded: _flag, turnAt: _turn, senderToldAt: _told, ...row } = m;
     // Sealed here and nowhere else: the message everything else holds is the text as sent.
     const enc = this.keys.on;
     const seal = (column: (typeof MESSAGE_SEALED)[number], value: string) => (enc ? this.keys.seal({ portico: workspaceId, table: "messages", column, row: m.id }, value) : value);

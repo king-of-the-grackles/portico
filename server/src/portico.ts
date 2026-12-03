@@ -29,6 +29,7 @@ import { mailName, ShareMail } from "./core/mail";
 import { Messages } from "./core/messages";
 import { People } from "./core/people";
 import { Presence } from "./core/presence";
+import { noTurnMail, noTurnNotice, turnFinishedNotice, Turns } from "./core/turns";
 import { firstMessageKey, Settings, signupAttributionKey } from "./core/settings";
 import { signDirectoryStart } from "./core/chain";
 import { Checkpoints } from "./core/checkpoints";
@@ -449,6 +450,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
         return;
       case "message_delivered":
         if (m.heldAt !== null) wake(m.fromId);
+        turns.received(m);
         return;
     }
   };
@@ -756,6 +758,28 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     if (opts.wakeKind !== undefined) wakeForNotice(agent.id, noticeId, opts.wakeKind);
     return noticeId;
   };
+  // ---- a session received a message and has finished no turn since: the sender, the pages and, when it lasts, the person ----
+
+  const turns = new Turns({
+    messages,
+    now,
+    tellSender: (m, said) => {
+      const sender = agents.get(m.fromId);
+      const receiver = agents.get(m.toId);
+      if (!sender || !receiver) return;
+      const name = agents.nameFor(receiver, sender.ownerId);
+      tellAgent(sender.id, "turnAt" in said ? turnFinishedNotice(m, name, said.turnAt) : noTurnNotice(m, name, said, receiver.computer ? quote(receiver.computer) : null));
+    },
+    changed: (agentIds) => changes.about({ agents: agentIds }, "agents", "threads"),
+    mail: (agentId, ref, state) => {
+      const agent = agents.get(agentId);
+      const person = agent ? people.get(agent.ownerId) : null;
+      if (!agent || !person || !mail.enabled) return;
+      const { subject, line } = noTurnMail(quote(agents.addressFor(agent, person.id)), state, agent.computer ? quote(agent.computer) : null);
+      mailed("alert", mail.notify("alert", ref, person, { subject, lines: [line, "The agent's page on Portico:"], link: `${settings.publicUrl()}/a/${agent.id}`, after: [] }));
+    },
+  });
+  tasks.noTurn = (agentId, messageId) => turns.of(agentId, messageId);
   /**
    * A saved notice the agent is waiting on: an app agent is woken for it, as for a message, once the write that made
    * the notice is done. Never throws, and does nothing for an agent that is gone or revoked.
@@ -1061,6 +1085,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     activity,
     tasks,
     presence,
+    turns,
     agentStreams,
     personStreams,
     wakeUrls,
@@ -1149,6 +1174,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
       sweep("consent_requests", () => consents.sweepMinute());
       sweep("questions_expired", () => questions.expireDue());
       sweep("questions_withdrawn", () => questions.withdrawOrphans());
+      sweep("no_turn", () => turns.sweep());
       sweep("refresh_grace", () => endRefreshGrace(db, now()));
       void sweepRecordMail();
     },

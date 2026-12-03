@@ -3,6 +3,7 @@ import type { ContentKeys } from "./content-keys";
 import { HOUR_MS, LIMITS } from "./limits";
 import type { TaskQuestion } from "./questions";
 import { finalFacts } from "./types";
+import type { TurnCause } from "./turns";
 import type { Decision, HeldFor, Message, MessageStatus } from "./types";
 
 /**
@@ -83,8 +84,15 @@ export interface Task {
   endedAt: string | null;
   /** When the first message was held for a person's decision; it stays set after the decision. */
   heldAt: string | null;
-  /** When the agent asked picked the first message up. */
+  /** When the agent asked received the first message. */
   pickedUpAt: string | null;
+  /** When the agent asked finished its first turn after receiving the first message, as its session's plugin reported. Null when none was reported. */
+  turnAt: string | null;
+  /**
+   * The task is in progress and the agent asked received the first message at least five minutes ago and has finished
+   * no turn since: why, when its plugin said. Filled in by Tasks; null from taskOf alone.
+   */
+  noTurn: { cause: TurnCause | null; until: string | null } | null;
   /** The latest answer from the agent that was asked. Not final when that agent said more is coming. */
   answer: { id: string; subject: string; summary: string | null; final: boolean; createdAt: string } | null;
   /**
@@ -232,6 +240,8 @@ export function taskOf(rootId: string, chain: TaskMessage[], now: Date, question
     endedAt,
     heldAt: root.heldAt,
     pickedUpAt: root.deliveredAt,
+    turnAt: root.turnAt,
+    noTurn: null,
     answer: lastAnswer
       ? {
           id: lastAnswer.id,
@@ -268,6 +278,8 @@ interface TaskRow {
   created_at: string;
   expires_at: string;
   delivered_at: string | null;
+  turn_at: string | null;
+  sender_told_at: string | null;
   withdrawn_at: string | null;
   held_for: string | null;
   sender_notified_at: string | null;
@@ -275,7 +287,7 @@ interface TaskRow {
 }
 
 const COLUMNS = `id, thread_id, from_id, to_id, subject, reply_to, root_id, summary, final, status, held_at, held_for, decision,
-  decided_by, decided_at, created_at, expires_at, delivered_at, withdrawn_at, sender_notified_at, enc`;
+  decided_by, decided_at, created_at, expires_at, delivered_at, withdrawn_at, sender_notified_at, turn_at, sender_told_at, enc`;
 
 /**
  * A row as a task needs it. A subject and a summary stored encrypted are opened only when something reads them: a list
@@ -311,6 +323,8 @@ function toTaskMessage(row: TaskRow, workspaceId: string, keys: ContentKeys): Ta
     deliveredAt: row.delivered_at,
     withdrawnAt: row.withdrawn_at,
     senderNotifiedAt: row.sender_notified_at,
+    turnAt: row.turn_at,
+    senderToldAt: row.sender_told_at,
   };
   return Object.defineProperties(message, { subject: lazy("subject", row.subject), summary: lazy("summary", row.summary) }) as TaskMessage;
 }
@@ -361,6 +375,15 @@ export class Tasks {
     this.now = deps.now ?? (() => new Date());
   }
 
+  /** Whether the agent has finished no turn since it received the message, and why: kept in memory by Turns. Set by portico.ts. */
+  noTurn: (agentId: string, messageId: string) => Task["noTurn"] = () => null;
+
+  private withTurn(task: Task): Task {
+    if (task.outcome !== "in_progress" || task.pickedUpAt === null || task.turnAt !== null) return task;
+    const noTurn = this.noTurn(task.toId, task.id);
+    return noTurn ? { ...task, noTurn: { cause: noTurn.cause, until: noTurn.until } } : task;
+  }
+
   /**
    * Matching tasks, newest started first, a page at a time; the counts cover every outcome before the outcome filter,
    * for the status chips.
@@ -391,7 +414,7 @@ export class Tasks {
       const chain = (db.query(`SELECT ${COLUMNS} FROM messages WHERE root_id = $rootId ORDER BY created_at, rowid`).all({ rootId }) as TaskRow[])
         .map((row) => toTaskMessage(row, workspaceId, this.keys))
         .filter((m) => readable(m, mine));
-      if (chain.length > 0) return { task: taskOf(rootId, chain, this.now(), this.questions?.ofTask(rootId) ?? []), messageIds: chain.map((m) => m.id) };
+      if (chain.length > 0) return { task: this.withTurn(taskOf(rootId, chain, this.now(), this.questions?.ofTask(rootId) ?? [])), messageIds: chain.map((m) => m.id) };
     }
     return null;
   }
@@ -472,6 +495,6 @@ export class Tasks {
       chain.push(m);
       chains.set(m.rootId, chain);
     }
-    return [...chains].map(([rootId, chain]) => taskOf(rootId, chain, now, questions.get(rootId) ?? []));
+    return [...chains].map(([rootId, chain]) => this.withTurn(taskOf(rootId, chain, now, questions.get(rootId) ?? [])));
   }
 }

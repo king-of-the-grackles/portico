@@ -298,7 +298,16 @@ function workingText(agent: Agent, task: Task, name: string): string {
     );
   }
   if (task.pickedUpAt) {
-    return `\`${name}\` picked the message up and works on it. Portico gives up after ${NO_ANSWER_AFTER_MS / HOUR_MS} hours with no answer or update.`;
+    const givesUp = `Portico gives up after ${NO_ANSWER_AFTER_MS / HOUR_MS} hours with no answer or update.`;
+    const at = `${task.pickedUpAt.slice(11, 16)} UTC`;
+    if (task.noTurn?.cause === "usage_limit") {
+      const until = task.noTurn.until ? ` until about ${task.noTurn.until.slice(11, 16)} UTC` : "";
+      return `\`${name}\` received the message at ${at} and is paused on its usage limit${until}. Portico hands the message over again when \`${name}\` can work.`;
+    }
+    if (task.noTurn?.cause === "prompt") return `\`${name}\` received the message at ${at} and is blocked: waiting on its person at a prompt.`;
+    if (task.noTurn) return `\`${name}\` received the message at ${at} and is not responding: it has finished no turn since. Portico does not know why.`;
+    if (task.turnAt) return `\`${name}\` received the message and has finished a turn since, with no answer or update yet. ${givesUp}`;
+    return `\`${name}\` received the message. ${givesUp}`;
   }
   return `Sent: waiting for \`${name}\` to pick the message up.`;
 }
@@ -313,7 +322,7 @@ function failedText(reason: TaskReason, name: string): string {
       return `Portico withdrew the message before \`${name}\` picked it up: the Portico it went through was paused, or one of the two agents left that Portico.`;
     case "no_answer":
       return (
-        `\`${name}\` picked the message up but sent no answer, and nothing happened for ${NO_ANSWER_AFTER_MS / HOUR_MS} hours, so Portico gave up on the task. ` +
+        `\`${name}\` received the message but sent no answer, and nothing happened for ${NO_ANSWER_AFTER_MS / HOUR_MS} hours, so Portico gave up on the task. ` +
         "An answer sent later reaches this agent like any message."
       );
   }

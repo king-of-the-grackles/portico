@@ -16,6 +16,7 @@ import type { AgentNotices } from "../core/notices";
 import type { People } from "../core/people";
 import type { Questions } from "../core/questions";
 import { parseStatusReport, type Presence } from "../core/presence";
+import { parseTurnReport, type Turns } from "../core/turns";
 import { errorName, log } from "../log";
 import { type AgentEnv, bearer, KEY_REPLACED, requireAgent, requireSession, type Resolver, unauthorized } from "./auth";
 import { jsonBodyLimit } from "./limits";
@@ -104,6 +105,7 @@ export interface AgentRestDeps {
   tasks: Tasks;
   files: Files;
   presence: Presence;
+  turns: Turns;
   wakeUrls: WakeUrls;
   feedback: Feedback;
   views: AgentViews;
@@ -385,6 +387,17 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
       before.repo !== after.repo ||
       before.branch !== after.branch;
     if (changed) deps.changes.about({ agents: [agent.id] }, "agents");
+    return c.json({ ok: true });
+  });
+
+  // A session's plugin says which messages a finished turn came after, which still wait for one, and why the session
+  // can't work now. Only IDs, a cause from a fixed list and a time: nothing an agent wrote. Kept in memory but for the
+  // time a turn finished; an empty report says only that this plugin reports turns.
+  api.post("/turns", async (c) => {
+    const agent = c.get("agent");
+    requireSession(agent, "report turns");
+    deps.turns.report(agent, parseTurnReport(await readJson(c)));
+    agents.touch(agent, c.get("runId"));
     return c.json({ ok: true });
   });
 
