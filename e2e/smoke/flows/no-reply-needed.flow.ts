@@ -26,7 +26,7 @@ test("A note that needs no reply is done once it is picked up", async ({ world, 
   const waiting = page.getByRole("region", { name: "In progress" }).getByRole("listitem").filter({ hasText: subject });
   await expect(waiting).toContainText("No reply needed. Queued until");
   await waiting.scrollIntoViewIfNeeded();
-  await rec.step("queued", "planner sends builder a note marked 'no reply needed'. It is in progress until builder picks it up.", { hold: 5000 });
+  await rec.step("queued", "planner sends builder a note marked 'no reply needed'. It is in progress until builder picks it up.", { hold: 5000, shot: false });
 
   await builder.receive(subject);
   await page.reload();
