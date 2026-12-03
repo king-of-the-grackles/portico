@@ -476,6 +476,25 @@ describe("credentials revoked for the person", () => {
     expect(chris.id).toBe(p.people.owner()!.id);
   });
 
+  test("a subscribe still waiting on its callback when recovery lands stores nothing and is answered 401", async () => {
+    const { p, hooks, dot, muse } = await setup();
+    const { token } = p.accounts.createSetupLink({ reset: true });
+    // Whoever holds the token also runs the callback, and holds its answer back until the recovery is through.
+    const slow = async (req: WebhookRequest) => {
+      await p.accounts.setUp(p.settings, { token, password: "a-brand-new-password" });
+      return echoChallenge(req);
+    };
+    hooks.answer = slow as unknown as typeof hooks.answer;
+    const res = await call(p, dot.token, "events/subscribe", subscribeParams({ ttlMs: null }));
+    expect(res.status).toBe(401);
+    expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions").get()).toEqual({ n: 0 });
+    hooks.answer = echoChallenge;
+    hooks.sent.length = 0;
+    send(p, muse, "dot");
+    await flush();
+    expect(hooks.sent).toEqual([]);
+  });
+
   test("a delivery already waiting to be retried is dropped once recovery ended its subscription", async () => {
     const { p, hooks, dot, muse } = await setup();
     await call(p, dot.token, "events/subscribe", subscribeParams({ ttlMs: null }));

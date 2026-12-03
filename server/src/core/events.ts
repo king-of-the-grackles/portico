@@ -60,8 +60,20 @@ const failed = (status: string | null) => status !== null && status !== "ok";
  */
 export function endSubscriptions(db: Database, agentIds: string[], o: { records?: boolean } = {}): void {
   const end = db.query(`DELETE FROM event_subscriptions WHERE agent_id = $id${o.records ? "" : " AND secret != ''"}`);
-  for (const id of agentIds) end.run({ id });
+  const counts = endings.get(db) ?? new Map<string, number>();
+  endings.set(db, counts);
+  for (const id of agentIds) {
+    end.run({ id });
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
 }
+
+/**
+ * How many times each agent's subscriptions were ended, in memory. A subscribe waits on the callback's answer, which
+ * its caller controls: one that started before an ending must not store its subscription after it.
+ */
+const endings = new WeakMap<Database, Map<string, number>>();
+const endingsOf = (db: Database, agentId: string) => endings.get(db)?.get(agentId) ?? 0;
 
 /** The definition events/list returns. */
 export function eventDefinitions() {
@@ -110,7 +122,7 @@ export function eventDefinitions() {
 /** Why a subscribe failed, as the events extension names the reasons. mcp.ts picks the JSON-RPC code. */
 export class EventsError extends Error {
   constructor(
-    readonly kind: "invalid_params" | "callback" | "limited",
+    readonly kind: "invalid_params" | "callback" | "limited" | "signed_out",
     message: string,
     readonly reason?: string,
   ) {
@@ -349,6 +361,7 @@ export class EventSubscriptions {
     }
     const secret = delivery.secret as string;
     const id = this.subscriptionId(agent.id, url, name, args);
+    const endedBefore = endingsOf(this.db, agent.id);
     const found = this.get(id);
     const now = this.now();
     const at = now.toISOString();
@@ -388,6 +401,8 @@ export class EventSubscriptions {
     const lost = held !== null && !held.ok;
     const previous = rotating && held.ok ? await this.secrets.seal(EventSubscriptions.place(id, "previous_secret"), held.value) : null;
     const sealed = await this.secrets.seal(EventSubscriptions.place(id), secret);
+    // The caller's credentials were revoked while this call waited: nothing is stored. No wait follows this check.
+    if (endingsOf(this.db, agent.id) !== endedBefore) throw new EventsError("signed_out", "This agent's sign-in ended during the call.");
     this.db
       .query(
         `INSERT INTO event_subscriptions (id, agent_id, name, arguments, url, secret, refresh_before, verified_at, created_at)
