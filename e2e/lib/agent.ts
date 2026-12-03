@@ -14,9 +14,20 @@ export class ApiError extends Error {
   }
 }
 
+const REQUEST_TIMEOUT_MS = 45_000;
+
+/** fetch with a timeout whose error names the call that stalled, so a hung request doesn't use a test's whole budget unnamed. */
+async function timedFetch(method: string, url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, method, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  } catch (e) {
+    if (e instanceof Error && e.name === "TimeoutError") throw new Error(`${method} ${url.replace(BASE_URL, "")} stalled: no answer within ${REQUEST_TIMEOUT_MS / 1000} s`);
+    throw e;
+  }
+}
+
 async function http(method: string, url: string, opts: { token?: string; body?: unknown } = {}): Promise<{ status: number; body: any }> {
-  const res = await fetch(url.startsWith("http") ? url : `${BASE_URL}${url}`, {
-    method,
+  const res = await timedFetch(method, url.startsWith("http") ? url : `${BASE_URL}${url}`, {
     headers: { ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}), ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}) },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
@@ -317,8 +328,7 @@ export interface KeyedAgent {
 }
 
 async function httpWith(method: string, path: string, opts: { token: string; body?: unknown; headers?: Record<string, string> }): Promise<{ status: number; body: any }> {
-  const res = await fetch(`${BASE_URL}${path}`, {
-    method,
+  const res = await timedFetch(method, `${BASE_URL}${path}`, {
     headers: { Authorization: `Bearer ${opts.token}`, ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}), ...opts.headers },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
