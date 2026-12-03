@@ -641,12 +641,12 @@ export class Messages {
     return marked;
   }
 
-  /** Among these IDs, the caller's own delivered messages that no turn has finished after. */
-  awaitingTurn(caller: Agent, ids: string[]): Message[] {
+  /** Among these IDs, the messages delivered to the agent that are still there and that no turn has finished after. */
+  awaitingTurn(agentId: string, ids: string[]): Message[] {
     return this.content
-      .of({ agent: caller.id })
+      .of({ agent: agentId })
       .flatMap((content) => ids.map((id) => this.getIn(content, id)))
-      .filter((m): m is Message => m !== null && m.toId === caller.id && m.status === "delivered" && m.turnAt === null);
+      .filter((m): m is Message => m !== null && m.toId === agentId && m.status === "delivered" && m.turnAt === null);
   }
 
   /** Marks that the sender was told the receiver has finished no turn after this message. Null when there is nothing to tell (any more). */

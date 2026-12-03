@@ -94,6 +94,8 @@ export function noTurnMail(name: string, state: NoTurn, computer: string | null)
 export interface TurnsDeps {
   messages: Messages;
   now: () => Date;
+  /** The agent is still there and not revoked: nothing is said about one that is gone. */
+  active: (agentId: string) => boolean;
   /** The sender is told once that the receiver has finished no turn, and once more when a turn finishes after that. */
   tellSender: (m: Message, said: NoTurn | { turnAt: string }) => void;
   /** What a page shows about these agents or their tasks changed. */
@@ -129,7 +131,7 @@ export class Turns {
     const finished = this.deps.messages.turnFinished(agent, report.finished, at);
     for (const id of report.finished) state.watched.delete(id);
     for (const m of finished) if (m.senderToldAt !== null) this.deps.tellSender(m, { turnAt: at });
-    for (const m of this.deps.messages.awaitingTurn(agent, report.waiting)) {
+    for (const m of this.deps.messages.awaitingTurn(agent.id, report.waiting)) {
       if (!state.watched.has(m.id)) state.watched.set(m.id, { at: m.deliveredAt ?? at, told: m.senderToldAt !== null });
     }
     state.blocked = report.blocked;
@@ -160,7 +162,14 @@ export class Turns {
     const stale = new Date(now.getTime() - WATCHED_MS).toISOString();
     let told = 0;
     for (const [agentId, state] of this.states) {
-      for (const [id, w] of state.watched) if (w.at <= stale) state.watched.delete(id);
+      if (!this.deps.active(agentId)) {
+        this.states.delete(agentId);
+        this.deps.changed([agentId]);
+        continue;
+      }
+      // Only what is still there to wait: a message removed with its conversation or its sender is watched no longer.
+      const there = new Set(this.deps.messages.awaitingTurn(agentId, [...state.watched.keys()]).map((m) => m.id));
+      for (const [id, w] of state.watched) if (w.at <= stale || !there.has(id)) state.watched.delete(id);
       const noTurn = this.of(agentId);
       if (!noTurn) continue;
       const changed = [agentId];

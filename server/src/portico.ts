@@ -763,6 +763,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   const turns = new Turns({
     messages,
     now,
+    active: (agentId) => agents.get(agentId)?.revokedAt === null,
     tellSender: (m, said) => {
       const sender = agents.get(m.fromId);
       const receiver = agents.get(m.toId);

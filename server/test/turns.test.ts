@@ -191,6 +191,32 @@ describe("email when it lasts", () => {
     expect(hooks.sent).toHaveLength(0);
   });
 
+  test("a message that went with its sender, or a receiver that was revoked, is watched no longer: no line and no email", async () => {
+    const { p, hooks, chris, planner, deliver, kitView } = await setup({ mail: true });
+    deliver();
+    await flush();
+    p.clock.advance(10 * MINUTE);
+    p.turns.sweep();
+    expect((await kitView()).noTurn).toMatchObject({ count: 1 });
+    p.agents.remove(chris.id, planner.agent.id);
+    await flush();
+    p.clock.advance(2 * HOUR);
+    p.turns.sweep();
+    await flush();
+    expect((await kitView()).noTurn).toBeNull();
+    expect(hooks.sent).toHaveLength(0);
+
+    const other = await setup({ mail: true });
+    other.deliver();
+    await flush();
+    other.p.agents.revoke(other.chris.id, other.kit.agent.id);
+    other.p.clock.advance(2 * HOUR);
+    expect(other.p.turns.sweep()).toBe(0);
+    await flush();
+    expect(other.hooks.sent).toHaveLength(0);
+    expect(other.p.turns.of(other.kit.agent.id)).toBeNull();
+  });
+
   test("the words name the cause", () => {
     const state = { until: null, since: "2026-10-27T12:00:00.000Z", count: 1 };
     expect(noTurnMail("kit", { ...state, cause: "prompt" }, '"omarchy"')).toEqual({
