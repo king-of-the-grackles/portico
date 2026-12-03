@@ -241,9 +241,10 @@ describe("sending with no_reply_needed", () => {
     // REST, for an app and for a session.
     const rest = await callAs(p, { token: pm.token }, "POST", "/api/agent/messages", { to: session.agent.name, subject: "CI is green", text: "On main.", no_reply_needed: true });
     expect(rest.status).toBe(201);
+    // The session is not running here, so Portico also says where the recipient stands, first.
     expect(await rest.json()).toMatchObject({
       message: { no_reply_needed: true },
-      note: `No reply is expected. The task shows as done once \`${session.agent.name}\` picks the message up.`,
+      note: `${session.agent.name} is not running: it gets this when it next starts. No reply is expected. The task shows as done once \`${session.agent.name}\` picks the message up.`,
     });
     const bad = await callAs(p, { token: computerToken, key: session.key }, "POST", "/api/agent/messages", { to: "pm", subject: "s", text: "t", no_reply_needed: "true" });
     expect(bad.status).toBe(400);

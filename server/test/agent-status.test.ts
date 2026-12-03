@@ -245,3 +245,53 @@ describe("who reads the plugin's report", () => {
     expect(p.agents.entry(p.agents.get(kit.id)!)).toMatchObject({ state: "not_running", sessions: [] });
   });
 });
+
+describe("send_message says where the recipient stands", () => {
+  const send = async (p: any, from: { token: string }, to: string) => {
+    const res = await callAs(p, from, "POST", "/api/agent/messages", { to, subject: "hi", text: "hello" });
+    expect(res.status).toBe(201);
+    return ((await res.json()) as { note?: string }).note ?? "";
+  };
+
+  test("own person's agent: the state, with the reset time; the send itself goes through", async () => {
+    const { p, grok, report, events } = await setup();
+    expect(await send(p, grok, "kit-claude")).toBe(""); // available until its first report
+    await report({ status: "idle", state: "working" });
+    expect(await send(p, grok, "kit-claude")).toBe("");
+    await report({ status: "idle", state: "paused", until: "2026-10-27T14:00:00Z" });
+    expect(await send(p, grok, "kit-claude")).toContain("kit-claude is paused on its usage limit until 2:00 PM UTC.");
+    await report({ status: "waiting", state: "blocked" });
+    expect(await send(p, grok, "kit-claude")).toContain("kit-claude is blocked: waiting on its person at a prompt.");
+    await report({ status: "busy", state: "working", plugin_version: "0.0.1" });
+    p.clock.advance(NOT_RESPONDING_AFTER_MS + 1000);
+    expect(await send(p, grok, "kit-claude")).toContain("kit-claude is not responding.");
+    await events.cancel();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(await send(p, grok, "kit-claude")).toContain("kit-claude is not running: it gets this when it next starts.");
+  });
+
+  test("another person's agent: the state word alone, no reset time", async () => {
+    const { p, danaBot, report, events } = await setup();
+    await report({ status: "idle", state: "paused", until: "2026-10-27T14:00:00Z" });
+    const note = await send(p, danaBot, "chris/kit-claude");
+    expect(note).toContain("is paused on its usage limit.");
+    expect(note).not.toContain("until");
+    await report({ status: "waiting", state: "blocked" });
+    expect(await send(p, danaBot, "chris/kit-claude")).toMatch(/is blocked\.$/);
+    await events.cancel();
+  });
+
+  test("two sessions: no line while either can work; else each one's state", async () => {
+    const { p, grok, session, report, events } = await setup();
+    const other = await openSessionStream(p, session.token, { key: "key-000002", repo: "kit" });
+    const second = (body: unknown) => callAs(p, { token: session.token, key: "key-000002" }, "POST", "/api/agent/status", body);
+    await report({ status: "idle", state: "paused", until: "2026-10-27T14:00:00Z" });
+    await second({ status: "idle", state: "working" });
+    expect(await send(p, grok, "kit-claude")).toBe("");
+    await second({ status: "waiting", state: "blocked" });
+    const note = await send(p, grok, "kit-claude");
+    expect(note).toContain("None of kit-claude's 2 sessions can take this now: one is paused on its usage limit until 2:00 PM UTC, one is blocked: waiting on its person at a prompt.");
+    await other.events.cancel();
+    await events.cancel();
+  });
+});

@@ -14,7 +14,7 @@ import { DAY_MS, HOUR_MS, LIMITS, MINUTE_MS } from "./limits";
 import { letThrough } from "./tasks";
 import type { Workspaces } from "./workspaces";
 import { finalFacts, finalValue } from "./types";
-import type { Agent, Decision, DeliveryTier, HeldFor, Message, MessageStatus, Notice, Thread, Workspace } from "./types";
+import type { Agent, AgentStateWord, Decision, DeliveryTier, HeldFor, Message, MessageStatus, Notice, Thread, Workspace } from "./types";
 
 interface MessageRow {
   id: string;
@@ -553,7 +553,34 @@ export class Messages {
     if (review) notes.push(review);
     const unflagged = replyWarning(message, name);
     if (unflagged) warnings.push(unflagged);
+    const recipient = this.recipientState(receiver, caller, name);
+    if (recipient) warnings.push(recipient);
     return { message, delivery, warnings, note: notes.length > 0 ? notes.join(" ") : null, workspace, ...(keyRemoved ? { keyRemoved } : {}) };
+  }
+
+  /**
+   * One line on the recipient when it cannot take the message now, from the same sessions list every state comes from
+   * (Agents.entry). None for an app or connector, which has no sessions, and none while any session is Working or
+   * Available: the message is read there. The sender's own person hears why (the reset time, how many sessions);
+   * anyone else's agent shows the state word alone. Never blocks the send.
+   */
+  private recipientState(receiver: Agent, caller: Agent, name: string): string | null {
+    const e = this.agents.entry(receiver);
+    if (e.state === null || e.sessions.some((s) => s.state === "working" || s.state === "available")) return null;
+    const own = receiver.ownerId === caller.ownerId;
+    const phrase = (state: AgentStateWord, until: string | null): string => {
+      if (!own) return state === "paused" ? "paused on its usage limit" : state === "not_running" ? "not running" : state.replace("_", " ");
+      switch (state) {
+        case "paused": return `paused on its usage limit${until ? ` until ${new Date(until).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" })} UTC` : ""}`;
+        case "blocked": return "blocked: waiting on its person at a prompt";
+        case "not_responding": return "not responding";
+        default: return "not running: it gets this when it next starts";
+      }
+    };
+    if (own && e.sessions.length > 1) {
+      return `None of ${name}'s ${e.sessions.length} sessions can take this now: ${e.sessions.map((s) => `one is ${phrase(s.state, s.until)}`).join(", ")}. It waits for the first that can.`;
+    }
+    return `${name} is ${phrase(e.state, e.until)}.`;
   }
 
   /**
