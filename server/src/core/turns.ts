@@ -119,8 +119,8 @@ interface Watched {
 
 interface State {
   watched: Map<string, Watched>;
-  /** Each run that has reported turns since this process started, with why it can't work now. */
-  runs: Map<string, { cause: TurnCause; until: string | null } | null>;
+  /** Each run that has reported turns since this process started, with why it can't work now and since when it has said so. */
+  runs: Map<string, { cause: TurnCause; until: string | null; at: string } | null>;
   mailed: string | null;
   /** What the pages were last told to read: a change is said once, whatever made it (a report, time alone, a message that went). */
   shown: string;
@@ -154,7 +154,9 @@ export class Turns {
       state.watched.set(m.id, { at: known?.at ?? m.deliveredAt ?? at, told: known?.told ?? m.senderToldAt !== null, run: runId });
     }
     const before = state.runs.get(runId) ?? null;
-    state.runs.set(runId, report.blocked !== undefined ? report.blocked : report.finished.length > 0 ? null : before);
+    const blocked = report.blocked !== undefined ? report.blocked : report.finished.length > 0 ? null : before;
+    // The same cause said again is the same stretch of being blocked: its start stays.
+    state.runs.set(runId, blocked && { ...blocked, at: before?.cause === blocked.cause ? before.at : at });
     state.shown = JSON.stringify(this.of(agent.id));
     this.deps.changed([agent.id, ...finished.map((m) => m.fromId)]);
   }
@@ -178,15 +180,24 @@ export class Turns {
    * can be in different states, and each state is said with its own messages. Oldest first; empty when nothing waits.
    */
   of(agentId: string): NoTurn[] {
+    return this.groups(agentId).map(({ from: _from, ...group }) => group);
+  }
+
+  /** `from`: since when a message of the group has waited in the group's state, the later of its receipt and the run saying the cause. */
+  private groups(agentId: string): (NoTurn & { from: string })[] {
     const state = this.states.get(agentId);
     if (!state) return [];
-    const groups = new Map<string, NoTurn>();
+    const groups = new Map<string, NoTurn & { from: string }>();
     for (const [, w] of this.due(state)) {
       const blocked = state.runs.get(w.run) ?? null;
+      const from = blocked && blocked.at > w.at ? blocked.at : w.at;
       const key = `${blocked?.cause ?? ""} ${blocked?.until ?? ""}`;
       const group = groups.get(key);
-      if (group) group.count++;
-      else groups.set(key, { cause: blocked?.cause ?? null, until: blocked?.until ?? null, since: w.at, count: 1 });
+      if (!group) groups.set(key, { cause: blocked?.cause ?? null, until: blocked?.until ?? null, since: w.at, count: 1, from });
+      else {
+        group.count++;
+        if (from < group.from) group.from = from;
+      }
     }
     return [...groups.values()];
   }
@@ -228,14 +239,14 @@ export class Turns {
       }
       told += changed.length - 1;
       // Said whenever what a page shows differs from what it last read: a message came due, was told, or went.
-      const groups = this.of(agentId);
-      const shown = JSON.stringify(groups);
+      const groups = this.groups(agentId);
+      const shown = JSON.stringify(this.of(agentId));
       if (shown !== state.shown || changed.length > 1) {
         state.shown = shown;
         this.deps.changed(changed);
       }
       const lasting = groups.find((g) =>
-        g.cause === "usage_limit" && g.until !== null ? now.getTime() >= Date.parse(g.until) + LIMIT_MAIL_AFTER_MS : now.getTime() >= Date.parse(g.since) + NO_TURN_MAIL_AFTER_MS,
+        g.cause === "usage_limit" && g.until !== null ? now.getTime() >= Date.parse(g.until) + LIMIT_MAIL_AFTER_MS : now.getTime() >= Date.parse(g.from) + NO_TURN_MAIL_AFTER_MS,
       );
       if (!lasting) continue;
       // One per agent, whatever its runs' states, for as long as the same message has waited longest: the mail's own
@@ -243,7 +254,8 @@ export class Turns {
       const ref = `no-turn:${agentId}:${due[0]![0]}`;
       if (state.mailed !== ref) {
         state.mailed = ref;
-        this.deps.mail(agentId, ref, lasting);
+        const { from: _from, ...group } = lasting;
+        this.deps.mail(agentId, ref, group);
       }
     }
     return told;

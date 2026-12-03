@@ -307,6 +307,25 @@ describe("email when it lasts", () => {
     expect(other.p.turns.of(other.kit.agent.id)).toEqual([]);
   });
 
+  test("blocked at a prompt: the hour counts from when the run said so, not from when the message came", async () => {
+    const { p, hooks, report, deliver } = await setup({ mail: true });
+    await deliver();
+    p.clock.advance(59 * MINUTE);
+    await report({ blocked: { cause: "prompt" } });
+    p.clock.advance(MINUTE);
+    p.turns.sweep();
+    // Said again: the same stretch.
+    await report({ blocked: { cause: "prompt" } });
+    p.clock.advance(58 * MINUTE);
+    p.turns.sweep();
+    await flush();
+    expect(hooks.sent).toHaveLength(0);
+    p.clock.advance(MINUTE);
+    p.turns.sweep();
+    await flush();
+    expect((JSON.parse(hooks.sent[0]!.body) as { text: string }).text).toContain("has been blocked for over an hour: waiting on you at a prompt");
+  });
+
   test("the words name the cause", () => {
     const state = { until: null, since: "2026-10-27T12:00:00.000Z", count: 1 };
     expect(noTurnMail("kit", { ...state, cause: "prompt" }, '"omarchy"')).toEqual({
