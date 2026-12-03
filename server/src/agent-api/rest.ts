@@ -307,11 +307,8 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
       if (outcome === "aborted") return c.body(null, 204);
       if (outcome === "gone") return unauthorized(c, deps.resolver);
     }
-    const since = deps.now().toISOString();
-    const { messages: picked, updates } = messages.inbox(agent);
+    const { messages: picked, updates } = messages.inbox(agent, c.get("runId"));
     const short = shortFrames(c);
-    // A session's own check_inbox: what it picked up is held by the run that asked, as with a delivery ack.
-    deps.turns.received(agent, c.get("runId") ?? agent.id, picked.map((m) => m.id), since);
     return c.json({
       messages: picked.map((m) => views.delivery(m, agent, short)),
       updates: updates.map((m) => views.update(m, agent)),
@@ -367,11 +364,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const agent = c.get("agent");
     requireSession(agent, "use deliveries");
     const body = AckBody.parse(await readJson(c));
-    const since = deps.now().toISOString();
-    const acked = messages.ack(agent, body);
-    // The run whose ack delivered a message is the run whose turns count for it.
-    deps.turns.received(agent, c.get("runId") ?? agent.id, body.messages, since);
-    return c.json({ acked: { ...acked, notices: deps.notices.ack(agent.id, body.notices) } });
+    return c.json({ acked: { ...messages.ack(agent, body, c.get("runId")), notices: deps.notices.ack(agent.id, body.notices) } });
   });
 
   // Sessions' live status, kept in memory. The text is cleaned here; nothing about it is logged.
@@ -402,7 +395,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
   api.post("/turns", async (c) => {
     const agent = c.get("agent");
     requireSession(agent, "report turns");
-    deps.turns.report(agent, c.get("runId") ?? agent.id, parseTurnReport(await readJson(c)));
+    deps.turns.report(agent, c.get("runId"), parseTurnReport(await readJson(c)));
     agents.touch(agent, c.get("runId"));
     return c.json({ ok: true });
   });

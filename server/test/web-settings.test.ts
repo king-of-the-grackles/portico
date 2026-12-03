@@ -32,7 +32,6 @@ function sessionOn(id: string, computer: { id: string; name: string }, status: A
     site: null,
     app: null,
     wake: null,
-    noTurn: [],
     id,
     name: "dialog-claude",
     address: `dialog-claude@${computer.name}`,

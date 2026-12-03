@@ -41,14 +41,14 @@ test("a note that needs no reply is done once the other agent picks the note up,
   await page.goto("/");
   const done = page.getByRole("region", { name: "Done today" }).getByRole("listitem").filter({ hasText: subject });
   await expect(done).toBeVisible();
-  await expect(done).toContainText(/No reply needed\. Received at \d{1,2}:\d{2} [AP]M\./);
+  await expect(done).toContainText(/No reply needed\. Picked up at \d{1,2}:\d{2} [AP]M\./);
   await expect(page.getByRole("region", { name: "In progress" }).getByText(subject, { exact: true })).toHaveCount(0);
 
   // Opened, the task shows Sent and the pickup, no Answered step, and the tag on the message.
   await done.getByText(subject, { exact: true }).click();
   const steps = done.getByRole("list", { name: "Steps" });
   await expect(steps).toContainText("Sent");
-  await expect(steps).toContainText(/Received by/);
+  await expect(steps).toContainText(/Picked up by/);
   await expect(steps).not.toContainText("Asked");
   await expect(steps).not.toContainText("Answered");
   const message = done.getByRole("list", { name: "Messages" }).getByRole("listitem").first();

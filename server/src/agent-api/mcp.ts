@@ -612,6 +612,8 @@ interface Call {
    * call starts and again just before either is stored, since a key can be replaced while the call waits.
    */
   keyReplaced: () => boolean;
+  /** The caller's run, for a session: what the call delivers is that run's (see Messages.onDelivered). */
+  runId: string | null;
   /** Set by send_message when the message was held, for analytics: the answer's text is never read back. */
   held?: boolean;
   /** The MCP client, as it named itself, for analytics. */
@@ -700,7 +702,7 @@ async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<
         if (outcome === "aborted") return [];
         if (outcome === "gone") throw new SignedOut();
       }
-      const inbox = messages.inbox(agent);
+      const inbox = messages.inbox(agent, call.runId);
       const notices = deps.notices.take(agent.id).map(views.notice);
       const held = views.heldForPerson(agent);
       const lines: string[] = [inbox.messages.length ? `Messages (${inbox.messages.length}):` : "No new messages."];
@@ -875,7 +877,7 @@ async function handle(deps: McpDeps, all: Tool[], agent: Agent, req: JsonRpcRequ
     case "tasks/get":
     case "tasks/update":
     case "tasks/cancel":
-      return call.tasks ? call.tasks.serve(agent, req.method, id, params) : missingTasksCapability(id);
+      return call.tasks ? call.tasks.serve(agent, req.method, id, params, call.runId) : missingTasksCapability(id);
     case "resources/list":
       return rpcResult(id, { resources: [CARD_RESOURCE] });
     case "resources/templates/list":
@@ -1069,9 +1071,11 @@ export function mcpRoutes(deps: McpDeps): Hono {
 
   mcp.post("/", jsonBodyLimit(), async (c) => {
     let agent: Agent | null;
+    let runId: string | null = null;
     try {
       const found = deps.resolver.authenticate(c);
       agent = found?.type === "agent" ? found.agent : null;
+      if (found?.type === "agent") runId = found.runId;
     } catch (err) {
       if (err instanceof PorticoError && (err.code === "unauthorized" || err.code === "key_required")) return unauthorized(c, deps.resolver, err.message, err.code);
       throw err;
@@ -1123,6 +1127,7 @@ export function mcpRoutes(deps: McpDeps): Hono {
     const call: Call = {
       signal: AbortSignal.any([c.req.raw.signal, cancel.signal]),
       valid,
+      runId,
       keyReplaced: () => deps.agents.keyReplaced(bearer(c.req.header("authorization"))),
       client: clients.get(agent.id)?.name ? clients.get(agent.id) : clientFromUserAgent(c.req.header("user-agent")),
       tasks: declaresTasks(req.params) ? mcpTasks : null,

@@ -29,7 +29,7 @@ import { mailName, ShareMail } from "./core/mail";
 import { Messages } from "./core/messages";
 import { People } from "./core/people";
 import { Presence } from "./core/presence";
-import { noTurnMail, noTurnNotice, turnFinishedNotice, Turns } from "./core/turns";
+import { Turns } from "./core/turns";
 import { firstMessageKey, Settings, signupAttributionKey } from "./core/settings";
 import { signDirectoryStart } from "./core/chain";
 import { Checkpoints } from "./core/checkpoints";
@@ -757,29 +757,11 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     if (opts.wakeKind !== undefined) wakeForNotice(agent.id, noticeId, opts.wakeKind);
     return noticeId;
   };
-  // ---- a session received a message and has finished no turn since: the sender, the pages and, when it lasts, the person ----
+  // ---- which messages a session received and has finished no turn after, as its plugin reports ----
 
-  const turns = new Turns({
-    messages,
-    now,
-    active: (agentId) => agents.get(agentId)?.revokedAt === null,
-    connected: (runId) => agentStreams.isRunConnected(runId),
-    tellSender: (m, said) => {
-      const sender = agents.get(m.fromId);
-      const receiver = agents.get(m.toId);
-      if (!sender || !receiver) return;
-      const name = agents.nameFor(receiver, sender.ownerId);
-      tellAgent(sender.id, "turnAt" in said ? turnFinishedNotice(m, name, said.turnAt) : noTurnNotice(m, name, said, receiver.computer ? quote(receiver.computer) : null));
-    },
-    changed: (agentIds) => changes.about({ agents: agentIds }, "agents", "threads"),
-    mail: (agentId, ref, state) => {
-      const agent = agents.get(agentId);
-      const person = agent ? people.get(agent.ownerId) : null;
-      if (!agent || !person || !mail.enabled) return;
-      const { subject, line } = noTurnMail(quote(agents.addressFor(agent, person.id)), state, agent.computer ? quote(agent.computer) : null);
-      mailed("alert", mail.notify("alert", ref, person, { subject, lines: [line, "The agent's page on Portico:"], link: `${settings.publicUrl()}/a/${agent.id}`, after: [] }));
-    },
-  });
+  const turns = new Turns({ messages, now, active: (agentId) => agents.get(agentId)?.revokedAt === null, connected: (runId) => agentStreams.isRunConnected(runId) });
+  // Every delivery, by whichever route, ends in this one call: see Messages.onDelivered.
+  messages.onDelivered = (delivered, runId) => turns.received(delivered, runId);
   tasks.noTurn = (agentId, messageId) => turns.ofMessage(agentId, messageId);
   /**
    * A saved notice the agent is waiting on: an app agent is woken for it, as for a message, once the write that made

@@ -563,10 +563,11 @@ export class Messages {
   }
 
   /**
+   * `runId`: the caller's run, when the route knows one (see onDelivered); the same on ack.
    * Picks up the caller's pending messages (they become delivered) and the outcomes of its held messages (marked
    * reported), from every workspace the caller is or was in, oldest first. Marks the caller checked in.
    */
-  inbox(caller: Agent): { messages: Message[]; updates: Message[] } {
+  inbox(caller: Agent, runId: string | null = null): { messages: Message[]; updates: Message[] } {
     const at = this.iso();
     const messages: Message[][] = [];
     const updates: Message[][] = [];
@@ -584,7 +585,7 @@ export class Messages {
     }
     const outcome = { messages: merged(messages, sentAt), updates: merged(updates, endedAt) };
     this.agents.checkedIn(caller);
-    this.afterDelivery(outcome.messages);
+    this.afterDelivery(outcome.messages, runId);
     return outcome;
   }
 
@@ -602,7 +603,7 @@ export class Messages {
   }
 
   /** Marks delivered messages delivered and reported updates reported: only the caller's own, only those still waiting. */
-  ack(caller: Agent, ack: { messages: string[]; updates: string[] }): { messages: number; updates: number } {
+  ack(caller: Agent, ack: { messages: string[]; updates: string[] }, runId: string | null = null): { messages: number; updates: number } {
     const at = this.iso();
     const ids = [...new Set(ack.messages)];
     const updateIds = [...new Set(ack.updates)];
@@ -620,7 +621,7 @@ export class Messages {
         notified += this.markNotified(content.db, caller.id, updateIds, at);
       })();
     }
-    this.afterDelivery(delivered);
+    this.afterDelivery(delivered, runId);
     return { messages: delivered.length, updates: notified };
   }
 
@@ -647,17 +648,6 @@ export class Messages {
       .of({ agent: agentId })
       .flatMap((content) => ids.map((id) => this.getIn(content, id)))
       .filter((m): m is Message => m !== null && m.toId === agentId && m.status === "delivered" && m.turnAt === null);
-  }
-
-  /** Marks that the sender was told the receiver has finished no turn after this message. Null when there is nothing to tell (any more). */
-  senderTold(receiverId: string, id: string, at: string): Message | null {
-    for (const content of this.content.of({ agent: receiverId })) {
-      const told = content.db
-        .query("UPDATE messages SET sender_told_at = $at WHERE id = $id AND to_id = $agent AND status = 'delivered' AND turn_at IS NULL AND sender_told_at IS NULL")
-        .run({ id, agent: receiverId, at });
-      if (told.changes > 0) return this.getIn(content, id);
-    }
-    return null;
   }
 
   /**
@@ -1551,8 +1541,16 @@ export class Messages {
     return marked;
   }
 
-  private afterDelivery(delivered: Message[]): void {
+  /**
+   * What became delivered just now, and the caller's run (one terminal or conversation of a session) when the route
+   * knows one. Called from afterDelivery, the one step every delivery ends in, so whoever needs to know about receipts
+   * (Turns, set by portico.ts) hears of every path there is or will be, and no route tells it by hand.
+   */
+  onDelivered: (delivered: Message[], runId: string | null) => void = () => {};
+
+  private afterDelivery(delivered: Message[], runId: string | null): void {
     if (delivered.length === 0) return;
+    this.onDelivered(delivered, runId);
     for (const message of delivered) this.notify({ kind: "message_delivered", message });
     this.changes.about({ agents: delivered.flatMap((m) => [m.fromId, m.toId]) }, "threads");
   }

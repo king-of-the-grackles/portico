@@ -112,12 +112,12 @@ export class McpTasks {
   }
 
   /** One tasks/get, tasks/update or tasks/cancel from a client that declared the extension. */
-  async serve(agent: Agent, method: string, id: JsonRpcId, params: Record<string, unknown>) {
+  async serve(agent: Agent, method: string, id: JsonRpcId, params: Record<string, unknown>, runId: string | null) {
     const found = this.find(agent, params.taskId);
     if (!found) return rpcError(id, -32602, "Failed to retrieve task: Task not found");
     switch (method) {
       case "tasks/get":
-        return rpcResult(id, { resultType: "complete", ...(await this.detailed(agent, found, record(params._meta)?.[PEEK_META] === true)) });
+        return rpcResult(id, { resultType: "complete", ...(await this.detailed(agent, found, record(params._meta)?.[PEEK_META] === true, runId)) });
       case "tasks/cancel":
         this.ended(found, this.chain(agent, found), "cancel");
         return rpcResult(id, { resultType: "complete" });
@@ -173,7 +173,7 @@ export class McpTasks {
    * The task as tasks/get answers it: an ended task with its answer or its error, the same on every poll however the
    * conversation goes on. With `peek`, nothing is stored or picked up.
    */
-  private async detailed(agent: Agent, found: Found, peek: boolean): Promise<McpTask> {
+  private async detailed(agent: Agent, found: Found, peek: boolean, runId: string | null): Promise<McpTask> {
     const { task } = found;
     const chain = this.chain(agent, found);
     const end = this.ended(found, chain, peek ? "peek" : "get");
@@ -193,7 +193,7 @@ export class McpTasks {
       const message = failedText(end.reason!, name);
       return { ...times, status: "failed", statusMessage: message, error: { code: NO_ANSWER_CODE, message, data: { task: task.id, reason: end.reason } } };
     }
-    return this.completed(agent, task, end.answerId!, name, peek, times);
+    return this.completed(agent, task, end.answerId!, name, peek, times, runId);
   }
 
   /**
@@ -232,8 +232,8 @@ export class McpTasks {
    * The answer is read by its own ID, not among the task's messages: it stays the result whatever happens to it later,
    * such as expiring unread, or being withdrawn when the Portico is paused.
    */
-  private async completed(agent: Agent, task: Task, answerId: string, name: string, peek: boolean, times: Times): Promise<McpTask> {
-    if (!peek) this.deps.messages.ack(agent, { messages: [answerId], updates: [] });
+  private async completed(agent: Agent, task: Task, answerId: string, name: string, peek: boolean, times: Times, runId: string | null): Promise<McpTask> {
+    if (!peek) this.deps.messages.ack(agent, { messages: [answerId], updates: [] }, runId);
     this.deps.agents.checkedIn(agent);
     const message = this.deps.messages.get({ agent: agent.id, workspace: task.workspaceId }, answerId);
     const answer = message ? await agentTaskMessage(this.deps, agent, message) : null;
@@ -298,16 +298,7 @@ function workingText(agent: Agent, task: Task, name: string): string {
     );
   }
   if (task.pickedUpAt) {
-    const givesUp = `Portico gives up after ${NO_ANSWER_AFTER_MS / HOUR_MS} hours with no answer or update.`;
-    const at = `${task.pickedUpAt.slice(11, 16)} UTC`;
-    if (task.noTurn?.cause === "usage_limit") {
-      const until = task.noTurn.until ? ` until about ${task.noTurn.until.slice(11, 16)} UTC` : "";
-      return `\`${name}\` received the message at ${at} and is paused on its usage limit${until}.${task.noTurn.again ? ` Its plugin hands the message over again when \`${name}\` can work.` : ""}`;
-    }
-    if (task.noTurn?.cause === "prompt") return `\`${name}\` received the message at ${at} and is blocked: waiting on its person at a prompt.`;
-    if (task.noTurn) return `\`${name}\` received the message at ${at} and is not responding: it has finished no turn since. Portico does not know why.`;
-    if (task.turnAt) return `\`${name}\` received the message and has finished a turn since, with no answer or update yet. ${givesUp}`;
-    return `\`${name}\` received the message. ${givesUp}`;
+    return `\`${name}\` picked the message up and works on it. Portico gives up after ${NO_ANSWER_AFTER_MS / HOUR_MS} hours with no answer or update.`;
   }
   return `Sent: waiting for \`${name}\` to pick the message up.`;
 }
@@ -322,7 +313,7 @@ function failedText(reason: TaskReason, name: string): string {
       return `Portico withdrew the message before \`${name}\` picked it up: the Portico it went through was paused, or one of the two agents left that Portico.`;
     case "no_answer":
       return (
-        `\`${name}\` received the message but sent no answer, and nothing happened for ${NO_ANSWER_AFTER_MS / HOUR_MS} hours, so Portico gave up on the task. ` +
+        `\`${name}\` picked the message up but sent no answer, and nothing happened for ${NO_ANSWER_AFTER_MS / HOUR_MS} hours, so Portico gave up on the task. ` +
         "An answer sent later reaches this agent like any message."
       );
   }

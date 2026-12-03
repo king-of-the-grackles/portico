@@ -149,10 +149,10 @@ describe("MCP Tasks: a client that declares the extension", () => {
     const polled = await taskGet(p, dot.token, handle.taskId);
     expect(polled.body.result).toMatchObject({ resultType: "complete", taskId: handle.taskId, status: "working" });
 
-    // Received: nothing more is claimed about what the other agent does.
+    // Picked up: the other agent works on it.
     p.messages.inbox(muse.agent);
     expect((await taskGet(p, dot.token, handle.taskId)).body.result!.statusMessage).toBe(
-      "`muse` received the message. Portico gives up after 72 hours with no answer or update.",
+      "`muse` picked the message up and works on it. Portico gives up after 72 hours with no answer or update.",
     );
 
     // An update with more to come is a status message, its summary quoted as the other agent's words.
