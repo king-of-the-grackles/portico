@@ -176,7 +176,8 @@ export async function encryptStoredSecrets(deps: StoredSecretsDeps): Promise<{ e
         db.query("UPDATE wake_urls SET key = $next WHERE agent_id = $agentId AND key = $was").run({ agentId: row.agent_id, was: row.key, next });
       }
     }
-    const subs = db.query("SELECT id, agent_id, secret, previous_secret FROM event_subscriptions").all() as {
+    // A subscription that ended keeps no secret: nothing to check.
+    const subs = db.query("SELECT id, agent_id, secret, previous_secret FROM event_subscriptions WHERE secret != ''").all() as {
       id: string;
       agent_id: string;
       secret: string;

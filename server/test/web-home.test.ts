@@ -443,6 +443,7 @@ describe("an agent's page", () => {
         runs: [],
         runCount: 0,
         woken: false,
+        wakeHow: "none",
         checkMinutes: null,
         wake: null,
         events: null,
@@ -516,7 +517,7 @@ describe("an agent's page", () => {
   });
 
   test("event subscriptions show in Details, and sessions have no wake URL", () => {
-    const events = { count: 1, lastAt: at(11, 5), lastStatus: "ok" };
+    const events = { count: 1, lastAt: at(11, 5), lastStatus: "ok", healthy: true, since: at(9, 0) };
     const t = text(render(page(grok, { woken: true, events }, { detailsOpen: true })));
     expect(t).toContain("Checks for messages When a message arrives Event subscriptions 1 subscription to message.received, last event sent at 11:05 AM");
     expect(text(render(page(claude, {}, { settingsOpen: true })))).not.toContain("Wake URL");
@@ -698,7 +699,7 @@ describe("rendering rules", () => {
       state({
         route: { page: "agent", id: bad.id },
         agents: [bad],
-        agentPage: { agent: bad, allowList: [], taskCounts: { needs_approval: 0, in_progress: 0, done: 1, failed: 0 }, worksWith: [], runs: [], runCount: 0, woken: false, checkMinutes: null, wake: null, events: null },
+        agentPage: { agent: bad, allowList: [], taskCounts: { needs_approval: 0, in_progress: 0, done: 1, failed: 0 }, worksWith: [], runs: [], runCount: 0, woken: false, wakeHow: "none", checkMinutes: null, wake: null, events: null },
         tasks: { ...TASKS, tasks: [evilTask] },
       }),
     ]) {

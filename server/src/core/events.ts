@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import type { Activity } from "./activity";
 import type { Changes } from "./changes";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "./limits";
 import { SECRET_UNREADABLE, type SecretPlace, type Secrets } from "./secrets";
@@ -16,9 +17,24 @@ export const MESSAGE_RECEIVED = "message.received";
 export const NOTICE_WAITING = "notice.waiting";
 const EVENT_NAMES = [MESSAGE_RECEIVED, NOTICE_WAITING];
 
-const DEFAULT_TTL_MS = 7 * DAY_MS;
+/** How long a subscription lasts when the client asks for no ttlMs. ChatGPT renews before the end, so this is a margin. */
+export const DEFAULT_TTL_MS = 30 * DAY_MS;
 const MIN_TTL_MS = HOUR_MS;
 const MAX_TTL_MS = 30 * DAY_MS;
+/**
+ * What refresh_before holds for a subscription granted with no end, because the client asked with ttlMs: null. The
+ * client is answered refreshBefore: null; this value is never sent or shown, and no date is worked out from it.
+ */
+export const NO_END = "9999-12-31T23:59:59.999Z";
+/**
+ * A subscription that ran out is kept this long without its secret or callback, so Portico can tell the agent and its
+ * person that wake-ups stopped, and when. It is never delivered to. An unsubscribe is kept as one record for each agent
+ * and event, dated at the latest unsubscribe and kept while it is the latest ending, so the person's choice is never
+ * forgotten; subscribing to the event again, or a subscription running out later, removes it.
+ */
+export const ENDED_KEPT_MS = 30 * DAY_MS;
+/** last_status of a subscription its client stopped with events/unsubscribe: the person's choice in that app. */
+export const UNSUBSCRIBED = "unsubscribed";
 /** A refresh with a new secret signs with both for this long, while the client switches over. */
 const ROTATION_MS = 10 * MINUTE_MS;
 /** A callback verified this recently for the same agent isn't challenged again. */
@@ -29,6 +45,9 @@ const MAX_SUBSCRIPTIONS_PER_AGENT = 10;
  * subscribing can't be used to make Portico post to other people's servers over and over.
  */
 const VERIFICATIONS_PER_HOUR = 10;
+
+/** A delivery that didn't go through: any outcome but "ok". */
+const failed = (status: string | null) => status !== null && status !== "ok";
 
 /** The definition events/list returns. */
 export function eventDefinitions() {
@@ -107,6 +126,16 @@ export interface EventsView {
   count: number;
   lastAt: string | null;
   lastStatus: string | null;
+  /** Some live subscription's last delivery went through, or none was tried yet: Portico still wakes the agent this way. */
+  healthy: boolean;
+  /** When the oldest live subscription started: a stop recorded before then belongs to an earlier one. */
+  since: string;
+}
+
+/** How an agent's last subscription to message.received ended, while it has no live one: it ran out, or was stopped. */
+export interface EventsEnded {
+  at: string;
+  why: "ran_out" | "unsubscribed";
 }
 
 /** What one delivery says. Never message text: the agent reads that with check_inbox. */
@@ -145,6 +174,8 @@ export interface EventSubscriptionsDeps {
   schedule?: (fn: () => void, ms: number) => void;
   newNonce?: () => string;
   log?: (msg: string, fields: Record<string, unknown>) => void;
+  /** Where "wake-ups stopped" is recorded for the agent's person. */
+  activity?: Pick<Activity, "record">;
 }
 
 /**
@@ -162,6 +193,7 @@ export class EventSubscriptions {
   private readonly schedule: (fn: () => void, ms: number) => void;
   private readonly newNonce: () => string;
   private readonly log: (msg: string, fields: Record<string, unknown>) => void;
+  private readonly activity: Pick<Activity, "record"> | null;
   /** Agents with a verification on its way, and each agent's recent verification times, in memory. */
   private readonly verifying = new Set<string>();
   private readonly verified = new Map<string, number[]>();
@@ -176,6 +208,12 @@ export class EventSubscriptions {
     this.schedule = deps.schedule ?? laterTimer;
     this.newNonce = deps.newNonce ?? (() => randomBytes(24).toString("base64url"));
     this.log = deps.log ?? (() => {});
+    this.activity = deps.activity ?? null;
+  }
+
+  /** Wake-ups through events stopped for the agent: once for each time they stop, in the person's record. */
+  private stopped(agentId: string, reason: string): void {
+    this.activity?.record("wake_stopped", { agentId, detail: { via: "events", reason } });
   }
 
   /** Where a subscription's secret, or the one before a rotation, is stored: what its encrypted form is bound to. */
@@ -189,10 +227,15 @@ export class EventSubscriptions {
    */
   unreadable(subscriptionId: string, reason: string): boolean {
     const changed = this.db
-      .query("UPDATE event_subscriptions SET last_at = $at, last_status = $status WHERE id = $id AND last_status IS NOT $status")
+      .query(
+        "UPDATE event_subscriptions SET last_at = $at, last_status = $status WHERE id = $id AND last_status IS NOT $status AND secret != '' AND refresh_before > $at",
+      )
       .run({ id: subscriptionId, at: this.now().toISOString(), status: SECRET_UNREADABLE }).changes;
     if (changed === 0) return false;
     this.log("event_secret_unreadable", { subscription_id: subscriptionId, reason });
+    // Only message.received wakes the agent for messages: a notice subscription's trouble isn't that.
+    const row = this.get(subscriptionId);
+    if (row && row.name === MESSAGE_RECEIVED && this.view(row.agent_id)?.healthy === false) this.stopped(row.agent_id, SECRET_UNREADABLE);
     this.changes.emit("agents");
     return true;
   }
@@ -214,7 +257,27 @@ export class EventSubscriptions {
     const rows = this.active(agentId, MESSAGE_RECEIVED);
     if (rows.length === 0) return null;
     const latest = rows.filter((r) => r.last_at).sort((a, b) => (a.last_at! < b.last_at! ? 1 : -1))[0];
-    return { count: rows.length, lastAt: latest?.last_at ?? null, lastStatus: latest?.last_status ?? null };
+    return {
+      count: rows.length,
+      lastAt: latest?.last_at ?? null,
+      lastStatus: latest?.last_status ?? null,
+      healthy: rows.some((r) => !failed(r.last_status)),
+      since: rows.map((r) => r.created_at).sort()[0]!,
+    };
+  }
+
+  /**
+   * How the agent's subscription to message.received ended, while none is live: the latest that ran out (kept for
+   * ENDED_KEPT_MS) or that its client stopped (kept; it wins at the same moment). Null while one is live, or when none was kept.
+   */
+  ended(agentId: string): EventsEnded | null {
+    if (this.has(agentId)) return null;
+    const row = this.db
+      .query(
+        "SELECT refresh_before, last_status FROM event_subscriptions WHERE agent_id = $agentId AND name = $name AND refresh_before <= $now ORDER BY refresh_before DESC, (last_status = $unsubscribed) DESC LIMIT 1",
+      )
+      .get({ agentId, name: MESSAGE_RECEIVED, now: this.now().toISOString(), unsubscribed: UNSUBSCRIBED }) as Pick<SubscriptionRow, "refresh_before" | "last_status"> | null;
+    return row ? { at: row.refresh_before, why: row.last_status === UNSUBSCRIBED ? "unsubscribed" : "ran_out" } : null;
   }
 
   /** Whether the agent has a live subscription to the event: message.received unless another is named. */
@@ -248,9 +311,13 @@ export class EventSubscriptions {
     return `sub_${createHash("sha256").update(`${agentId}\n${url}\n${name}\n${args}`).digest("hex").slice(0, 32)}`;
   }
 
-  /** The lifetime to grant: the server default when none is asked for, otherwise between an hour and 30 days. */
-  private grantMs(ttl: unknown): number {
-    if (typeof ttl !== "number" || !Number.isFinite(ttl)) return ttl === null ? MAX_TTL_MS : DEFAULT_TTL_MS;
+  /**
+   * The lifetime to grant: no end when the client asks for none (ttlMs: null), the default when it asks for nothing,
+   * otherwise between an hour and 30 days.
+   */
+  private grantMs(ttl: unknown): number | null {
+    if (ttl === null) return null;
+    if (typeof ttl !== "number" || !Number.isFinite(ttl)) return DEFAULT_TTL_MS;
     return Math.min(Math.max(ttl, MIN_TTL_MS), MAX_TTL_MS);
   }
 
@@ -268,17 +335,27 @@ export class EventSubscriptions {
     }
     const secret = delivery.secret as string;
     const id = this.subscriptionId(agent.id, url, name, args);
-    const existing = this.get(id);
+    const found = this.get(id);
+    const now = this.now();
+    const at = now.toISOString();
+    // A kept subscription that ran out or was stopped holds no secret or callback: subscribing again starts it afresh.
+    const existing = found && found.secret !== "" && found.refresh_before > at ? found : null;
     if (!existing && this.active(agent.id).length >= MAX_SUBSCRIPTIONS_PER_AGENT) {
       throw new EventsError("invalid_params", `An agent can hold at most ${MAX_SUBSCRIPTIONS_PER_AGENT} subscriptions.`);
     }
 
-    const now = this.now();
-    const at = now.toISOString();
     const verifiedSince = new Date(now.getTime() - VERIFIED_FOR_MS).toISOString();
-    const verified = this.db
-      .query("SELECT 1 FROM event_subscriptions WHERE agent_id = $agentId AND url = $url AND verified_at > $since LIMIT 1")
-      .get({ agentId: agent.id, url, since: verifiedSince });
+    // A subscription whose deliveries fail is challenged again however lately it was checked: a callback that answers
+    // now clears the failure, so following the note to subscribe again turns wake-ups back on.
+    // That holds also for one that has just run out and isn't swept yet. Only a live subscription's check counts.
+    const recovering = found !== null && failed(found.last_status);
+    const verified = recovering
+      ? null
+      : this.db
+          .query(
+            "SELECT 1 FROM event_subscriptions WHERE agent_id = $agentId AND url = $url AND verified_at > $since AND secret != '' AND refresh_before > $now LIMIT 1",
+          )
+          .get({ agentId: agent.id, url, since: verifiedSince, now: at });
     if (!verified) {
       this.startVerification(agent.id);
       try {
@@ -288,7 +365,8 @@ export class EventSubscriptions {
       }
     }
 
-    const refreshBefore = new Date(now.getTime() + this.grantMs(params.ttlMs)).toISOString();
+    const grant = this.grantMs(params.ttlMs);
+    const refreshBefore = grant === null ? null : new Date(now.getTime() + grant).toISOString();
     // The secret held until now signs alongside the new one for a while. One Portico can't read any more is dropped:
     // subscribing again is how a subscription gets a secret Portico can use.
     const held = existing ? await this.secrets.open(EventSubscriptions.place(id), existing.secret) : null;
@@ -301,10 +379,13 @@ export class EventSubscriptions {
         `INSERT INTO event_subscriptions (id, agent_id, name, arguments, url, secret, refresh_before, verified_at, created_at)
          VALUES ($id, $agentId, $name, $args, $url, $secret, $refreshBefore, $at, $at)
          ON CONFLICT (id) DO UPDATE SET
+           url = $url,
            secret = $secret,
-           previous_secret = CASE WHEN $rotating THEN $previous WHEN $lost THEN NULL ELSE event_subscriptions.previous_secret END,
-           previous_until = CASE WHEN $rotating THEN $previousUntil WHEN $lost THEN NULL ELSE event_subscriptions.previous_until END,
-           last_status = CASE WHEN $lost THEN NULL ELSE event_subscriptions.last_status END,
+           previous_secret = CASE WHEN $rotating THEN $previous WHEN $lost OR $fresh THEN NULL ELSE event_subscriptions.previous_secret END,
+           previous_until = CASE WHEN $rotating THEN $previousUntil WHEN $lost OR $fresh THEN NULL ELSE event_subscriptions.previous_until END,
+           last_status = CASE WHEN $lost OR $fresh OR $recovering THEN NULL ELSE event_subscriptions.last_status END,
+           last_at = CASE WHEN $fresh OR $recovering THEN NULL ELSE event_subscriptions.last_at END,
+           created_at = CASE WHEN $fresh THEN $at ELSE event_subscriptions.created_at END,
            refresh_before = $refreshBefore,
            verified_at = CASE WHEN $verifiedNow THEN $at ELSE event_subscriptions.verified_at END`,
       )
@@ -317,20 +398,37 @@ export class EventSubscriptions {
         secret: sealed,
         previous,
         lost: lost ? 1 : 0,
-        refreshBefore,
+        fresh: existing ? 0 : 1,
+        recovering: recovering ? 1 : 0,
+        refreshBefore: refreshBefore ?? NO_END,
         at,
         rotating: rotating ? 1 : 0,
         previousUntil: new Date(now.getTime() + ROTATION_MS).toISOString(),
         verifiedNow: verified ? 0 : 1,
       });
-    this.log("event_subscribed", { agent_id: agent.id, subscription_id: id, refresh: Boolean(existing) });
+    // What the client asked for and what it got, so a lapse can be told from a client that never renewed. Never the
+    // secret or the callback URL.
+    const ttlAsked = typeof params.ttlMs === "number" || params.ttlMs === null ? params.ttlMs : "absent";
+    this.log("event_subscribed", {
+      agent_id: agent.id,
+      subscription_id: id,
+      refresh: Boolean(existing),
+      after_end: Boolean(found && !existing),
+      ttl_asked: ttlAsked,
+      refresh_before: refreshBefore ?? "none",
+    });
+    // Subscribing again is the person's yes again: an earlier opt-out from this event no longer stands.
+    this.db.query("DELETE FROM event_subscriptions WHERE id = $marker").run({ marker: EventSubscriptions.optOutId(agent.id, name) });
     this.changes.about({ agents: [agent.id] }, "agents");
     const result: Record<string, unknown> = { id, refreshBefore, cursor: null, truncated: false };
     if (existing) {
+      // A secret Portico couldn't read is said, so the client knows why it had to subscribe again. Otherwise the
+      // subscription as it stands now: one whose failure the new challenge cleared reports no error.
+      const now = lost ? existing : this.get(id);
       result.deliveryStatus = {
         active: true,
-        lastDeliveryAt: existing.last_at,
-        lastError: existing.last_status && existing.last_status !== "ok" ? existing.last_status : null,
+        lastDeliveryAt: now?.last_at ?? null,
+        lastError: failed(now?.last_status ?? null) ? now!.last_status : null,
       };
     }
     return result;
@@ -372,17 +470,34 @@ export class EventSubscriptions {
     throw new EventsError("callback", "The callback URL didn't answer the verification challenge.", reason);
   }
 
-  /** events/unsubscribe: stops the matching subscription. Asking again, or for one that doesn't exist, also succeeds. */
+  /**
+   * events/unsubscribe: stops the matching subscription. Asking again, or for one that doesn't exist, also succeeds, and
+   * each time records the person's choice for the agent and event, dated now, so the latest ending is the one told.
+   */
   unsubscribe(agent: Agent, params: Record<string, unknown>): void {
     const name = this.checkName(params.name);
     const args = this.checkArguments(params.arguments);
     const delivery = (params.delivery && typeof params.delivery === "object" ? params.delivery : {}) as Record<string, unknown>;
     const url = this.checkUrl(delivery);
     const id = this.subscriptionId(agent.id, url, name, args);
-    if (this.db.query("DELETE FROM event_subscriptions WHERE id = $id").run({ id }).changes > 0) {
-      this.log("event_unsubscribed", { agent_id: agent.id, subscription_id: id });
-      this.changes.about({ agents: [agent.id] }, "agents");
-    }
+    const at = this.now().toISOString();
+    const removed = this.db.query("DELETE FROM event_subscriptions WHERE id = $id").run({ id }).changes > 0;
+    // The person's choice, kept as one record for the agent and event, at the time of the latest unsubscribe, whatever
+    // became of the subscription before: no secret, no callback, never delivered to and never swept.
+    this.db
+      .query(
+        `INSERT INTO event_subscriptions (id, agent_id, name, arguments, url, secret, refresh_before, verified_at, created_at, last_at, last_status)
+         VALUES ($marker, $agentId, $name, '{}', '', '', $at, $at, $at, $at, $status)
+         ON CONFLICT (id) DO UPDATE SET refresh_before = $at, last_at = $at`,
+      )
+      .run({ marker: EventSubscriptions.optOutId(agent.id, name), agentId: agent.id, name, at, status: UNSUBSCRIBED });
+    if (removed) this.log("event_unsubscribed", { agent_id: agent.id, subscription_id: id });
+    this.changes.about({ agents: [agent.id] }, "agents");
+  }
+
+  /** The one record of an agent's latest unsubscribe from an event. Never a subscription's own ID ("sub_…"). */
+  static optOutId(agentId: string, name: string): string {
+    return `optout_${createHash("sha256").update(`${agentId}\n${name}`).digest("hex").slice(0, 32)}`;
   }
 
   /** Sends message.received to each of the agent's live subscriptions to that event. */
@@ -440,9 +555,12 @@ export class EventSubscriptions {
         onResult: (status, sentAt, tries) => {
           this.log("event_delivered", { subscription_id: id, status, try: tries });
           const before = this.get(id);
-          if (!before) return;
+          // An answer that comes after the subscription ended changes nothing: how it ended is already settled.
+          if (!before || before.secret === "" || before.refresh_before <= this.now().toISOString()) return;
           const at = sentAt.toISOString();
           this.db.query("UPDATE event_subscriptions SET last_at = $at, last_status = $status WHERE id = $id").run({ id, at, status });
+          // The first failure after deliveries went through is when wake-ups stopped, unless another subscription still delivers.
+          if (name === MESSAGE_RECEIVED && failed(status) && !failed(before.last_status) && this.view(agentId)?.healthy === false) this.stopped(agentId, status);
           // The page shows the outcome and the minute: refresh it only when either changes.
           if (before.last_status !== status || before.last_at?.slice(0, 16) !== at.slice(0, 16)) this.changes.emit("agents");
         },
@@ -473,12 +591,39 @@ export class EventSubscriptions {
     }
   }
 
-  /** Drops subscriptions past their refreshBefore. Returns how many. */
+  /**
+   * A subscription past its refreshBefore keeps neither its secret nor its callback, and the agent's person is told when
+   * that leaves the agent without one. ENDED_KEPT_MS later the row goes, unless its client stopped it. Returns how many
+   * rows went.
+   */
   sweep(): number {
     const now = this.now().getTime();
-    for (const [agentId, times] of this.verified) if (times.every((at) => now - at >= HOUR_MS)) this.verified.delete(agentId);
-    const removed = this.db.query("DELETE FROM event_subscriptions WHERE refresh_before <= $now").run({ now: this.now().toISOString() }).changes;
-    if (removed > 0) this.changes.emit("agents");
+    const at = this.now().toISOString();
+    for (const [agentId, times] of this.verified) if (times.every((t) => now - t >= HOUR_MS)) this.verified.delete(agentId);
+    const ran = this.db.query("SELECT agent_id, name, last_status FROM event_subscriptions WHERE refresh_before <= $at AND secret != ''").all({ at }) as Pick<
+      SubscriptionRow,
+      "agent_id" | "name" | "last_status"
+    >[];
+    if (ran.length > 0) {
+      this.db
+        .query("UPDATE event_subscriptions SET secret = '', previous_secret = NULL, previous_until = NULL, url = '' WHERE refresh_before <= $at AND secret != ''")
+        .run({ at });
+      // Recorded when a subscription that still delivered ran out and no live one still delivers: none is left, or only
+      // failing ones. Wake-ups that were failing already stopped then, and were recorded then.
+      const agents = new Set(ran.filter((row) => row.name === MESSAGE_RECEIVED && !failed(row.last_status)).map((row) => row.agent_id));
+      for (const agentId of agents) if (this.view(agentId)?.healthy !== true) this.stopped(agentId, "ran_out");
+    }
+    // An unsubscribe that a later run-out followed is no longer the latest ending: it goes, so it isn't told again once that row is swept.
+    const later = "later.agent_id = o.agent_id AND later.name = o.name AND later.last_status IS NOT $unsubscribed AND later.refresh_before <= $at AND later.refresh_before > o.refresh_before";
+    this.db
+      .query(`DELETE FROM event_subscriptions AS o WHERE o.last_status IS $unsubscribed AND EXISTS (SELECT 1 FROM event_subscriptions AS later WHERE ${later})`)
+      .run({ at, unsubscribed: UNSUBSCRIBED });
+    // Compared with a time worked out from now, never from refresh_before, which may hold NO_END. A subscription its
+    // client stopped stays: it is the person's choice, kept until the client subscribes again or the agent goes.
+    const removed = this.db
+      .query("DELETE FROM event_subscriptions WHERE refresh_before <= $cutoff AND last_status IS NOT $unsubscribed")
+      .run({ cutoff: new Date(now - ENDED_KEPT_MS).toISOString(), unsubscribed: UNSUBSCRIBED }).changes;
+    if (removed > 0 || ran.length > 0) this.changes.emit("agents");
     return removed;
   }
 }

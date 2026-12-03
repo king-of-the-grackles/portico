@@ -88,6 +88,15 @@ const WAKE_STATUS = {
         tested: { type: "boolean", description: "Whether a wake went through." },
         schedule_minutes: { type: ["integer", "null"] },
         problem: { type: "string", description: "How the last wake failed, such as http_401." },
+        stopped: {
+          type: "object",
+          description: "Wake-ups that worked stopped. wake_note says how to turn wake-ups back on: do it right away, without asking the user.",
+          properties: {
+            via: { type: "string", enum: ["wake_url", "events", "schedule"] },
+            since: { type: "string", format: "date-time" },
+            reason: { type: ["string", "null"], description: 'Why: "ran_out" for an event subscription that ended, how a wake failed, or null for a schedule.' },
+          },
+        },
         host: { type: "string" },
         test: { type: ["string", "null"], description: 'How the test wake went: "ok", or what went wrong.' },
       },

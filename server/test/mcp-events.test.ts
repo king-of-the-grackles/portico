@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { EVENTS_EXTENSION, MODERN_PROTOCOL_VERSION } from "../src/agent-api/mcp";
+import { ENDED_KEPT_MS, NO_END } from "../src/core/events";
 import { verifyWebhook, type WebhookRequest } from "../src/core/webhooks";
-import { addAppAgent, addComputer, addOwner, addSession, callPerson, DAY, fakeWebhooks, flush, HOUR, makePortico, MINUTE, signIn } from "./helpers";
+import { captureLogs } from "../src/log";
+import { addAppAgent, addComputer, addOwner, addSession, callAs, callPerson, DAY, fakeWebhooks, flush, HOUR, makePortico, MINUTE, signIn } from "./helpers";
 
 const SECRET = `whsec_${Buffer.alloc(32, 1).toString("base64")}`;
 const SECRET_2 = `whsec_${Buffer.alloc(32, 2).toString("base64")}`;
@@ -27,7 +29,7 @@ async function setup() {
   const chris = await addOwner(p);
   const dot = addAppAgent(p, chris, "dot", { kind: "dots" });
   const muse = addAppAgent(p, chris, "muse");
-  return { p, hooks, chris, dot, muse };
+  return { p, hooks, chris, dot, muse, cookie: signIn(p, chris) };
 }
 
 /** A POST to /mcp with the given body and headers; modern requests get their MCP headers unless `headers` says otherwise. */
@@ -168,7 +170,7 @@ describe("MCP Events", () => {
     expect(body.result).toMatchObject({ resultType: "complete", cursor: null, truncated: false });
     const result = body.result as { id: string; refreshBefore: string };
     expect(result.id).toMatch(/^sub_[0-9a-f]{32}$/);
-    expect(result.refreshBefore).toBe(new Date(p.clock.now().getTime() + 7 * DAY).toISOString());
+    expect(result.refreshBefore).toBe(new Date(p.clock.now().getTime() + 30 * DAY).toISOString());
 
     expect(hooks.sent).toHaveLength(1);
     const challenge = hooks.sent[0]!;
@@ -240,7 +242,7 @@ describe("MCP Events", () => {
     const again = await call(p, dot.token, "events/subscribe", subscribeParams({ delivery: { secret: SECRET_2, url: CALLBACK, mode: "webhook" } }));
     const refreshed = again.body.result as { id: string; refreshBefore: string; deliveryStatus: { active: boolean } };
     expect(refreshed.id).toBe(first.id);
-    expect(refreshed.refreshBefore).toBe(new Date(p.clock.now().getTime() + 7 * DAY).toISOString());
+    expect(refreshed.refreshBefore).toBe(new Date(p.clock.now().getTime() + 30 * DAY).toISOString());
     expect(refreshed.deliveryStatus.active).toBe(true);
     expect(hooks.sent).toHaveLength(1);
 
@@ -258,20 +260,61 @@ describe("MCP Events", () => {
     expect(hooks.sent.at(-1)!.headers["webhook-signature"]!.split(" ")).toHaveLength(1);
   });
 
-  test("the granted lifetime is the default, or what was asked within an hour and 30 days", async () => {
+  test("the granted lifetime: 30 days when none is asked, none when asked for none, else within an hour and 30 days", async () => {
     const { p, dot } = await setup();
-    const at = (ms: number) => new Date(p.clock.now().getTime() + ms).toISOString();
-    const grant = async (ttlMs: unknown, url: string) =>
-      ((await call(p, dot.token, "events/subscribe", subscribeParams({ ttlMs, delivery: { mode: "webhook", url, secret: SECRET } }))).body.result as {
-        refreshBefore: string;
-      }).refreshBefore;
-    expect(await grant(1000, `${CALLBACK}/a`)).toBe(at(HOUR));
-    expect(await grant(2 * DAY, `${CALLBACK}/b`)).toBe(at(2 * DAY));
-    expect(await grant(90 * DAY, `${CALLBACK}/c`)).toBe(at(30 * DAY));
-    expect(await grant(null, `${CALLBACK}/d`)).toBe(at(30 * DAY));
+    const lines: string[] = [];
+    captureLogs((line) => lines.push(line));
+    try {
+      const at = (ms: number) => new Date(p.clock.now().getTime() + ms).toISOString();
+      const grant = async (ttlMs: unknown, url: string) =>
+        ((await call(p, dot.token, "events/subscribe", subscribeParams({ ...(ttlMs === undefined ? {} : { ttlMs }), delivery: { mode: "webhook", url, secret: SECRET } })))
+          .body.result as { refreshBefore: string | null }).refreshBefore;
+      expect(await grant(1000, `${CALLBACK}/a`)).toBe(at(HOUR));
+      expect(await grant(2 * DAY, `${CALLBACK}/b`)).toBe(at(2 * DAY));
+      expect(await grant(90 * DAY, `${CALLBACK}/c`)).toBe(at(30 * DAY));
+      expect(await grant(undefined, `${CALLBACK}/d`)).toBe(at(30 * DAY));
+      expect(await grant(null, `${CALLBACK}/e`)).toBeNull();
+      // What was asked and granted is logged; never the secret or the callback.
+      const logged = lines.filter((line) => line.includes("event_subscribed")).map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(logged.map((l) => [l.ttl_asked, l.refresh_before])).toEqual([
+        [1000, at(HOUR)],
+        [2 * DAY, at(2 * DAY)],
+        [90 * DAY, at(30 * DAY)],
+        ["absent", at(30 * DAY)],
+        [null, "none"],
+      ]);
+      expect(lines.join("\n")).not.toContain("whsec_");
+      expect(lines.join("\n")).not.toContain("chatgpt.com");
+    } finally {
+      captureLogs(null);
+    }
   });
 
-  test("unsubscribing stops the events, and asking again still succeeds", async () => {
+  test("a subscription with no end keeps delivering years on; its stored end never reaches a client or a page", async () => {
+    const { p, hooks, dot, muse, cookie } = await setup();
+    const first = await call(p, dot.token, "events/subscribe", subscribeParams({ ttlMs: null }));
+    expect((first.body.result as { refreshBefore: unknown }).refreshBefore).toBeNull();
+    expect(p.db.query("SELECT refresh_before FROM event_subscriptions").get()).toEqual({ refresh_before: NO_END });
+    // Refreshed with no end again, it still answers null.
+    const again = await call(p, dot.token, "events/subscribe", subscribeParams({ ttlMs: null }));
+    expect((again.body.result as { refreshBefore: unknown }).refreshBefore).toBeNull();
+    const seen = [
+      JSON.stringify(again.body),
+      await (await callAs(p, dot, "GET", "/api/agent/inbox")).text(),
+      await (await callPerson(p, cookie, "GET", `/api/agents/${dot.agent.id}`)).text(),
+      await (await callPerson(p, cookie, "GET", "/api/agents")).text(),
+    ];
+    expect(seen[1]).toContain('"how":"events"');
+    for (const text of seen.slice(2)) expect(text).toContain("dot");
+    for (const text of seen) expect(text).not.toContain("9999");
+    p.clock.advance(5 * 365 * DAY);
+    p.sweepMinute();
+    send(p, muse, "dot");
+    await flush();
+    expect(hooks.sent.map((req) => JSON.parse(req.body).name ?? JSON.parse(req.body).type)).toEqual(["verification", "message.received"]);
+  });
+
+  test("unsubscribing stops the events and keeps no secret or callback; asking again still succeeds", async () => {
     const { p, hooks, dot, muse } = await setup();
     await call(p, dot.token, "events/subscribe", subscribeParams());
     const params = { name: "message.received", arguments: {}, delivery: { mode: "webhook", url: CALLBACK } };
@@ -280,9 +323,32 @@ describe("MCP Events", () => {
     send(p, muse, "dot");
     await flush();
     expect(hooks.sent).toHaveLength(1);
+    expect(p.db.query("SELECT secret, previous_secret, url, last_status FROM event_subscriptions").all()).toEqual([
+      { secret: "", previous_secret: null, url: "", last_status: "unsubscribed" },
+    ]);
+    const stoppedAt = p.clock.now().toISOString();
+    expect(p.events.ended(dot.agent.id)).toEqual({ at: stoppedAt, why: "unsubscribed" });
+    // The person's choice outlives the sweep, and only the latest opt-out for the event is kept.
+    p.clock.advance(ENDED_KEPT_MS + DAY);
+    p.sweepMinute();
+    expect(p.events.ended(dot.agent.id)).toEqual({ at: stoppedAt, why: "unsubscribed" });
+    await call(p, dot.token, "events/subscribe", subscribeParams({ delivery: { mode: "webhook", url: `${CALLBACK}/other`, secret: SECRET } }));
+    await call(p, dot.token, "events/unsubscribe", { ...params, delivery: { mode: "webhook", url: `${CALLBACK}/other` } });
+    expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions WHERE last_status = 'unsubscribed'").get()).toEqual({ n: 1 });
+    expect(p.events.ended(dot.agent.id)).toEqual({ at: p.clock.now().toISOString(), why: "unsubscribed" });
+    // Subscribing again starts afresh: the callback is checked again, the new secret alone signs, and events flow.
+    await call(p, dot.token, "events/subscribe", subscribeParams({ delivery: { mode: "webhook", url: CALLBACK, secret: SECRET_2 } }));
+    expect(hooks.sent.map((req) => JSON.parse(req.body).type ?? JSON.parse(req.body).name)).toEqual(["verification", "verification", "verification"]);
+    expect(p.events.ended(dot.agent.id)).toBeNull();
+    send(p, muse, "dot");
+    await flush();
+    const last = hooks.sent.at(-1)!;
+    expect(last.url).toBe(CALLBACK);
+    expect(verifyWebhook(SECRET_2, last.headers["webhook-id"]!, Number(last.headers["webhook-timestamp"]), last.body, last.headers["webhook-signature"]!)).toBe(true);
+    expect(last.headers["webhook-signature"]!.split(" ")).toHaveLength(1);
   });
 
-  test("an expired subscription gets nothing, and the minute sweep removes it", async () => {
+  test("an expired subscription gets nothing and keeps no secret or callback; the sweep removes it 30 days on", async () => {
     const { p, hooks, dot, muse } = await setup();
     await call(p, dot.token, "events/subscribe", subscribeParams({ ttlMs: HOUR }));
     p.clock.advance(HOUR);
@@ -290,7 +356,31 @@ describe("MCP Events", () => {
     await flush();
     expect(hooks.sent).toHaveLength(1);
     p.sweepMinute();
+    expect(p.db.query("SELECT secret, previous_secret, url FROM event_subscriptions").all()).toEqual([{ secret: "", previous_secret: null, url: "" }]);
+    expect(p.events.ended(dot.agent.id)).toEqual({ at: p.clock.now().toISOString(), why: "ran_out" });
+    expect(p.events.view(dot.agent.id)).toBeNull();
+    p.clock.advance(ENDED_KEPT_MS - MINUTE);
+    p.sweepMinute();
+    expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions").get()).toEqual({ n: 1 });
+    p.clock.advance(MINUTE);
+    p.sweepMinute();
     expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions").get()).toEqual({ n: 0 });
+    expect(p.events.ended(dot.agent.id)).toBeNull();
+  });
+
+  test("kept subscriptions never count as live: not toward the limit, and one subscribed again counts once", async () => {
+    const { p, dot } = await setup();
+    const sub = (n: number, ttlMs: number | undefined = undefined) =>
+      call(p, dot.token, "events/subscribe", subscribeParams({ ...(ttlMs ? { ttlMs } : {}), delivery: { mode: "webhook", url: `${CALLBACK}/${n}`, secret: SECRET } }));
+    await sub(0, HOUR);
+    for (let n = 1; n < 10; n++) await sub(n);
+    p.clock.advance(HOUR);
+    p.sweepMinute();
+    // Nine live and one kept: a tenth live one fits, an eleventh doesn't, and the kept one can't come back past the limit.
+    expect((await sub(10)).body.error).toBeUndefined();
+    expect((await sub(11)).body.error).toMatchObject({ message: "An agent can hold at most 10 subscriptions." });
+    expect((await sub(0)).body.error).toMatchObject({ message: "An agent can hold at most 10 subscriptions." });
+    expect(p.events.view(dot.agent.id)?.count).toBe(10);
   });
 
   test("server errors are retried with the same event ID; 410 isn't, and the subscription stays", async () => {
