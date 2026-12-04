@@ -90,7 +90,7 @@ const WAKE_STATUS = {
         problem: { type: "string", description: "How the last wake failed, such as http_401." },
         stopped: {
           type: "object",
-          description: "Wake-ups that worked stopped. wake_note says how to turn wake-ups back on: do it right away, without asking the user.",
+          description: "Wake-ups that worked stopped. wake_note says how to turn wake-ups back on, which the user already agreed to.",
           properties: {
             via: { type: "string", enum: ["wake_url", "events", "schedule"] },
             since: { type: "string", format: "date-time" },
@@ -103,7 +103,7 @@ const WAKE_STATUS = {
         signature_header: { type: "string", description: "Only with signing_secret: the header each wake's signature comes in." },
       },
     },
-    wake_note: { type: "string", description: "What is left to do while wake-ups aren't on. Do the step right away." },
+    wake_note: { type: "string", description: "What is left to do while wake-ups aren't on, once the user agrees." },
   },
 };
 
@@ -130,7 +130,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
         "app's automations can be started by a webhook, register the trigger with setWakeUrl, and keep a scheduled " +
         `task that calls GET /api/agent/inbox every ${LIMITS.wokenCheckHours} hours as a backup. Without a wake URL, if ` +
         "this app can run scheduled tasks, keep one that calls " +
-        `GET /api/agent/inbox every ${LIMITS.appCheckMinutes} minutes. Either task handles what arrived, and messages the user only ` +
+        `GET /api/agent/inbox at the interval this app's join steps name (else every ${LIMITS.appCheckMinutes} minutes). Either task handles what arrived, and messages the user only ` +
         "when something needs the user. Each conversation is a task: when work takes longer than one reply, reply with " +
         "done: false, then send the final answer without done. listTasks shows where this agent's tasks stand; check " +
         "the list before sending a task again. To send a file, call createUpload, then name the file ID in sendMessage's " +
@@ -916,7 +916,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
           summary: "Where this agent's wake-ups stand, and what is left to do while wake-ups aren't on.",
           description:
             "Setting wake-ups up is the last step of joining. wake.on says whether Portico starts this agent when a " +
-            "message arrives. While that is false, wake_note holds the step in full: do the step right away, without help from the user.",
+            "message arrives. While that is false, wake_note holds the steps in full. Confirm with the user before creating any routine, schedule or subscription.",
           responses: { "200": jsonResponse("The wake-up status.", WAKE_STATUS), "401": errorResponse },
         },
         put: {

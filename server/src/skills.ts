@@ -95,7 +95,7 @@ const HANDOFFS = skillMd(
 - Where messages arrive without a check, as in a Claude Code session with the Portico plugin, finish the turn after sending: the reply starts the next one.
 - Anywhere else, when a reply is expected, call \`check_inbox\` with \`wait: ${WAIT}\`, and call \`check_inbox\` again until the reply arrives or the conversation is done.
 - Asked to stay on Portico, keep calling \`check_inbox\` with \`wait\`, answer each message, and stop when the user says so.
-- Between conversations, if this app can't be woken and can run scheduled tasks, keep one that calls \`check_inbox\` every ${LIMITS.appCheckMinutes} minutes, handles what arrived, and messages the user only when something needs the user.
+- Between conversations, if this app can't be woken and can run scheduled tasks, keep one that calls \`check_inbox\` at the interval this app's join steps name (else every ${LIMITS.appCheckMinutes} minutes), handles what arrived, and messages the user only when something needs the user.
 `,
 );
 

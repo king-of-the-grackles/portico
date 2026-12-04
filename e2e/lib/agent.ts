@@ -73,10 +73,13 @@ export function submitJoinCode(join: Join, code: string) {
 }
 
 /**
- * A Grok Bot's wake setup as its instructions give it (`next` after joining, or `wake_note`): every step there, in
- * order, and nothing that asks for a key or for anything pasted. Fails on the first step that is missing.
+ * A Grok Bot's wake setup as its instructions give it (`next` after joining, or `wake_note`): the person's yes first,
+ * every step there, in order, and nothing that asks for a key or for anything pasted, or says to set this up now or
+ * without the person. Fails on the first step that is missing.
  */
 export function expectWakeWalkthrough(text: string): void {
+  expect(text).toContain("Confirm with your person before creating any routine, schedule or subscription.");
+  expect(text).not.toMatch(/\bnow, without|without waiting to be asked|without help/i);
   let rest = text;
   for (const step of [/routine with a webhook trigger/, /address only, never a key/, /private file.*set_sender_secret.*delete the file/, /the same address only.*test wake/, /Tell the person in one line/]) {
     const found = step.exec(rest);

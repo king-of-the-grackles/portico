@@ -257,7 +257,7 @@ describe("joined", () => {
     expect(wakeSteps({ publicUrl: PUBLIC_URL, kind: "muse", type: "app" }).join(" ")).not.toContain("portico_status");
     const join = await (await p.app.request("/join")).text();
     const chatgpt = join.slice(join.indexOf("<h2>ChatGPT and dots</h2>"), join.indexOf("<h2>Muse, Grok Bot"));
-    expect(chatgpt).toContain("Then call <code>portico_status</code> once");
+    expect(chatgpt).toContain("Then call portico_status once");
     expect(join.split("portico_status")).toHaveLength(2);
   });
 });

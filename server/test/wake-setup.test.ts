@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import type { AgentPageData } from "../src/api/agents";
 import { LIMITS } from "../src/core/limits";
 import { EventSubscriptions } from "../src/core/events";
-import { grokBotWakeSteps, wakeNote, wakeStateOf } from "../src/core/wake-setup";
+import { grokBotWakeSteps, WAKE_CONFIRM, wakeNote, wakeStateOf, wakeSteps } from "../src/core/wake-setup";
+import { SERVER_INSTRUCTIONS, SKILLS_INSTRUCTIONS } from "../src/agent-api/mcp";
 import { joinSkill } from "../src/skills";
-import { joinSteps } from "../src/web/join-page";
+import { INVITES, joinSteps, pastedLinkIntro } from "../src/web/join-page";
+import { shareSteps } from "../src/web/share";
 import { MAX_WAKE_TESTS_PER_HOUR } from "../src/core/wake-urls";
 import { wakeLine } from "../src/web/client/render/agent";
 import {
@@ -51,13 +53,13 @@ describe("wake-ups are the last step of joining", () => {
     expect(typeof joined.token).toBe("string");
     expect(joined.wake).toEqual({ on: false, how: "none", tested: false, schedule_minutes: null });
     expect(joined.next).toStartWith("Joining isn't finished: wake-ups aren't on for this agent yet");
-    expect(joined.next).toContain("without waiting to be asked and without help from the person");
+    expect(joined.next).toContain(WAKE_CONFIRM);
     expect(joined.next).toContain(`Call PUT ${PUBLIC_URL}/api/agent/wake with the agent's token and {"url": "<trigger address>"}`);
-    // Another app's words are as they were: the trigger's key, and the schedule for an app with no trigger.
+    // Muse has no webhook trigger: a repeating task checks every 10 minutes, and the agent says so.
     const muse = await finishJoin(p, cookie, await askToJoin(p, { kind: "agent", name: "muse", client: "muse" }), { name: "muse" });
-    expect(muse.next).toContain(`{"url": "<trigger URL>", "key": "<trigger key>"}`);
-    expect(muse.next).toContain("In Muse, an automation with a webhook trigger does this.");
-    expect(muse.next).toContain(`{"schedule_minutes": ${LIMITS.appCheckMinutes}}`);
+    expect(muse.next).toContain("With your person's yes, create a repeating scheduled task (cron) that runs every 10 minutes");
+    expect(muse.next).toContain(`{"schedule_minutes": 10}`);
+    expect(muse.next).not.toMatch(/webhook|trigger key/);
     expect(joined.next).toContain(`${PUBLIC_URL}/join#wake`);
     expect(copyProblems(joined.next)).toEqual([]);
   });
@@ -169,7 +171,7 @@ describe("a Grok Bot sets wake-ups up with nothing pasted", () => {
     // Before anything is registered, GET /wake names this path, and so do the inbox and the tools.
     const note = ((await (await callAs(p, grok, "GET", "/api/agent/wake")).json()) as { wake_note: string }).wake_note;
     walks(note, "app");
-    expect(note).not.toMatch(/url and key|trigger key|schedule/i);
+    expect(note.replace(WAKE_CONFIRM, "")).not.toMatch(/url and key|trigger key|schedule/i);
     walks((await tool(p, grok.token, "check_inbox")).content[0]!.text, "app");
     walks(wakeNote({ on: false, how: "none", tested: false, scheduleMinutes: null, problem: null, stopped: null, turnedOff: null }, { publicUrl: PUBLIC_URL, kind: "grok-bot", type: "connector" })!, "connector");
     const listed = (await (await callAs(p, grok, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" })).json()) as { result: { tools: { name: string; description: string }[] } };
@@ -248,6 +250,79 @@ describe("the agent's page says when an agent isn't woken", () => {
     expect(wakeLine(data({ agent: { type: "session" } }), "")).toBe("");
     expect(wakeLine(data({ agent: { mine: false } }), "")).toBe("");
     expect(wakeLine(data({ agent: { revokedAt: "2026-11-20T00:00:00.000Z" } }), "")).toBe("");
+  });
+});
+
+describe("every app's wake steps, on every surface: what the setup is, and the person's yes first", () => {
+  /** The wording two agents refused as an untrusted instruction: set wake-ups up at once, without asking the person. */
+  const PRESSURE = /\b(do (this|the step|it) (now|right away)|right after connecting|without waiting to be asked|without (the person's |the user's )?help|right away, without)\b/i;
+  const NONE = { on: false, how: "none", tested: false, scheduleMinutes: null, problem: null, stopped: null, turnedOff: null } as const;
+  const plain = (page: unknown) => String(page).replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  const u = PUBLIC_URL;
+  /** Grok Bot's five steps, word for word as #91 left them: only the line around them changed. */
+  const GROK_BOT = (check: string, set: string, status: string) => [
+    `Make a routine with a webhook trigger, with the instruction to ${check} and handle each message as the frame around the message says.`,
+    `Call ${set}: the trigger's address only, never a key. Portico answers once with wake.signing_secret and wake.signature_header.`,
+    "Write the secret to a private file, set it on the routine with the routine tool's set_sender_secret action and the header name from wake.signature_header, then delete the file. Never repeat the secret in the chat or to the person.",
+    `Call ${set} again: the same address only. Portico sends a signed test wake, and wake.test "ok" means wake-ups are on.`,
+    `Tell the person in one line that Portico now wakes this agent when a message arrives.${status}`,
+  ];
+
+  test("no surface says to set this up now or without the person; Muse and Claude Duet never a webhook; Grok Bot's steps unchanged", async () => {
+    const { p, chris, cookie } = await setup();
+    const texts: Record<string, string> = {};
+    for (const kind of ["grok-bot", "muse", "claude-duet", "dots", "other"] as const) {
+      for (const type of ["app", "connector"] as const) {
+        texts[`${kind} ${type} steps`] = wakeSteps({ publicUrl: u, kind, type }).join(" ");
+        texts[`${kind} ${type} wake_note`] = wakeNote(NONE, { publicUrl: u, kind, type })!;
+        expect(texts[`${kind} ${type} wake_note`]).toContain(WAKE_CONFIRM);
+      }
+      texts[`${kind} next`] = (await finishJoin(p, cookie, await askToJoin(p, { kind: "agent", name: `${kind}-a`, client: kind }), { name: `${kind}-a` })).next;
+      texts[`${kind} check_inbox`] = (await tool(p, addAppAgent(p, chris, `${kind}-b`, { kind }).token, "check_inbox")).content[0]!.text;
+    }
+    const page = String(await joinSteps({ publicUrl: u, pluginSource: null }));
+    texts["join page"] = plain(page);
+    texts["pasted link"] = plain(pastedLinkIntro());
+    texts["join page, whole"] = plain(await (await p.app.request("/join")).text());
+    texts["invites"] = INVITES.map((i) => i.say).join(" ");
+    texts["join skill"] = await joinSkill(u, null);
+    texts["share page"] = plain(shareSteps({ publicUrl: u }));
+    texts["instructions"] = `${SERVER_INSTRUCTIONS} ${SKILLS_INSTRUCTIONS}`;
+    const listed = (await (await callAs(p, addAppAgent(p, chris, "lister"), "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" })).json()) as { result: { tools: { description: string }[] } };
+    texts["tools"] = listed.result.tools.map((t) => t.description).join(" ");
+    texts["openapi"] = await (await p.app.request("/api/agent/openapi.json")).text();
+    for (const [where, text] of Object.entries(texts)) {
+      expect(text, where).not.toMatch(PRESSURE);
+      for (const sentence of text.split(/(?<=[.:;])\s+/).filter((s) => /Muse|Duet/.test(s))) {
+        expect(sentence, where).not.toMatch(/webhook trigger does this|\b(is|are|be|gets?) woken\b|\bwakes (Muse|Claude Duet)\b/i);
+      }
+      // A line that calls every listed agent one Portico can wake says it of Muse and Claude Duet too.
+      expect(text, where).not.toMatch(/agents (it|Portico) can wake/i);
+    }
+    // Nothing outside can start Muse or Claude Duet: a repeating task checks, at the interval each app allows.
+    for (const [kind, minutes] of [["muse", 10], ["claude-duet", 60]] as const) {
+      const own = [`${kind} app steps`, `${kind} connector steps`, `${kind} next`, `${kind} check_inbox`].map((k) => texts[k]).join(" ");
+      expect(own).not.toMatch(/webhook|can be woken|trigger/i);
+      const listedOnPage = plain(new RegExp(`<ol id="wake-${kind}">(.*?)</ol>`, "s").exec(page)![1]);
+      expect(listedOnPage).toContain(`every ${minutes} minutes`);
+      expect(listedOnPage).toContain(`{"schedule_minutes": ${minutes}}`);
+      expect(listedOnPage).not.toMatch(/webhook/i);
+      expect(texts[`${kind} connector steps`]).toContain(`call set_inbox_schedule with minutes: ${minutes}`);
+      expect(copyProblems(own)).toEqual([]);
+    }
+    expect(texts["invites"]).not.toMatch(/Duet[^.]*can be woken/);
+    expect(texts["join page, whole"]).toContain("Muse and Claude Duet check on a schedule.");
+    // A Dot subscribes to message.received itself, with no key, and says which name it connected as.
+    expect(texts["dots connector steps"]).toMatch(/subscribe this Dot to Portico's message\.received event.*No key or secret is needed/);
+    expect(texts["dots connector steps"]).toContain("which agent name you connected as");
+    expect(texts["join page"]).toContain("a pasted join link alone doesn't connect a Dot");
+    expect(texts["join page"]).not.toMatch(/answered (right away|automatically)/);
+    expect(grokBotWakeSteps({ publicUrl: u, type: "connector" })).toEqual(
+      GROK_BOT("call check_inbox", "set_wake_url with url", " Then call portico_status once: the answer confirms to the person that this agent is on Portico."),
+    );
+    expect(grokBotWakeSteps({ publicUrl: u, type: "app" })).toEqual(
+      GROK_BOT(`call GET ${u}/api/agent/inbox (or check_inbox over MCP)`, `PUT ${u}/api/agent/wake with the agent's token and {"url": "<trigger address>"} (or set_wake_url over MCP)`, ""),
+    );
   });
 });
 

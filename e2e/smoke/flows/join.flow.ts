@@ -8,7 +8,7 @@ test("A person signs in, an agent joins, and it shows in the app", async ({ worl
   const { page } = rec;
   const agent = "research-helper";
   rec.cannotShow("Typing into the sign-in screen. It belongs to Descope and a script cannot type into it, so the video cuts from the sign-in page to the first-visit page.");
-  rec.cannotShow("The agent's side. It asks to join as a Grok Bot and hands in the code over the network, off screen. The answer carries its wake setup steps, which ask for no key and nothing pasted.");
+  rec.cannotShow("The agent's side. It asks to join as a Grok Bot and hands in the code over the network, off screen. The answer carries its wake setup steps: confirm with the person first, then no key and nothing pasted.");
 
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Sign in to Portico" })).toBeVisible();
@@ -45,7 +45,7 @@ test("A person signs in, an agent joins, and it shows in the app", async ({ worl
 
   const joined = await submitJoinCode(join, code);
   expect(joined.status).toBe(200);
-  // The answer that hands the token over walks the agent through wake setup, with no key and nothing pasted.
+  // The answer that hands the token over walks the agent through wake setup: the person's yes first, no key, nothing pasted.
   expectWakeWalkthrough(joined.body.next);
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: `${agent} joined` })).toBeVisible();
