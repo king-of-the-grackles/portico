@@ -3,7 +3,7 @@ import { html } from "hono/html";
 import type { PersonEnv } from "../api/context";
 import { questionCard } from "../api/questions";
 import { personViews } from "../api/views";
-import { appLabel, consentWords, newAgentWords, quote, utcDay } from "../core/consent-words";
+import { appLabel, consentWords, JOIN_WORDS, newAgentWords, quote, utcDay } from "../core/consent-words";
 import { computerSlug } from "../core/computers";
 import { type ConsentView, isJoin } from "../core/consents";
 import type { Core } from "../core/core";
@@ -94,10 +94,6 @@ ${GO_HOME}`,
       main: html`<div><h1>Waiting for approval</h1><p class="lead">The owner of this Portico server has to approve your account first.</p></div>`,
     });
 
-  /** One question with one button, on the page that says something joined: the person vouches for it there. */
-  const vouchBox = (call: string, back: string, ask: string, then: string, button: string): Html =>
-    html`<form class="vouch" method="dialog" data-api="${call}" data-next="${back}"><span class="row-text"><strong>${ask}</strong><span class="help">${then}</span></span><button type="submit" class="btn btn-primary">${button}</button><p class="notice notice-error" data-error role="alert" hidden></p></form>`;
-
   /** A tick in a circle, above the heading of a page that says a join worked. Decoration: the heading says it. */
   const DONE_MARK = html`<svg class="done-mark" viewBox="0 0 24 24" width="32" height="32" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
@@ -145,11 +141,11 @@ ${signedInAs(me, `/c/${request.id}`)}`,
     }
     let done: Html = html`Done.`;
     let more: Html = html``;
-    // A join ends on a page of its own: a heading that names what joined (or got its new key), "It worked", the one
-    // question to vouch for it, and where to go next.
+    // A join ends on a page of its own: a heading that names what joined (or got its new key), what happens next, and
+    // where to go. Only a computer's join asks something there: an app agent was confirmed by its Allow.
     let title = "Allowed";
     let after: Html = html``;
-    // Where to go next. While the page asks the vouch question, its answers come first.
+    // Where to go next. While a computer's page asks its question, the answers come first.
     let home: Html = GO_HOME;
     const rekey = request.detail.rekey !== undefined;
     switch (request.kind) {
@@ -191,18 +187,9 @@ ${signedInAs(me, `/c/${request.id}`)}`,
           break;
         }
         title = `${name} joined`;
-        done = html`It worked. ${name} is one of your agents now${workspace ? html`, in ${place}` : ""}.`;
+        done = html`${JOIN_WORDS.connected(name, workspace ? `, in ${place}` : "")}`;
         if (view.agent) {
-          // The person who just handed over the code can vouch for the agent here, so nothing of it has to wait later.
-          if (view.agent.ownerId === me.id && view.agent.revokedAt === null && view.agent.unproven) {
-            home = html`<div class="actions actions-one"><a class="btn btn-secondary" href="/">Go to Portico</a></div>`;
-          }
-          more =
-            view.agent.ownerId !== me.id || view.agent.revokedAt !== null
-              ? html``
-              : view.agent.unproven
-                ? vouchBox(`POST /api/agents/${view.agent.id}/always-allow`, `/c/${request.id}`, `Did you start ${view.agent.name}?`, "Then its messages go out without asking you first.", `Yes, always allow ${view.agent.name}`)
-                : html`<p>Messages from ${view.agent.name} go out without asking you first.</p>`;
+          if (view.agent.ownerId === me.id && view.agent.revokedAt === null && view.agent.unproven) more = html`<p>${JOIN_WORDS.askedFirst(name)}</p>`;
           after = html`<p class="help">Not yours? <a href="/a/${view.agent.id}">Sign it out</a>.</p>`;
         }
         break;
@@ -322,6 +309,9 @@ ${GO_HOME}`,
     const rekey = request.detail.rekey !== undefined;
     const title = rekey ? `Give this code to ${name}` : app ? `Give this code to ${app}` : "Give this code to the agent you just asked to join";
     const back = rekey ? (computer ? `Go back to ${name} and type it in.` : `Go back to ${app ?? name} and type it in.`) : app ? `Go back to ${app} and type it in.` : "Go back to that agent and type it in.";
+    // An app agent's join: Allow said "I started this agent", so the page names the one agent the code is for, and
+    // the way out says what it means. A computer's join and a new key keep their words.
+    const joining = request.kind === "agent" && !rekey;
     const waits = rekey ? `This page updates when ${name} has its new key.` : `This page updates when ${name} has joined.`;
     return narrowPage(c, {
       title,
@@ -332,11 +322,11 @@ ${GO_HOME}`,
 <h1>${title}</h1>
 <p class="join-code" aria-label="Code">${request.code ?? ""}</p>
 <p class="code-copy"><button type="button" class="btn btn-primary" data-copy="${request.code ?? ""}" data-copied="Copied">Copy code</button></p>
-<p>${back} Don't give it to anyone else.</p>
+<p>${back} ${joining ? JOIN_WORDS.onlyFor(name) : html`Don't give it to anyone else.`}</p>
 <p class="code-wait"><span class="dot-wait" aria-hidden="true"></span>${waits}</p>
 <p class="quiet">Expires ${expiresIn(request.expiresAt, core.now())}.</p>
 <p class="notice notice-error" data-error role="alert" hidden></p>
-<p class="quiet"><button type="submit" name="decision" value="deny" class="btn btn-link">Cancel this request</button></p>
+<p class="quiet"><button type="submit" name="decision" value="deny" class="btn btn-link">${joining ? JOIN_WORDS.notMine : "Cancel this request"}</button></p>
 </form>`,
     });
   };

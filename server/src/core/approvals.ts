@@ -189,20 +189,6 @@ export class Approvals {
   }
 
   /**
-   * The person vouches for one of their own agents that joined lately, on the page that says the agent joined: the same
-   * as Always allow on one of its held messages, without a message having to wait first. Whatever of the agent's waits
-   * only for its being new goes through. An agent on a computer is vouched for with its computer (`agents.proven`).
-   * Only the agent's own person can, and only from the person's pages: no agent reaches this.
-   */
-  vouch(personId: string, agentId: string): void {
-    const agent = this.agents.get(agentId);
-    if (!agent || agent.ownerId !== personId) throw new PorticoError("not_found", "No such agent.");
-    this.releaseNew(personId, (from) => from.id === agent.id || (agent.computerId !== null && from.computerId === agent.computerId));
-    this.agents.proven(agent.id);
-    this.changes.about({ people: [personId], agents: [agent.id] }, "agents", "approvals", "computers");
-  }
-
-  /**
    * Always allow for a whole computer, chosen in Settings and not on a held message: every session there, now and
    * later, is taken as the person's own. What waits only because a session there is new is decided as Always allow on
    * that message would, so the same messages go through and the same people are told.

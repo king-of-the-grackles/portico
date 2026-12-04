@@ -96,8 +96,8 @@ test("a join someone else started gets nothing, even after the person presses Al
   await expect(bobPage.getByRole("heading", { level: 1, name: "Nothing to answer here" })).toBeVisible();
   await expect(bobPage.locator(".join-code")).toHaveCount(0);
 
-  // Alice thinks again: Cancel. Now even the right code joins nothing.
-  await page.getByRole("button", { name: "Cancel" }).click();
+  // Alice thinks again: she didn't start this. Now even the right code joins nothing.
+  await page.getByRole("button", { name: "I didn't start this" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Not allowed" })).toBeVisible();
   expect((await joinStatus(attack)).status).toBe("denied");
   const late = await submitJoinCode(attack, code);

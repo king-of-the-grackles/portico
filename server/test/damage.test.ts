@@ -295,46 +295,6 @@ describe("an invitation taken up is the first-contact decision, between those tw
   });
 });
 
-describe("vouching for a new agent on the page that says the agent joined", () => {
-  test("the person's Yes lets through what waited and stops the hold; nobody else, and no agent, can say it", async () => {
-    const { p, chris, robert, muse, grok, dots, launch, cookies } = await world();
-    acquaint(p, chris.id, robert.id);
-    const rookie = addAppAgent(p, chris, "rookie");
-    p.agents.markUnproven({ agentId: rookie.agent.id });
-    p.workspaces.addAgent(chris.id, launch.id, rookie.agent.id);
-    // New, so its first message to one of Chris's own agents, and what it sends to other people's, waits for Chris.
-    const own = send(p, p.agents.get(rookie.agent.id)!, "muse", "Hi").message;
-    const out = send(p, p.agents.get(rookie.agent.id)!, "robert/dots", "Hi").message;
-    expect([own.heldFor, out.heldFor]).toEqual(["new_agent", "outbound"]);
-    const path = `/api/agents/${rookie.agent.id}/always-allow`;
-    // Another person gets what an unknown agent gets. The agent itself has no way in: this is not on the agents' API.
-    expect((await callPerson(p, cookies.robert, "POST", path)).status).toBe(404);
-    expect((await callPerson(p, null, "POST", path)).status).toBe(401);
-    for (const token of [rookie.token, grok.token]) {
-      const res = await p.app.request(path, { method: "POST", headers: { authorization: `Bearer ${token}`, origin: PUBLIC_URL, host: new URL(PUBLIC_URL).host } });
-      expect(res.status).toBe(401);
-      expect((await callAs(p, { token }, "POST", `/api/agent/agents/${rookie.agent.id}/always-allow`)).status).toBe(404);
-    }
-    expect(p.agents.get(rookie.agent.id)!.unproven).toBe(true);
-    // Chris says yes.
-    expect((await callPerson(p, cookies.chris, "POST", path)).status).toBe(200);
-    expect(p.agents.get(rookie.agent.id)!.unproven).toBe(false);
-    expect(p.messages.get({ agent: muse.agent.id }, own.id)!.status).toBe("pending");
-    expect(p.messages.get({ agent: dots.agent.id }, out.id)!.status).toBe("pending");
-    expect(send(p, p.agents.get(rookie.agent.id)!, "grok", "Later").message.status).toBe("pending");
-  });
-
-  test("a stranger's first message is still held after a vouch", async () => {
-    const { p, chris, pilot, launch, cookies } = await world();
-    const rookie = addAppAgent(p, chris, "rookie");
-    p.agents.markUnproven({ agentId: rookie.agent.id });
-    p.workspaces.addAgent(chris.id, launch.id, rookie.agent.id);
-    expect((await callPerson(p, cookies.chris, "POST", `/api/agents/${rookie.agent.id}/always-allow`)).status).toBe(200);
-    expect(send(p, pilot.agent, "chris/rookie", "Hi").message).toMatchObject({ status: "held", heldFor: "first_contact" });
-    expect(send(p, p.agents.get(rookie.agent.id)!, "maya/pilot", "Hi").message).toMatchObject({ status: "held", heldFor: "first_contact" });
-  });
-});
-
 describe("outbound hold, per agent", () => {
   test("a message to another person's agent waits for the sender's own person first, then goes on to what the receiving side requires", async () => {
     const hooks = fakeWebhooks();

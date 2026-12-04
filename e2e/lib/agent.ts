@@ -93,9 +93,9 @@ export interface AllowOptions {
   /** A handle for a person who has none yet: the page asks with the first Allow. */
   handle?: string;
   /**
-   * On a join: say "started this join myself". Default true; without it the newcomer's first messages are held once.
-   * The page no longer asks; the person API still takes the field, and the suite sends it as a shortcut, so that a
-   * spec about something else isn't stopped by a held first message.
+   * On a join: whether the person says "started this join myself". Allow says it for an app agent; a computer needs
+   * the field, which the suite sends as a shortcut so that a spec about something else isn't stopped by a held first
+   * message. With false the person's answer says no, and the newcomer's first messages are held once.
    */
   mine?: boolean;
 }
@@ -109,7 +109,7 @@ export async function allowOnConsentPage(page: Page, ask: { link: string }, opts
   await page.goto(ask.link);
   const handle = page.getByLabel("Handle");
   if (opts.handle && (await handle.count()) > 0) await handle.fill(opts.handle);
-  if (opts.mine !== false) await sayStartedThisJoin(page);
+  await sayStartedThisJoin(page, opts.mine !== false);
   await page.locator('button[name="decision"][value="approve"]').click();
   const heading = page.getByRole("heading", { level: 1, name: /^(Allowed|.+ joined|.+ has its new key|Give this code to .+)$/ });
   await expect(heading).toBeVisible();
@@ -118,15 +118,15 @@ export async function allowOnConsentPage(page: Page, ask: { link: string }, opts
 }
 
 /**
- * Adds "started this join myself" to the consent page's form. The page no longer asks, and the person API still takes
- * the field: with it the newcomer isn't held for being new, so a spec about something else isn't stopped by that.
+ * Adds "started this join myself", or its plain no, to the consent page's form. The page doesn't ask, and the person
+ * API takes the field: a computer isn't held for being new with a yes, and an app agent is with a no.
  */
-export async function sayStartedThisJoin(page: Page): Promise<void> {
-  await page.locator("form[data-api]").first().evaluate((form) => {
+export async function sayStartedThisJoin(page: Page, mine = true): Promise<void> {
+  await page.locator("form[data-api]").first().evaluate((form, checked) => {
     const tick = document.createElement("input");
-    Object.assign(tick, { type: "checkbox", name: "mine", checked: true, hidden: true });
+    Object.assign(tick, { type: "checkbox", name: "mine", checked, hidden: true });
     form.append(tick);
-  });
+  }, mine);
 }
 
 /** The 4-digit code on the page a join shows after Allow. */

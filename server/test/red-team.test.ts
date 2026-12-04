@@ -656,7 +656,8 @@ describe("red team: a stranger starts a join and sends the victim the link", () 
     const hooks = fakeWebhooks();
     const { p, chris, muse, grok, cookies } = await world({ config: { mail: MAIL }, mailPost: hooks.post });
     const asked = await askToJoin(p, { kind: "agent", name: "helper" });
-    const token = { token: (await finishJoin(p, cookies.chris, asked)).token as string };
+    // Held only when the person's own answer says the agent isn't one they started: Allow alone confirms it.
+    const token = { token: (await finishJoin(p, cookies.chris, asked, { mine: false })).token as string };
     await flush();
     const joined = p.agents.ownedBy(chris.id).find((agent) => agent.name.startsWith("helper"))!;
     expect(joined.unproven).toBe(true);
@@ -698,7 +699,7 @@ describe("red team: a stranger starts a join and sends the victim the link", () 
       return p.agents.ownedBy(chris.id).find((agent) => agent.name === name)!;
     };
     const say = (from: string, to: string) => p.messages.send(p.agents.byAddress(from)!, { to, subject: "Hi", text: "x" }).message;
-    await join("newcomer");
+    await join("newcomer", { mine: false });
     const one = say("newcomer", "muse");
     expect(one.heldFor).toBe("new_agent");
     p.approvals.decide(chris.id, one.id, "allow_once");
@@ -708,9 +709,9 @@ describe("red team: a stranger starts a join and sends the victim the link", () 
     expect(two.status).toBe("held");
     p.approvals.decide(chris.id, two.id, "always_allow");
     expect(p.agents.byAddress("newcomer")!.unproven).toBe(false);
-    // Messages to the new agent were never held, and an agent Chris ticked for is never asked about.
+    // Messages to the new agent were never held, and an agent Chris allowed, which says he started it, is never asked about.
     expect(say("muse", "newcomer").status).toBe("pending");
-    const mine = await join("trusted", { mine: true });
+    const mine = await join("trusted");
     expect(mine.unproven).toBe(false);
     expect(say("trusted", "muse").status).toBe("pending");
     expect((await page(p, `/c/${(await askToJoin(p, { kind: "agent", name: "third" })).id}`, cookies.chris)).html).not.toContain('name="mine"');
@@ -780,7 +781,7 @@ describe("Always allow covers the whole computer", () => {
     expect(p.computers.get(laptop.id)!.unproven).toBe(true);
     // An app agent that joined on no computer is asked about too.
     const asked = await askToJoin(p, { kind: "agent", name: "helper" });
-    await finishJoin(p, cookies.chris, asked);
+    await finishJoin(p, cookies.chris, asked, { mine: false });
     expect(say(p.agents.byAddress("helper")!, "muse").heldFor).toBe("new_agent");
   });
 
@@ -895,7 +896,7 @@ describe("red team: what a review found", () => {
   const tool = (p: TestPortico, who: { token: string }, name: string, args: Body = {}) => json(callAs(p, who, "POST", `/api/agent/portico-tools/${name}`, args));
   /** An agent that joined on the consent page with no tick, as a stranger's would: its token, and the agent. */
   const unvouched = async (p: TestPortico, cookie: string, ownerId: string, name = "rogue") => {
-    const token = (await finishJoin(p, cookie, await askToJoin(p, { kind: "agent", name }))).token as string;
+    const token = (await finishJoin(p, cookie, await askToJoin(p, { kind: "agent", name }), { mine: false })).token as string;
     return { token, agent: () => p.agents.ownedBy(ownerId).find((a) => a.name === name)! };
   };
 
@@ -1277,7 +1278,7 @@ describe("red team: what the code review found", () => {
     expect(await seenBy(grok)).toMatchObject({ kind: "share", status: "approved" });
     expect(JSON.stringify(await tool(p, grok, "list_porticos"))).not.toContain("/share#");
     // An agent that joined with no tick reads no link, whatever it lists; nor does the asker once it is marked unvouched.
-    const rogue = { token: (await finishJoin(p, cookies.chris, await askToJoin(p, { kind: "agent", name: "rogue" }))).token as string };
+    const rogue = { token: (await finishJoin(p, cookies.chris, await askToJoin(p, { kind: "agent", name: "rogue" }), { mine: false })).token as string };
     expect(p.agents.ownedBy(chris.id).find((a) => a.name === "rogue")!.unproven).toBe(true);
     expect(JSON.stringify(await tool(p, rogue, "list_porticos"))).not.toContain("/share#");
     p.agents.markUnproven({ agentId: muse.agent.id });
@@ -1467,7 +1468,7 @@ describe("red team: what the code review found", () => {
 
   test("10. Allow once for a new agent lets go every message already held between the same two agents, in order", async () => {
     const { p, chris, muse, grok, cookies } = await world();
-    const token = (await finishJoin(p, cookies.chris, await askToJoin(p, { kind: "agent", name: "newcomer" }))).token as string;
+    const token = (await finishJoin(p, cookies.chris, await askToJoin(p, { kind: "agent", name: "newcomer" }), { mine: false })).token as string;
     const newcomer = p.agents.ownedBy(chris.id).find((a) => a.name === "newcomer")!;
     const say = (to: string, subject: string) => {
       p.clock.advance(1000);

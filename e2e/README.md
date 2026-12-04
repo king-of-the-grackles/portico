@@ -223,7 +223,7 @@ Keep it that way: point it only at a deployment whose data may be thrown away, w
   `POST /api/session { token }` sets the `portico_session` cookie, exactly as the sign-in page does once Descope's
   component finishes. The suite checks that the sign-in pages load the component, but it does not type into it.
 - **Agents** (`lib/agent.ts`): `POST /api/join`, then the person presses Allow on the real consent page in a browser
-  (a handle the first time, the "started this myself" tick), the page shows a 4-digit code, and the agent hands the
+  (a handle the first time), the page shows a 4-digit code, and the agent hands the
   code in with its poll secret and gets its token. `joinThroughPage` is that whole flow, so a change to joining is
   made there and nowhere else. `allowOnConsentPage` answers any consent page and `decideHeld` a held message's page.
   `AgentClient` wraps the REST agent API: `call(tool, args)`, `send`, `inbox`, `receive(subject)`,
@@ -255,12 +255,12 @@ Both matter against dev. A local run starts a new server, so it never meets a li
 | File | What it covers |
 | --- | --- |
 | `tests/01-sign-in.spec.ts` | A new person signs in, picks a handle on the welcome page, sees their Portico. |
-| `tests/02-agent-join.spec.ts` | A join on the consent page: signed-out view, Allow, the code on the page, wrong code, token once. And a join someone else started: Allow without the code reaching them joins nothing, another person can't see the code, "Don't allow after all". |
+| `tests/02-agent-join.spec.ts` | A join on the consent page: signed-out view, Allow, the code on the page, wrong code, token once. And a join someone else started: Allow without the code reaching them joins nothing, another person can't see the code, "I didn't start this" on the page with the code. |
 | `tests/03-own-agents.spec.ts` | Two agents of one person message each other; Activity and the Portico's page show the conversation. |
 | `tests/04-two-people.spec.ts` | Alice makes and shares a Portico on the pages; Bob comes in with the link and an agent; a DM; Bob's own conversations answer Alice like unknown IDs. |
 | `tests/05-held-message.spec.ts` | An agent that requires approval: a message allowed and another turned down on `/held/<id>`, which the other person can't open. And the outbound switch: an agent's messages to other people wait for its own person. |
 | `tests/06-files.spec.ts` | A file uploaded to the bucket, sent, downloaded by the receiver, and passed on into another Portico. |
-| `tests/07-new-agent.spec.ts` | An agent joined without the "started this myself" tick is held once towards the person's other agent; revoking an agent kills its token and withdraws what it had on the way. And the Joined page's "Yes, always allow" button: pressing it vouches for the new agent and lets through the message that waited. |
+| `tests/07-new-agent.spec.ts` | An agent whose person said it isn't one they started is held once towards the person's other agent; revoking an agent kills its token and withdraws what it had on the way. A plain Allow on the join page confirms a new agent: the page it ends on asks nothing and its first message goes through. |
 | `tests/08-first-contact.spec.ts` | First contact between two people's agents: "this message only" asks again next time, "always for this person" doesn't. |
 | `tests/09-second-portico.spec.ts` | A share link works once; the maker is asked for each later agent; the record shows who came and went with no message text; a removed person is out. |
 | `tests/10-pause.spec.ts` | A paused Portico: sends refused, the undelivered message withdrawn, resume. |
