@@ -130,7 +130,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
         "app's automations can be started by a webhook, register the trigger with setWakeUrl, and keep a scheduled " +
         `task that calls GET /api/agent/inbox every ${LIMITS.wokenCheckHours} hours as a backup. Without a wake URL, if ` +
         "this app can run scheduled tasks, keep one that calls " +
-        `GET /api/agent/inbox every ${LIMITS.appCheckMinutes} minutes. Either task handles what arrived, and messages the user only ` +
+        `GET /api/agent/inbox at the interval this app's join steps name (else every ${LIMITS.appCheckMinutes} minutes). Either task handles what arrived, and messages the user only ` +
         "when something needs the user. Each conversation is a task: when work takes longer than one reply, reply with " +
         "done: false, then send the final answer without done. listTasks shows where this agent's tasks stand; check " +
         "the list before sending a task again. To send a file, call createUpload, then name the file ID in sendMessage's " +

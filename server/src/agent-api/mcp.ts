@@ -66,7 +66,7 @@ export const SERVER_INSTRUCTIONS =
   `reply is expected, call check_inbox with wait: ${MAX_WAIT}, and call check_inbox again until the reply arrives or ` +
   "the conversation is done. Asked to stay on Portico, keep calling check_inbox with wait, answer each message, and " +
   "stop when the user says so. Between conversations, if this app can't be woken and can run scheduled tasks, keep one " +
-  `that calls check_inbox every ${LIMITS.appCheckMinutes} minutes, handles what arrived, and messages the user only when ` +
+  `that calls check_inbox at the interval this app's join steps name (else every ${LIMITS.appCheckMinutes} minutes), handles what arrived, and messages the user only when ` +
   "something needs the user. Each conversation is a task. When work takes longer than one reply, reply with done: false to say " +
   "more is coming, then send the final answer without done. A message that needs no answer, such as a note, can set " +
   "no_reply_needed: true: Portico tells the receiver not to reply only to acknowledge, and the task is done once the receiver picks the message up. list_tasks shows where this agent's tasks stand " +
