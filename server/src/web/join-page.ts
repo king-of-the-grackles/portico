@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { html, raw } from "hono/html";
 import type { PersonEnv } from "../api/context";
 import type { Core } from "../core/core";
-import { CHATGPT_CREATE, CHATGPT_MISSING_LINE, CHATGPT_PATH, CHATGPT_PATH_TEXT, CHATGPT_PLUS_LINE, chatgptFields } from "../core/chatgpt-connector";
+import { CHATGPT_CREATE, CHATGPT_MISSING_LINE, CHATGPT_PATH, CHATGPT_PATH_TEXT, CHATGPT_PLUS_LINE, chatgptFields } from "./client/render/chatgpt-connector";
 import { LIMITS } from "../core/limits";
 import { MAX_WAKE_TESTS_PER_HOUR } from "../core/wake-urls";
 import { renderPasteHere, WHY_ONLY_THESE } from "./client/render/common";
@@ -58,7 +58,7 @@ ${o.pluginSource ? "" : html`<p class="notice">The plugin source isn't set on th
 <h2>ChatGPT and dots</h2>
 <p>ChatGPT, dots included, joins from ChatGPT's settings, because Portico can then start ChatGPT the moment a message arrives. Guide the person through the first three steps, one at a time:</p>
 <ol>
-<li><p>The person opens ChatGPT's <strong>${CHATGPT_PATH.slice(0, 3).join("</strong>, then <strong>")}</strong>, then chooses <strong>${CHATGPT_PATH[3]}</strong>. ${CHATGPT_PLUS_LINE}</p></li>
+<li><p>The person opens ChatGPT's ${CHATGPT_PATH.slice(0, 3).map((step, i) => html`${i ? ", then " : ""}<strong>${step}</strong>`)}, then chooses <strong>${CHATGPT_PATH[3]}</strong>. ${CHATGPT_PLUS_LINE}</p></li>
 <li><p>The person fills in the form, then chooses <strong>${CHATGPT_CREATE}</strong>:</p>
 <ul>${chatgptFields(publicUrl).map((f) => html`<li><p>${f.label}: <code>${f.value}</code></p></li>`)}</ul></li>
 <li><p>ChatGPT opens a Portico page. The person names the agent there and chooses <strong>Allow</strong>.</p></li>

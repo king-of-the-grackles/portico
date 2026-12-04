@@ -1,6 +1,6 @@
 // Pure render helpers shared by Home and Settings: state in, HTML string out, no DOM. Every string an agent or a
 // person wrote goes through esc().
-import { CHATGPT_PATH, CHATGPT_PLUS_LINE } from "../../../core/chatgpt-connector.js";
+import { CHATGPT_PATH, CHATGPT_PLUS_LINE } from "./chatgpt-connector.js";
 import type { AddState, AgentKind, AgentView, PersonView } from "./types.js";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };

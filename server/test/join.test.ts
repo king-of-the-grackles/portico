@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Topic } from "../src/core/changes";
-import { CHATGPT_CREATE, CHATGPT_MISSING_LINE, CHATGPT_PATH, CHATGPT_PATH_TEXT, chatgptFields, chatgptSetupText } from "../src/core/chatgpt-connector";
+import { CHATGPT_CREATE, CHATGPT_MISSING_LINE, CHATGPT_PATH, CHATGPT_PATH_TEXT, chatgptFields, chatgptSetupText } from "../src/web/client/render/chatgpt-connector";
 import { LIMITS } from "../src/core/limits";
 import { joinSkill } from "../src/skills";
 import { PASTE_HERE, WHY_ONLY_THESE } from "../src/web/client/render/common";
@@ -263,6 +263,7 @@ describe("ChatGPT Plus and Dots join through one custom-connector path", () => {
       for (const bad of DEAD_END) expect({ name, bad: bad.source, found: bad.test(text) }).toEqual({ name, bad: bad.source, found: false });
     }
     for (const text of [page, skill]) {
+      expect(text).not.toContain("<strong>");
       for (const step of CHATGPT_PATH) expect(text).toContain(step);
       expect(text).toContain("Plus");
       expect(text).toContain(CHATGPT_CREATE);
