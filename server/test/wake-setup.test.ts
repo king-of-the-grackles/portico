@@ -55,9 +55,10 @@ describe("wake-ups are the last step of joining", () => {
     expect(joined.next).toStartWith("Joining isn't finished: wake-ups aren't on for this agent yet");
     expect(joined.next).toContain(WAKE_CONFIRM);
     expect(joined.next).toContain(`Call PUT ${PUBLIC_URL}/api/agent/wake with the agent's token and {"url": "<trigger address>"}`);
-    // Muse has no webhook trigger: a repeating task checks every 10 minutes, and the agent says so.
+    // Muse has no webhook trigger: its polling script reads a waiting address, and a 10-minute task is the fallback.
     const muse = await finishJoin(p, cookie, await askToJoin(p, { kind: "agent", name: "muse", client: "muse" }), { name: "muse" });
-    expect(muse.next).toContain("With your person's yes, create a repeating scheduled task (cron) that runs every 10 minutes");
+    expect(muse.next).toContain(`With your person's yes, call PUT ${PUBLIC_URL}/api/agent/beacon with the agent's token and {}`);
+    expect(muse.next).toContain("If a polling script is not available: create a repeating scheduled task (cron) that runs every 10 minutes");
     expect(muse.next).toContain(`{"schedule_minutes": 10}`);
     expect(muse.next).not.toMatch(/webhook|trigger key/);
     expect(joined.next).toContain(`${PUBLIC_URL}/join#wake`);
@@ -299,19 +300,19 @@ describe("every app's wake steps, on every surface: what the setup is, and the p
       // A line that calls every listed agent one Portico can wake says it of Muse and Claude Duet too.
       expect(text, where).not.toMatch(/agents (it|Portico) can wake/i);
     }
-    // Nothing outside can start Muse or Claude Duet: a repeating task checks, at the interval each app allows.
-    for (const [kind, minutes] of [["muse", 10], ["claude-duet", 60]] as const) {
+    // Nothing outside can start Muse or Claude Duet: Muse polls its waiting address, and Claude Duet's routine checks hourly.
+    for (const kind of ["muse", "claude-duet"] as const) {
       const own = [`${kind} app steps`, `${kind} connector steps`, `${kind} next`, `${kind} check_inbox`].map((k) => texts[k]).join(" ");
       expect(own).not.toMatch(/webhook|can be woken|trigger/i);
-      const listedOnPage = plain(new RegExp(`<ol id="wake-${kind}">(.*?)</ol>`, "s").exec(page)![1]);
-      expect(listedOnPage).toContain(`every ${minutes} minutes`);
-      expect(listedOnPage).toContain(`{"schedule_minutes": ${minutes}}`);
-      expect(listedOnPage).not.toMatch(/webhook/i);
-      expect(texts[`${kind} connector steps`]).toContain(`call set_inbox_schedule with minutes: ${minutes}`);
       expect(copyProblems(own)).toEqual([]);
     }
+    const duetOnPage = plain(/<ol id="wake-claude-duet">(.*?)<\/ol>/s.exec(page)![1]);
+    expect(duetOnPage).toContain("every 60 minutes");
+    expect(duetOnPage).toContain(`{"schedule_minutes": 60}`);
+    expect(duetOnPage).not.toMatch(/webhook/i);
+    expect(texts["claude-duet connector steps"]).toContain("call set_inbox_schedule with minutes: 60");
     expect(texts["invites"]).not.toMatch(/Duet[^.]*can be woken/);
-    expect(texts["join page, whole"]).toContain("Muse and Claude Duet check on a schedule.");
+    expect(texts["join page, whole"]).toContain("Muse checks about once a minute through a waiting address; Claude Duet checks on a schedule.");
     // A Dot subscribes to message.received itself, with no key, and says which name it connected as.
     expect(texts["dots connector steps"]).toMatch(/subscribe this Dot to Portico's message\.received event.*No key or secret is needed/);
     expect(texts["dots connector steps"]).toContain("which agent name you connected as");
@@ -323,6 +324,45 @@ describe("every app's wake steps, on every surface: what the setup is, and the p
     expect(grokBotWakeSteps({ publicUrl: u, type: "app" })).toEqual(
       GROK_BOT(`call GET ${u}/api/agent/inbox (or check_inbox over MCP)`, `PUT ${u}/api/agent/wake with the agent's token and {"url": "<trigger address>"} (or set_wake_url over MCP)`, ""),
     );
+  });
+
+  test("Muse on every surface: the person's yes first, the waiting address only in a private file, the fallback in one line", async () => {
+    const { p, chris, cookie } = await setup();
+    const steps = (type: "app" | "connector") => wakeSteps({ publicUrl: u, kind: "muse", type });
+    const page = plain(await joinSteps({ publicUrl: u, pluginSource: null }));
+    const skill = (await joinSkill(u, null)).replace(/[`\\]/g, "");
+    const surfaces: [string, string, "app" | "connector"][] = [
+      ["next", (await finishJoin(p, cookie, await askToJoin(p, { kind: "agent", name: "muse", client: "muse" }), { name: "muse" })).next, "app"],
+      ["GET /wake", ((await (await callAs(p, addAppAgent(p, chris, "muse-b"), "GET", "/api/agent/wake")).json()) as { wake_note: string }).wake_note, "app"],
+      ["check_inbox", (await tool(p, addAppAgent(p, chris, "muse-c").token, "check_inbox")).content[0]!.text, "app"],
+      ["wake_note, connector", wakeNote(NONE, { publicUrl: u, kind: "muse", type: "connector" })!, "connector"],
+      // The page and the skill say WAKE_CONFIRM in the wake step's opening, before every app's list.
+      ["join page", page.slice(page.lastIndexOf(WAKE_CONFIRM), page.indexOf("checks on a schedule, at its shortest interval")), "app"],
+      ["join skill", skill.slice(skill.lastIndexOf(WAKE_CONFIRM), skill.indexOf("checks on a schedule, at its shortest interval")), "app"],
+    ];
+    for (const [where, text, type] of surfaces) {
+      expect(text, where).toContain(WAKE_CONFIRM);
+      let from = text.indexOf(WAKE_CONFIRM);
+      for (const step of steps(type)) {
+        const at = text.indexOf(step, from);
+        expect(at, `${where}: "${step.slice(0, 50)}…", after the person's yes and in order`).toBeGreaterThan(from);
+        from = at + step.length;
+      }
+      // The address goes straight to a private file and the script reads it there: no sentence puts it in a script.
+      for (const sentence of text.split(/(?<=[.:;])\s+/).filter((s) => /address/.test(s) && /script|hook/.test(s))) {
+        expect(sentence, where).toMatch(/never into the chat, a script or a log|reads the address from that private file/);
+      }
+      expect(text, where).not.toMatch(/\/b\/|woken/);
+    }
+    for (const type of ["app", "connector"] as const) {
+      expect(steps(type)[0]).toMatch(/^With your person's yes, .*waiting_address.*"make".*write it straight to a private file \(mode 600\), never into the chat, a script or a log\.$/);
+      expect(steps(type)[1]).toMatch(/every 60 seconds: it reads the address from that private file.*keeps the last mark.*only when mark changed and waiting is above 0/);
+      expect(steps(type)[2]).toContain(type === "app" ? `call GET ${u}/api/agent/inbox (or check_inbox over MCP)` : "call check_inbox");
+      // The fallback, in one line: a 10-minute task that checks the inbox, and the schedule said to Portico.
+      expect(steps(type).at(-1)).toMatch(/^If a polling script is not available: create a repeating scheduled task \(cron\) that runs every 10 minutes .*check_inbox.*, then .*(minutes: 10|"schedule_minutes": 10)/);
+      expect(steps(type).filter((step) => /polling script is not available/.test(step))).toHaveLength(1);
+      expect(copyProblems(steps(type).join(" "))).toEqual([]);
+    }
   });
 });
 

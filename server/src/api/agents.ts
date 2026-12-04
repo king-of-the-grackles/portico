@@ -35,6 +35,8 @@ export interface AgentPageData {
   /** The wake URL and event subscriptions, for the agent's manager only. */
   wake: WakeUrlView | null;
   events: EventsView | null;
+  /** The agent's waiting address, for its manager only: on, and when it was made. Never the address, which Portico doesn't keep. */
+  waitingAddress?: { since: string | null } | null;
 }
 
 /**
@@ -89,6 +91,7 @@ export function agentPageData(core: Core, me: Person, id: string): AgentPageData
     checkMinutes: agent.type === "session" ? null : agent.checkMinutes,
     wake: mine ? wake : null,
     events: mine ? events : null,
+    waitingAddress: mine && core.beacons.on(agent.id) ? { since: core.activity.lastAt("beacon_set", agent.id) } : null,
   };
 }
 
@@ -178,6 +181,13 @@ export function agentRoutes(core: Core): Hono<PersonEnv> {
   route.delete("/:id/wake", (c) => {
     const me = currentPerson(c);
     core.wakeUrls.clear(agents.requireManaged(me.id, c.req.param("id")), me.id);
+    return c.body(null, 204);
+  });
+
+  // The person switches the agent's waiting address off, as the agent's own "off" does: the address answers 404 at once.
+  route.delete("/:id/beacon", (c) => {
+    const me = currentPerson(c);
+    core.beacons.off(agents.requireManaged(me.id, c.req.param("id")), me.id);
     return c.body(null, 204);
   });
 

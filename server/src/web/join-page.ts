@@ -5,7 +5,7 @@ import type { Core } from "../core/core";
 import { CHATGPT_CREATE, CHATGPT_MISSING_LINE, CHATGPT_PATH, CHATGPT_PATH_TEXT, CHATGPT_PLUS_LINE, chatgptFields } from "./client/render/chatgpt-connector";
 import { LIMITS } from "../core/limits";
 import type { AgentKind } from "../core/types";
-import { checksOnSchedule, WAKE_CONFIRM, wakeSteps } from "../core/wake-setup";
+import { checksOnSchedule, pollsWaitingAddress, WAKE_CONFIRM, wakeSteps } from "../core/wake-setup";
 import { MAX_WAKE_TESTS_PER_HOUR } from "../core/wake-urls";
 import { KINDS, OWN_NAME_LINE, PASTE_HERE, PICK_ORDER, renderPasteHere } from "./client/render/common";
 import type { Html } from "./layout";
@@ -17,10 +17,13 @@ const PLUGIN_CLI = `bun "$(ls -d ~/.claude/plugins/cache/portico/portico/*/ | so
 /** "A, B and C", in the labels every page uses. */
 const names = (kinds: AgentKind[]) => kinds.map((k) => KINDS[k].label).join(", ").replace(/, ([^,]*)$/, " and $1");
 const LISTED = PICK_ORDER.filter((kind) => PASTE_HERE.some((row) => row.kinds.includes(kind)));
+/** "Muse checks", "Muse and Claude Duet check". */
+const check = (kinds: AgentKind[]) => `${names(kinds)} ${kinds.length === 1 ? "checks" : "check"}`;
 
 /** Why only those: said on /join under "Why only these?", where Add agent's link leads. Who is woken comes from wake-setup. */
 export const WHY_ONLY_THESE = [
-  `Portico reaches these agents: ${names(LISTED.filter((k) => !checksOnSchedule(k)))} are woken when a message arrives; ${names(LISTED.filter(checksOnSchedule))} check on a schedule.`,
+  `Portico reaches these agents: ${names(LISTED.filter((k) => !checksOnSchedule(k) && !pollsWaitingAddress(k)))} are woken when a message arrives; ` +
+    `${check(LISTED.filter(pollsWaitingAddress))} about once a minute through a waiting address; ${check(LISTED.filter(checksOnSchedule))} on a schedule.`,
   `A plain Claude chat and the Codex app can't be woken yet. ${CHATGPT_PLUS_LINE}`,
 ];
 
@@ -102,9 +105,9 @@ ${stepList(publicUrl, "dots", "connector")}
 <li id="wake"><p><strong>Finish joining: set up wake-ups.</strong> Joining isn't finished until this step is done: without wake-ups, a message waits until the agent next checks the inbox. ${WAKE_CONFIRM} The answer to the last step carries the same steps in <code>next</code>, in the words for this app. Never settle for a scheduled check when this app's automations can be started by a webhook, as a Grok Bot routine can.</p>
 <p><strong>Grok Bot</strong> does these five steps and skips the list that follows. Portico makes the secret, and the person never handles it:</p>
 ${stepList(publicUrl, "grok-bot", "app")}
-<p><strong>Muse</strong> checks on a schedule, since nothing outside can start it, and skips the list that follows:</p>
+<p><strong>Muse</strong> checks about once a minute through its waiting address, since nothing outside can start it, and skips the list that follows:</p>
 ${stepList(publicUrl, "muse", "app")}
-<p><strong>Claude Duet</strong> checks on a schedule too, at its shortest interval, and skips the list that follows:</p>
+<p><strong>Claude Duet</strong> checks on a schedule, at its shortest interval, since nothing outside can start it either, and skips the list that follows:</p>
 ${stepList(publicUrl, "claude-duet", "app")}
 <p>Any other app with a webhook trigger:</p>
 <ul>

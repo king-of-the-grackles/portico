@@ -87,7 +87,7 @@ const WAKE_STATUS = {
       type: "object",
       properties: {
         on: { type: "boolean", description: "Whether Portico starts this agent the moment a message arrives." },
-        how: { type: "string", enum: ["wake_url", "events", "schedule", "none"] },
+        how: { type: "string", enum: ["wake_url", "events", "waiting_address", "schedule", "none"] },
         tested: { type: "boolean", description: "Whether a wake went through." },
         schedule_minutes: { type: ["integer", "null"] },
         problem: { type: "string", description: "How the last wake failed, such as http_401." },

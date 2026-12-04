@@ -371,6 +371,7 @@ export interface ViewDeps {
   wakeUrls?: WakeSources["wakeUrls"];
   events?: WakeSources["events"];
   activity?: WakeSources["activity"];
+  beacons?: WakeSources["beacons"];
   now?: () => Date;
 }
 
@@ -458,9 +459,9 @@ export function personViews(deps: ViewDeps, me: Person) {
   };
 
   const wakeView = (a: Agent): AgentWakeView | null => {
-    const { wakeUrls, events, activity, now } = deps;
+    const { wakeUrls, events, activity, beacons, now } = deps;
     if (!wakeUrls || !events || !activity || !now) return null;
-    const state = wakeStateOf({ wakeUrls, events, activity, agents, now }, a);
+    const state = wakeStateOf({ wakeUrls, events, activity, agents, beacons, now }, a);
     const oldestWaiting = state.stopped ? messages.oldestWaiting(a.id) : null;
     const at = now().getTime();
     return {

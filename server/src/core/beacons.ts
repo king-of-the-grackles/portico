@@ -52,10 +52,10 @@ export class Beacons {
     return `${this.deps.publicUrl()}/b/${random}`;
   }
 
-  /** Switches the agent's waiting address off. Returns whether there was one. */
-  off(agent: Agent): boolean {
+  /** Switches the agent's waiting address off, by the agent or, with `personId`, by its person. Returns whether there was one. */
+  off(agent: Agent, personId?: string): boolean {
     if (!this.forget([agent.id])) return false;
-    this.deps.activity.record("beacon_removed", { agentId: agent.id });
+    this.deps.activity.record("beacon_removed", { agentId: agent.id, ...(personId ? { personId, detail: { by_person: true } } : {}) });
     return true;
   }
 

@@ -100,6 +100,7 @@ function joinedCard(deps: CardDeps, agent: Agent): StatusCard {
   const facts: StatusCard["facts"] = [];
   if (wake) {
     if (wake.on) facts.push({ text: "New messages wake this agent right away", tone: "ok" });
+    else if (wake.how === "waiting_address") facts.push({ text: "This agent checks for new messages about once a minute through its waiting address", tone: "ok" });
     else if (wake.how === "schedule" && wake.schedule_minutes !== null) facts.push({ text: `This agent checks for new messages every ${wake.schedule_minutes} minutes`, tone: "warn" });
     else facts.push({ text: "Not getting new messages automatically yet", tone: "warn" });
   }
@@ -115,7 +116,7 @@ function joinedCard(deps: CardDeps, agent: Agent): StatusCard {
       ? { header: `${waits} for your decision` }
       : {
           header: `${name} is on Portico`,
-          ...(wake && !wake.on
+          ...(wake && !wake.on && wake.how !== "waiting_address"
             ? { note: wake.how === "schedule" && wake.schedule_minutes !== null ? `Checks for new messages every ${wake.schedule_minutes} minutes.` : "Not getting new messages automatically yet." }
             : {}),
         };
