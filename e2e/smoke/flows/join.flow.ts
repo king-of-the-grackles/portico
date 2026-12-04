@@ -34,7 +34,9 @@ test("A person signs in, an agent joins, and it shows in the app", async ({ worl
   const join = await startJoin(agent);
   await page.goto(join.link);
   await expect(page.getByRole("heading", { level: 1, name: /^Allow .+ to join\?$/ })).toBeVisible();
-  await rec.step("allow-agent", `An agent called ${agent} asks to join. The person opens its link and is asked to allow it.`, { hold: 5000 });
+  // The name the agent gave for itself, in the open: the person keeps it or types another.
+  await expect(page.getByLabel("Agent name")).toHaveValue(agent);
+  await rec.step("allow-agent", `An agent asks to join as ${agent}, its own name. The person opens its link: the name is under Agent name, to keep or change.`, { hold: 6000 });
   await page.getByRole("button", { name: "Allow", exact: true }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: /^Give this code to / })).toBeVisible();

@@ -82,3 +82,29 @@ export function posesAsOwnPortico(name: string): boolean {
     ends("s' Portico")
   );
 }
+
+/**
+ * The names of apps, their makers and kinds of agent. One rule: a name that comes from the app, its site or its kind is
+ * never used as the agent's name. When an app or an agent offers one of these, Portico drops it and the person names
+ * the agent. A person may still type any of them: the list only filters what is offered.
+ */
+const GENERIC_AGENT_NAMES = [
+  "agent", "ai", "ai-agent", "ai-assistant", "anthropic", "app", "assistant", "bot", "chatbot", "chatgpt", "claude", "claude-code",
+  "claude-duet", "client", "codex", "connector", "cursor", "dot", "dots", "gpt", "grok", "grok-bot", "llm", "mcp", "mcp-client",
+  "mcp-server", "model", "muse", "openai", "other", "xai",
+];
+const GENERIC_AGENT_NAME_KEYS = new Set(GENERIC_AGENT_NAMES.map(nameKey));
+
+/** Whether a name only says which app or what kind of thing this is: "cursor", "grok-bot", "cursor-com", "agent-2". */
+export function isGenericAgentName(name: string): boolean {
+  const plain = name.trim().toLowerCase().replace(/-\d+$/, "").replace(/-(com|ai|app|io|dev)$/, "");
+  return GENERIC_AGENT_NAME_KEYS.has(nameKey(plain));
+}
+
+/** The name an agent gave for itself, to fill in on the Allow page: null for a generic one, so the field starts empty. */
+export function ownAgentName(offered: string): string | null {
+  return isGenericAgentName(offered) ? null : offered;
+}
+
+/** What Allow answers while the agent has no name. */
+export const AGENT_NAME_MISSING = "Type a name for the agent first.";

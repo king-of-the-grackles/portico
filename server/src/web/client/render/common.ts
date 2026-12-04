@@ -32,6 +32,13 @@ export const KINDS: Record<AgentKind, KindInfo> = {
   other: { label: "Other" },
 };
 
+/** The agent's name, in the words every page uses for it: the two Allow pages ask for it, the agent's page changes it. */
+export const AGENT_NAME_LABEL = "Agent name";
+export const AGENT_NAME_ASK = "What you call this agent, such as the bot's own name. Lowercase letters, digits and hyphens.";
+/** For an agent that asks to join: which name to give. */
+export const OWN_NAME_LINE = "Give the agent's own name, as its person knows the agent, such as a bot's name. Never the app's name.";
+export const AGENT_NAME_HELP = "Other agents send to this name. This doesn't rename your Portico.";
+
 /** The order agent kinds show in, where every kind's logo is listed. */
 export const PICK_ORDER: AgentKind[] = ["claude-code", "codex", "muse", "grok-bot", "dots", "claude-duet", "other"];
 

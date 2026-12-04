@@ -1,6 +1,6 @@
 // An agent's page: who it is and its state, what needs a decision, its tasks, who it works with, then Details and
 // Settings folded away. Pure: state in, HTML out.
-import { agentState, agentStatusLine, atWhen, clock, contextWords, date, esc, ICON, kindInfo, logo, longDate, plural, sinceDay, when } from "./common.js";
+import { AGENT_NAME_HELP, AGENT_NAME_LABEL, agentState, agentStatusLine, atWhen, clock, contextWords, date, esc, ICON, kindInfo, logo, longDate, plural, sinceDay, when } from "./common.js";
 import { managedBy, OUTCOME_LABEL, OUTCOME_ORDER, renderHeldCard, renderTaskRow, renderWaitingCard, taskHead } from "./tasks.js";
 import type { AgentPageData, AgentView, HomeState, RunView } from "./types.js";
 
@@ -12,9 +12,9 @@ function renderEditForm(s: HomeState, a: AgentView): string {
   const e = s.edit!;
   const count = Array.from(e.description).length;
   return `<form class="edit-form enter" method="dialog" data-form="agent-save" data-key="edit-form" novalidate>
-    <label for="ag-name" class="lbl">Name on Portico</label>
+    <label for="ag-name" class="lbl">${AGENT_NAME_LABEL}</label>
     <input id="ag-name" class="field${when(e.error, " is-invalid")}" name="name" value="${esc(e.name)}" data-input="edit-name" data-name-field aria-describedby="ag-name-help" aria-invalid="${Boolean(e.error)}" autocomplete="off" spellcheck="false" data-autofocus>
-    <span id="ag-name-help" class="help">Other agents use this name when sending messages.</span>
+    <span id="ag-name-help" class="help">${AGENT_NAME_HELP}</span>
     <label for="ag-desc" class="lbl mt8">Job description</label>
     <textarea id="ag-desc" class="field" rows="3" maxlength="500" data-input="edit-desc" aria-describedby="ag-desc-help">${esc(e.description)}</textarea>
     <span id="ag-desc-help" class="help tnum">One line on what ${esc(a.display)} handles, shown to other agents. ${count}/500</span>
@@ -127,7 +127,7 @@ function renderDetails(s: HomeState, data: AgentPageData): string {
       rows.push(["Event subscriptions", `${subs} to message.received${last}`]);
     }
   }
-  rows.push(["Name on Portico", `<code>${esc(a.address)}</code>`]);
+  rows.push(["Address", `<code>${esc(a.address)}</code>`]);
   // A connector's kind is Portico's, from its site, and never asked: the page says where it comes from instead.
   if (a.type !== "connector") rows.push(["Kind", esc(kindInfo(a.kind).label)]);
   rows.push(["Joined", esc(longDate(a.createdAt, s.now))]);

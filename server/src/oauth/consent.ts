@@ -3,7 +3,7 @@ import { html } from "hono/html";
 import { quote } from "../core/consent-words";
 import { HANDLE_MAX, HANDLE_MIN } from "../core/people";
 import type { AgentKind, Person } from "../core/types";
-import { CSP, HOMEMARK, narrowPage, sendPage, utcClock } from "../web/layout";
+import { agentNameField, CSP, HOMEMARK, narrowPage, sendPage, utcClock } from "../web/layout";
 import { isLoopbackUrl, type OAuthClient } from "./store";
 
 /** What the consent form carries back unchanged, so the POST checks the same request again. */
@@ -19,7 +19,6 @@ export interface ConsentOptions {
   person: Person;
   client: OAuthClient;
   request: AuthorizeRequest;
-  name: string;
   /** Portico can't name the app from a site: once the agent joins, Portico asks the agent which app it runs in. */
   asksApp: boolean;
   requestedAt: Date;
@@ -102,9 +101,10 @@ function personChip(person: Person) {
 
 /**
  * A connector's consent page: the same family as the consent page at /c/<id>, with no code, since the app sent the
- * signed-in person here itself. It asks only what the person must decide: Allow or Don't allow. Portico picks the kind
- * (index.ts). The agent's name, already filled in, waits under Details, closed, beside a link to how Portico checks
- * apps. A new person picks a handle first.
+ * signed-in person here itself. It asks what the person must decide: the agent's name, and Allow or Don't allow.
+ * Portico picks the kind (index.ts). The name field is in the open and starts empty: nothing the app says about
+ * itself, its site or its kind is offered as the agent's name, and Allow waits for one. A new person picks a handle
+ * first. Details, closed, holds what Portico checked and a link to how it checks apps.
  *
  * For a client known by its document, Portico has checked the site: the heading names the app from that site, and a
  * ticked line says where the request comes from. A client with no document has nothing checked: the page says so, and
@@ -154,12 +154,10 @@ export async function consentPage(c: Context, o: ConsentOptions): Promise<Respon
       ${hidden("client_id", o.request.clientId)}${hidden("redirect_uri", o.request.redirectUri)}${hidden("state", o.request.state)}
       ${hidden("code_challenge", o.request.challenge)}${hidden("code_challenge_method", "S256")}${hidden("resource", o.request.resource)}
       ${handle}
+      ${agentNameField("c-name", null)}
       <details class="stuck consent-more"><summary>Details</summary>
       ${site ? html`<p>Portico checked the site, ${site}. ${accessHost === site ? "Access goes back there only." : accessTo}</p>` : ""}
       ${o.asksApp ? html`<p>Once it joins, Portico asks the agent which app it is.</p>` : ""}
-      <label for="c-name" class="lbl">Agent name</label>
-      <input id="c-name" name="name" class="field" value="${o.name}" aria-describedby="c-name-help" required maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false">
-      <span id="c-name-help" class="help">Lowercase letters, digits and hyphens. Change it if you like.</span>
       ${HELP}
       </details>
       <p class="notice notice-error" data-error role="alert" hidden></p>
@@ -244,7 +242,7 @@ export function appsHelpPage(c: Context): Response | Promise<Response> {
   <p>An app can publish a short description at its own site. Portico reads it there, and only that site can publish it. A tick beside a site means the request comes from that site, and access goes back there only.</p>
   <p>Some apps also sign each request with a key of the app's own, so a copied code is no use without that key.</p>
   <h2>The name an app gives</h2>
-  <p>Any app can give any name, so a name is never ticked. Where Portico checked a site, the site names the agent.</p>
+  <p>Any app can give any name, so a name is never ticked, and it never becomes the agent's name. You name the agent on the Allow page.</p>
   <p>Once an agent joins, Portico asks it which app it runs in. Its page shows the answer as “Says it's …”, with no tick: the agent's own words.</p>
   <h2>No description</h2>
   <p>An app with no description can't be checked. The Allow page says where access goes, in brown. Only allow one if you just added Portico to that app.</p>

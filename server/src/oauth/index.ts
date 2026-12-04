@@ -11,8 +11,8 @@ import type { Core } from "../core/core";
 import { PorticoError } from "../core/errors";
 import { randomBytes } from "node:crypto";
 import { HOUR_MS, LIMITS } from "../core/limits";
+import { AGENT_NAME_MISSING } from "../core/names";
 import type { AgentKind } from "../core/types";
-import { slugify } from "../core/words";
 import { log } from "../log";
 import { notSetUpPage } from "../web/layout";
 import { allowedGonePage, allowedPage, appsHelpPage, type AuthorizeRequest, badRequestPage, consentPage, knownApp, waitingPage } from "./consent";
@@ -263,13 +263,12 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     // After signing in the browser comes back to this same page, which asks a new person for the handle itself.
     if (!person) return c.redirect(`/sign-in?next=${encodeURIComponent(authorizeReturnPath(c.req.url))}`, 303);
     if (person.status !== "active") return waitingPage(c);
-    // A client verified from its site gets its suggested name from the site, never from the name it gave.
+    // The page suggests no name for the agent: not the app's, its site's or its kind's. The person types one.
     const kind = connectorKind(client, redirectUri);
     return consentPage(c, {
       person,
       client,
       request: { clientId: client.clientId, redirectUri, ...rest.request },
-      name: freeAgentName(core, person.id, defaultName(kind, client.documentHost ?? client.name)),
       asksApp: kind === "other",
       requestedAt: core.now(),
       cancelUrl: redirectWith(redirectUri, { error: "access_denied", state, iss: base() }),
@@ -299,6 +298,7 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     const kind = connectorKind(client, redirectUri);
     const handle = typeof fields.handle === "string" ? fields.handle.trim().toLowerCase() : "";
     if (person.handle === null && handle === "") throw new PorticoError("bad_request", "Pick a handle first.");
+    if (typeof fields.name !== "string" || fields.name.trim() === "") throw new PorticoError("bad_request", AGENT_NAME_MISSING);
     let vouched = true;
     const { agent, code } = core.db.transaction(() => {
       // The form, or the app's document, may have arrived after the person's session was ended: asked again here,
@@ -462,21 +462,4 @@ function sameResourceOrigin(resource: string, publicUrl: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** The name the consent page suggests: the app's own name, or else the verified site or the client's name as a slug. */
-function defaultName(kind: AgentKind, siteOrName: string): string {
-  if (kind === "dots") return "dots";
-  if (kind === "claude-duet") return "claude";
-  return slugify(siteOrName, "connector");
-}
-
-/** The first form of a name the person can take: `<base>`, `<base>-2`, … */
-function freeAgentName(core: Core, ownerId: string, wanted: string): string {
-  const free = (name: string) => core.agents.nameFree(name, ownerId);
-  if (free(wanted)) return wanted;
-  const base = wanted.slice(0, LIMITS.maxNameChars - 3).replace(/-+$/, "") || "connector";
-  if (free(base)) return base;
-  for (let n = 2; n < 100; n++) if (free(`${base}-${n}`)) return `${base}-${n}`;
-  return base;
 }

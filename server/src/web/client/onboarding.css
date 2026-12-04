@@ -20,10 +20,8 @@
 .consent-go { display: flex; flex-direction: column; gap: 8px; }
 .consent-go .consent-when { text-align: center; }
 .consent-checked .tick { flex: none; margin-top: 2px; color: var(--teal); }
-/* The agent's name, already filled in, under Details: a change the person can make, not a question. */
+/* Details, closed, under the agent's name: what Portico checked, and the link to how it checks apps. */
 .help + .consent-more { margin-top: 8px; }
-.consent-more .lbl { display: block; margin: 16px 0 8px; }
-.consent-more .help { display: block; margin-top: 8px; }
 .consent-more p { margin: 8px 0 0; color: var(--ink-soft); overflow-wrap: anywhere; }
 .consent form { display: flex; flex-direction: column; gap: 8px; }
 .consent .note { margin: 16px 0 0; color: var(--ink-soft); }

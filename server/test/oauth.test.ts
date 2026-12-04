@@ -414,7 +414,7 @@ describe("the consent page", () => {
     expect(Object.fromEntries(back.searchParams)).toEqual(Object.fromEntries(new URLSearchParams(query)));
   });
 
-  test("a signed-in person sees the consent page: nothing checked, where access goes, the name under Details, then Don't allow and Allow", async () => {
+  test("a signed-in person sees the consent page: nothing checked, where access goes, the agent's name asked in the open, then Don't allow and Allow", async () => {
     const p = makePortico();
     const cookie = signIn(p, await addOwner(p));
     const clientId = await client(p);
@@ -430,11 +430,14 @@ describe("the consent page", () => {
       /<p class="consent-caution">Portico can't check where this request comes from\. Access goes to <strong>localhost:4567<\/strong>, on this computer\.<\/p>\s*<p>Only allow if you just added Portico there yourself\.<\/p>/,
     );
     expect(html).not.toContain('name="mine"');
-    // No Kind question: Portico picks the kind. The name, filled in, waits under Details with the help link.
+    // No Kind question: Portico picks the kind. The agent's name is asked in the open, empty: the name the app gave
+    // ("Claude Duet") is not offered. Details holds the help link.
     expect(html).not.toContain('type="radio"');
     expect(html).not.toContain('name="kind"');
     expect(html).not.toContain("Kind");
-    expect(html).toMatch(/<details class="stuck consent-more"><summary>Details<\/summary>[\s\S]*value="claude-duet" aria-describedby="c-name-help"[\s\S]*<a href="\/help\/apps" target="_blank" rel="noopener">How Portico checks apps<\/a>[\s\S]*<\/details>/);
+    expect(html).toMatch(/<label for="c-name" class="lbl">Agent name<\/label>\s*<input id="c-name" name="name"[^>]* required value="" data-name-field[^>]* autofocus>\s*<span id="c-name-help" class="help">What you call this agent, such as the bot&#39;s own name\. Lowercase letters, digits and hyphens\.<\/span>/);
+    expect(html.indexOf('id="c-name"')).toBeLessThan(html.indexOf("<summary>Details</summary>"));
+    expect(html).toMatch(/<details class="stuck consent-more"><summary>Details<\/summary>[\s\S]*<a href="\/help\/apps" target="_blank" rel="noopener">How Portico checks apps<\/a>[\s\S]*<\/details>/);
     expect(html.indexOf("Only allow if")).toBeLessThan(html.indexOf("<summary>Details</summary>"));
     // The name the app gave tells Portico nothing about which app it is: the agent is asked once it joins.
     expect(html).toContain("<p>Once it joins, Portico asks the agent which app it is.</p>");
@@ -448,19 +451,32 @@ describe("the consent page", () => {
     expect(copyProblems(visibleCopy(html).replace("Only allow if you just added Portico there yourself.", " "))).toEqual([]);
   });
 
-  test("ChatGPT's agent is dots and Claude's is claude, by the site access goes back to; a taken name gets the first free form", async () => {
+  test("a name from the app, its site or its kind never becomes the agent's name: the field is empty and Allow waits for one", async () => {
     const p = makePortico();
     const chris = await addOwner(p);
-    addAppAgent(p, chris, "dots", { kind: "dots" });
-    const suggested = async (name: string, uri = REDIRECT) => {
-      const query = authorizeQuery(await client(p, name, [uri]), pkce().challenge, { redirect_uri: uri });
-      return /value="([^"]*)" aria-describedby="c-name-help"/.exec(await (await getAuthorize(p, query, signIn(p, chris))).text())?.[1];
+    const cookie = signIn(p, chris);
+    const shown = async (name: string, uri = REDIRECT) => {
+      const clientId = await client(p, name, [uri]);
+      const html = await (await getAuthorize(p, authorizeQuery(clientId, pkce().challenge, { redirect_uri: uri }), cookie)).text();
+      return { clientId, value: /<input id="c-name" name="name"[^>]* value="([^"]*)"/.exec(html)?.[1] };
     };
-    expect(await suggested("Anything", "https://chatgpt.com/connector_platform_oauth_redirect")).toBe("dots-2");
-    expect(await suggested("Anything", "https://claude.ai/api/mcp/auth_callback")).toBe("claude");
-    // With no site, the name the app gave is only the name suggested.
-    expect(await suggested("ChatGPT")).toBe("chatgpt");
-    expect(await suggested("Cursor")).toBe("cursor");
+    // By the site access goes back to (ChatGPT's, Claude's), and by whatever the app calls itself: nothing is filled in.
+    expect((await shown("Anything", "https://chatgpt.com/connector_platform_oauth_redirect")).value).toBe("");
+    expect((await shown("Anything", "https://claude.ai/api/mcp/auth_callback")).value).toBe("");
+    expect((await shown("ChatGPT")).value).toBe("");
+    expect((await shown("Scout")).value).toBe("");
+    const cursor = await shown("Cursor");
+    expect(cursor.value).toBe("");
+    // Allow with no name, as a press without typing or a form that leaves the field out: refused, and nobody joins.
+    for (const name of ["", "   ", undefined, null]) {
+      const res = await postConsent(p, cookie, consentFields(cursor.clientId, pkce().challenge, { name }));
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { message: string }).message).toBe("Type a name for the agent first.");
+    }
+    expect(p.agents.ownedBy(chris.id)).toEqual([]);
+    // The person types the bot's own name, and that is the agent.
+    expect((await postConsent(p, cookie, consentFields(cursor.clientId, pkce().challenge, { name: "scout" }))).status).toBe(200);
+    expect(p.agents.ownedBy(chris.id).map((a) => a.name)).toEqual(["scout"]);
   });
 
   test("the kind comes from the checked site, then the site access goes back to, else Other: never from the name", () => {

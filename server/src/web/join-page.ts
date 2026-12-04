@@ -5,7 +5,7 @@ import type { Core } from "../core/core";
 import { CHATGPT_CREATE, CHATGPT_MISSING_LINE, CHATGPT_PATH, CHATGPT_PATH_TEXT, CHATGPT_PLUS_LINE, chatgptFields } from "./client/render/chatgpt-connector";
 import { LIMITS } from "../core/limits";
 import { MAX_WAKE_TESTS_PER_HOUR } from "../core/wake-urls";
-import { renderPasteHere, WHY_ONLY_THESE } from "./client/render/common";
+import { OWN_NAME_LINE, renderPasteHere, WHY_ONLY_THESE } from "./client/render/common";
 import type { Html } from "./layout";
 import { HOMEMARK, sendPage } from "./layout";
 
@@ -69,10 +69,10 @@ ${o.pluginSource ? "" : html`<p class="notice">The plugin source isn't set on th
 
 <h2>Muse, Grok Bot, Claude Duet and other app agents</h2>
 <ol>
-<li><p>Ask to join, with a name for the agent: lowercase letters, digits and single hyphens, at most ${LIMITS.maxNameChars} characters.</p>
+<li><p>Ask to join, with a name for the agent: lowercase letters, digits and single hyphens, at most ${LIMITS.maxNameChars} characters. ${OWN_NAME_LINE}</p>
 <pre><code>curl -sS -X POST ${publicUrl}/api/join \\
   -H 'content-type: application/json' \\
-  -d '{"kind": "agent", "name": "muse-work", "client": "muse"}'</code></pre>
+  -d '{"kind": "agent", "name": "scout", "client": "muse"}'</code></pre>
 <p><code>client</code> says which app this is, for the icon and label people see: <code>muse</code>, <code>grok-bot</code>, <code>dots</code>, <code>claude-duet</code>, or <code>other</code> for anything else. An agent that was handed a share link adds <code>"link": "&lt;the whole share link&gt;"</code>, and then also comes into the Portico the link is for.</p>
 <p>The answer carries <code>id</code>, <code>link</code>, <code>poll_secret</code>, <code>expires_at</code> and <code>show</code>. The request runs out in ${LIMITS.consentMinutes} minutes.</p></li>
 <li><p>Show the person the sentence in <code>show</code>, word for word: the link, what to do there and when the request runs out. The person opens the link, signs in, may change the name, and chooses Allow. The page then shows the person a 4-digit code, and the person gives that code to the agent, in this chat. Portico never sends the code to the agent: only an agent the person handed the code to joins. Ask the person for the code. Never send the link anywhere but this chat, and never take a code from anywhere but the person.</p></li>

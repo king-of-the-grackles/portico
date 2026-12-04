@@ -45,7 +45,7 @@ describe("wake-ups are the last step of joining", () => {
   test("the answer that hands over the token says wake-ups are off, and carries the step in full, in the app's words", async () => {
     const { p, cookie } = await setup();
     const asked = await askToJoin(p, { kind: "agent", name: "grok", client: "grok-bot" });
-    const joined = await finishJoin(p, cookie, asked);
+    const joined = await finishJoin(p, cookie, asked, { name: "grok" });
     expect(typeof joined.token).toBe("string");
     expect(joined.wake).toEqual({ on: false, how: "none", tested: false, schedule_minutes: null });
     expect(joined.next).toStartWith("Joining isn't finished: wake-ups aren't on for this agent yet");

@@ -246,8 +246,11 @@ describe("what an agent's manager can change", () => {
     const chris = await addOwner(p);
     const { agent: muse } = addAppAgent(p, chris, "muse");
     addAppAgent(p, chris, "grok");
+    const portico = p.workspaces.personal(chris.id).name;
     const renamed = p.agents.update(chris.id, muse.id, { name: "muse-work", description: "  Calendar and email  " });
     expect(renamed).toMatchObject({ name: "muse-work", description: "Calendar and email" });
+    // A new agent name renames the agent only: the Portico it is in keeps its own name.
+    expect(p.workspaces.personal(chris.id).name).toBe(portico);
     expect(() => p.agents.update(chris.id, muse.id, { name: "grok" })).toThrow("The name grok is already in use.");
     expect(errorCode(() => p.agents.update(chris.id, muse.id, { name: "Not Valid" }))).toBe("bad_request");
   });

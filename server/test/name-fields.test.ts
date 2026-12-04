@@ -24,8 +24,9 @@ describe("a space in a name becomes a dash", () => {
   test("every agent-name and handle field in the pages carries data-name-field, and no field for a person's name does", () => {
     const files = [...new Bun.Glob("**/*.ts").scanSync(SRC)].sort();
     const inputs = files.flatMap((file) => inputTags(readFileSync(join(SRC, file), "utf8")).map((tag) => ({ file, tag })));
-    const named = inputs.filter(({ tag }) => /\sname="handle"|\sdata-handle\b|data-input="(edit-name|handle-field)"|\sid="cs-name"/.test(tag));
-    // The agent page, Settings' handle, the welcome page, both consent pages: the agent's name and the handle.
+    const named = inputs.filter(({ tag }) => /\sname="handle"|\sdata-handle\b|data-input="(edit-name|handle-field)"|\sid="\$\{id\}" name="name"/.test(tag));
+    // The agent page, Settings' handle, the welcome page, both consent pages (which share one agent-name field): the
+    // agent's name and the handle.
     expect(named.length).toBeGreaterThanOrEqual(6);
     expect(named.filter(({ tag }) => !/\sdata-name-field[\s>]/.test(tag)).map(({ file, tag }) => `${file}: ${tag}`)).toEqual([]);
     const people = inputs.filter(({ tag }) => /\sautocomplete="name"/.test(tag));
