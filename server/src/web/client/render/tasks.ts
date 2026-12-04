@@ -257,7 +257,7 @@ function questionOutcome(q: QuestionCard): string {
   }
   if (q.status === "skipped") return `Skipped${q.endedAt ? ` at ${clock(q.endedAt)}` : ""}.`;
   if (q.status === "expired") return "No answer in time: the question lapsed.";
-  if (q.status === "withdrawn") return "Withdrawn: it no longer needs an answer.";
+  if (q.status === "withdrawn") return "Withdrawn: the agent was revoked or removed.";
   return "";
 }
 

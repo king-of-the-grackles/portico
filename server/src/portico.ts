@@ -428,14 +428,6 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
         return;
       }
       case "message_decided":
-        // The hold is over, so nothing asked about the task while it was held is left waiting on Today.
-        if (m.heldAt !== null) {
-          try {
-            questions.settleTask(m.rootId, m.heldAt);
-          } catch (err) {
-            log("error", "questions_settle_failed", { message_id: m.id, error: errorName(err) });
-          }
-        }
         if (m.status === "declined") {
           files.release(m).catch((err) => log("error", "file_release_failed", { message_id: m.id, error: errorName(err) }));
         }
