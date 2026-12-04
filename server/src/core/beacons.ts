@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Activity } from "./activity";
+import type { Changes } from "./changes";
 import { PorticoError } from "./errors";
 import type { Agent } from "./types";
 
@@ -15,7 +16,7 @@ export const BEACON_NOTE =
   `Poll no more often than every ${MIN_POLL_SECONDS} seconds, start a real run only when mark changes, and confirm with this agent's person before putting the address in a script.`;
 
 /** `waiting`: the count wakes and check_inbox use, and the IDs of what waits. `live`: the agent is there and not revoked. */
-type BeaconsDeps = { db: Database; activity: Activity; waiting: (agentId: string) => { count: number; ids: string[] }; live: (agentId: string) => boolean; publicUrl: () => string };
+type BeaconsDeps = { db: Database; activity: Activity; changes: Changes; waiting: (agentId: string) => { count: number; ids: string[] }; live: (agentId: string) => boolean; publicUrl: () => string };
 
 /**
  * Waiting addresses: for an app Portico can't wake, a secret address its polling script reads with no token, at GET /b/<random part>.
@@ -49,13 +50,15 @@ export class Beacons {
     this.deps.db.query("INSERT INTO settings (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = $value").run({ key: `${KEY}${agent.id}`, value: hash.toString("hex") });
     this.hashes.set(agent.id, hash);
     this.deps.activity.record("beacon_set", { agentId: agent.id, detail: { replaced } });
+    this.deps.changes.about({ agents: [agent.id] }, "agents"); // Open agent lists show how the agent now checks.
     return `${this.deps.publicUrl()}/b/${random}`;
   }
 
-  /** Switches the agent's waiting address off. Returns whether there was one. */
-  off(agent: Agent): boolean {
+  /** Switches the agent's waiting address off, by the agent or, with `personId`, by its person. Returns whether there was one. */
+  off(agent: Agent, personId?: string): boolean {
     if (!this.forget([agent.id])) return false;
-    this.deps.activity.record("beacon_removed", { agentId: agent.id });
+    this.deps.activity.record("beacon_removed", { agentId: agent.id, ...(personId ? { personId, detail: { by_person: true } } : {}) });
+    this.deps.changes.about({ agents: [agent.id] }, "agents");
     return true;
   }
 

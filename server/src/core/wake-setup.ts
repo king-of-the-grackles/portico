@@ -6,9 +6,10 @@ import { WAKE_NOT_CONFIRMED, type WakeUrlView } from "./wake-urls";
 
 /**
  * How an agent learns that a message arrived. A session is pushed to when Portico can start it (Claude Code, Codex in a
- * terminal), and otherwise gets what arrived when each turn ends (the Codex app).
+ * terminal), and otherwise gets what arrived when each turn ends (the Codex app). An app whose waiting address is on
+ * has a polling script that reads it about once a minute and starts the agent when something new waits.
  */
-export type WakeHow = "pushed" | "turn_end" | "wake_url" | "events" | "schedule" | "none";
+export type WakeHow = "pushed" | "turn_end" | "wake_url" | "events" | "waiting_address" | "schedule" | "none";
 
 /** Wake-ups that worked and stopped: which way, since when, and why. */
 export interface WakeStopped {
@@ -94,6 +95,8 @@ export interface WakeFacts {
   ended: EventsEnded | null;
   /** When Portico last recorded wake-ups stopping for this agent, for each way of waking. */
   stoppedAt: { wake_url: string | null; events: string | null };
+  /** The agent's waiting address is on: it polls instead of being woken, and no schedule is counted as missed. */
+  waitingAddress?: boolean;
   now: number;
 }
 
@@ -111,6 +114,7 @@ export function wakeState(agent: Pick<Agent, "type" | "checkMinutes" | "lastSeen
   const { wake, events, ended } = facts;
   if (wake && !failed(wake.lastStatus)) return { ...off, on: true, how: "wake_url", tested: wake.lastStatus === "ok" };
   if (events?.healthy) return { ...off, on: true, how: "events", tested: events.tested };
+  if (facts.waitingAddress) return { ...off, how: "waiting_address" };
   const how: WakeHow = scheduleMinutes === null ? "none" : "schedule";
   const problem = wake?.lastStatus ?? events?.lastStatus ?? null;
   if (problem !== null && wake) {
@@ -163,6 +167,7 @@ export interface WakeSources {
   events: { view(agentId: string): EventsView | null; ended(agentId: string): EventsEnded | null };
   activity: { lastAt(kind: "wake_stopped", agentId: string, via: "wake_url" | "events"): string | null };
   agents: { canBeWoken(agent: Agent): boolean };
+  beacons?: { on(agentId: string): boolean };
   now: () => Date;
 }
 
@@ -181,6 +186,7 @@ export function wakeStateOf(core: WakeSources, agent: Agent): WakeState {
     events: core.events.view(agent.id),
     ended: core.events.ended(agent.id),
     stoppedAt: { wake_url: core.activity.lastAt("wake_stopped", agent.id, "wake_url"), events: core.activity.lastAt("wake_stopped", agent.id, "events") },
+    waitingAddress: core.beacons?.on(agent.id) ?? false,
     now: core.now().getTime(),
   });
 }
@@ -192,14 +198,19 @@ export function wakeStateOf(core: WakeSources, agent: Agent): WakeState {
 export const WAKE_CONFIRM =
   "Wake-ups are how this agent learns that a Portico message arrived. Confirm with your person before creating any routine, schedule or subscription.";
 
-/** Apps that nothing outside can start: a repeating task there checks the inbox, at the interval the app allows. */
+/** Apps that nothing outside can start and that have no polling script: a repeating task there checks the inbox, at the interval the app allows. */
 const SCHEDULED: Partial<Record<AgentKind, { task: string; minutes: number }>> = {
-  muse: { task: "a repeating scheduled task (cron)", minutes: 10 },
   "claude-duet": { task: "a routine", minutes: 60 },
 };
 
-/** Whether this app checks the inbox on a schedule because nothing outside can start it, as Muse and Claude Duet do. */
+/** Whether this app checks the inbox on a schedule because nothing outside can start it, as Claude Duet does. */
 export const checksOnSchedule = (kind: AgentKind): boolean => SCHEDULED[kind] !== undefined;
+
+/** Whether this app checks about once a minute through its waiting address because nothing outside can start it, as Muse does. */
+export const pollsWaitingAddress = (kind: AgentKind): boolean => kind === "muse";
+
+/** Muse's fallback when it can't run a polling script: a repeating task, every this many minutes. */
+const MUSE_FALLBACK_MINUTES = 10;
 
 const STATUS_CARD = " Then call portico_status once: the answer confirms to the person that this agent is on Portico.";
 
@@ -251,11 +262,23 @@ export function wakeSteps(o: { publicUrl: string; kind: AgentKind; type: "app" |
   const handle = `with the instruction to ${check} and handle each message as the frame around the message says`;
   // A connector's app may draw the answer as a card: the one confirmation the person sees after joining.
   const status = tool ? STATUS_CARD : "";
+  if (pollsWaitingAddress(o.kind)) {
+    // Muse's hook polls the waiting address with no token: the address lives only in a private file, never in the hook.
+    const make = tool ? 'call waiting_address with action "make"' : `call PUT ${o.publicUrl}/api/agent/beacon with the agent's token and {} (or waiting_address with action "make" over MCP)`;
+    // An address left on would hide the fallback's schedule: Portico would count the agent as polling.
+    const off = tool ? 'call waiting_address with action "off"' : `call DELETE ${o.publicUrl}/api/agent/beacon (or waiting_address with action "off" over MCP)`;
+    return [
+      `With your person's yes, ${make}. The answer holds this agent's waiting address once: write it straight to a private file (mode 600), never into the chat, a script or a log.`,
+      "Create a polling script (a hook) that runs every 60 seconds: it reads the address from that private file, fetches it, keeps the last mark, and starts a real run of this agent only when mark changed and waiting is above 0. On any error it does nothing, and 404 means the address is off.",
+      `The run it starts has the instruction to ${check} and handle each message as the frame around the message says.`,
+      `Tell your person that this agent now checks for messages about once a minute through its waiting address, which tells only how many messages wait.${status}`,
+      `If a polling script is not available: ${off}, then create a repeating scheduled task (cron) that runs every ${MUSE_FALLBACK_MINUTES} minutes ${handle}, then ${schedule(MUSE_FALLBACK_MINUTES)}.`,
+    ];
+  }
   const scheduled = SCHEDULED[o.kind];
   if (scheduled) {
-    const shortest = o.kind === "claude-duet" ? " (its shortest interval)" : "";
     return [
-      `With your person's yes, create ${scheduled.task} that runs every ${scheduled.minutes} minutes${shortest}, ${handle}.`,
+      `With your person's yes, create ${scheduled.task} that runs every ${scheduled.minutes} minutes (its shortest interval), ${handle}.`,
       `Then ${schedule(scheduled.minutes)}, so Portico and your person know how often this agent checks.`,
       `Tell your person that messages are picked up at the next check, so up to ${scheduled.minutes} minutes late.${status}`,
     ];
@@ -319,11 +342,11 @@ function stoppedNote(stopped: WakeStopped, minutes: number | null, o: { publicUr
 
 /**
  * What Portico says to an agent whose wake-ups aren't on: in the answer that finishes joining, and with every inbox
- * check and agent list until they are. Null once wake-ups are on, for a session, or once the agent said it checks on a
- * schedule that is still running.
+ * check and agent list until they are. Null once wake-ups are on, for a session, while its waiting address is on, or
+ * once the agent said it checks on a schedule that is still running.
  */
 export function wakeNote(state: WakeState, o: { publicUrl: string; kind: AgentKind; type: "app" | "connector" }): string | null {
-  if (state.on || state.how === "pushed" || state.how === "turn_end") return null;
+  if (state.on || state.how === "pushed" || state.how === "turn_end" || state.how === "waiting_address") return null;
   const grokBot = o.kind === "grok-bot" ? grokBotNextNote(state, o) : null;
   if (grokBot) return grokBot;
   if (state.stopped) return stoppedNote(state.stopped, state.scheduleMinutes, o);

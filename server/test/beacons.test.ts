@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { pathShape } from "../src/api/analytics";
+import type { AgentPageData } from "../src/api/agents";
 import { Beacons } from "../src/core/beacons";
+import { wakeLine } from "../src/web/client/render/agent";
 import { captureLogs } from "../src/log";
 import { addAppAgent, addComputer, addOwner, addSession, callAs, callPerson, makePortico, MINUTE, PUBLIC_URL, signIn } from "./helpers";
 
@@ -11,6 +13,7 @@ let clients = 0;
 /** One poll, each from a client address of its own unless one is named. */
 const poll = (p: P, address: string, init: RequestInit & { from?: string } = {}) =>
   p.app.request(address.replace(PUBLIC_URL, ""), { ...init, headers: { "x-forwarded-for": init.from ?? `203.0.113.${++clients % 250}` } });
+const pollJson = async (p: P, address: string) => (await (await poll(p, address)).json()) as { waiting: number; mark: string };
 const put = async (p: P, agent: { token: string }, body: unknown = {}) => ((await (await callAs(p, agent, "PUT", "/api/agent/beacon", body)).json()) as Shown).waiting_address.address;
 const kinds = (p: P) => p.activity.list({ limit: 50 }).map((e) => e.kind).filter((kind) => kind.startsWith("beacon_")).reverse();
 const rows = (p: P) => (p.db.query("SELECT key FROM settings WHERE key LIKE 'beacon:%'").all() as { key: string }[]).map((row) => row.key);
@@ -28,6 +31,30 @@ async function setup() {
 }
 
 describe("waiting addresses", () => {
+  test("the person's page says it is on, never shows the address, and the person's Switch off ends it like the agent's off", async () => {
+    const { p, chris, muse, address } = await setup();
+    const cookie = signIn(p, chris);
+    const pageOf = async () => (await (await callPerson(p, cookie, "GET", `/api/agents/${muse.agent.id}`)).json()) as AgentPageData;
+    const on = await pageOf();
+    expect([on.woken, on.wakeHow, on.agent.wake?.how, on.waitingAddress]).toEqual([false, "waiting_address", "waiting_address", { since: p.clock.now().toISOString() }]);
+    expect(JSON.stringify(on)).not.toContain(address.slice(-43));
+    expect(wakeLine(on, PUBLIC_URL)).toBe("");
+    // The agent polls, so it hears no reminder to set wake-ups up.
+    expect(await (await callAs(p, muse, "GET", "/api/agent/wake")).json()).toEqual({ wake: { on: false, how: "waiting_address", tested: false, schedule_minutes: null } });
+    const message = (await pollJson(p, address)).mark;
+    p.messages.send(addAppAgent(p, chris, "planner").agent, { to: "muse", subject: "Ping", text: "Hello" });
+    expect(await pollJson(p, address)).toEqual({ waiting: 1, mark: expect.not.stringMatching(message) });
+
+    // Open agent lists hear of it, as they do of a wake URL: an "agents" change for the agent.
+    const heard: string[][] = [];
+    p.changes.on((topics) => heard.push(topics));
+    expect((await callPerson(p, cookie, "DELETE", `/api/agents/${muse.agent.id}/beacon`)).status).toBe(204);
+    expect(heard.flat()).toContain("agents");
+    expect((await poll(p, address)).status).toBe(404);
+    expect([(await pageOf()).wakeHow, (await pageOf()).waitingAddress]).toEqual(["none", null]);
+    expect(p.activity.list({ limit: 50 }).find((e) => e.kind === "beacon_removed")).toMatchObject({ agentId: muse.agent.id, personId: chris.id, detail: { by_person: true } });
+  });
+
   test("a poll answers waiting and mark, nothing else; both change when a message arrives and when it is picked up", async () => {
     const { p, muse, grok, address } = await setup();
     expect(address).toMatch(SHAPE);
@@ -131,7 +158,7 @@ describe("waiting addresses", () => {
     expect((await callAs(p, { token: computer.token, key: addSession(p, computer.computer).key }, "PUT", "/api/agent/beacon", {})).status).toBe(403);
     expect((await callAs(p, grok, "PUT", "/api/agent/beacon", { replace: "yes" })).status).toBe(400);
     const other = await put(p, grok);
-    const again = new Beacons({ db: p.db, activity: p.activity, waiting: () => ({ count: 0, ids: [] }), live: () => true, publicUrl: () => PUBLIC_URL });
+    const again = new Beacons({ db: p.db, activity: p.activity, changes: p.changes, waiting: () => ({ count: 0, ids: [] }), live: () => true, publicUrl: () => PUBLIC_URL });
     expect([again.find(address.slice(-43)), again.find(other.slice(-43)), again.find("A".repeat(43))]).toEqual([muse.agent.id, grok.agent.id, null]);
     p.agents.remove(chris.id, muse.agent.id);
     expect([rows(p), (await poll(p, address)).status]).toEqual([[`beacon:${grok.agent.id}`], 404]);

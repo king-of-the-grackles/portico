@@ -529,6 +529,24 @@ describe("an agent's page", () => {
     expect(slow).toContain("Last wake failed at 11:05 AM: no answer within 10 seconds.");
   });
 
+  test("a waiting address: one calm status line, Switch off in Settings, and never the address", () => {
+    const muse = agent({ id: "a-muse", name: "chris-muse", label: "Muse", runsIn: "Muse" });
+    const on = { ...muse, wake: { on: false, how: "waiting_address" as const, checkMinutes: null, stopped: null, banner: false, recheckAt: null } };
+    const html = render(page(on, { wakeHow: "waiting_address", waitingAddress: { since: at(9, 0) } }, { settingsOpen: true, detailsOpen: true }));
+    const t = text(html);
+    expect(t).toContain("chris-muse Muse Checks for messages through a waiting address");
+    expect(t).toContain("Checks for messages About once a minute, through a waiting address");
+    expect(t).toContain(
+      "Waiting address On since Oct 27. chris-muse checks it about once a minute and starts only when a message waits. The address tells how many messages wait and nothing else, and Portico never shows it. Switch off",
+    );
+    expect(html).toContain('data-action="beacon-off"');
+    expect(t).not.toMatch(/Not getting new messages|aren't on yet|woken/);
+    // Off: no row, and the page asks for wake-ups as before.
+    const off = text(render(page(muse, {}, { settingsOpen: true })));
+    expect(off).not.toContain("Waiting address");
+    expect(off).toContain("Not getting new messages automatically.");
+  });
+
   test("event subscriptions show in Details, and sessions have no wake URL", () => {
     const events = { count: 1, lastAt: at(11, 5), lastStatus: "ok", healthy: true, tested: true, since: at(9, 0) };
     const t = text(render(page(grok, { woken: true, events }, { detailsOpen: true })));

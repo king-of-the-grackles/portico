@@ -115,6 +115,8 @@ function renderDetails(s: HomeState, data: AgentPageData): string {
         ? `Wake-ups stopped ${date(data.agent.wake.stopped.at, s.now)}`
         : data.woken
         ? "When a message arrives"
+        : data.wakeHow === "waiting_address"
+        ? "About once a minute, through a waiting address"
         : data.checkMinutes !== null
           ? `Every ${data.checkMinutes} min, on a schedule`
           : a.checkInMinutes !== null
@@ -184,6 +186,10 @@ function renderSettingsFold(s: HomeState, data: AgentPageData): string {
     ${switchButton(a.outboundHold, "toggle-outbound", "out-label", "out-help", s.busy === `outbound:${a.id}`)}
   </div>`);
   if (a.type !== "session") parts.push(renderWakeRow(s, data));
+  if (data.waitingAddress) {
+    const since = data.waitingAddress.since ? `On since ${date(data.waitingAddress.since, s.now)}.` : "On.";
+    parts.push(`<div class="srow-line" data-key="beacon-row"><span class="row-text"><span class="row-title">Waiting address</span><span class="row-help">${since} ${esc(a.display)} checks it about once a minute and starts only when a message waits. The address tells how many messages wait and nothing else, and Portico never shows it.</span></span><span class="actions"><button type="button" class="btn btn-text" data-action="beacon-off"${when(s.busy === `beacon:${a.id}`, " disabled")}>Switch off</button></span></div>`);
+  }
   if (a.revokedAt === null) {
     parts.push(`<div class="srow-line">
       <span class="row-text"><span class="row-title">Revoke ${esc(a.display)}</span><span class="row-help">Signs the agent out everywhere. Conversations stay readable. This can't be undone.</span></span>
@@ -273,7 +279,7 @@ function wakeBanner(s: HomeState, a: AgentView, origin: string): string {
  */
 export function wakeLine(data: AgentPageData, origin: string, s?: HomeState): string {
   const a = data.agent;
-  if (!a.mine || a.type === "session" || a.revokedAt !== null || data.woken) return "";
+  if (!a.mine || a.type === "session" || a.revokedAt !== null || data.woken || data.wakeHow === "waiting_address") return "";
   if (a.wake?.stopped) return a.wake.banner && s ? wakeBanner(s, a, origin) : "";
   const name = esc(a.display);
   // The app holds Portico's signing secret and has its test wake left: nothing for the person to do, and no alarm.

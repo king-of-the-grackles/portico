@@ -1194,6 +1194,16 @@ function startHome(root: HTMLElement, data: HomeData): void {
           return page.set({ wakeEdit: null });
         case "wake-remove":
           return void removeWake();
+        case "beacon-off": {
+          const agent = pageAgent();
+          if (!agent || s().busy) return;
+          page.set({ busy: `beacon:${agent.id}` });
+          api("DELETE", `/api/agents/${encodeURIComponent(agent.id)}/beacon`)
+            .then(loadAgentPage)
+            .catch(fail)
+            .finally(() => page.set({ busy: null }));
+          return;
+        }
         case "remove-start":
           return page.set({ confirmRemove: true });
         case "remove-cancel":
