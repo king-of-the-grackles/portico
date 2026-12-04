@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import type { AgentPageData } from "../src/api/agents";
 import { LIMITS } from "../src/core/limits";
 import { EventSubscriptions } from "../src/core/events";
-import { wakeNote, wakeStateOf } from "../src/core/wake-setup";
+import { grokBotWakeSteps, wakeNote, wakeStateOf } from "../src/core/wake-setup";
+import { joinSkill } from "../src/skills";
+import { joinSteps } from "../src/web/join-page";
 import { MAX_WAKE_TESTS_PER_HOUR } from "../src/core/wake-urls";
 import { wakeLine } from "../src/web/client/render/agent";
 import {
@@ -50,9 +52,12 @@ describe("wake-ups are the last step of joining", () => {
     expect(joined.wake).toEqual({ on: false, how: "none", tested: false, schedule_minutes: null });
     expect(joined.next).toStartWith("Joining isn't finished: wake-ups aren't on for this agent yet");
     expect(joined.next).toContain("without waiting to be asked and without help from the person");
-    expect(joined.next).toContain(`call PUT ${PUBLIC_URL}/api/agent/wake with the agent's token and {"url": "<trigger URL>", "key": "<trigger key>"}`);
-    expect(joined.next).toContain("In Grok Bot, a routine with a webhook trigger does this");
-    expect(joined.next).toContain(`{"schedule_minutes": ${LIMITS.appCheckMinutes}}`);
+    expect(joined.next).toContain(`Call PUT ${PUBLIC_URL}/api/agent/wake with the agent's token and {"url": "<trigger address>"}`);
+    // Another app's words are as they were: the trigger's key, and the schedule for an app with no trigger.
+    const muse = await finishJoin(p, cookie, await askToJoin(p, { kind: "agent", name: "muse", client: "muse" }), { name: "muse" });
+    expect(muse.next).toContain(`{"url": "<trigger URL>", "key": "<trigger key>"}`);
+    expect(muse.next).toContain("In Muse, an automation with a webhook trigger does this.");
+    expect(muse.next).toContain(`{"schedule_minutes": ${LIMITS.appCheckMinutes}}`);
     expect(joined.next).toContain(`${PUBLIC_URL}/join#wake`);
     expect(copyProblems(joined.next)).toEqual([]);
   });
@@ -85,7 +90,7 @@ describe("wake-ups are the last step of joining", () => {
     const grok = addAppAgent(p, chris, "grok", { kind: "grok-bot" });
     const set = (await (await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: "wrong" })).json()) as Record<string, any>;
     expect(set.wake).toMatchObject({ host: "api.x.ai", test: "http_401", on: false, problem: "http_401" });
-    expect(set.wake_note).toContain("The last wake was refused (http_401): the key is wrong or was replaced.");
+    expect(set.wake_note).toContain("the last wake didn't get through (http_401)");
     expect(JSON.stringify(set)).not.toContain("wrong\"");
     const page = (await (await callPerson(p, cookie, "GET", `/api/agents/${grok.agent.id}`)).json()) as Record<string, unknown>;
     expect(page).toMatchObject({ woken: false, wake: { lastStatus: "http_401" } });
@@ -127,6 +132,95 @@ describe("wake-ups are the last step of joining", () => {
     p.messages.send(p.agents.require(muse.agent.id), { to: "grok", subject: "Ping", text: "Hello" });
     await flush();
     expect(hooks.sent.map((req) => JSON.parse(req.body).portico.event)).toEqual(["wake.test", "message.received"]);
+  });
+});
+
+describe("a Grok Bot sets wake-ups up with nothing pasted", () => {
+  /** What a text asks for that it never may: a key, or anything copied or pasted. "never a key" and "no key" ask for none. */
+  const asks = (text: string) => text.replace(/never a key|no key/gi, "").match(/\bkeys?\b|past(e|ing)|cop(y|ie[sd])/gi) ?? [];
+  const plain = (page: string) => page.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  /** The five steps, each whole and in order, and nothing in the text that asks for a key or a paste. */
+  const walks = (text: string, type: "app" | "connector") => {
+    let from = 0;
+    for (const step of grokBotWakeSteps({ publicUrl: PUBLIC_URL, type })) {
+      const at = text.indexOf(step, from);
+      expect(at, `the step "${step.slice(0, 50)}…", in order`).toBeGreaterThanOrEqual(from);
+      from = at + step.length;
+    }
+    expect(asks(text)).toEqual([]);
+  };
+
+  test("the five steps: routine, address only, secret from a private file, test, one line to the person", () => {
+    for (const type of ["app", "connector"] as const) {
+      const steps = grokBotWakeSteps({ publicUrl: PUBLIC_URL, type });
+      for (const [i, words] of [/routine with a webhook trigger.*check_inbox/, /address only, never a key/, /private file.*set_sender_secret.*header name.*delete the file.*Never repeat the secret/, /again: the same address only.*test wake/, /Tell the person in one line/].entries()) {
+        expect(steps[i]).toMatch(words);
+      }
+      expect(steps).toHaveLength(5);
+      expect(copyProblems(steps.join(" "))).toEqual([]);
+    }
+  });
+
+  test("every surface walks the steps, and none asks for a key or a paste: next, wake_note, the tools, the join page and the join skill", async () => {
+    const { p, chris, cookie } = await setup();
+    const joined = await finishJoin(p, cookie, await askToJoin(p, { kind: "agent", name: "grok", client: "grok-bot" }), { name: "grok" });
+    walks(joined.next, "app");
+    const grok = addAppAgent(p, chris, "grok-two", { kind: "grok-bot" });
+    // Before anything is registered, GET /wake names this path, and so do the inbox and the tools.
+    const note = ((await (await callAs(p, grok, "GET", "/api/agent/wake")).json()) as { wake_note: string }).wake_note;
+    walks(note, "app");
+    expect(note).not.toMatch(/url and key|trigger key|schedule/i);
+    walks((await tool(p, grok.token, "check_inbox")).content[0]!.text, "app");
+    walks(wakeNote({ on: false, how: "none", tested: false, scheduleMinutes: null, problem: null, stopped: null, turnedOff: null }, { publicUrl: PUBLIC_URL, kind: "grok-bot", type: "connector" })!, "connector");
+    const listed = (await (await callAs(p, grok, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" })).json()) as { result: { tools: { name: string; description: string }[] } };
+    const described = listed.result.tools.find((t) => t.name === "set_wake_url")!.description;
+    walks(described.slice(described.indexOf("In Grok Bot:"), described.indexOf("Replaces any earlier")).replaceAll(" /api/agent", ` ${PUBLIC_URL}/api/agent`), "connector");
+    const page = String(await joinSteps({ publicUrl: PUBLIC_URL, pluginSource: null }));
+    walks(plain(/<ol id="wake-grok-bot">(.*?)<\/ol>/s.exec(page)![1]!), "app");
+    const skill = (await joinSkill(PUBLIC_URL, null)).replace(/[`\\]/g, "");
+    walks(skill.slice(skill.indexOf("does these five steps"), skill.indexOf("Any other app with a webhook trigger")), "app");
+  });
+
+  test("not on yet: two calm lines with the one next step, at each point where setup can stand", async () => {
+    const { p, hooks, chris, cookie } = await setup(() => ({ status: 401, body: "" }));
+    const grok = addAppAgent(p, chris, "grok", { kind: "grok-bot" });
+    const put = async (body: Record<string, unknown>) => (await (await callAs(p, grok, "PUT", "/api/agent/wake", body)).json()) as Record<string, any>;
+    const calm = (note: string) => {
+      expect(note.split("\n")).toHaveLength(2);
+      expect(note.match(/Next: /g)).toHaveLength(1);
+      expect(note.split("\n")[1]).toStartWith("Next: ");
+      expect(note).toContain("etup goes on");
+      expect(note).not.toMatch(/Joining isn't finished|fail|refused|wrong|error|!/i);
+      expect(asks(note)).toEqual([]);
+      expect(copyProblems(note)).toEqual([]);
+    };
+    // The secret was handed over and isn't on the routine yet, and then the test wake is refused: the same one step.
+    const issued = await put({ url: HOOK });
+    calm(issued.wake_note);
+    expect(issued.wake_note).toContain("set_sender_secret");
+    expect(issued.wake_note).not.toContain(issued.wake.signing_secret);
+    expect((await put({ url: HOOK })).wake_note).toBe(issued.wake_note);
+    // The agent's page says so to the person, calmly, with nothing to do.
+    const page = (await (await callPerson(p, cookie, "GET", `/api/agents/${grok.agent.id}`)).json()) as AgentPageData;
+    const line = wakeLine({ ...page, agent: { ...page.agent, mine: true } }, PUBLIC_URL).replace(/<[^>]+>/g, "");
+    expect(line).toBe("Wake-ups aren't on yet. grok is still setting wake-ups up, and the next step is the test wake. Nothing to do here.");
+    // A key the person typed by hand that the routine refuses: the next step is Portico's own secret, not another key.
+    await callPerson(p, cookie, "PUT", `/api/agents/${grok.agent.id}/wake`, { url: HOOK, key: "typed-by-hand" });
+    p.messages.send(p.agents.require(addAppAgent(p, chris, "muse").agent.id), { to: "grok", subject: "Ping", text: "Hello" });
+    await flush();
+    const refused = ((await (await callAs(p, grok, "GET", "/api/agent/wake")).json()) as { wake_note: string }).wake_note;
+    calm(refused.replace("(http_401)", ""));
+    expect(refused).toContain("new_secret: true");
+    // Wake-ups that worked and stopped: the same one step.
+    hooks.answer = () => ({ status: 200, body: "" });
+    await put({ url: HOOK, new_secret: true });
+    expect((await put({ url: HOOK })).wake).toMatchObject({ test: "ok", on: true });
+    hooks.answer = () => ({ status: 401, body: "" });
+    p.messages.send(p.agents.require(addAppAgent(p, chris, "duet").agent.id), { to: "grok", subject: "Ping", text: "Hello" });
+    await flush();
+    const stopped = ((await (await callAs(p, grok, "GET", "/api/agent/wake")).json()) as { wake_note: string }).wake_note;
+    expect(stopped).toStartWith("Wake-ups stopped on ");
+    calm(stopped.replace("(http_401)", ""));
   });
 });
 
@@ -242,9 +336,8 @@ describe("wake-ups that stopped: the agent is told the one step, without asking 
     const told = await inbox(p, grok);
     expect(told.wake).toMatchObject({ on: false, problem: "http_401", stopped: { via: "wake_url", since: first, reason: "http_401" } });
     expect(told.wake_note).toBe(
-      `Wake-ups stopped on ${day(first)}: Portico's wake was refused (http_401), so the trigger's key changed or the trigger is gone. ` +
-        `Make the trigger again if it's gone, then call PUT ${PUBLIC_URL}/api/agent/wake with its URL and key (or set_wake_url over MCP). ` +
-        `Your person already said yes, so don't ask again. The steps are at ${PUBLIC_URL}/join#wake.`,
+      `Wake-ups stopped on ${day(first)}: the last wake didn't get through (http_401). Setup goes on without asking the person.\n` +
+        `Next: make the routine's trigger again if it's gone, then call PUT ${PUBLIC_URL}/api/agent/wake (or set_wake_url over MCP) with the trigger's address and new_secret: true, and go on from step 3 at ${PUBLIC_URL}/join#wake.`,
     );
     expect(copyProblems(told.wake_note!)).toEqual([]);
     expect(stops(p).map((e) => e.detail)).toEqual([{ via: "wake_url", reason: "http_401" }]);
@@ -643,6 +736,6 @@ describe("a stop is told apart by its way of waking", () => {
     expect(p.activity.list({ limit: 50 }).filter((e) => e.kind === "wake_stopped").map((e) => e.detail.via)).toEqual(["events"]);
     const state = wakeStateOf(p, p.agents.require(grok.agent.id));
     expect(state).toMatchObject({ on: false, problem: "http_410", stopped: null });
-    expect(wakeNote(state, { publicUrl: PUBLIC_URL, kind: "grok-bot", type: "app" })).toStartWith("Wake-ups are off for this agent");
+    expect(wakeNote(state, { publicUrl: PUBLIC_URL, kind: "grok-bot", type: "app" })).toStartWith("Wake-ups aren't on yet: the last wake didn't get through (http_410).");
   });
 });

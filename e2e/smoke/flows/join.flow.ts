@@ -1,6 +1,6 @@
 // A new person signs in, an agent asks to join, the person allows it and hands over the code, and the agent shows in
 // the app.
-import { readJoinCode, startJoin, submitJoinCode } from "../../lib/agent";
+import { expectWakeWalkthrough, readJoinCode, startJoin, submitJoinCode } from "../../lib/agent";
 import { signIn } from "../../lib/person";
 import { expect, test } from "../lib/recorder";
 
@@ -8,7 +8,7 @@ test("A person signs in, an agent joins, and it shows in the app", async ({ worl
   const { page } = rec;
   const agent = "research-helper";
   rec.cannotShow("Typing into the sign-in screen. It belongs to Descope and a script cannot type into it, so the video cuts from the sign-in page to the first-visit page.");
-  rec.cannotShow("The agent's side. It asks to join and hands in the code over the network, off screen.");
+  rec.cannotShow("The agent's side. It asks to join as a Grok Bot and hands in the code over the network, off screen. The answer carries its wake setup steps, which ask for no key and nothing pasted.");
 
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Sign in to Portico" })).toBeVisible();
@@ -31,7 +31,7 @@ test("A person signs in, an agent joins, and it shows in the app", async ({ worl
   await rec.step("today-empty", "Today opens, with no agents yet.");
 
   // The agent asks to join, as an app would, and shows its person this link.
-  const join = await startJoin(agent);
+  const join = await startJoin(agent, undefined, "grok-bot");
   await page.goto(join.link);
   await expect(page.getByRole("heading", { level: 1, name: /^Allow .+ to join\?$/ })).toBeVisible();
   // The name the agent gave for itself, in the open: the person keeps it or types another.
@@ -43,7 +43,10 @@ test("A person signs in, an agent joins, and it shows in the app", async ({ worl
   const code = await readJoinCode(page);
   await rec.step("code", "After Allow the page shows a 4-digit code, says whom to give it to, and says it updates by itself.", { hold: 5000 });
 
-  expect((await submitJoinCode(join, code)).status).toBe(200);
+  const joined = await submitJoinCode(join, code);
+  expect(joined.status).toBe(200);
+  // The answer that hands the token over walks the agent through wake setup, with no key and nothing pasted.
+  expectWakeWalkthrough(joined.body.next);
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: `${agent} joined` })).toBeVisible();
   await rec.step("joined", "The agent hands in the code and the page says it joined, with a Go to Portico button.", { hold: 5000, shot: false });
