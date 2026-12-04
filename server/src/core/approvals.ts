@@ -5,6 +5,7 @@ import type { Changes } from "./changes";
 import { PorticoError } from "./errors";
 import type { Messages } from "./messages";
 import type { People } from "./people";
+import { decidingAgent } from "./tasks";
 import type { Workspaces } from "./workspaces";
 import { DECISIONS } from "./types";
 import type { Agent, Decision, HeldFor, Message, Notice, Person } from "./types";
@@ -157,7 +158,7 @@ export class Approvals {
 
   /** The person who decides a held message: the sender's for an outbound hold, otherwise the receiver's. Null once that agent is gone. */
   decider(message: Pick<Message, "fromId" | "toId" | "heldFor">): string | null {
-    return this.agents.get(message.heldFor === "outbound" ? message.fromId : message.toId)?.ownerId ?? null;
+    return this.agents.get(decidingAgent(message))?.ownerId ?? null;
   }
 
   /**

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { EVENTS_EXTENSION, MODERN_PROTOCOL_VERSION, UI_EXTENSION } from "../src/agent-api/mcp";
 import { SKILLS_EXTENSION } from "../src/skills";
 import { HELD_POLL_MS, PEEK_META, TASK_KEEP_MS, TASK_POLL_MS, TASKS_EXTENSION } from "../src/agent-api/mcp-tasks";
-import { addAppAgent, addMember, addOwner, DAY, HOUR, makePortico, T0, together } from "./helpers";
+import { addAppAgent, addMember, addOwner, DAY, HOUR, makePortico, PUBLIC_URL, T0, together } from "./helpers";
 
 type Rpc = { jsonrpc: string; id: unknown; result?: Record<string, any>; error?: { code: number; message: string; data?: any } };
 
@@ -435,7 +435,8 @@ describe("MCP Tasks: a held send", () => {
     expect((await taskGet(p, dot.token, taskId)).body.result!).toMatchObject({
       status: "working",
       pollIntervalMs: HELD_POLL_MS,
-      statusMessage: "Held: the message waits for the person who manages `muse` to allow the message on Portico, and `muse` gets it once allowed.",
+      // Chris manages both agents, so the status names this agent's own person and the one page where Chris decides.
+      statusMessage: `Held: the message waits for the person who manages this agent to allow the message on Portico, and \`muse\` gets it once allowed. That person decides on this one page: ${PUBLIC_URL}/held/${taskId}`,
     });
     p.approvals.decide(chris.id, taskId, "deny");
     const failed = (await taskGet(p, dot.token, taskId)).body.result!;
@@ -618,7 +619,7 @@ describe("MCP Tasks: an ended task never changes", () => {
       const waiting = (await taskGet(p, dot.token, handle.taskId)).body.result!;
       expect(waiting).toMatchObject({ status: "working", pollIntervalMs: HELD_POLL_MS });
       expect(waiting.statusMessage).toBe(
-        "Held: an answer from `muse` waits for the person who manages this agent to allow it on Portico, and this agent gets it once allowed.",
+        `Held: an answer from \`muse\` waits for the person who manages this agent to allow it on Portico, and this agent gets it once allowed. That person decides on this one page: ${PUBLIC_URL}/held/${a.id}`,
       );
 
       // B is allowed first: it reached dot first, so it completes the task, though A is still held.

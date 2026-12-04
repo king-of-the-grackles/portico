@@ -7,7 +7,7 @@ import type { ActivityView, AgentView, HeldCard, MessageView, PersonView, TaskVi
 import { agentState, clock, dayHeading, duration, esc, expiresIn, longDate, porticoHeading, renderAddSheet } from "../src/web/client/render/common";
 import { homeState, renderHome } from "../src/web/client/render/home";
 import { eventText } from "../src/web/client/render/activity";
-import { taskLine } from "../src/web/client/render/tasks";
+import { renderTaskRow, taskLine } from "../src/web/client/render/tasks";
 import type { AddState, HomeState } from "../src/web/client/render/types";
 import {
   addAppAgent,
@@ -156,6 +156,7 @@ function task(o: Partial<TaskView> & { id: string; from: AgentView; to: AgentVie
     answer: null,
     noReplyNeeded: false,
     heldMessageId: null,
+    decides: null,
     messageCount: 1,
     project: null,
     waitingOn: null,
@@ -790,8 +791,11 @@ describe("rendering rules", () => {
     // An answer sent anyway is what the line shows, as on any task; so is an update.
     expect(taskLine({ ...NOTE, answer: REVIEW.answer })).toBe("Two bugs found, both fixed");
     expect(taskLine({ ...QUEUED, pickedUpAt: at(18, 4), answer: { id: "m-u", subject: "On it", summary: null, final: false, createdAt: at(18, 5) } })).toBe("Update from codex: On it");
-    // Held, denied or expired: today's words.
-    expect(taskLine({ ...QUEUED, outcome: "needs_approval" })).toBe("New contact, waiting for approval.");
+    // Held, denied or expired: today's words. Held: the line and the pill say whose decision it waits on, "you" for the reader.
+    const heldFor = (you: boolean) => ({ ...QUEUED, outcome: "needs_approval" as const, decides: { person: { id: "p-maya", name: "Maya", handle: "maya" }, you } });
+    expect(taskLine(heldFor(false))).toBe("Held until Maya allows it.");
+    expect(taskLine(heldFor(true))).toBe("Held until you allow it.");
+    expect(renderTaskRow(state(), heldFor(false))).toContain('<span class="pill pill-waiting">Waiting on Maya</span>');
     expect(taskLine({ ...QUEUED, outcome: "failed", reason: "expired" })).toBe("Expired before codex checked for messages.");
     // A plain task's lines stay as they were.
     expect(taskLine({ ...QUEUED, noReplyNeeded: false })).toBe("Queued until codex checks for messages.");

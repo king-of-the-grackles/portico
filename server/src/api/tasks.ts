@@ -72,7 +72,8 @@ export function todayData(core: Core, me: Person, since: string): TodayData {
   const waiting = agentsInOrder(core.agents, me)
     .filter((a) => a.ownerId === me.id && core.agents.entry(a).state === "blocked")
     .map(views.agent);
-  const inProgress = tasks.filter((t) => t.outcome === "in_progress");
+  // A task held for the reader's own decision is a card above; one that waits on someone else is listed, saying on whom.
+  const inProgress = tasks.filter((t) => t.outcome === "in_progress" || (t.outcome === "needs_approval" && !held.some((card) => card.id === t.heldMessageId)));
   const ended = (outcome: TaskOutcome) => tasks.filter((t) => t.outcome === outcome && t.endedAt !== null && t.endedAt >= since);
   const done = ended("done");
   const failed = ended("failed");

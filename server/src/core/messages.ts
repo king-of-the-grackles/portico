@@ -1330,6 +1330,11 @@ export class Messages {
     return firstContact ? "first_contact" : newAgent ? "new_agent" : "approval";
   }
 
+  /** The one page where a held message is allowed or turned down. Null on a Portico that has no pages. */
+  heldPage(messageId: string): string | null {
+    return this.heldLink ? this.heldLink(messageId) : null;
+  }
+
   /** What a held send says: plainly that the message is held and for whom, never that it was delivered. */
   private heldNote(message: Message, caller: Agent, receiver: Agent, name: string): string {
     const outcome = `The message is not delivered. A person decides within ${LIMITS.messageExpiryHours / 24} days; check_inbox reports whether the message was delivered, declined or expired.`;

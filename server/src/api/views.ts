@@ -269,6 +269,8 @@ export interface TaskView extends Place {
   /** The first message said no reply is needed: the task is done once that message is picked up. */
   noReplyNeeded: boolean;
   heldMessageId: string | null;
+  /** Who decides the held message, and whether that is the reader. Null when nothing is held. */
+  decides: { person: PersonRef; you: boolean } | null;
   messageCount: number;
   /** A session's folder on either side, for the Project filter. */
   project: string | null;
@@ -614,6 +616,11 @@ export function personViews(deps: ViewDeps, me: Person) {
     };
   };
 
+  const decides = (t: Task): TaskView["decides"] => {
+    const owner = t.heldDecider ? agents.get(t.heldDecider)?.ownerId : null;
+    return owner ? { person: personRef(owner), you: owner === me.id } : null;
+  };
+
   const task = (t: Task): TaskView => ({
     id: t.id,
     ...place(t.workspaceId, t.fromId, t.toId),
@@ -630,6 +637,7 @@ export function personViews(deps: ViewDeps, me: Person) {
     answer: t.answer,
     noReplyNeeded: t.noReplyNeeded,
     heldMessageId: t.heldMessageId,
+    decides: decides(t),
     messageCount: t.messageCount,
     project: projectOf(t.toId) ?? projectOf(t.fromId),
     steps: t.steps.map((step) => ({
