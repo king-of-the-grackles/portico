@@ -774,9 +774,9 @@ async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<
         return json({ wake: null, removed });
       }
       if (call.keyReplaced()) throw new PorticoError("not_allowed", KEY_REPLACED);
-      // With no key, Portico makes a signing secret: this answer is the one place the secret ever appears.
-      const registered = await deps.wakeUrls.register(agent, { url: args.url, key: args.key, new_secret: args.new_secret }, () => call.valid() && !call.keyReplaced());
-      const test = registered.test ? await deps.wakeUrls.test(agent, agents.display(agent)) : null;
+      const signedIn = () => call.valid() && !call.keyReplaced();
+      const registered = await deps.wakeUrls.register(agent, { url: args.url, key: args.key, new_secret: args.new_secret }, signedIn);
+      const test = registered.test ? await deps.wakeUrls.test(agent, agents.display(agent), signedIn) : null;
       agents.checkedIn(agent);
       return json(wakeAnswer(registered, test, views.wakeStatus(agent)));
     }

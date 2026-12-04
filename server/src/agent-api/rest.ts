@@ -264,8 +264,9 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const keyReplaced = () => agents.keyReplaced(bearer(c.req.header("authorization")));
     if (keyReplaced()) throw new PorticoError("not_allowed", KEY_REPLACED);
     // Asked again just before the wake URL is stored: the token may be revoked, or the key replaced, meanwhile.
-    const registered = await deps.wakeUrls.register(agent, body, () => c.get("signedIn")() && !keyReplaced());
-    const test = registered.test ? await deps.wakeUrls.test(agent, agents.display(agent)) : null;
+    const signedIn = () => c.get("signedIn")() && !keyReplaced();
+    const registered = await deps.wakeUrls.register(agent, body, signedIn);
+    const test = registered.test ? await deps.wakeUrls.test(agent, agents.display(agent), signedIn) : null;
     agents.checkedIn(agent);
     if (registered.issued) c.header("Cache-Control", "no-store");
     return c.json(wakeAnswer(registered, test, views.wakeStatus(agent)));

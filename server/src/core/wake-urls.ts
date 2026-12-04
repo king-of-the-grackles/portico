@@ -19,12 +19,12 @@ export const MAX_WAKE_TESTS_PER_HOUR = 5;
 /** What a test answers once the cap is reached: the wake URL is saved, and the first message is its test. */
 export const TEST_SKIPPED = "not_tested";
 const MAX_KEY_CHARS = 512;
+const SIGN_IN_ENDED = "This agent's sign-in ended during the call.";
 /**
  * In front of a secret Portico issued, inside the one sealed value: what says "sign with this" and not "send this as
  * a bearer key". A key from outside can't hold it: `set` has refused any key with a space since wake keys began.
  */
 const ISSUED_MARK = "signed ";
-/** The secret behind a stored value that Portico issued, or null for a key from outside. */
 const issuedSecret = (stored: string): string | null => (stored.startsWith(ISSUED_MARK) ? stored.slice(ISSUED_MARK.length) : null);
 /** How the last wake went, for a secret Portico issued, until one wake has gone through. */
 export const WAKE_NOT_CONFIRMED = "not_confirmed";
@@ -195,7 +195,7 @@ export class WakeUrls {
       throw new PorticoError("bad_request", "The key must be the routine's key: one word, no spaces.");
     }
     const sealed = await this.secrets.seal(WakeUrls.place(agent.id), issued === null ? key : `${ISSUED_MARK}${issued}`);
-    if (!signedIn()) throw new PorticoError("unauthorized", "This agent's sign-in ended during the call.");
+    if (!signedIn()) throw new PorticoError("unauthorized", SIGN_IN_ENDED);
     this.db
       .query(
         `INSERT INTO wake_urls (agent_id, url, key, set_by, created_at, last_status) VALUES ($agentId, $url, $key, $personId, $at, $status)
@@ -221,6 +221,7 @@ export class WakeUrls {
     const row = this.row(agent.id);
     if (row && input.new_secret !== true && row.url === cleanWebhookUrl(input.url, this.allowPrivate)) {
       const stored = await this.secrets.open(WakeUrls.place(agent.id), row.key);
+      if (!signedIn()) throw new PorticoError("unauthorized", SIGN_IN_ENDED);
       const wake = this.view(agent.id);
       if (stored.ok && issuedSecret(stored.value) !== null && wake) return { wake, issued: null, test: true };
     }
@@ -235,7 +236,7 @@ export class WakeUrls {
    * page shows like any other wake's outcome, or null when there is no wake URL. At most MAX_WAKE_TESTS_PER_HOUR an
    * hour for one agent: after that nothing is posted and the answer is "not_tested".
    */
-  async test(agent: Agent, agentName: string): Promise<string | null> {
+  async test(agent: Agent, agentName: string, signedIn: () => boolean = () => true): Promise<string | null> {
     const row = this.row(agent.id);
     if (!row) return null;
     const at = this.now().getTime();
@@ -251,6 +252,8 @@ export class WakeUrls {
       this.unreadable(agent.id, key.reason);
       return SECRET_UNREADABLE;
     }
+    // Asked again after the last wait, as before a wake URL is stored: a credential that ended posts nothing.
+    if (!signedIn()) throw new PorticoError("unauthorized", SIGN_IN_ENDED);
     // Removed while its key was being read, as when the agent's credentials are revoked: nothing is posted.
     if (!this.row(agent.id)) return null;
     const sentAt = this.now();
@@ -356,7 +359,6 @@ export class WakeUrls {
         // An answer that comes after the wake URL was changed or removed changes nothing and records nothing.
         if (!current() || !before) return;
         const at = sentAt.toISOString();
-        // Not confirmed stays so until a wake goes through.
         const kept = status !== "ok" && before.last_status === WAKE_NOT_CONFIRMED ? WAKE_NOT_CONFIRMED : status;
         this.db.query("UPDATE wake_urls SET last_at = $at, last_status = $status WHERE agent_id = $agentId").run({ agentId, at, status: kept });
         // The first failure after a wake went through, or after the wake URL was set, is when wake-ups stopped.
