@@ -37,7 +37,9 @@ export function wakeOutcome(label: string, lastAt: string | null, lastStatus: st
         ? "the address points to a private network"
         : lastStatus === "secret_unreadable"
           ? "Portico can no longer read the stored key, so set the wake URL again"
-          : "the address couldn't be reached";
+          : lastStatus === "not_confirmed"
+            ? "the app hasn't set Portico's signing secret on its trigger yet"
+            : "the address couldn't be reached";
   return `Last wake failed ${at}: ${why}.`;
 }
 
