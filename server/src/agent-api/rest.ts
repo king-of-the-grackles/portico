@@ -250,9 +250,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
   });
 
   // An app's own webhook trigger, registered while joining, so no person has to paste the address and key. The key
-  // goes in once and never comes back out. With no key, Portico makes a signing secret, and this answer is the one
-  // place the secret ever appears: nothing logs it. No test wake goes with a new secret, which the trigger can't have
-  // yet: the same call again is the test, and keeps the secret. The agent's page shows the host, and Activity records each change.
+  // goes in once and never comes back out. With no key, Portico makes a signing secret, shown in this answer only. The agent's page shows the host, and Activity records each change.
   // Portico sends one test wake at once, and the answer says how the test went. An app that can't be woken states the
   // minutes between its scheduled checks here instead.
   api.put("/wake", async (c) => {

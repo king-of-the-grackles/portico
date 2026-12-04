@@ -48,10 +48,7 @@ export function verifyWebhook(secret: string, id: string, timestamp: number, bod
 
 /** The header a signed wake carries. Portico names it, and says so once, with the secret. */
 export const WAKE_SIGNATURE_HEADER = "portico-signature";
-/**
- * What every wake secret Portico issues starts with, and nothing else stored as a wake key does: a stored value with
- * this prefix signs each wake, and any other is sent as a bearer key.
- */
+/** What a wake secret Portico issues starts with, for people to know it by. Nothing is decided by it. */
 export const WAKE_SECRET_PREFIX = "pwake_";
 
 /** A fresh wake secret: the prefix and 32 random bytes, base64url. */
@@ -59,14 +56,9 @@ export function newWakeSecret(): string {
   return `${WAKE_SECRET_PREFIX}${randomBytes(32).toString("base64url")}`;
 }
 
-export function isWakeSecret(value: string): boolean {
-  return value.startsWith(WAKE_SECRET_PREFIX);
-}
-
 /**
  * A signed wake's header value: `t=<Unix seconds>,v1=<lowercase hex HMAC-SHA256 over "t.body">`. The key is the whole
- * secret string, prefix included, as UTF-8 text. Not Standard Webhooks: this is the form an app's webhook trigger
- * checks when the sender supplies the secret.
+ * secret string, prefix included, as UTF-8 text. Not Standard Webhooks.
  */
 export function signWake(secret: string, timestamp: number, body: string): string {
   return `t=${timestamp},v1=${createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex")}`;

@@ -100,7 +100,6 @@ const WAKE_STATUS = {
         host: { type: "string" },
         test: { type: ["string", "null"], description: 'How the test wake went: "ok", or what went wrong.' },
         signing_secret: { type: "string", description: "Only in the answer to setWakeUrl sent without a key, when Portico made a secret: what Portico signs each wake with. Shown this once." },
-        next: { type: "string", description: "Only with signing_secret: the one step left." },
         signature_header: { type: "string", description: "Only with signing_secret: the header each wake's signature comes in." },
       },
     },

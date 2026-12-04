@@ -5,18 +5,7 @@ import { PorticoError } from "./errors";
 import { HOUR_MS, MINUTE_MS } from "./limits";
 import { SECRET_UNREADABLE, type SecretPlace, type Secrets } from "./secrets";
 import type { Agent } from "./types";
-import {
-  cleanWebhookUrl,
-  isWakeSecret,
-  laterTimer,
-  newWakeSecret,
-  postWithRetry,
-  signWake,
-  statusOf,
-  WAKE_SIGNATURE_HEADER,
-  type WebhookPost,
-  type WebhookResult,
-} from "./webhooks";
+import { cleanWebhookUrl, laterTimer, newWakeSecret, postWithRetry, signWake, statusOf, WAKE_SIGNATURE_HEADER, type WebhookPost, type WebhookResult } from "./webhooks";
 
 /** After a wake that went through, the next waits for the agent to check in, or this long. */
 export const REWAKE_MS = 10 * MINUTE_MS;
@@ -31,9 +20,13 @@ export const MAX_WAKE_TESTS_PER_HOUR = 5;
 export const TEST_SKIPPED = "not_tested";
 const MAX_KEY_CHARS = 512;
 /**
- * How the last wake went, for a secret Portico issued, until one wake has gone through: the trigger may not have the
- * secret yet. Message wakes are sent, signed, all the same.
+ * In front of a secret Portico issued, inside the one sealed value: what says "sign with this" and not "send this as
+ * a bearer key". A key from outside can't hold it: `set` has refused any key with a space since wake keys began.
  */
+const ISSUED_MARK = "signed ";
+/** The secret behind a stored value that Portico issued, or null for a key from outside. */
+const issuedSecret = (stored: string): string | null => (stored.startsWith(ISSUED_MARK) ? stored.slice(ISSUED_MARK.length) : null);
+/** How the last wake went, for a secret Portico issued, until one wake has gone through. */
 export const WAKE_NOT_CONFIRMED = "not_confirmed";
 /** The one next step, in the answer that carries a new secret. */
 export const WAKE_SECRET_NEXT =
@@ -53,11 +46,7 @@ export interface WakeUrlView {
   lastStatus: string | null;
 }
 
-/**
- * The secret Portico made for an agent that registered a wake URL without a key, and the header each wake's signature
- * comes in. Part of the answer to that one call and of nothing afterwards: no later answer, page, note, Activity entry
- * or log line carries the secret.
- */
+/** The secret Portico made for a wake URL registered without a key, and its header: in that one answer and nothing after. */
 export interface IssuedWakeSecret {
   signing_secret: string;
   signature_header: string;
@@ -115,10 +104,8 @@ export interface WakeUrlsDeps {
 /**
  * Wake URLs: an app's webhook trigger, such as a Grok Bot routine's, that the agent registers while joining or the
  * agent's manager gives Portico. When a
- * message for the agent arrives, Portico posts to it and the app starts a run that checks the inbox. The post proves
- * itself one of two ways: with the key the app's trigger made, as a bearer token, or, when the agent registered no
- * key, with a signature made from a secret Portico issued. One wake that went through covers every message until the
- * agent checks in.
+ * message for the agent arrives, Portico posts to it with the key as a bearer token, or signed with a secret Portico issued, and the app starts a run that
+ * checks the inbox. One wake that went through covers every message until the agent checks in.
  */
 export class WakeUrls {
   private readonly db: Database;
@@ -178,12 +165,13 @@ export class WakeUrls {
   }
 
   /**
-   * What proves a wake is Portico's: a signature when the stored value is a secret Portico issued, and otherwise the
-   * stored key as a bearer token. Made again for every try, so a signature's time is the time the try was sent.
+   * What proves a wake is Portico's: a signature when Portico issued the stored secret, and otherwise the stored key
+   * as a bearer token. Made again for every try, so a signature's time is the time the try was sent.
    */
   private proof(stored: string, body: string): Record<string, string> {
-    if (!isWakeSecret(stored)) return { authorization: `Bearer ${stored}` };
-    return { [WAKE_SIGNATURE_HEADER]: signWake(stored, Math.floor(this.now().getTime() / 1000), body) };
+    const secret = issuedSecret(stored);
+    if (secret === null) return { authorization: `Bearer ${stored}` };
+    return { [WAKE_SIGNATURE_HEADER]: signWake(secret, Math.floor(this.now().getTime() / 1000), body) };
   }
 
   /**
@@ -193,58 +181,20 @@ export class WakeUrls {
    * stored, so a call that outlasts a revocation or its key's replacement stores nothing.
    */
   async set(agent: Agent, personId: string | null, input: { url?: unknown; key?: unknown }, signedIn: () => boolean = () => true): Promise<WakeUrlView> {
-    return this.save(agent, personId, input.url, signedIn, () => {
-      const key = typeof input.key === "string" ? input.key.trim() : "";
-      if (!key || key.length > MAX_KEY_CHARS || /\s/.test(key)) {
-        throw new PorticoError("bad_request", "The key must be the routine's key: one word, no spaces.");
-      }
-      // Only Portico makes a value with this prefix, so a key that came from outside never turns signing on.
-      if (isWakeSecret(key)) {
-        throw new PorticoError("bad_request", "That is a signing secret from Portico, not a key. Leave the key out to get a new secret.");
-      }
-      return key;
-    });
+    return this.save(agent, personId, input, signedIn, null);
   }
 
-  /**
-   * An agent registers its own wake URL. With a key, the same as `set`. With none, Portico makes a fresh secret,
-   * stores it where a key is stored and the same way, and signs each wake with it: `issued` holds the secret and the
-   * header name, for the caller to answer once. `test` says whether to send the test wake now: not with a secret just
-   * issued, which the trigger can't have yet. The same address again with no key keeps the stored secret, so that call
-   * is the test. A new secret is made only for another address, after the wake URL was removed, or when `new_secret`
-   * is true; the old one then signs nothing.
-   */
-  async register(
-    agent: Agent,
-    input: { url?: unknown; key?: unknown; new_secret?: unknown },
-    signedIn: () => boolean = () => true,
-  ): Promise<{ wake: WakeUrlView; issued: IssuedWakeSecret | null; test: boolean }> {
-    if (input.key !== undefined && input.key !== null) return { wake: await this.set(agent, null, input, signedIn), issued: null, test: true };
-    const row = this.row(agent.id);
-    if (row && input.new_secret !== true && row.url === cleanWebhookUrl(input.url, this.allowPrivate)) {
-      const stored = await this.secrets.open(WakeUrls.place(agent.id), row.key);
-      const wake = this.view(agent.id);
-      if (stored.ok && isWakeSecret(stored.value) && wake) return { wake, issued: null, test: true };
-    }
-    const secret = newWakeSecret();
-    const wake = await this.save(agent, null, input.url, signedIn, () => secret, WAKE_NOT_CONFIRMED);
-    return { wake, issued: { signing_secret: secret, signature_header: WAKE_SIGNATURE_HEADER }, test: false };
-  }
-
-  /** Checks the agent and the address, then the key (`readKey` throws when it won't do), and stores the three. */
-  private async save(
-    agent: Agent,
-    personId: string | null,
-    address: unknown,
-    signedIn: () => boolean,
-    readKey: () => string,
-    status: string | null = null,
-  ): Promise<WakeUrlView> {
+  /** `issued` is a secret Portico just made, stored with its mark in place of a key from outside. */
+  private async save(agent: Agent, personId: string | null, input: { url?: unknown; key?: unknown }, signedIn: () => boolean, issued: string | null): Promise<WakeUrlView> {
     if (agent.type === "session") throw new PorticoError("not_allowed", "Sessions get messages pushed and don't use a wake URL.");
-    const url = cleanWebhookUrl(address, this.allowPrivate);
+    const url = cleanWebhookUrl(input.url, this.allowPrivate);
     if (!url) throw new PorticoError("bad_request", "The wake URL must be an https:// address, without a user name or password.");
-    const key = readKey();
-    const sealed = await this.secrets.seal(WakeUrls.place(agent.id), key);
+    const key = typeof input.key === "string" ? input.key.trim() : "";
+    // No spaces in a key from outside, ever: ISSUED_MARK rests on it.
+    if (issued === null && (!key || key.length > MAX_KEY_CHARS || /\s/.test(key))) {
+      throw new PorticoError("bad_request", "The key must be the routine's key: one word, no spaces.");
+    }
+    const sealed = await this.secrets.seal(WakeUrls.place(agent.id), issued === null ? key : `${ISSUED_MARK}${issued}`);
     if (!signedIn()) throw new PorticoError("unauthorized", "This agent's sign-in ended during the call.");
     this.db
       .query(
@@ -252,11 +202,31 @@ export class WakeUrls {
          ON CONFLICT (agent_id) DO UPDATE SET url = $url, key = $key, set_by = $personId, created_at = $at,
            last_at = NULL, last_status = $status`,
       )
-      .run({ agentId: agent.id, url, key: sealed, personId, at: this.now().toISOString(), status });
+      .run({ agentId: agent.id, url, key: sealed, personId, at: this.now().toISOString(), status: issued === null ? null : WAKE_NOT_CONFIRMED });
     this.reset(agent.id);
     this.activity.record("wake_set", { agentId: agent.id, personId, detail: { host: new URL(url).host, by_agent: personId === null } });
     this.changes.about({ agents: [agent.id] }, "agents");
     return this.view(agent.id)!;
+  }
+
+  /**
+   * An agent registers its own wake URL. With a key, the same as `set`. With none, Portico makes a fresh secret, stores
+   * it where a key is stored and the same way, and signs each wake with it: `issued` is for the caller to answer once.
+   * `test` says whether to send the test wake now: not with a secret just issued, which the trigger can't have yet. The
+   * same address again with no key keeps the stored secret, so that call is the test. A new secret is made only for
+   * another address, after the wake URL was removed, or when `new_secret` is true; the old one then signs nothing.
+   */
+  async register(agent: Agent, input: { url?: unknown; key?: unknown; new_secret?: unknown }, signedIn: () => boolean = () => true): Promise<{ wake: WakeUrlView; issued: IssuedWakeSecret | null; test: boolean }> {
+    if (input.key !== undefined && input.key !== null) return { wake: await this.set(agent, null, input, signedIn), issued: null, test: true };
+    const row = this.row(agent.id);
+    if (row && input.new_secret !== true && row.url === cleanWebhookUrl(input.url, this.allowPrivate)) {
+      const stored = await this.secrets.open(WakeUrls.place(agent.id), row.key);
+      const wake = this.view(agent.id);
+      if (stored.ok && issuedSecret(stored.value) !== null && wake) return { wake, issued: null, test: true };
+    }
+    const secret = newWakeSecret();
+    const wake = await this.save(agent, null, input, signedIn, secret);
+    return { wake, issued: { signing_secret: secret, signature_header: WAKE_SIGNATURE_HEADER }, test: false };
   }
 
   /**
@@ -401,15 +371,7 @@ export class WakeUrls {
   }
 }
 
-/**
- * What the agent's own routes answer after registering a wake URL: the wake-up status, the host, and either how the
- * test wake went or, with a secret just issued, the secret, the header name and the one step left.
- */
-export function wakeAnswer<S extends { wake?: object }>(
-  registered: { wake: WakeUrlView; issued: IssuedWakeSecret | null },
-  test: string | null,
-  status: S,
-): S & { wake: Record<string, unknown> } {
-  const { wake, issued } = registered;
+/** What the agent's own routes answer after registering: the status, the host, and how the test went or, once, the new secret and the step left. */
+export function wakeAnswer<S extends { wake?: object }>({ wake, issued }: { wake: WakeUrlView; issued: IssuedWakeSecret | null }, test: string | null, status: S) {
   return { ...status, wake: { host: wake.host, ...(issued ? { ...issued, next: WAKE_SECRET_NEXT } : { test }), ...status.wake } };
 }

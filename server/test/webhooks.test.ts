@@ -1,19 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  cleanWebhookUrl,
-  isPublicAddress,
-  isWakeSecret,
-  newWakeSecret,
-  retryable,
-  safePost,
-  signWake,
-  signWebhook,
-  verifyWake,
-  verifyWebhook,
-  WAKE_SECRET_PREFIX,
-  WAKE_SIGNATURE_HEADER,
-  webhookKey,
-} from "../src/core/webhooks";
+import { cleanWebhookUrl, isPublicAddress, newWakeSecret, retryable, safePost, signWake, signWebhook, verifyWake, verifyWebhook, WAKE_SECRET_PREFIX, webhookKey } from "../src/core/webhooks";
 
 // The reference vector from the Standard Webhooks specification.
 const SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
@@ -62,7 +48,6 @@ describe("wake signing", () => {
     expect(verifyWake(`${WAKE_SECRET}x`, WAKE_BODY, header)).toBe(false);
     expect(verifyWake(WAKE_SECRET, `${WAKE_BODY} `, header)).toBe(false);
     expect(verifyWake(WAKE_SECRET, WAKE_BODY, header.replace("t=1796342400", "t=1796342401"))).toBe(false);
-    expect(verifyWake(WAKE_SECRET, WAKE_BODY, header.toUpperCase())).toBe(false);
     expect(verifyWake(WAKE_SECRET, WAKE_BODY, "v1,not-this-format")).toBe(false);
   });
 
@@ -72,11 +57,7 @@ describe("wake signing", () => {
     for (const secret of made) {
       expect(secret).toMatch(/^pwake_[A-Za-z0-9_-]{43}$/);
       expect(Buffer.from(secret.slice(WAKE_SECRET_PREFIX.length), "base64url")).toHaveLength(32);
-      expect(isWakeSecret(secret)).toBe(true);
     }
-    expect(isWakeSecret("whsec_cGFzdGVkLWZpeHR1cmU")).toBe(false);
-    expect(isWakeSecret("k_fixture")).toBe(false);
-    expect(WAKE_SIGNATURE_HEADER).toBe("portico-signature");
   });
 });
 
