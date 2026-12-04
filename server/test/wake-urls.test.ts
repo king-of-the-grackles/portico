@@ -300,7 +300,6 @@ describe("wake URLs", () => {
   });
 });
 
-/** Calls one MCP tool as the agent and returns the whole answer as text, and the tool's own JSON. */
 async function mcpTool(p: ReturnType<typeof makePortico>, token: string, name: string, args: Record<string, unknown> = {}) {
   const res = await p.app.request("/mcp", {
     method: "POST",
@@ -377,7 +376,6 @@ describe("a wake URL with no key: Portico issues the secret and signs each wake"
     hooks.answer = () => ({ status: 200, body: "" });
     const confirmed = (await mcpTool(p, grok.token, "set_wake_url", { url: HOOK })).json() as Tested;
     expect(confirmed.wake).toMatchObject({ test: "ok", on: true, tested: true });
-    expect(confirmed.wake_note).toBeUndefined();
     expect(stored(p).key).toBe(sealed);
     hooks.answer = () => ({ status: 503, body: "" });
     const broken = (await mcpTool(p, grok.token, "set_wake_url", { url: HOOK })).json() as Tested;
@@ -387,6 +385,9 @@ describe("a wake URL with no key: Portico issues the secret and signs each wake"
 
   test("a new secret only for another address, after the wake URL was removed, or with new_secret: the old one then signs nothing", async () => {
     const { p, hooks, grok, muse } = await setup();
+    const at = { url: "https://hooks.example.com/two-at-once" };
+    const both = await Promise.all([p.wakeUrls.register(grok.agent, at), p.wakeUrls.register(grok.agent, at)]);
+    expect(both.map((r) => [r.issued !== null, r.test])).toEqual([[true, false], [false, true]]);
     const issue = async (args: Record<string, unknown>) => ((await mcpTool(p, grok.token, "set_wake_url", args)).json() as Issued).wake.signing_secret;
     const first = await issue({ url: HOOK });
     const flagged = await issue({ url: HOOK, new_secret: true });

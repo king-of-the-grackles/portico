@@ -52,6 +52,7 @@ export interface IssuedWakeSecret {
   signature_header: string;
 }
 
+type Registered = { wake: WakeUrlView; issued: IssuedWakeSecret | null; test: boolean };
 interface WakeRow {
   agent_id: string;
   url: string;
@@ -123,6 +124,7 @@ export class WakeUrls {
   private readonly recent = new Map<string, number[]>();
   /** Recent test wakes by agent. Never cleared by a new wake URL: setting another address is what the cap is for. */
   private readonly tests = new Map<string, number[]>();
+  private readonly registering = new Map<string, Promise<unknown>>();
   /** Bumped when the manager sets or removes the wake URL, so a chain of retries for the old one stops. */
   private readonly generation = new Map<string, number>();
 
@@ -216,7 +218,14 @@ export class WakeUrls {
    * same address again with no key keeps the stored secret, so that call is the test. A new secret is made only for
    * another address, after the wake URL was removed, or when `new_secret` is true; the old one then signs nothing.
    */
-  async register(agent: Agent, input: { url?: unknown; key?: unknown; new_secret?: unknown }, signedIn: () => boolean = () => true): Promise<{ wake: WakeUrlView; issued: IssuedWakeSecret | null; test: boolean }> {
+  register(agent: Agent, input: { url?: unknown; key?: unknown; new_secret?: unknown }, signedIn: () => boolean = () => true): Promise<Registered> {
+    // One at a time for an agent: of two calls at once, the second finds the first one's secret and makes no other.
+    const turn = (this.registering.get(agent.id) ?? Promise.resolve()).then(() => this.registerNow(agent, input, signedIn));
+    this.registering.set(agent.id, turn.catch(() => {}));
+    return turn;
+  }
+
+  private async registerNow(agent: Agent, input: { url?: unknown; key?: unknown; new_secret?: unknown }, signedIn: () => boolean): Promise<Registered> {
     if (input.key !== undefined && input.key !== null) return { wake: await this.set(agent, null, input, signedIn), issued: null, test: true };
     const row = this.row(agent.id);
     if (row && input.new_secret !== true && row.url === cleanWebhookUrl(input.url, this.allowPrivate)) {
