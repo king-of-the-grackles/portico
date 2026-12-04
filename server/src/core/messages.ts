@@ -678,6 +678,17 @@ export class Messages {
     return count + this.extraUnread(agentId);
   }
 
+  /** The IDs of the messages and outcomes unreadCount counts: for a mark that changes when what waits does. */
+  waitingIds(agentId: string): string[] {
+    const open = this.deliverable(agentId);
+    const ids: string[] = [];
+    for (const { db, workspaceId } of this.content.of({ agent: agentId })) {
+      const rows = db.query(`SELECT id, (${PENDING}) AS pending FROM messages WHERE (${PENDING}) OR (${UPDATE})`).all({ agent: agentId, now: this.iso() }) as { id: string; pending: number }[];
+      for (const row of rows) if (!row.pending || open.has(workspaceId)) ids.push(row.id);
+    }
+    return ids;
+  }
+
   /** What else waits for an agent besides messages and outcomes: Portico's own notices. Set by portico.ts. */
   extraUnread: (agentId: string) => number = () => 0;
 

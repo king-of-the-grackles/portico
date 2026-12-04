@@ -76,6 +76,9 @@ function porticoToolPaths(): Record<string, Record<string, unknown>> {
   return paths;
 }
 
+/** What the waiting address routes answer. The address is only in the answer that makes one. */
+const BEACON = { type: "object", properties: { waiting_address: { type: "object", properties: { on: { type: "boolean" }, address: { type: "string" }, poll_seconds: { type: "integer" }, note: { type: "string" } } } } };
+
 /** Where an agent's wake-ups stand, as the wake routes, the inbox and the agent list answer. */
 const WAKE_STATUS = {
   type: "object",
@@ -909,6 +912,20 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
             "409": errorResponse,
           },
         },
+      },
+      "/api/agent/beacon": {
+        get: { operationId: "getWaitingAddress", summary: "Whether this agent's waiting address is on.", responses: { "200": jsonResponse("Whether the address is on. Never the address.", BEACON), "401": errorResponse } },
+        put: {
+          operationId: "makeWaitingAddress",
+          summary: "Make this agent's waiting address: a secret address a polling script reads with no token.",
+          description:
+            "For an app Portico can't wake. The answer holds the address once: Portico keeps no copy. A GET of the address answers waiting and mark as JSON and nothing else: anyone who holds " +
+            "the address learns how many messages wait for this agent and when that changes. The script keeps the last mark and starts a real run, which calls GET /api/agent/inbox, only when mark changes. Poll no more often than " +
+            "every 30 seconds: more polls are refused with Retry-After. With an address on already, send replace: true for a new one; the old one stops working at once. Confirm with the user before putting the address in a script.",
+          requestBody: jsonBody({ type: "object", properties: { replace: { type: "boolean", description: "true replaces the address that is on." } } }),
+          responses: { "200": jsonResponse("The new address, shown this once.", BEACON), "401": errorResponse, "403": errorResponse, "409": errorResponse },
+        },
+        delete: { operationId: "removeWaitingAddress", summary: "Switch this agent's waiting address off.", responses: { "204": { description: "Off, or there was none." }, "401": errorResponse } },
       },
       "/api/agent/wake": {
         get: {

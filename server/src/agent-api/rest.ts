@@ -11,6 +11,7 @@ import { inboxWaitMs } from "../core/inbox-waits";
 import { DELIVERY_BATCH_MAX, type Messages } from "../core/messages";
 import type { Tasks } from "../core/tasks";
 import { wakeAnswer, type WakeUrls } from "../core/wake-urls";
+import { beaconAnswer, type Beacons } from "../core/beacons";
 import type { Feedback } from "../core/feedback";
 import type { AgentNotices } from "../core/notices";
 import type { People } from "../core/people";
@@ -55,6 +56,7 @@ const QuestionBody = z.object({
 });
 const ProfileBody = z.object({ description: z.string().nullish(), doing: z.string().nullish(), app: z.string().nullish() });
 const WakeBody = z.union([z.object({ url: z.string(), key: z.string().nullish(), new_secret: z.boolean().nullish() }), z.object({ schedule_minutes: z.number().nullable() })]);
+const BeaconBody = z.object({ replace: z.boolean().nullish() });
 const AckIds = z.array(z.string()).max(DELIVERY_BATCH_MAX).default([]);
 const AckBody = z.object({ messages: AckIds, updates: AckIds, notices: AckIds });
 
@@ -105,6 +107,7 @@ export interface AgentRestDeps {
   files: Files;
   presence: Presence;
   wakeUrls: WakeUrls;
+  beacons: Beacons;
   feedback: Feedback;
   views: AgentViews;
   resolver: Resolver;
@@ -277,6 +280,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
   api.post("/key", (c) => {
     if (c.get("agent").type !== "app") throw new PorticoError("not_allowed", ONLY_APP_KEYS);
     const replaced = agents.replaceAppKey(bearer(c.req.header("authorization")) ?? "");
+    deps.beacons.forget([replaced.agent.id]); // A leak is the usual reason: a waiting address the old key may have made ends too.
     c.header("Cache-Control", "no-store");
     return c.json({ token: replaced.token, expires_at: replaced.expiresAt, previous_key_expires_at: replaced.previousExpiresAt });
   });
@@ -288,6 +292,25 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const agent = c.get("agent");
     deps.wakeUrls.clear(agent, null);
     agents.checkedIn(agent);
+    return c.body(null, 204);
+  });
+
+  // The waiting address of an app Portico can't wake: whether one is on, a new one (shown in that answer only), or off. Polled at GET /b/<random part> (beacon-api.ts).
+  // The sign-in is asked about again just before the address is stored, as for a wake URL.
+  api.get("/beacon", (c) => c.json(beaconAnswer(deps.beacons.on(c.get("agent").id))));
+
+  api.put("/beacon", async (c) => {
+    const body = BeaconBody.parse(await readJson(c));
+    const agent = c.get("agent");
+    const address = deps.beacons.make(agent, body.replace === true, () => c.get("signedIn")() && !agents.keyReplaced(bearer(c.req.header("authorization"))));
+    agents.checkedIn(agent);
+    c.header("Cache-Control", "no-store");
+    return c.json(beaconAnswer(true, address));
+  });
+
+  api.delete("/beacon", (c) => {
+    deps.beacons.off(c.get("agent"));
+    agents.checkedIn(c.get("agent"));
     return c.body(null, 204);
   });
 

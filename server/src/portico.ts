@@ -36,6 +36,7 @@ import { SigningKeys } from "./core/signing-keys";
 import { Shares } from "./core/shares";
 import { neverSent, Tasks } from "./core/tasks";
 import type { AccountSignIn, Agent, Message, Notice, Person, PorticoConfig, Workspace } from "./core/types";
+import { Beacons } from "./core/beacons";
 import { WakeUrls } from "./core/wake-urls";
 import { Feedback } from "./core/feedback";
 import { type Question, Questions, waitWords } from "./core/questions";
@@ -508,6 +509,10 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   // Portico, at error level. Nothing on anyone's screen and nothing paused. IDs only.
   messages.onSignatureFailed = (m) => log("error", "message_signature_failed", { message_id: m.id, workspace_id: m.workspaceId });
   messages.extraUnread = (agentId) => agentNotices.count(agentId);
+  const waiting = (agentId: string) => ({ count: messages.unreadCount(agentId), ids: [...messages.waitingIds(agentId), ...agentNotices.waitingIds(agentId)] });
+  // Live: not revoked, and with a credential left. Owner recovery deletes every token of the owner's agents, and their addresses end with them.
+  const live = (agentId: string) => agents.get(agentId)?.revokedAt === null && db.query("SELECT 1 FROM agent_tokens WHERE agent_id = $agentId").get({ agentId }) !== null;
+  const beacons = new Beacons({ db, activity, waiting, live, publicUrl: () => settings.publicUrl() });
   // The chained record's checkpoints: signed by a key of this server's own, kept encrypted like its other secrets.
   // A check that finds the record changed is the same kind of alarm: record_check_failed, at error level.
   const checkpoints = new Checkpoints({ db, secrets, messages, publicUrl: () => settings.publicUrl(), now, newId, log: logInfo, alarm: (msg, fields) => log("error", msg, fields) });
@@ -839,7 +844,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
       log("error", "questions_withdraw_failed", { error: errorName(err) });
     }
   };
-  agents.onGone = withdrawQuestions;
+  agents.onGone = (agentIds) => (withdrawQuestions(agentIds), void beacons.forget(agentIds));
   computers.onRemoving = withdrawQuestions;
   const named = (subject: Agent, viewer: Agent) => `\`${agents.nameFor(subject, viewer.ownerId)}\``;
   const onWorkspaceEvent = (event: WorkspaceEvent) => {
@@ -1064,6 +1069,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     agentStreams,
     personStreams,
     wakeUrls,
+    beacons,
     feedback,
     questions,
     events,

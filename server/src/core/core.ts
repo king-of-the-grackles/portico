@@ -4,6 +4,7 @@ import type { PersonStreams } from "../api/events";
 import type { Accounts } from "./accounts";
 import type { Activity } from "./activity";
 import type { Analytics } from "./analytics";
+import type { Beacons } from "./beacons";
 import type { Agents } from "./agents";
 import type { AllowList, Approvals, Contacts } from "./approvals";
 import type { AgentNotices } from "./notices";
@@ -72,6 +73,7 @@ export interface Core {
   agentStreams: AgentStreams;
   personStreams: PersonStreams;
   wakeUrls: WakeUrls;
+  beacons: Beacons;
   /** What agents file with submit_feedback: saved, and read back only for review. */
   feedback: Feedback;
   /** What agents ask their own people with request_input, answered only in that person's signed-in browser. */
