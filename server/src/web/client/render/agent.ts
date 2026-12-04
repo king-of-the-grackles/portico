@@ -63,7 +63,9 @@ function renderWakeRow(s: HomeState, data: AgentPageData): string {
   if (s.wakeEdit) return renderWakeForm(s, a);
   const wake = data.wake;
   const name = esc(a.display);
-  const help = wake
+  const help = wake?.lastStatus === "not_confirmed"
+    ? `Not on yet. Portico posts to ${esc(wake.host)} once ${name}'s test wake goes through.`
+    : wake
     ? `On. When a message arrives, Portico posts to ${esc(wake.host)}. ${esc(wakeOutcome(a.display, wake.lastAt, wake.lastStatus, s.now))}`
     : `Off. ${name} sees new messages on the next check. An app with a webhook trigger, such as a Grok Bot routine's, sets this up while joining. Add one here by hand, and Portico wakes ${name} when a message arrives.`;
   const busy = when(s.busy === `wake:${a.id}`, " disabled");
@@ -274,6 +276,10 @@ export function wakeLine(data: AgentPageData, origin: string, s?: HomeState): st
   if (!a.mine || a.type === "session" || a.revokedAt !== null || data.woken) return "";
   if (a.wake?.stopped) return a.wake.banner && s ? wakeBanner(s, a, origin) : "";
   const name = esc(a.display);
+  // The app holds Portico's signing secret and has its test wake left: nothing for the person to do, and no alarm.
+  if (data.wake?.lastStatus === "not_confirmed" && data.checkMinutes === null) {
+    return `<p class="notice wake-line" role="status" data-key="wake-line"><strong>Wake-ups aren't on yet.</strong> ${name} is still setting wake-ups up, and the next step is the test wake. Nothing to do here.</p>`;
+  }
   const body =
     data.checkMinutes !== null
       ? `${name} checks for messages every ${data.checkMinutes} minutes, because the app can't be woken. A message can wait that long.`

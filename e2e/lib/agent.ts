@@ -72,6 +72,20 @@ export function submitJoinCode(join: Join, code: string) {
   return http("POST", `/api/join/${join.id}/code`, { token: join.poll_secret, body: { code } });
 }
 
+/**
+ * A Grok Bot's wake setup as its instructions give it (`next` after joining, or `wake_note`): every step there, in
+ * order, and nothing that asks for a key or for anything pasted. Fails on the first step that is missing.
+ */
+export function expectWakeWalkthrough(text: string): void {
+  let rest = text;
+  for (const step of [/routine with a webhook trigger/, /address only, never a key/, /private file.*set_sender_secret.*delete the file/, /the same address only.*test wake/, /Tell the person in one line/]) {
+    const found = step.exec(rest);
+    expect(found, `the instructions walk the agent through wake setup: ${step}, in order`).not.toBeNull();
+    rest = rest.slice(found!.index + found![0].length);
+  }
+  expect(text.replace(/never a key/g, "")).not.toMatch(/\bkeys?\b|paste|copy/i);
+}
+
 export interface AllowOptions {
   /** A handle for a person who has none yet: the page asks with the first Allow. */
   handle?: string;

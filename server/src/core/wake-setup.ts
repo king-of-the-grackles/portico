@@ -187,11 +187,44 @@ export function wakeStateOf(core: WakeSources, agent: Agent): WakeState {
 
 /** What each app's own automations are called, where that helps an agent find them. */
 const APP_HINT: Partial<Record<AgentKind, string>> = {
-  "grok-bot": "In Grok Bot, a routine with a webhook trigger does this: the trigger gives the URL and the key.",
   dots: "ChatGPT and dots, connected over MCP, watch Portico's message.received event. Connected over HTTP, use a webhook trigger when ChatGPT offers one, or else the scheduled check.",
   muse: "In Muse, an automation with a webhook trigger does this.",
   "claude-duet": "In Claude Duet, a routine or scheduled task with a webhook trigger does this.",
 };
+
+const STATUS_CARD = " Then call portico_status once: the answer confirms to the person that this agent is on Portico.";
+
+/**
+ * Grok Bot's wake setup, written here and nowhere else: the join page, the join skill, `next`, wake_note and
+ * set_wake_url's text all read these five steps. Portico makes the secret, so no step asks the agent or the person
+ * for a key, and the person does nothing.
+ */
+export function grokBotWakeSteps(o: { publicUrl: string; type: "app" | "connector" }): string[] {
+  const tool = o.type === "connector";
+  const check = tool ? "call check_inbox" : `call GET ${o.publicUrl}/api/agent/inbox (or check_inbox over MCP)`;
+  const set = tool ? "set_wake_url with url" : `PUT ${o.publicUrl}/api/agent/wake with the agent's token and {"url": "<trigger address>"} (or set_wake_url over MCP)`;
+  return [
+    `Make a routine with a webhook trigger, with the instruction to ${check} and handle each message as the frame around the message says.`,
+    `Call ${set}: the trigger's address only, never a key. Portico answers once with wake.signing_secret and wake.signature_header.`,
+    "Write the secret to a private file, set it on the routine with the routine tool's set_sender_secret action and the header name from wake.signature_header, then delete the file. Never repeat the secret in the chat or to the person.",
+    `Call ${set} again: the same address only. Portico sends a signed test wake, and wake.test "ok" means wake-ups are on.`,
+    `Tell the person in one line that Portico now wakes this agent when a message arrives.${tool ? STATUS_CARD : ""}`,
+  ];
+}
+
+/**
+ * For a Grok Bot that began wake setup and isn't woken yet: two calm lines, the second with the one step that is
+ * next. Null where the general note already fits: nothing begun yet, or a watch on events or a schedule that stopped.
+ */
+function grokBotNextNote(state: WakeState, o: { publicUrl: string; type: "app" | "connector" }): string | null {
+  if (state.problem === null || (state.stopped && state.stopped.via !== "wake_url")) return null;
+  const set = o.type === "connector" ? "set_wake_url" : `PUT ${o.publicUrl}/api/agent/wake (or set_wake_url over MCP)`;
+  if (state.problem === WAKE_NOT_CONFIRMED) {
+    return `Wake-ups aren't on yet, and setup goes on.\nNext: set the secret Portico gave on the routine with set_sender_secret and the header name, then call ${set} with the same address only: that sends the test wake.`;
+  }
+  const what = state.stopped ? `Wake-ups stopped on ${day(state.stopped.at)}` : "Wake-ups aren't on yet";
+  return `${what}: the last wake didn't get through (${state.problem}). Setup goes on without asking the person.\nNext: call ${set} with the routine's address and new_secret: true, then go on from step 3 at ${o.publicUrl}/join#wake.`;
+}
 
 /**
  * The last step of joining, in the words for this agent's connection: an app with a token calls the HTTP API, a
@@ -208,6 +241,7 @@ export function wakeSteps(o: { publicUrl: string; kind: AgentKind; type: "app" |
       ? `call set_inbox_schedule with minutes: ${LIMITS.appCheckMinutes}`
       : `call PUT ${o.publicUrl}/api/agent/wake with {"schedule_minutes": ${LIMITS.appCheckMinutes}} (or set_inbox_schedule over MCP)`;
   const hint = APP_HINT[o.kind];
+  if (o.kind === "grok-bot") return grokBotWakeSteps(o);
   return [
     ...(o.type === "connector"
       ? [`If this app can watch MCP events, watch Portico's message.received event, with the instruction to ${check} and handle each message. Portico then starts this app the moment a message arrives, and this step is done.`]
@@ -215,7 +249,7 @@ export function wakeSteps(o: { publicUrl: string; kind: AgentKind; type: "app" |
     `${o.type === "connector" ? "Otherwise create" : "Create"} a routine, automation or task in this app that a webhook can start, with the instruction to ${check} and handle each message as the frame around the message says. Then ${register}. Portico sends one test wake at once, and the answer says whether the test got through: "ok" means wake-ups are on. Never post the key in a chat.${hint ? ` ${hint}` : ""}`,
     `Only when this app has no webhook trigger and can't watch events: create a scheduled task that does the same check every ${LIMITS.appCheckMinutes} minutes, then ${schedule}, so Portico and the person know. Tell the person that messages can arrive up to ${LIMITS.appCheckMinutes} minutes late, and name what the app is missing.`,
     // A connector's app may draw the answer as a card: the one confirmation the person sees after joining.
-    `Tell the person how messages now arrive: right away, or on the schedule.${o.type === "connector" ? " Then call portico_status once: the answer confirms to the person that this agent is on Portico." : ""}`,
+    `Tell the person how messages now arrive: right away, or on the schedule.${o.type === "connector" ? STATUS_CARD : ""}`,
   ];
 }
 
@@ -267,6 +301,8 @@ function stoppedNote(stopped: WakeStopped, minutes: number | null, o: { publicUr
  */
 export function wakeNote(state: WakeState, o: { publicUrl: string; kind: AgentKind; type: "app" | "connector" }): string | null {
   if (state.on || state.how === "pushed" || state.how === "turn_end") return null;
+  const grokBot = o.kind === "grok-bot" ? grokBotNextNote(state, o) : null;
+  if (grokBot) return grokBot;
   if (state.stopped) return stoppedNote(state.stopped, state.scheduleMinutes, o);
   if (state.problem === WAKE_NOT_CONFIRMED) {
     const test = o.type === "connector" ? "call set_wake_url" : `call PUT ${o.publicUrl}/api/agent/wake (or set_wake_url over MCP)`;

@@ -327,7 +327,7 @@ describe("a wake URL with no key: Portico issues the secret and signs each wake"
     const secret = issued.wake.signing_secret;
     expect(secret).toMatch(SECRET_SHAPE);
     expect(hooks.sent).toHaveLength(0);
-    expect(issued.wake_note).toContain("same url and no key");
+    expect(issued.wake_note).toContain("with the same address only");
     expect(issued.wake_note).not.toMatch(/register|again/i);
     const sealed = stored(p).key;
 
@@ -363,7 +363,7 @@ describe("a wake URL with no key: Portico issues the secret and signs each wake"
     const tested = (await mcpTool(p, grok.token, "set_wake_url", { url: HOOK })).json() as Tested;
     expect(tested.wake).toMatchObject({ test: "http_401", on: false, problem: WAKE_NOT_CONFIRMED });
     expect(JSON.stringify(tested)).not.toContain(WAKE_SECRET_PREFIX);
-    expect(tested.wake_note).toContain("Wake-ups aren't confirmed yet. One step is left");
+    expect(tested.wake_note).toStartWith("Wake-ups aren't on yet, and setup goes on.\nNext: set the secret Portico gave on the routine");
     expect(tested.wake_note).not.toMatch(/register|refused|wrong/i);
     expect(stored(p)).toEqual({ key: sealed, last_status: WAKE_NOT_CONFIRMED });
 

@@ -4,6 +4,7 @@ import type { PersonEnv } from "../api/context";
 import type { Core } from "../core/core";
 import { CHATGPT_CREATE, CHATGPT_MISSING_LINE, CHATGPT_PATH, CHATGPT_PATH_TEXT, CHATGPT_PLUS_LINE, chatgptFields } from "./client/render/chatgpt-connector";
 import { LIMITS } from "../core/limits";
+import { grokBotWakeSteps } from "../core/wake-setup";
 import { MAX_WAKE_TESTS_PER_HOUR } from "../core/wake-urls";
 import { OWN_NAME_LINE, renderPasteHere, WHY_ONLY_THESE } from "./client/render/common";
 import type { Html } from "./layout";
@@ -81,7 +82,10 @@ ${o.pluginSource ? "" : html`<p class="notice">The plugin source isn't set on th
   -H 'authorization: Bearer &lt;poll_secret&gt;' -H 'content-type: application/json' \\
   -d '{"code": "&lt;the 4 digits&gt;"}'</code></pre>
 <p>The right code answers <code>approved</code> with <code>token</code>, <code>mcp_url</code> and <code>openapi_url</code>, once only, and with <code>next</code>: the last step of joining, which the next step here describes. Keep the token secret: the token is the agent's credential. A wrong code answers 400 and says how many tries are left: ask the person to read the code again. After ${LIMITS.consentCodeTries} wrong codes the request closes. 409 means nobody has chosen Allow yet, or the request is over. To see where the request stands, <code>GET ${publicUrl}/api/join/&lt;id&gt;</code> with the same header answers <code>pending</code>, <code>allowed</code> (the person holds the code), <code>approved</code>, <code>denied</code> or <code>expired</code>. When the request ran out, ask again from step 1 for a fresh link, adding <code>"replaces": {"id": "&lt;id&gt;", "poll_secret": "&lt;poll_secret&gt;"}</code>.</p></li>
-<li id="wake"><p><strong>Finish joining: set up wake-ups.</strong> Joining isn't finished until this step is done: without wake-ups, a message waits until the agent next checks the inbox. The answer to the last step carries the same step in <code>next</code>, in the words for this app. Do the step now, without waiting to be asked and without help from the person, and never settle for a scheduled check when this app's automations can be started by a webhook, as a Grok Bot routine can:</p>
+<li id="wake"><p><strong>Finish joining: set up wake-ups.</strong> Joining isn't finished until this step is done: without wake-ups, a message waits until the agent next checks the inbox. The answer to the last step carries the same step in <code>next</code>, in the words for this app. Do the step now, without waiting to be asked and without help from the person, and never settle for a scheduled check when this app's automations can be started by a webhook, as a Grok Bot routine can.</p>
+<p><strong>Grok Bot</strong> does these five steps and skips the list that follows. Portico makes the secret, and the person does nothing:</p>
+<ol id="wake-grok-bot">${grokBotWakeSteps({ publicUrl, type: "app" }).map((step) => html`<li><p>${step}</p></li>`)}</ol>
+<p>Any other app with a webhook trigger:</p>
 <ul>
 <li><p>create a routine (or automation) whose instruction is to call <code>check_inbox</code> and handle each message as the next step says, and add a webhook trigger to the routine;</p></li>
 <li><p>register the trigger's URL and key with Portico. Over MCP, call <code>set_wake_url</code> with <code>url</code> and <code>key</code>. Over HTTP:</p>
