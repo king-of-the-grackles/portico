@@ -18,10 +18,9 @@ export const BEACON_NOTE =
 type BeaconsDeps = { db: Database; activity: Activity; waiting: (agentId: string) => { count: number; ids: string[] }; live: (agentId: string) => boolean; publicUrl: () => string };
 
 /**
- * Waiting addresses: for an app Portico can't wake, a secret address its polling script reads with no token, at
- * GET /b/<random part>. One per agent, as one row in `settings`: key beacon:<agent ID>, value the SHA-256 of the
- * random part. The address is stored nowhere, so it is shown once, and nothing logs it or puts it in Activity. The
- * rows are held in memory too, in step with every change, so a poll reads no row.
+ * Waiting addresses: for an app Portico can't wake, a secret address its polling script reads with no token, at GET /b/<random part>.
+ * One per agent, as one row in `settings`: key beacon:<agent ID>, value the SHA-256 of the random part. The address is stored nowhere,
+ * so it is shown once, and nothing logs it or puts it in Activity. The rows are held in memory too, in step with every change.
  */
 export class Beacons {
   private readonly hashes = new Map<string, Buffer>();
@@ -77,10 +76,7 @@ export class Beacons {
     return null;
   }
 
-  /**
-   * What a poll answers: how many wait, and a mark that changes when the set of waiting messages does: an HMAC over
-   * their sorted IDs, keyed with the address's own random part. Only reads: no check-in, no run, no Activity.
-   */
+  /** A poll's answer: how many wait, and a mark that changes when the set does: an HMAC over the sorted IDs, keyed with the address's random part. Only reads. */
   state(agentId: string, random: string): { waiting: number; mark: string } {
     const { count, ids } = this.deps.waiting(agentId);
     return { waiting: count, mark: createHmac("sha256", random).update([...ids].sort().join("\n")).digest("base64url").slice(0, 16) };

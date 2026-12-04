@@ -43,7 +43,6 @@ describe("waiting addresses", () => {
     expect(Object.keys(one)).toEqual(["waiting", "mark"]);
     expect([one.waiting, p.messages.unreadCount(muse.agent.id), one.mark === empty.mark, one.mark.length]).toEqual([1, 1, false, 16]);
     for (const hidden of [sent.id, muse.agent.id, grok.agent.id, "muse", "grok", "Quarterly", "Secret"]) expect(text).not.toContain(hidden);
-    // The same set of waiting messages: the same mark.
     expect(await (await poll(p, address)).json()).toEqual(one);
     // A poll is no check-in, starts no run, writes no Activity and picks nothing up.
     expect(p.presence.lastCheckIn(muse.agent.id)).toBe(checkedIn);
@@ -81,6 +80,8 @@ describe("waiting addresses", () => {
     for (let i = 0; i < 4; i++) expect((await poll(p, `/b/guess-${i}`, { from: "198.51.100.7" })).status).toBe(404);
     const guess = await poll(p, "/b/guess-5", { from: "198.51.100.7" });
     expect([guess.status, guess.headers.get("retry-after")]).toEqual([429, "60"]);
+    // Clients no proxy reported an address for count as no one client: one of them can't keep the others out.
+    for (let i = 0; i < 6; i++) expect((await p.app.request(`/b/guess-${i}`)).status).toBe(404);
   });
 
   test("the address is in no log, Activity entry, stored row or analytics path", async () => {
@@ -98,7 +99,6 @@ describe("waiting addresses", () => {
     expect(JSON.stringify([p.activity.list({ limit: 50 }), p.db.query("SELECT * FROM settings").all()])).not.toContain(random);
     expect(await (await callPerson(p, signIn(p, chris), "GET", "/activity")).text()).not.toContain(random);
     expect(pathShape(`/b/${random}`)).toBe("other");
-    // The agent's own status never shows the address again.
     expect(await (await callAs(p, muse, "GET", "/api/agent/beacon")).json()).toEqual({ waiting_address: { on: true } });
   });
 
@@ -122,7 +122,7 @@ describe("waiting addresses", () => {
     ]);
   });
 
-  test("a sign-in that ended during the call stores nothing; sessions have none; a removed or revoked agent's row goes", async () => {
+  test("a sign-in that ended during the call stores nothing; sessions have none; a removed agent's row goes, and a replaced key or owner recovery ends the address", async () => {
     const { p, chris, muse, grok, address } = await setup();
     expect(() => p.beacons.make(grok.agent, false, () => false)).toThrow("sign-in ended");
     expect(() => p.beacons.make(muse.agent, true, () => false)).toThrow("sign-in ended");
@@ -131,22 +131,26 @@ describe("waiting addresses", () => {
     expect((await callAs(p, { token: computer.token, key: addSession(p, computer.computer).key }, "PUT", "/api/agent/beacon", {})).status).toBe(403);
     expect((await callAs(p, grok, "PUT", "/api/agent/beacon", { replace: "yes" })).status).toBe(400);
     const other = await put(p, grok);
-    // A restart reads the rows back.
     const again = new Beacons({ db: p.db, activity: p.activity, waiting: () => ({ count: 0, ids: [] }), live: () => true, publicUrl: () => PUBLIC_URL });
     expect([again.find(address.slice(-43)), again.find(other.slice(-43)), again.find("A".repeat(43))]).toEqual([muse.agent.id, grok.agent.id, null]);
     p.agents.remove(chris.id, muse.agent.id);
     expect([rows(p), (await poll(p, address)).status]).toEqual([[`beacon:${grok.agent.id}`], 404]);
-    p.agents.revoke(chris.id, grok.agent.id);
+    // A replaced app key ends the address the old key may have made. So does owner recovery, which leaves the agent no credential.
+    expect((await callAs(p, grok, "POST", "/api/agent/key")).status).toBe(200);
     expect([rows(p), (await poll(p, other)).status]).toEqual([[], 404]);
+    const third = await put(p, addAppAgent(p, chris, "dot"));
+    expect((await poll(p, third)).status).toBe(200);
+    await p.accounts.setUp(p.settings, { token: p.accounts.createSetupLink({ reset: true }).token, password: "a-brand-new-password" });
+    expect([(await poll(p, third)).status, rows(p)]).toEqual([404, []]);
   });
 
   test("the waiting_address tool: show, make once, replace, off; the text says what the address reveals", async () => {
     const p = makePortico();
     const muse = addAppAgent(p, await addOwner(p), "muse");
     const call = async (action?: string) => (await mcp(p, muse.token, "tools/call", action ? { action } : {})).said();
-    expect(await call()).toEqual({ on: false });
+    const first = await call();
     const made = (await call("make")) as Shown["waiting_address"];
-    expect([made.on, made.poll_seconds, SHAPE.test(made.address)]).toEqual([true, 30, true]);
+    expect([first, made.on, made.poll_seconds, SHAPE.test(made.address)]).toEqual([{ on: false }, true, 30, true]);
     expect(made.note).toContain("how many messages wait for this agent and when that changes, nothing else");
     expect([await call("make"), await call("show"), await call("burn")]).toEqual(["error", { on: true }, "error"]);
     const replaced = (await call("replace")) as Shown["waiting_address"];

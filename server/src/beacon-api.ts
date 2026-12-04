@@ -22,7 +22,9 @@ export function beaconRoute(core: Pick<Core, "beacons" | "now">): (c: Context) =
   };
   return (c) => {
     c.header("Cache-Control", "no-store");
-    const refused = allowed(c, perClient, clientIp(c));
+    const client = clientIp(c);
+    // "local" is every client no proxy reported an address for: counted as one, one client could keep all the others out.
+    const refused = client === "local" ? null : allowed(c, perClient, client);
     if (refused) return refused;
     const random = c.req.method === "GET" ? c.req.path.slice("/b/".length) : "";
     const agentId = core.beacons.find(random);

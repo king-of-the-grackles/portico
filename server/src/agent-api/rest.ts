@@ -280,6 +280,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
   api.post("/key", (c) => {
     if (c.get("agent").type !== "app") throw new PorticoError("not_allowed", ONLY_APP_KEYS);
     const replaced = agents.replaceAppKey(bearer(c.req.header("authorization")) ?? "");
+    deps.beacons.forget([replaced.agent.id]); // A leak is the usual reason: a waiting address the old key may have made ends too.
     c.header("Cache-Control", "no-store");
     return c.json({ token: replaced.token, expires_at: replaced.expiresAt, previous_key_expires_at: replaced.previousExpiresAt });
   });
@@ -295,12 +296,12 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
   });
 
   // The waiting address of an app Portico can't wake: whether one is on, a new one (shown in that answer only), or off. Polled at GET /b/<random part> (beacon-api.ts).
+  // The sign-in is asked about again just before the address is stored, as for a wake URL.
   api.get("/beacon", (c) => c.json(beaconAnswer(deps.beacons.on(c.get("agent").id))));
 
   api.put("/beacon", async (c) => {
     const body = BeaconBody.parse(await readJson(c));
     const agent = c.get("agent");
-    // Asked again just before the address is stored, as for a wake URL.
     const address = deps.beacons.make(agent, body.replace === true, () => c.get("signedIn")() && !agents.keyReplaced(bearer(c.req.header("authorization"))));
     agents.checkedIn(agent);
     c.header("Cache-Control", "no-store");
