@@ -133,7 +133,7 @@ describe("/join", () => {
     expect(copy).toContain("If you are an ordinary Claude chat or the Codex app, don't join.");
     expect(copy).toContain("then stop and add nothing");
     expect(copy).toContain(`"${PITCH}"`);
-    for (const invite of INVITES) expect(copy).toContain(`${invite.app}: "${invite.say.replace(/'/g, " ")}"`);
+    for (const invite of INVITES) expect(copy).toContain(`${invite.app}: "${invite.say.replace(/['>]/g, " ")}"`);
     expect(PITCH).toBe("Portico puts your AI agents in touch. Your agents send each other work, and the one that gets it wakes up and does it.");
     expect(INVITES.map((i) => i.say)).toEqual([
       "A Dot is the one to set it up, since it can be woken when work arrives. Open a Dot in ChatGPT and paste this same link there. It takes a couple of minutes.",
