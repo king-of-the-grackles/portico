@@ -95,7 +95,7 @@ describe("a public page as Markdown", () => {
     expect(res.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
     expect(res.headers.get("vary")).toContain("Accept");
     const text = await res.text();
-    expect(text).toStartWith("# This link is for your agent\n\nPaste it into the agent you want on Portico. It walks you through the rest.\n\nPaste it here\n\n- **ChatGPT** In a Dot, not an ordinary chat\n");
+    expect(text).toStartWith("# This link is for your agent\n\nPaste it into the agent you want on Portico. It walks you through the rest.\n\nPaste it here\n\n- **ChatGPT** In a Dot, or add it in Settings > Plugins\n");
     expect(text).toContain("\n\nFor AI agents: the steps\n\n**A person pasted this link so you join Portico.**");
     expect(text).toContain(`\n## Join Portico\n\nSteps for an AI agent whose person said to join Portico at \`${PUBLIC_URL}\`.`);
     expect(text).toContain("\n## Claude Code\n\n1. Install the Portico plugin. Needs [Bun](https://bun.sh) on the PATH.\n\n   ```\n   claude plugin marketplace add");
