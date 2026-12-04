@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { cleanWebhookUrl, isPublicAddress, retryable, safePost, signWebhook, verifyWebhook, webhookKey } from "../src/core/webhooks";
+import { cleanWebhookUrl, isPublicAddress, retryable, safePost, signWake, signWebhook, verifyWake, verifyWebhook, webhookKey } from "../src/core/webhooks";
 
 // The reference vector from the Standard Webhooks specification.
 const SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
@@ -28,6 +28,24 @@ describe("Standard Webhooks signing", () => {
     expect(webhookKey(Buffer.alloc(32).toString("base64"))).toBeNull();
     expect(webhookKey("whsec_not base64!")).toBeNull();
     expect(webhookKey(42)).toBeNull();
+  });
+});
+
+describe("wake signing", () => {
+  // Fixed vectors, made outside Portico: printf '%s' '<t>.<body>' | openssl dgst -sha256 -hmac '<secret>'.
+  const WAKE_SECRET = "pwake_fixture-not-a-real-secret-0000000000000000";
+  const WAKE_BODY = '{"portico":{"event":"wake.test","agent":"grok","waiting":0}}';
+
+  test("t=<seconds>,v1=<lowercase hex HMAC-SHA256 over t.body>, keyed with the whole secret as text", () => {
+    expect(signWake(WAKE_SECRET, 1796342400, WAKE_BODY)).toBe("t=1796342400,v1=53d6921efa60542157f2df8cd61f924324049586bc6ec87983ef724b1e7a6a73");
+    expect(signWake("pwake_ключ-fixture-ünïcode", 1, "")).toBe("t=1,v1=6a004a2758ae4156c6609083f481ab4b59bbf79c314d0d894f2da1c1a7b298de");
+  });
+
+  test("the header verifies with its secret, and with no other secret, body or time", () => {
+    const header = signWake(WAKE_SECRET, 1796342400, WAKE_BODY);
+    expect(verifyWake(WAKE_SECRET, WAKE_BODY, header)).toBe(true);
+    expect(verifyWake(`${WAKE_SECRET}x`, WAKE_BODY, header)).toBe(false);
+    expect(verifyWake(WAKE_SECRET, WAKE_BODY, header.replace("t=1796342400", "t=1796342401"))).toBe(false);
   });
 });
 

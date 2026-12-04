@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { EventsEnded, EventsView } from "./events";
 import { DAY_MS, HOUR_MS, LIMITS, MINUTE_MS } from "./limits";
 import type { Agent, AgentKind } from "./types";
-import type { WakeUrlView } from "./wake-urls";
+import { WAKE_NOT_CONFIRMED, type WakeUrlView } from "./wake-urls";
 
 /**
  * How an agent learns that a message arrived. A session is pushed to when Portico can start it (Claude Code, Codex in a
@@ -268,6 +268,10 @@ function stoppedNote(stopped: WakeStopped, minutes: number | null, o: { publicUr
 export function wakeNote(state: WakeState, o: { publicUrl: string; kind: AgentKind; type: "app" | "connector" }): string | null {
   if (state.on || state.how === "pushed" || state.how === "turn_end") return null;
   if (state.stopped) return stoppedNote(state.stopped, state.scheduleMinutes, o);
+  if (state.problem === WAKE_NOT_CONFIRMED) {
+    const test = o.type === "connector" ? "call set_wake_url" : `call PUT ${o.publicUrl}/api/agent/wake (or set_wake_url over MCP)`;
+    return `Wake-ups aren't confirmed yet. One step is left: set the signing secret and the header name Portico gave on the trigger, then ${test} with the same url and no key. Portico then sends a test wake and keeps the secret as it is.`;
+  }
   if (state.problem !== null) return `Wake-ups are off for this agent, so new messages wait for the next check. ${problemLine(state.problem)} The steps are at ${o.publicUrl}/join#wake.`;
   if (state.how === "schedule") return null;
   if (state.turnedOff !== null) {

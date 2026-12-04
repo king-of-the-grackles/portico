@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_WAKES_PER_HOUR, REWAKE_MS } from "../src/core/wake-urls";
+import { MAX_WAKES_PER_HOUR, REWAKE_MS, WAKE_NOT_CONFIRMED, WAKE_SECRET_NEXT } from "../src/core/wake-urls";
+import { verifyWake, WAKE_SECRET_PREFIX, WAKE_SIGNATURE_HEADER } from "../src/core/webhooks";
+import { captureLogs } from "../src/log";
 import {
   addAppAgent,
   addComputer,
@@ -82,7 +84,7 @@ describe("wake URLs", () => {
 
     // The same checks as a person's: public https only, and no wake URL for sessions.
     expect((await callAs(p, grok, "PUT", "/api/agent/wake", { url: "http://api.x.ai/fire", key: "k" })).status).toBe(400);
-    expect((await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK })).status).toBe(400);
+    expect((await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: "two words" })).status).toBe(400);
     expect((await p.app.request("/api/agent/wake", { method: "PUT" })).status).toBe(401);
   });
 
@@ -108,8 +110,8 @@ describe("wake URLs", () => {
     expect(hooks.sent).toHaveLength(2);
     expect(hooks.sent[1]!.headers.authorization).toBe("Bearer k_1");
 
-    // The same checks as a person's: public https only, and a key.
-    for (const args of [{ url: "http://api.x.ai/fire", key: "k" }, { url: HOOK }]) {
+    // The same checks as a person's: public https only, and a key of one word.
+    for (const args of [{ url: "http://api.x.ai/fire", key: "k" }, { url: HOOK, key: "two words" }]) {
       const bad = await tool(args);
       expect(bad.body.result?.isError === true || bad.body.error !== undefined).toBe(true);
     }
@@ -295,5 +297,181 @@ describe("wake URLs", () => {
     await p.wakeUrls.set(grok.agent, chris.id, { url: HOOK, key: "k" });
     p.agents.remove(chris.id, grok.agent.id);
     expect(p.db.query("SELECT COUNT(*) AS n FROM wake_urls").get()).toEqual({ n: 0 });
+  });
+});
+
+async function mcpTool(p: ReturnType<typeof makePortico>, token: string, name: string, args: Record<string, unknown> = {}) {
+  const res = await p.app.request("/mcp", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  const text = await res.text();
+  const body = JSON.parse(text) as { result?: { isError?: boolean; content: { text: string }[] } };
+  if (!body.result || body.result.isError) throw new Error(`${name} failed: ${text}`);
+  return { text, json: () => JSON.parse(body.result!.content[0]!.text) as Record<string, unknown> };
+}
+
+type Issued = { wake: { signing_secret: string; signature_header: string; next: string; host: string; problem: string }; wake_note: string };
+type Tested = { wake: { test: string; on: boolean; tested: boolean }; wake_note?: string };
+const SECRET_SHAPE = /^pwake_[A-Za-z0-9_-]{43}$/;
+const stored = (p: ReturnType<typeof makePortico>) => (p.db.query("SELECT key, last_status FROM wake_urls").get() as { key: string; last_status: string | null });
+
+describe("a wake URL with no key: Portico issues the secret and signs each wake", () => {
+  test("the first call answers with the secret and sends no test wake; the same call again is the signed test, and shows no secret", async () => {
+    const { p, hooks, grok, muse } = await setup();
+    const res = await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK });
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const issued = (await res.json()) as Issued;
+    expect(issued.wake).toMatchObject({ host: "api.x.ai", signature_header: WAKE_SIGNATURE_HEADER, next: WAKE_SECRET_NEXT, on: false, problem: WAKE_NOT_CONFIRMED });
+    const secret = issued.wake.signing_secret;
+    expect(secret).toMatch(SECRET_SHAPE);
+    expect(hooks.sent).toHaveLength(0);
+    expect(issued.wake_note).toContain("same url and no key");
+    expect(issued.wake_note).not.toMatch(/register|again/i);
+    const sealed = stored(p).key;
+
+    const again = await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK });
+    const text = await again.text();
+    expect(text).not.toContain(WAKE_SECRET_PREFIX);
+    expect(text).not.toContain("signing_secret");
+    expect(JSON.parse(text)).toEqual({ wake: { host: "api.x.ai", test: "ok", on: true, how: "wake_url", tested: true, schedule_minutes: null } });
+    expect(stored(p).key).toBe(sealed);
+    send(p, muse, "grok");
+    await flush();
+    expect(hooks.sent.map((req) => JSON.parse(req.body).portico.event)).toEqual(["wake.test", "message.received"]);
+    for (const req of hooks.sent) {
+      expect(Object.keys(req.headers)).toEqual([WAKE_SIGNATURE_HEADER]);
+      const header = req.headers[WAKE_SIGNATURE_HEADER]!;
+      expect(header).toStartWith(`t=${Math.floor(p.clock.now().getTime() / 1000)},v1=`);
+      expect(verifyWake(secret, req.body, header)).toBe(true);
+      expect(verifyWake(`${WAKE_SECRET_PREFIX}another-fixture-secret`, req.body, header)).toBe(false);
+    }
+    // A credential that ends while the stored secret is read: no test wake, no new secret, nothing changed.
+    for (const args of [{ url: HOOK }, { url: HOOK, new_secret: true }]) await expect(p.wakeUrls.register(grok.agent, args, () => false)).rejects.toThrow("sign-in ended");
+    await expect(p.wakeUrls.test(grok.agent, "grok", () => false)).rejects.toThrow("sign-in ended");
+    expect(hooks.sent).toHaveLength(2);
+    expect(stored(p)).toEqual({ key: sealed, last_status: "ok" });
+  });
+
+  test("a refused test leaves the secret as it is and the note calm; message wakes are sent, signed, while not confirmed", async () => {
+    const { p, hooks, grok, muse } = await setup();
+    const issued = (await mcpTool(p, grok.token, "set_wake_url", { url: HOOK })).json() as Issued;
+    const secret = issued.wake.signing_secret;
+    const sealed = stored(p).key;
+    hooks.answer = () => ({ status: 401, body: "" });
+    const tested = (await mcpTool(p, grok.token, "set_wake_url", { url: HOOK })).json() as Tested;
+    expect(tested.wake).toMatchObject({ test: "http_401", on: false, problem: WAKE_NOT_CONFIRMED });
+    expect(JSON.stringify(tested)).not.toContain(WAKE_SECRET_PREFIX);
+    expect(tested.wake_note).toContain("Wake-ups aren't confirmed yet. One step is left");
+    expect(tested.wake_note).not.toMatch(/register|refused|wrong/i);
+    expect(stored(p)).toEqual({ key: sealed, last_status: WAKE_NOT_CONFIRMED });
+
+    send(p, muse, "grok");
+    await flush();
+    const wake = hooks.sent.at(-1)!;
+    expect(verifyWake(secret, wake.body, wake.headers[WAKE_SIGNATURE_HEADER]!)).toBe(true);
+    expect(stored(p)).toEqual({ key: sealed, last_status: WAKE_NOT_CONFIRMED });
+    expect(p.activity.list({ limit: 20 }).some((e) => e.kind === "wake_stopped")).toBe(false);
+    hooks.answer = () => ({ status: 200, body: "" });
+    const confirmed = (await mcpTool(p, grok.token, "set_wake_url", { url: HOOK })).json() as Tested;
+    expect(confirmed.wake).toMatchObject({ test: "ok", on: true, tested: true });
+    expect(stored(p).key).toBe(sealed);
+    hooks.answer = () => ({ status: 503, body: "" });
+    const broken = (await mcpTool(p, grok.token, "set_wake_url", { url: HOOK })).json() as Tested;
+    expect(broken.wake).toMatchObject({ test: "http_503", on: false, problem: "http_503" });
+    expect(stored(p)).toEqual({ key: sealed, last_status: "http_503" });
+  });
+
+  test("a new secret only for another address, after the wake URL was removed, or with new_secret: the old one then signs nothing", async () => {
+    const { p, hooks, grok, muse } = await setup();
+    const at = { url: "https://hooks.example.com/two-at-once" };
+    const both = await Promise.all([p.wakeUrls.register(grok.agent, at), p.wakeUrls.register(grok.agent, at)]);
+    expect(both.map((r) => [r.issued !== null, r.test])).toEqual([[true, false], [false, true]]);
+    const issue = async (args: Record<string, unknown>) => ((await mcpTool(p, grok.token, "set_wake_url", args)).json() as Issued).wake.signing_secret;
+    const first = await issue({ url: HOOK });
+    const flagged = await issue({ url: HOOK, new_secret: true });
+    const moved = await issue({ url: "https://hooks.example.com/other" });
+    await mcpTool(p, grok.token, "set_wake_url", { url: "" });
+    const afterRemoval = await issue({ url: "https://hooks.example.com/other" });
+    const all = [first, flagged, moved, afterRemoval];
+    expect(new Set(all).size).toBe(4);
+    expect(hooks.sent).toHaveLength(0);
+    send(p, muse, "grok");
+    await flush();
+    const wake = hooks.sent.at(-1)!;
+    expect(all.map((secret) => verifyWake(secret, wake.body, wake.headers[WAKE_SIGNATURE_HEADER]!))).toEqual([false, false, false, true]);
+  });
+
+  test("the secret is in that one answer and nowhere afterwards: no tool answer, status, page, note, Activity entry, log line or stored row", async () => {
+    const { p, hooks, grok, muse, cookie } = await setup();
+    const logs: string[] = [];
+    captureLogs((line) => logs.push(line));
+    const later: Record<string, string> = {};
+    let secret: string;
+    try {
+      secret = ((await (await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK })).json()) as Issued).wake.signing_secret;
+      later["the same call again"] = await (await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK })).text();
+      send(p, muse, "grok", "One");
+      await flush();
+      hooks.answer = () => ({ status: 401, body: "" });
+      p.clock.advance(REWAKE_MS);
+      send(p, muse, "grok", "Two");
+      await flush();
+
+      for (const path of ["/api/agent/wake", "/api/agent/inbox", "/api/agent/agents"]) later[`GET ${path}`] = await (await callAs(p, grok, "GET", path)).text();
+      for (const name of ["check_inbox", "list_agents", "portico_status", "whoami"]) later[name] = (await mcpTool(p, grok.token, name)).text;
+      for (const path of ["/api/agents", `/api/agents/${grok.agent.id}`, "/api/activity"]) later[`person ${path}`] = await (await callPerson(p, cookie, "GET", path)).text();
+      later.activity = JSON.stringify(p.activity.list({ limit: 100 }));
+      later.stored = JSON.stringify(p.db.query("SELECT * FROM wake_urls").all());
+      later["set with a key"] = await (await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: "k_fixture" })).text();
+      later["set_wake_url with a key"] = (await mcpTool(p, grok.token, "set_wake_url", { url: HOOK, key: "k_fixture" })).text;
+    } finally {
+      captureLogs(null);
+    }
+    later.logs = logs.join("\n");
+    expect(secret).toMatch(SECRET_SHAPE);
+    expect(later["check_inbox"]).toContain("wake_note");
+    expect(later["person /api/agents"]).toContain("http_401");
+    expect(later.activity).toContain("wake_set");
+    expect(later.logs).toContain("wake_sent");
+    // Named one by one, so a failure says where the secret showed. Never the secret itself in the failure's text.
+    for (const [where, text] of Object.entries(later)) {
+      if (text.includes(secret) || text.includes(WAKE_SECRET_PREFIX) || text.includes("signing_secret")) {
+        throw new Error(`The wake secret, or a field for one, appears in: ${where}`);
+      }
+    }
+  });
+
+  test("a key from outside is a bearer key exactly as before, from an agent or a person; only a missing key issues a secret", async () => {
+    const { p, hooks, grok, muse, cookie } = await setup();
+    const own = await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: "k_fixture" });
+    expect(await own.json()).toEqual({ wake: { host: "api.x.ai", test: "ok", on: true, how: "wake_url", tested: true, schedule_minutes: null } });
+    expect(hooks.sent[0]!.headers).toEqual({ authorization: "Bearer k_fixture" });
+
+    // A person's pasted key, whsec_ and all: a bearer token, never a signature.
+    const pasted = "whsec_cGFzdGVkLWZpeHR1cmU";
+    expect((await callPerson(p, cookie, "PUT", `/api/agents/${grok.agent.id}/wake`, { url: HOOK, key: pasted })).status).toBe(200);
+    send(p, muse, "grok");
+    await flush();
+    expect(hooks.sent.at(-1)!.headers).toEqual({ authorization: `Bearer ${pasted}` });
+
+    const lookalike = `${WAKE_SECRET_PREFIX}lookalike-fixture`;
+    for (const put of [() => callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: lookalike }), () => callPerson(p, cookie, "PUT", `/api/agents/${grok.agent.id}/wake`, { url: HOOK, key: lookalike })]) {
+      expect((await put()).status).toBe(200);
+      p.clock.advance(REWAKE_MS);
+      send(p, muse, "grok");
+      await flush();
+      expect(hooks.sent.at(-1)!.headers).toEqual({ authorization: `Bearer ${lookalike}` });
+    }
+
+    const before = hooks.sent.length;
+    expect((await callPerson(p, cookie, "PUT", `/api/agents/${grok.agent.id}/wake`, { url: HOOK })).status).toBe(400);
+    for (const key of ["", `signed ${lookalike}`, `signed\t${lookalike}`, `x signed ${lookalike}`]) {
+      expect((await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key })).status).toBe(400);
+      expect((await callPerson(p, cookie, "PUT", `/api/agents/${grok.agent.id}/wake`, { url: HOOK, key })).status).toBe(400);
+      await expect(p.wakeUrls.set(grok.agent, null, { url: HOOK, key })).rejects.toThrow("one word, no spaces");
+    }
+    expect(hooks.sent).toHaveLength(before);
   });
 });

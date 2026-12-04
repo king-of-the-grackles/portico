@@ -99,6 +99,8 @@ const WAKE_STATUS = {
         },
         host: { type: "string" },
         test: { type: ["string", "null"], description: 'How the test wake went: "ok", or what went wrong.' },
+        signing_secret: { type: "string", description: "Only in the answer to setWakeUrl sent without a key, when Portico made a secret: what Portico signs each wake with. Shown this once." },
+        signature_header: { type: "string", description: "Only with signing_secret: the header each wake's signature comes in." },
       },
     },
     wake_note: { type: "string", description: "What is left to do while wake-ups aren't on. Do the step right away." },
@@ -924,15 +926,20 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
             "The last step of joining, for an app whose automations can be started by a webhook, such as a Grok Bot routine. Portico posts " +
             '{"portico": {"event": "message.received", "agent", "waiting", "latest": {"message_id", "from"}}} to the URL ' +
             "with the key as a bearer token, never the message text; the app then calls GET /api/agent/inbox. The URL must " +
-            "be a public https:// address. Replaces any earlier wake URL. Portico never shows the key again. Portico sends " +
+            "be a public https:// address. Replaces any earlier wake URL. Portico never shows the key again. Sent without a key, for a " +
+            "trigger that checks a signature: Portico makes a signing secret and answers once with wake.signing_secret and " +
+            "wake.signature_header, and sends no test wake yet. Set both on the trigger, keep the secret out of any chat, then send the " +
+            "same url again without a key: that sends the test wake and keeps the secret. Each wake carries that header as " +
+            't=<Unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">, keyed with the whole secret as text, and no bearer token. Otherwise Portico sends ' +
             'one test wake at once ("event": "wake.test", no message), and wake.test in the answer says how the test went: ' +
             '"ok" means wake-ups are on. Only an app with no webhook trigger at all sends schedule_minutes instead, after ' +
             "creating a scheduled task that calls GET /api/agent/inbox that often, and tells the user that messages arrive late.",
           requestBody: jsonBody({
             type: "object",
             properties: {
-              url: { type: "string", description: "Where the webhook trigger listens. Send with key." },
-              key: { type: "string", description: "The trigger's key: one word, no spaces." },
+              url: { type: "string", description: "Where the webhook trigger listens." },
+              key: { type: "string", description: "The trigger's key: one word, no spaces. Leave out for a trigger that checks a signature." },
+              new_secret: { type: "boolean", description: "Only without a key: true makes a new signing secret for the same url, and the old one stops working." },
               schedule_minutes: {
                 type: ["integer", "null"],
                 description: `Instead of url and key, for an app Portico can't wake: the minutes between scheduled inbox checks, ${SCHEDULE_MINUTES.min} to ${SCHEDULE_MINUTES.max}. null takes the statement back.`,

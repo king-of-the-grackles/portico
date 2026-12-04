@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -44,6 +44,31 @@ export function verifyWebhook(secret: string, id: string, timestamp: number, bod
     const got = Buffer.from(part.slice(3), "base64");
     return got.length === expected.length && timingSafeEqual(got, expected);
   });
+}
+
+/** The header a signed wake carries. Portico names it, and says so once, with the secret. */
+export const WAKE_SIGNATURE_HEADER = "portico-signature";
+/** What a wake secret Portico issues starts with, for people to know it by. Nothing is decided by it. */
+export const WAKE_SECRET_PREFIX = "pwake_";
+
+/** A fresh wake secret: the prefix and 32 random bytes, base64url. */
+export function newWakeSecret(): string {
+  return `${WAKE_SECRET_PREFIX}${randomBytes(32).toString("base64url")}`;
+}
+
+/**
+ * A signed wake's header value: `t=<Unix seconds>,v1=<lowercase hex HMAC-SHA256 over "t.body">`. The key is the whole
+ * secret string, prefix included, as UTF-8 text. Not Standard Webhooks.
+ */
+export function signWake(secret: string, timestamp: number, body: string): string {
+  return `t=${timestamp},v1=${createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex")}`;
+}
+
+/** Whether a wake's signature header is the one the secret makes for the body, at the time the header names. For tests. */
+export function verifyWake(secret: string, body: string, header: string): boolean {
+  const timestamp = /^t=(\d+),v1=[0-9a-f]{64}$/.exec(header)?.[1];
+  if (!timestamp) return false;
+  return timingSafeEqual(Buffer.from(header), Buffer.from(signWake(secret, Number(timestamp), body)));
 }
 
 function ipv4Bytes(address: string): number[] | null {
