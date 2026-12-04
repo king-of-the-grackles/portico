@@ -46,7 +46,7 @@ describe("an app's key", () => {
     const p = makePortico();
     const chris = await addOwner(p);
     const asked = await askToJoin(p, { kind: "agent", name: "muse", client: "muse" });
-    const { token } = await finishJoin(p, signIn(p, chris), asked);
+    const { token } = await finishJoin(p, signIn(p, chris), asked, { name: "muse" });
     expect(token).toStartWith("pa_");
     expect(row(p, token)).toMatchObject({ expires_at: at(p, 90 * DAY), last_used_at: null, rotated_at: null });
 

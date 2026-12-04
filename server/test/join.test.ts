@@ -169,6 +169,16 @@ describe("/join", () => {
     expect(copyProblems(visibleCopy(html))).toEqual([]);
   });
 
+  test("the steps tell an agent to give its own name, never the app's", async () => {
+    const p = makePortico();
+    await addOwner(p);
+    const html = await (await p.app.request("/join")).text();
+    expect(visibleCopy(html)).toContain("Give the agent s own name, as its person knows the agent, such as a bot s name. Never the app s name.");
+    // The example is a bot's own name, not an app's with a word after it.
+    expect(html).toContain('"name": "scout"');
+    expect(html).not.toContain("muse-work");
+  });
+
   test("app agents set up waking by default, and check on a schedule only as a backup or when waking isn't possible", async () => {
     const { p } = await setup();
     const html = await (await p.app.request("/join")).text();
@@ -238,7 +248,7 @@ describe("error copy", () => {
     const asked = (await (await start({ kind: "agent", name: "muse" })).json()) as { id: string; poll_secret: string };
     const hand = () => p.app.request(`/api/join/${asked.id}/code`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${asked.poll_secret}` }, body: JSON.stringify({ code: "x" }) });
     await collect(hand());
-    p.consents.decide((await p.people.byName("Chris"))!.id, asked.id, { decision: "approve" });
+    p.consents.decide((await p.people.byName("Chris"))!.id, asked.id, { decision: "approve", name: "muse" });
     for (let i = 0; i < LIMITS.consentCodeTries + 1; i++) await collect(hand());
     await collect(callAs(p, { token: "pc_nope" }, "GET", "/api/computer"));
     const { computer } = addComputer(p, (await p.people.byName("Chris"))!, "studio");

@@ -12,7 +12,7 @@ import { LIMITS } from "../core/limits";
 import { HANDLE_MAX, HANDLE_MIN } from "../core/people";
 import type { Message, Person } from "../core/types";
 import { accountSignInCard, DESCOPE_SCRIPT, hasOwnName, SIGN_IN_CSP } from "./account";
-import { type Html, narrowPage, utcClock } from "./layout";
+import { agentNameField, type Html, narrowPage, utcClock } from "./layout";
 import { localSignInCard } from "./sign-in";
 
 /**
@@ -374,6 +374,7 @@ ${
   joins
     ? html`<p class="asks">${words.app ? `${words.app}, started ` : "Started "}${started}</p>
 <p>${words.warning ?? "Only allow if you just started this."}</p>
+${request.kind === "agent" && !rekey ? agentNameField("cs-name", request.name) : ""}
 <details class="stuck"><summary>Details</summary>
 <ul>
 ${words.then.map((line) => html`<li>${line}</li>`)}
@@ -381,18 +382,12 @@ ${
   rekey
     ? html`<li>Only something that holds the token of ${what} can ask for a new key for it. The name is the one already on your account.</li>
 <li>After Allow you get a 4-digit code. The new key counts only once that code is entered where this request started.</li>`
-    : html`<li>Anyone can start a request like this. The name${request.agentKind ? " and app are" : " is"} what the request said.</li>
+    : html`<li>Anyone can start a request like this. ${request.name === null ? "The app is" : request.agentKind ? "The name and app are" : "The name is"} what the request said.</li>
 <li>After Allow you get a 4-digit code. Whoever has the code gets ${what} on your account.</li>`
 }
 <li>Expires ${expiresIn(request.expiresAt, core.now())}.</li>
 </ul>
-${
-  request.kind === "agent" && !rekey
-    ? html`<label for="cs-name" class="lbl">Name</label>
-<input id="cs-name" name="name" class="field" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="${LIMITS.maxNameChars}" required value="${request.name ?? ""}" aria-describedby="cs-name-help" data-name-field>
-<span id="cs-name-help" class="help">Lowercase letters, digits and hyphens.</span>`
-    : ""
-}</details>`
+</details>`
     : html`<p class="asks">${words.asks}</p>
 ${words.then.map((line) => html`<p>${line}</p>`)}`
 }

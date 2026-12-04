@@ -143,7 +143,10 @@ describe("a client known by a document at its own address", () => {
     expect(html).not.toContain("shows in Portico as");
     expect(html).not.toContain('name="kind"');
     expect(html).not.toContain('type="radio"');
-    expect(html).toMatch(/<details class="stuck consent-more">[\s\S]*id="c-name" name="name" class="field" value="dots"[\s\S]*href="\/help\/apps"[\s\S]*<\/details>/);
+    // The agent's name is asked in the open, empty: the checked site names the app, never the agent.
+    expect(html).toMatch(/<input id="c-name" name="name"[^>]* value=""/);
+    expect(html.indexOf('id="c-name"')).toBeLessThan(html.indexOf("<summary>Details</summary>"));
+    expect(html).toMatch(/<details class="stuck consent-more">[\s\S]*href="\/help\/apps"[\s\S]*<\/details>/);
     expect(html.indexOf("Only allow if")).toBeLessThan(html.indexOf("<summary>Details</summary>"));
     expect(html.indexOf(">Don't allow</a>")).toBeLessThan(html.indexOf(">Allow</button>"));
     // The one sentence the owner chose to keep says "yourself": the rest of the page keeps the copy rules.
@@ -199,14 +202,15 @@ describe("a client known by a document at its own address", () => {
     expect(notes.html).not.toContain("ChatGPT");
   });
 
-  test("a new person picks a handle up front; the agent's name still waits under Details", async () => {
+  test("a new person picks a handle up front, then names the agent, both above Details", async () => {
     const { p, cookie } = await scene();
     p.db.run("UPDATE people SET handle = NULL");
     const query = new URLSearchParams({ response_type: "code", client_id: CLAUDE, redirect_uri: CLAUDE_REDIRECT, code_challenge: pkce().challenge, code_challenge_method: "S256" }).toString();
     const html = await (await p.app.request(`${PUBLIC_URL}/oauth/authorize?${query}`, { headers: { cookie } })).text();
     expect(html).toMatch(/name="handle"[^>]* value="chris"/);
     expect(html.indexOf('name="handle"')).toBeLessThan(html.indexOf("<summary>Details</summary>"));
-    expect(html.indexOf("<summary>Details</summary>")).toBeLessThan(html.indexOf('name="name"'));
+    expect(html.indexOf('name="handle"')).toBeLessThan(html.indexOf('name="name"'));
+    expect(html.indexOf('name="name"')).toBeLessThan(html.indexOf("<summary>Details</summary>"));
     expect(html).toContain('src="/assets/welcome.js"');
   });
 
@@ -352,7 +356,7 @@ describe("a client known by a document at its own address", () => {
     expect(html).toContain("<p>Portico checked the site, claude.ai. Access goes back there only.</p>");
     // Claude's document gives the name "Claude", with no "Duet" in it: the kind comes from the site, not the name, and
     // the agent is named claude.
-    expect(html).toContain('id="c-name" name="name" class="field" value="claude"');
+    expect(html).toMatch(/<input id="c-name" name="name"[^>]* value=""/);
     const code = await allow(p, cookie, CLAUDE, CLAUDE_REDIRECT, challenge);
     expect(p.agents.ownedBy(p.people.owner()!.id).map((agent) => agent.kind)).toEqual(["claude-duet"]);
     const res = await token(p, { grant_type: "authorization_code", client_id: CLAUDE, code, code_verifier: verifier, redirect_uri: CLAUDE_REDIRECT });
@@ -380,7 +384,7 @@ describe("a client known by a document at its own address", () => {
     expect(lookalike).toContain("<span>This request comes from <strong>lookalike.example</strong>.</span>");
     expect(lookalike).toContain("<p>Portico checked the site, lookalike.example. Access goes back there only.</p>");
     expect(lookalike).toContain("<p>Once it joins, Portico asks the agent which app it is.</p>");
-    expect(lookalike).toContain('id="c-name" name="name" class="field" value="lookalike-example"');
+    expect(lookalike).toMatch(/<input id="c-name" name="name"[^>]* value=""/);
     expect(lookalike).not.toContain("ChatGPT");
     expect(await (await authorize("https://lookalike.example/c.json", "http://localhost:3334/cb")).text()).toContain(
       "<p>Portico checked the site, lookalike.example. Access goes to <strong>localhost:3334</strong>, on this computer.</p>",

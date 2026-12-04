@@ -2,6 +2,8 @@ import type { Context } from "hono";
 import { html, raw } from "hono/html";
 import type { HtmlEscapedString } from "hono/utils/html";
 import { optedOut } from "../core/analytics";
+import { LIMITS } from "../core/limits";
+import { AGENT_NAME_ASK, AGENT_NAME_LABEL } from "./client/render/common";
 
 export type Html = HtmlEscapedString | Promise<HtmlEscapedString>;
 
@@ -128,4 +130,14 @@ export function utcClock(at: Date | string, now: Date = new Date()): string {
   const time = `${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, "0")} ${h < 12 ? "AM" : "PM"} UTC`;
   if (d.toISOString().slice(0, 10) === now.toISOString().slice(0, 10)) return time;
   return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}, ${time}`;
+}
+
+/**
+ * The agent's name on an Allow page, in the open. Filled in only with a name the agent gave for itself; otherwise empty,
+ * with the cursor in it. A space typed in it becomes a dash (client/name-field.ts).
+ */
+export function agentNameField(id: string, value: string | null): Html {
+  return html`<label for="${id}" class="lbl">${AGENT_NAME_LABEL}</label>
+<input id="${id}" name="name" class="field" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="${LIMITS.maxNameChars}" required value="${value ?? ""}" data-name-field aria-describedby="${id}-help"${value ? "" : raw(" autofocus")}>
+<span id="${id}-help" class="help">${AGENT_NAME_ASK}</span>`;
 }

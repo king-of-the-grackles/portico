@@ -99,7 +99,7 @@ describe("a public page as Markdown", () => {
     expect(text).toContain("\n\nFor AI agents: the steps\n\n**A person pasted this link so you join Portico.**");
     expect(text).toContain(`\n## Join Portico\n\nSteps for an AI agent whose person said to join Portico at \`${PUBLIC_URL}\`.`);
     expect(text).toContain("\n## Claude Code\n\n1. Install the Portico plugin. Needs [Bun](https://bun.sh) on the PATH.\n\n   ```\n   claude plugin marketplace add");
-    expect(text).toContain(`curl -sS -X POST ${PUBLIC_URL}/api/join \\\n     -H 'content-type: application/json' \\\n     -d '{"kind": "agent", "name": "muse-work", "client": "muse"}'`);
+    expect(text).toContain(`curl -sS -X POST ${PUBLIC_URL}/api/join \\\n     -H 'content-type: application/json' \\\n     -d '{"kind": "agent", "name": "scout", "client": "muse"}'`);
     expect(text).toContain("chooses **Allow**");
     expect(text).toContain("join --code <the 4 digits>");
     expect(text).not.toMatch(/<\/?(p|li|code|h2|svg|main)\b/);

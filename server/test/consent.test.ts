@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { newKeyPair } from "../../plugin-claude-code/src/signing";
 import { quote } from "../src/core/consent-words";
 import { LIMITS } from "../src/core/limits";
+import { isGenericAgentName } from "../src/core/names";
 import {
   addAppAgent,
   addMember,
@@ -178,18 +179,47 @@ describe("an agent-started join, where signing in creates the account", () => {
     expect(p.computers.byToken(first.token)!.ownerId).toBe(dana.id);
   });
 
+  test("a name that says only which app or kind this is never becomes the agent's name: the field is empty and Allow waits", async () => {
+    const p = makePortico();
+    const chris = await addOwner(p);
+    const cookie = signIn(p, chris);
+    for (const offered of ["cursor", "cursor-com", "grok", "grok-bot", "grokbot", "chatgpt", "claude", "claude-2", "codex", "muse", "dots", "mcp", "connector", "agent", "agent-2", "bot", "assistant"]) {
+      expect({ offered, generic: isGenericAgentName(offered) }).toEqual({ offered, generic: true });
+      const asked = await askToJoin(p, { kind: "agent", name: offered, client: "grok-bot" });
+      expect(p.consents.get(asked.id)?.name).toBeNull();
+      const { html } = await page(p, `/c/${asked.id}`, cookie);
+      expect(html).toContain("<h1>Allow an agent to join?</h1>");
+      expect(html).toMatch(/<input id="cs-name" name="name"[^>]* required value=""[^>]* autofocus>/);
+      expect(visibleCopy(html)).not.toContain("The name and app are what the request said.");
+      // Allow with no name typed: refused, in the page's own words, and nothing joins.
+      const bare = await answerConsent(p, cookie, asked.id, { decision: "approve", name: "" });
+      expect(bare.status).toBe(400);
+      expect(((await bare.json()) as { message: string }).message).toBe("Type a name for the agent first.");
+      expect(p.consents.get(asked.id)).toMatchObject({ status: "pending", code: null });
+      await answerConsent(p, cookie, asked.id, { decision: "deny" });
+    }
+    expect(p.agents.ownedBy(chris.id)).toEqual([]);
+    // A name of the agent's own is kept, also one that only starts like an app's.
+    for (const own of ["scout", "muse-work", "launch-helper", "claudette", "botanist"]) expect({ own, generic: isGenericAgentName(own) }).toEqual({ own, generic: false });
+    // The person may still type any name, a generic one too: the list only filters what is offered.
+    const asked = await askToJoin(p, { kind: "agent", name: "grok-bot", client: "grok-bot" });
+    expect((await finishJoin(p, cookie, asked, { name: "cursor" })).agent).toEqual({ name: "cursor" });
+  });
+
   test("an app agent: the same page, no handle step the second time, a name the person may change, and an agent token", async () => {
     const p = makePortico({ accountCheck: fakeAccounts });
     const { cookie } = await accountSignIn(p, "account:acc-dana:dana@example.com:Dana", "/");
     await callPerson(p, cookie, "POST", "/api/welcome", { name: "Dana", handle: "dana" });
     const dana = p.people.byExternalId("acc-dana")!;
-    const asked = await askToJoin(p, { kind: "agent", name: "muse-work", client: "muse" });
+    const asked = await askToJoin(p, { kind: "agent", name: "scout", client: "muse" });
     const consent = await page(p, `/c/${asked.id}`, cookie);
-    expect(consent.html).toContain("<h1>Allow muse-work to join?</h1>");
+    expect(consent.html).toContain("<h1>Allow scout to join?</h1>");
     expect(visibleCopy(consent.html)).toContain("Muse, started");
     expect(visibleCopy(consent.html)).toContain("Whoever has the code gets this agent on your account.");
     expect(consent.html).not.toContain('name="handle"');
-    expect(consent.html).toMatch(/name="name"[^>]* value="muse-work"/);
+    // The name the agent gave for itself arrives filled in, in the open: above Details, under the label "Agent name".
+    expect(consent.html).toMatch(/<label for="cs-name" class="lbl">Agent name<\/label>\s*<input id="cs-name" name="name"[^>]* value="scout" data-name-field[^>]*>/);
+    expect(consent.html.indexOf('id="cs-name"')).toBeLessThan(consent.html.indexOf("<summary>Details</summary>"));
     expect(copyProblems(visibleCopy(consent.html))).toEqual([]);
     const first = await finishJoin(p, cookie, asked, { name: "muse" });
     expect(first).toMatchObject({ status: "approved", agent: { name: "muse" }, mcp_url: `${PUBLIC_URL}/mcp`, openapi_url: `${PUBLIC_URL}/api/agent/openapi.json` });
@@ -205,8 +235,8 @@ describe("an agent-started join, where signing in creates the account", () => {
     expect(p.workspaces.hasAgent(p.workspaces.personal(dana.id).id, agent.id)).toBe(true);
     expect((await callAs(p, { token: first.token }, "GET", "/api/agent/agents")).status).toBe(200);
     // A name already taken says so at Allow, where the person can still change the name, and no code is made.
-    const again = await askToJoin(p, { kind: "agent", name: "muse" });
-    expect((await answerConsent(p, cookie, again.id, { decision: "approve" })).status).toBe(409);
+    const again = await askToJoin(p, { kind: "agent", name: "muse-desk" });
+    expect((await answerConsent(p, cookie, again.id, { decision: "approve", name: "muse" })).status).toBe(409);
     expect(p.consents.get(again.id)).toMatchObject({ status: "pending", code: null });
     expect((await finishJoin(p, cookie, again, { name: "muse-two" })).agent).toEqual({ name: "muse-two" });
   });
@@ -267,7 +297,7 @@ describe("an agent-started join, on a server with its own accounts", () => {
     expect(p.computers.list(chris.id).map((c) => c.name)).toEqual(["studio"]);
 
     const app = await askToJoin(p, { kind: "agent", name: "grok", client: "grok-bot" });
-    const joined = await finishJoin(p, cookie, app);
+    const joined = await finishJoin(p, cookie, app, { name: "grok" });
     expect(joined).toMatchObject({ status: "approved", agent: { name: "grok" } });
     expect(joined.token).toMatch(/^pa_/);
     expect((await callAs(p, { token: joined.token }, "GET", "/api/agent/agents")).status).toBe(200);

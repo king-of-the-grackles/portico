@@ -9,7 +9,7 @@ import { APP_KINDS, COMPUTER_KINDS, type Computers, signInCode } from "./compute
 import { PorticoError } from "./errors";
 import { quote } from "./framing";
 import { DAY_MS, LIMITS, MINUTE_MS } from "./limits";
-import { requireUnreservedName } from "./names";
+import { AGENT_NAME_MISSING, ownAgentName, requireUnreservedName } from "./names";
 import type { People } from "./people";
 import { DEAD_LINK, IN_ALREADY, type Share, type Shares } from "./shares";
 import { hashSecret, newToken, sameSecret } from "./tokens";
@@ -253,13 +253,14 @@ export class Consents {
     if (existing) return this.startRekey(existing, key, keyDetail, input.replaces, client);
     const kind = input.kind === undefined || input.kind === null ? "agent" : input.kind;
     if (kind !== "computer" && kind !== "agent") throw new PorticoError("bad_request", "kind must be computer or agent.");
-    let name: string;
+    let name: string | null;
     let agentKind: AgentKind | null;
     if (kind === "computer") {
       name = typeof input.name === "string" && input.name.trim() !== "" ? input.name.trim().slice(0, 200) : "computer";
       agentKind = COMPUTER_KINDS.find((k) => k === input.client) ?? null;
     } else {
-      name = checkAgentName(input.name);
+      // The agent's own name is offered to the person. An app's name or a kind's is not: the person names the agent.
+      name = ownAgentName(checkAgentName(input.name));
       const asked = input.client;
       if (asked !== undefined && asked !== null && !APP_KINDS.some((k) => k === asked)) {
         throw new PorticoError("bad_request", `client must be one of: ${APP_KINDS.join(", ")}.`);
@@ -701,7 +702,9 @@ export class Consents {
       // The name is settled here, where the person can still change it: the asker's call with the code can't.
       let name = request.name;
       if (request.kind === "agent" && !request.detail.rekey) {
-        name = checkAgentName(input.name === undefined || input.name === null || input.name === "" ? request.name : input.name);
+        const typed = input.name === undefined || input.name === null || input.name === "" ? request.name : input.name;
+        if (typed === null) throw new PorticoError("bad_request", AGENT_NAME_MISSING);
+        name = checkAgentName(typed);
         requireUnreservedName(name);
         if (!this.agents.nameFree(name, person.id)) throw new PorticoError("conflict", `Another agent of ${person.name}'s is named ${name}, or reads the same at a glance. Pick another name.`);
       }

@@ -23,7 +23,8 @@ async function keyed(p: TestPortico, pair: KeyPair, auth: { token: string; key?:
 /** A computer joins and brings a signing key, as plugin 0.16 does: the person allows, and the code comes with the key's proof. */
 async function joinWithKey(p: TestPortico, cookie: string, body: Json, pair: KeyPair, token?: string): Promise<Json> {
   const asked = await askToJoin(p, { ...body, public_key: pair.x, key_storage: "keychain" }, token ? { authorization: `Bearer ${token}` } : {});
-  const allowed = await answerConsent(p, cookie, asked.id, { decision: "approve", mine: true });
+  // The person names an app agent on the page: a generic name such as "grok" is never taken from the request.
+  const allowed = await answerConsent(p, cookie, asked.id, { decision: "approve", mine: true, ...(body.kind === "agent" ? { name: body.name } : {}) });
   expect(allowed.status).toBe(200);
   const code = await joinCodeOn(p, cookie, asked.id);
   const path = `/api/join/${asked.id}/code`;

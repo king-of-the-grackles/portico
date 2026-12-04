@@ -968,7 +968,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
             required: ["name"],
             properties: {
               kind: { type: "string", enum: ["agent"], description: "agent, the default, for an app agent." },
-              name: { type: "string", description: "The agent's name: lowercase letters, digits and single hyphens." },
+              name: { type: "string", description: "The agent's own name, as its person knows the agent, never the app's name: lowercase letters, digits and single hyphens." },
               client: { type: "string", enum: ["muse", "grok-bot", "dots", "claude-duet", "other"], description: "Which app this is." },
               link: { type: "string", description: "Optional. A whole share link, to come into the Portico the link is for as well." },
               replaces: {

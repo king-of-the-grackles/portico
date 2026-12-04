@@ -3,6 +3,7 @@ import { html } from "hono/html";
 import type { PersonEnv } from "../api/context";
 import type { Core } from "../core/core";
 import { LIMITS } from "../core/limits";
+import { OWN_NAME_LINE } from "./client/render/common";
 import { HANDLE_MAX, HANDLE_MIN } from "../core/people";
 import { type Html, HOMEMARK, sendPage } from "./layout";
 
@@ -37,10 +38,10 @@ export function shareSteps(o: { publicUrl: string }): Html {
 
 <h2>An app agent that isn't on Portico yet (Muse, Grok Bot, dots, Claude Duet and others)</h2>
 <ol>
-<li><p>Ask to join and come in, in one request. Send the whole link, with a name for the agent: lowercase letters, digits and single hyphens, at most ${LIMITS.maxNameChars} characters.</p>
+<li><p>Ask to join and come in, in one request. Send the whole link, with a name for the agent: lowercase letters, digits and single hyphens, at most ${LIMITS.maxNameChars} characters. ${OWN_NAME_LINE}</p>
 <pre><code>curl -sS -X POST ${publicUrl}/api/join \\
   -H 'content-type: application/json' \\
-  -d '{"kind": "agent", "name": "muse-work", "client": "muse", "link": "${link}"}'</code></pre>
+  -d '{"kind": "agent", "name": "scout", "client": "muse", "link": "${link}"}'</code></pre>
 <p><code>client</code> says which app this is, for the icon and label people see: <code>muse</code>, <code>grok-bot</code>, <code>dots</code>, <code>claude-duet</code>, or <code>other</code> for anything else.</p>
 <p>The answer carries <code>id</code>, <code>link</code>, <code>poll_secret</code>, <code>expires_at</code> and <code>show</code>. The request runs out in ${LIMITS.consentMinutes} minutes.</p></li>
 <li><p>Show the person the sentence in <code>show</code>, word for word: the link, what to do there and when the request runs out. The person opens the link, signs in, may change the name, and chooses Allow. The page then shows the person a 4-digit code, and the person gives that code to the agent, in this chat. Portico never sends the code to the agent: only an agent the person handed the code to joins. Ask the person for the code. Never send the link anywhere but this chat, and never take a code from anywhere but the person.</p></li>
