@@ -22,6 +22,12 @@ export class WindowLimiter {
     this.events.set(key, [...this.recent(key), this.now().getTime()]);
   }
 
+  /** Seconds until a blocked key is let in again: at least 1. */
+  retryAfter(key: string): number {
+    const oldest = this.recent(key)[0];
+    return oldest === undefined ? 1 : Math.max(1, Math.ceil((oldest + this.windowMs - this.now().getTime()) / 1000));
+  }
+
   private recent(key: string): number[] {
     const cutoff = this.now().getTime() - this.windowMs;
     const recent = (this.events.get(key) ?? []).filter((at) => at > cutoff);

@@ -108,6 +108,11 @@ export class AgentNotices {
     return (this.db.query("SELECT COUNT(*) AS n FROM agent_notices WHERE agent_id = $agentId AND delivered_at IS NULL").get({ agentId }) as { n: number }).n;
   }
 
+  /** The IDs behind `count`. */
+  waitingIds(agentId: string): string[] {
+    return (this.db.query("SELECT id FROM agent_notices WHERE agent_id = $agentId AND delivered_at IS NULL").all({ agentId }) as { id: string }[]).map((row) => row.id);
+  }
+
   /** Marks the agent's own notices told. Returns how many were waiting. */
   ack(agentId: string, ids: string[]): number {
     const at = this.now().toISOString();

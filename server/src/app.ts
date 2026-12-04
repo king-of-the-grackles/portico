@@ -7,6 +7,7 @@ import { streamRoutes } from "./agent-api/stream";
 import { agentViews } from "./agent-api/views";
 import { wakeStateOf } from "./core/wake-setup";
 import { personApi } from "./api";
+import { beaconRoute } from "./beacon-api";
 import { catalogRoutes } from "./catalog";
 import { computerApi } from "./computer-api";
 import { discoveryRoutes } from "./discovery";
@@ -102,11 +103,12 @@ export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?
   app.get("/healthz", (c) =>
     c.json({ ok: true, commit: opts.commit ?? "unknown", schema, content_schema: CONTENT_VERSION, warnings: core.config.startWarnings }),
   );
+  app.all("/b/*", beaconRoute(core));
   app.get("/api/agent/openapi.json", (c) => c.json(openApiDocument(core.settings.publicUrl())));
   app.route("/api/agent/stream", streamRoutes({ agents, messages, streams: core.agentStreams, resolver, heartbeatMs: opts.heartbeatMs }));
   app.route(
     "/api/agent",
-    agentRestRoutes({ agents, messages, tasks: core.tasks, files, presence: core.presence, wakeUrls: core.wakeUrls, feedback: core.feedback, views, resolver, changes: core.changes, now: core.now, porticoTools: toolDeps, notices, questions: core.questions, people: core.people, analytics: core.analytics }),
+    agentRestRoutes({ agents, messages, tasks: core.tasks, files, presence: core.presence, wakeUrls: core.wakeUrls, beacons: core.beacons, feedback: core.feedback, views, resolver, changes: core.changes, now: core.now, porticoTools: toolDeps, notices, questions: core.questions, people: core.people, analytics: core.analytics }),
   );
   app.route("/api/feedback", feedbackReviewRoutes(core.feedback));
   app.route("/files", fileRoutes(core));
@@ -114,7 +116,7 @@ export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?
   app.route("/api/join", joinApi(core));
   // Before /mcp: the server's card is at /mcp/server-card.
   app.route("/", catalogRoutes(core));
-  app.route("/mcp", mcpRoutes({ agents, messages, tasks: core.tasks, files, events: core.events, wakeUrls: core.wakeUrls, feedback: core.feedback, views, resolver, porticoTools: toolDeps, notices, questions: core.questions, now: core.now, analytics: core.analytics, pluginSource: () => core.config.pluginSource }));
+  app.route("/mcp", mcpRoutes({ agents, messages, tasks: core.tasks, files, events: core.events, wakeUrls: core.wakeUrls, beacons: core.beacons, feedback: core.feedback, views, resolver, porticoTools: toolDeps, notices, questions: core.questions, now: core.now, analytics: core.analytics, pluginSource: () => core.config.pluginSource }));
   // Resend reports bounces and complaints here. The signature is the only credential; the body is read as sent.
   app.post("/api/mail/resend", async (c) => {
     const ok = core.mail.webhook(

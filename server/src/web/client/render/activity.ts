@@ -47,6 +47,10 @@ export function eventText(e: ActivityView): { tag: string; line: string; who: st
       return { tag: "Setting", line: `Wake URL for ${agent} set to ${String(e.detail.host ?? "")}`, who: e.detail.by_agent === true ? agent : person };
     case "wake_removed":
       return { tag: "Setting", line: `Wake URL for ${agent} removed`, who: e.detail.by_agent === true ? agent : person };
+    case "beacon_set":
+      return { tag: "Setting", line: `Waiting address for ${agent} ${e.detail.replaced === true ? "replaced" : "made"}`, who: agent };
+    case "beacon_removed":
+      return { tag: "Setting", line: `Waiting address for ${agent} switched off`, who: agent };
     case "wake_stopped":
       return { tag: "Wake-ups", line: `Wake-ups stopped for ${agent}`, who: "Portico" };
     case "outbound_switched":

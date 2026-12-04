@@ -22,6 +22,9 @@ export const ACTIVITY_KINDS = [
   "wake_removed",
   // Wake-ups that worked stopped: a wake or an event failed, or an event subscription ran out. Never the URL or key.
   "wake_stopped",
+  // A waiting address made, replaced or switched off by the agent. Never the address.
+  "beacon_set",
+  "beacon_removed",
   "outbound_switched",
   "agent_revoked",
   // A question an agent asked its own person with request_input, and how the person ended it. Never the text.

@@ -11,6 +11,7 @@ import type { Tasks } from "../core/tasks";
 import type { Agent } from "../core/types";
 import { grokBotWakeSteps, SCHEDULE_MINUTES } from "../core/wake-setup";
 import { wakeAnswer, type WakeUrls } from "../core/wake-urls";
+import { beaconAnswer, type Beacons, MIN_POLL_SECONDS, POLLS_PER_MINUTE } from "../core/beacons";
 import { FEEDBACK_KINDS, type Feedback } from "../core/feedback";
 import type { AgentNotices } from "../core/notices";
 import type { Questions } from "../core/questions";
@@ -364,7 +365,7 @@ export function mcpTools() {
 }
 
 /** The tools only apps and connectors get over /mcp. A session has none of them: the plugin offers mcpTools() and the Portico tools. */
-const APP_ONLY_TOOLS = ["set_wake_url", "set_inbox_schedule", "portico_status"];
+const APP_ONLY_TOOLS = ["set_wake_url", "set_inbox_schedule", "waiting_address", "portico_status"];
 
 /** The shared tools in the form a session gets them on /mcp: the plugin's form, with /mcp's short answers. */
 const SESSION_TOOLS = new Map(mcpTools().map((tool) => [tool.name, withShortAnswers(tool as Tool)]));
@@ -453,7 +454,7 @@ export function sessionTools(): Tool[] {
 }
 
 /**
- * What /mcp offers: the shared tools, and set_wake_url, set_inbox_schedule and portico_status for apps and connectors.
+ * What /mcp offers: the shared tools, and set_wake_url, set_inbox_schedule, waiting_address and portico_status for apps and connectors.
  * Sessions get messages pushed, and run in a terminal that draws no cards.
  */
 export function appTools(): Tool[] {
@@ -502,6 +503,18 @@ export function appTools(): Tool[] {
         required: ["minutes"],
         additionalProperties: false,
       },
+    },
+    {
+      name: "waiting_address",
+      description:
+        "This agent's waiting address: a secret web address that a small polling script reads with no token, for an app Portico can't wake. Anyone who holds the address " +
+        "learns how many messages wait for this agent and when that changes, and nothing else: no names, senders, subjects or text. A GET of the address answers " +
+        '{"waiting", "mark"}; mark changes whenever the set of waiting messages changes. The address is for a script that keeps the last mark and starts a real run of ' +
+        `this agent, which calls check_inbox, only when mark changes. Poll no more often than every ${MIN_POLL_SECONDS} seconds: more than ${POLLS_PER_MINUTE} polls a minute are refused with ` +
+        'Retry-After. A poll picks nothing up and is no check of the inbox. action "show" says whether an address is on. "make" makes one and answers with the address ' +
+        'once: Portico keeps no copy and never shows the address again. "replace" makes a new address, and the old one stops working at once. "off" switches the address ' +
+        "off. Confirm with the person this agent works for before putting the address in a script, and keep the address out of any other chat. That person sees each change in Activity, never the address.",
+      inputSchema: { type: "object", properties: { action: { type: "string", enum: ["show", "make", "replace", "off"], description: 'Optional. "show" when left out.' } }, additionalProperties: false },
     },
     {
       name: "portico_status",
@@ -573,6 +586,7 @@ export interface McpDeps {
   files: Files;
   events: EventSubscriptions;
   wakeUrls: WakeUrls;
+  beacons: Beacons;
   feedback: Feedback;
   views: AgentViews;
   resolver: Resolver;
@@ -780,6 +794,14 @@ async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<
       const test = registered.test ? await deps.wakeUrls.test(agent, agents.display(agent), signedIn) : null;
       agents.checkedIn(agent);
       return json(wakeAnswer(registered, test, views.wakeStatus(agent)));
+    }
+    case "waiting_address": {
+      const action = args.action ?? "show";
+      if (typeof action !== "string" || !["show", "make", "replace", "off"].includes(action)) throw new PorticoError("bad_request", "action must be show, make, replace or off.");
+      if (action === "off") deps.beacons.off(agent);
+      const made = action === "make" || action === "replace" ? deps.beacons.make(agent, action === "replace", () => call.valid() && !call.keyReplaced()) : null;
+      agents.checkedIn(agent);
+      return json(beaconAnswer(deps.beacons.on(agent.id), made));
     }
     case "set_inbox_schedule": {
       const updated = agents.setCheckMinutes(agent, args.minutes === 0 ? null : args.minutes);
