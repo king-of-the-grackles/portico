@@ -2,6 +2,9 @@
 // to the person API: data-api="POST /api/session". On success the page goes to data-next, or to the answer's `next`,
 // or reloads. On failure the message shows in the form's [data-error] element.
 import { api, ApiError } from "./api.js";
+import { dashNameFields } from "./name-field.js";
+
+dashNameFields();
 
 function fields(form: HTMLFormElement, submitter: HTMLElement | null): Record<string, unknown> {
   const body: Record<string, unknown> = {};

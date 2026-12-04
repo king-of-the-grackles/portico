@@ -69,7 +69,7 @@ export function sendPage(c: Context, opts: PageOptions): Response | Promise<Resp
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400..700&amp;display=swap">
 ${styles.map((s) => html`<link rel="stylesheet" href="/assets/${s}">`)}
 ${opts.data === undefined ? "" : html`<script type="application/json" id="first-data">${raw(scriptJson(opts.data))}</script>`}
-${(opts.scripts ?? []).includes("forms.js") ? html`<link rel="modulepreload" href="/assets/api.js">` : ""}
+${(opts.scripts ?? []).includes("forms.js") ? html`<link rel="modulepreload" href="/assets/api.js"><link rel="modulepreload" href="/assets/name-field.js">` : ""}
 ${(opts.scripts ?? []).map((s) => html`<script type="module" src="${s.startsWith("https://") ? s : `/assets/${s}`}"></script>`)}
 ${analytics ? html`<script type="module" src="/assets/analytics.js" data-view="${opts.analytics === "sign-in" ? "sign-in" : "page"}"></script>` : ""}
 </head><body>${opts.body}</body></html>`;

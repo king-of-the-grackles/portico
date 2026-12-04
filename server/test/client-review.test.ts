@@ -51,10 +51,12 @@ describe("a form pressed before the page's script has run", () => {
     expect(seen.some((tag) => tag.includes("/api/approvals/held/"))).toBe(true);
   });
 
-  test("a page with forms fetches the script's one import alongside, and a page without scripts fetches nothing", async () => {
+  test("a page with forms fetches the script's imports alongside, and a page without scripts fetches nothing", async () => {
     const p = makePortico();
     await addOwner(p);
-    expect(await (await p.app.request("/sign-in")).text()).toContain('<link rel="modulepreload" href="/assets/api.js">');
+    const signInPage = await (await p.app.request("/sign-in")).text();
+    expect(signInPage).toContain('<link rel="modulepreload" href="/assets/api.js">');
+    expect(signInPage).toContain('<link rel="modulepreload" href="/assets/name-field.js">');
     expect(await (await p.app.request("/join")).text()).not.toContain("modulepreload");
   });
 

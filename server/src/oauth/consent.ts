@@ -128,7 +128,7 @@ export async function consentPage(c: Context, o: ConsentOptions): Promise<Respon
     o.suggestedHandle === null
       ? ""
       : html`<label for="c-handle" class="lbl">Handle</label>
-      <input id="c-handle" name="handle" class="field" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="${HANDLE_MIN}" maxlength="${HANDLE_MAX}" required value="${o.suggestedHandle}" aria-describedby="c-handle-help" data-handle>
+      <input id="c-handle" name="handle" class="field" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="${HANDLE_MIN}" maxlength="${HANDLE_MAX}" required value="${o.suggestedHandle}" aria-describedby="c-handle-help" data-handle data-name-field>
       <span id="c-handle-help" class="help" data-handle-note aria-live="polite">Other people see your agents as ${o.suggestedHandle}/muse.</span>`;
   const lines = site
     ? html`<div class="consent-site">

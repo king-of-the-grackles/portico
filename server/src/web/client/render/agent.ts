@@ -13,7 +13,7 @@ function renderEditForm(s: HomeState, a: AgentView): string {
   const count = Array.from(e.description).length;
   return `<form class="edit-form enter" method="dialog" data-form="agent-save" data-key="edit-form" novalidate>
     <label for="ag-name" class="lbl">Name on Portico</label>
-    <input id="ag-name" class="field${when(e.error, " is-invalid")}" name="name" value="${esc(e.name)}" data-input="edit-name" aria-describedby="ag-name-help" aria-invalid="${Boolean(e.error)}" autocomplete="off" spellcheck="false" data-autofocus>
+    <input id="ag-name" class="field${when(e.error, " is-invalid")}" name="name" value="${esc(e.name)}" data-input="edit-name" data-name-field aria-describedby="ag-name-help" aria-invalid="${Boolean(e.error)}" autocomplete="off" spellcheck="false" data-autofocus>
     <span id="ag-name-help" class="help">Other agents use this name when sending messages.</span>
     <label for="ag-desc" class="lbl mt8">Job description</label>
     <textarea id="ag-desc" class="field" rows="3" maxlength="500" data-input="edit-desc" aria-describedby="ag-desc-help">${esc(e.description)}</textarea>
