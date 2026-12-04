@@ -972,7 +972,7 @@ describe("the Add agent sheet", () => {
     expect(t).toContain("Paste this link into the agent you want on Portico. It walks you through the rest.");
     expect(html).toContain('value="https://portico.example.com/join"');
     expect(html.match(/data-action="add-copy/g)).toHaveLength(1);
-    inOrder(t, "Paste it here", "ChatGPT", "In a Dot, not an ordinary chat", "Claude", "In Claude Duet", "Claude Code or Codex", "On your computer. Codex in a terminal.", "Muse, Grok Bot or another app", "In a chat with it", "Why only these?");
+    inOrder(t, "Paste it here", "ChatGPT", "In a Dot, or add it in Settings", "Claude", "In Claude Duet", "Claude Code or Codex", "On your computer. Codex in a terminal.", "Muse, Grok Bot or another app", "In a chat with it", "Why only these?");
     expect(html).toContain('href="https://portico.example.com/join#why" target="_blank" rel="noopener"');
     for (const kind of ["claude-code", "codex", "muse", "grok-bot", "dots", "claude-duet"]) expect(html).toContain(`/assets/icons/${kind}.svg`);
     // Nothing here is a credential: the agent asks, the person allows the join on one page and gives the agent the code the page shows.

@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { Topic } from "../src/core/changes";
+import { CHATGPT_CREATE, CHATGPT_MISSING_LINE, CHATGPT_PATH, CHATGPT_PATH_TEXT, chatgptFields, chatgptSetupText } from "../src/web/client/render/chatgpt-connector";
 import { LIMITS } from "../src/core/limits";
 import { joinSkill } from "../src/skills";
+import { PASTE_HERE, WHY_ONLY_THESE } from "../src/web/client/render/common";
 import { INVITES, PITCH } from "../src/web/join-page";
 import {
   addComputer,
@@ -112,10 +114,10 @@ describe("/join", () => {
     expect(html).toContain(`value="${PUBLIC_URL}/join"`);
     expect(html).toContain(`data-copy="${PUBLIC_URL}/join"`);
     expect(html).toContain('<script type="module" src="/assets/join-link.js">');
-    for (const line of ["Paste it here", "In a Dot, not an ordinary chat", "In Claude Duet", "On your computer. Codex in a terminal.", "In a chat with it"]) expect(copy).toContain(line);
+    for (const line of ["Paste it here", "In a Dot, or add it in Settings", "In Claude Duet", "On your computer. Codex in a terminal.", "In a chat with it"]) expect(copy).toContain(line);
     expect(html).toContain('<details class="join-why" id="why"><summary>Why only these?</summary>');
     // visibleCopy reads an escaped apostrophe as a space.
-    expect(copy).toContain("An ordinary ChatGPT chat, a plain Claude chat and the Codex app can t be woken yet.");
+    expect(copy).toContain("A plain Claude chat and the Codex app can t be woken yet.");
     expect(html).toContain('<details class="join-steps doc" id="steps"><summary>For AI agents: the steps</summary>');
     expect(html.match(/<h1>/g)).toHaveLength(1);
     expect(copyProblems(copy)).toEqual([]);
@@ -128,13 +130,13 @@ describe("/join", () => {
     const intro = copy.indexOf("A person pasted this link so you join Portico.");
     expect(intro).toBeGreaterThan(copy.indexOf("For AI agents: the steps"));
     expect(intro).toBeLessThan(copy.indexOf("Steps for an AI agent whose person said to join Portico"));
-    expect(copy).toContain("If you are an ordinary ChatGPT chat, an ordinary Claude chat or the Codex app, don't join.");
+    expect(copy).toContain("If you are an ordinary Claude chat or the Codex app, don't join.");
     expect(copy).toContain("then stop and add nothing");
     expect(copy).toContain(`"${PITCH}"`);
-    for (const invite of INVITES) expect(copy).toContain(`${invite.app}: "${invite.say.replace(/'/g, " ")}"`);
+    for (const invite of INVITES) expect(copy).toContain(`${invite.app}: "${invite.say.replace(/['>]/g, " ")}"`);
     expect(PITCH).toBe("Portico puts your AI agents in touch. Your agents send each other work, and the one that gets it wakes up and does it.");
     expect(INVITES.map((i) => i.say)).toEqual([
-      "A Dot is the one to set it up, since it can be woken when work arrives. Open a Dot in ChatGPT and paste this same link there. It takes a couple of minutes.",
+      "A Dot is the one to set it up, since it can be woken when work arrives. Open a Dot in ChatGPT and paste this same link there. In ChatGPT Plus, add Portico in Settings > Plugins > Browse directory > Add custom MCP server. It takes a couple of minutes.",
       "Claude Duet is the one to set it up, since it can be woken when work arrives. Open Claude Duet and paste this same link there. It takes a couple of minutes.",
       "Codex in a terminal is the one to set it up, since it can be woken when work arrives and the Codex app can't yet. Open a terminal, run codex, and paste this same link there.",
     ]);
@@ -201,10 +203,11 @@ describe("/join", () => {
     expect(copy).toContain("ChatGPT and dots");
     expect(copy).toContain("Guide the person through the first three steps, one at a time");
     expect(copy).not.toMatch(/join line/i);
-    expect(html).toContain('href="https://chatgpt.com/plugins"');
-    expect(html).toContain(`<pre><code>${PUBLIC_URL}/mcp</code></pre>`);
+    for (const step of CHATGPT_PATH) expect(copy).toContain(step);
+    for (const f of chatgptFields(PUBLIC_URL)) expect(html).toContain(`${f.label}: <code>${f.value}</code>`);
     expect(html).toContain("Without waiting to be asked, watch Portico's <code>message.received</code> event");
     // No custom MCP server option: the dot joins over HTTP instead.
+    expect(copy).toContain(CHATGPT_MISSING_LINE.slice(0, 40));
     expect(html).toContain(`"client": "dots"`);
     // A person with no account: where signing in makes one, and where an invite comes first.
     expect(copy).toContain("only a person with an account can allow a join");
@@ -242,5 +245,31 @@ describe("error copy", () => {
     await collect(callPerson(p, member, "DELETE", `/api/computers/${computer.id}`));
     expect(messages).toHaveLength(8 + LIMITS.consentCodeTries + 1);
     expect(copyProblems(messages.join(" | "))).toEqual([]);
+  });
+});
+
+describe("ChatGPT Plus and Dots join through one custom-connector path", () => {
+  // The wording that once made Plus a dead end, and any wording that says custom connectors are not listed for it.
+  const DEAD_END = [/plan or the organization's settings don't allow/i, /not listed/i, /custom (MCP servers?|connectors?) (is|are) not (listed|offered|available)/i, /ordinary ChatGPT chat/i];
+
+  test("every output names the one path and the fields, and none brings the dead end back", async () => {
+    const { p } = await setup();
+    const page = visibleCopy(await (await p.app.request("/join")).text());
+    const skill = await joinSkill(PUBLIC_URL, null);
+    const invites = INVITES.map((i) => i.say).join("\n");
+    const why = WHY_ONLY_THESE.join("\n");
+    const paste = PASTE_HERE.map((r) => r.where).join("\n");
+    for (const [name, text] of [["join page", page], ["skill", skill], ["invites", invites], ["why", why], ["paste", paste]] as const) {
+      for (const bad of DEAD_END) expect({ name, bad: bad.source, found: bad.test(text) }).toEqual({ name, bad: bad.source, found: false });
+    }
+    for (const text of [page, skill]) {
+      expect(text).not.toContain("<strong>");
+      for (const step of CHATGPT_PATH) expect(text).toContain(step);
+      expect(text).toContain("Plus");
+      expect(text).toContain(CHATGPT_CREATE);
+    }
+    expect(invites).toContain(CHATGPT_PATH_TEXT);
+    expect(why).toContain(CHATGPT_PATH_TEXT);
+    expect(chatgptSetupText(PUBLIC_URL)).toContain(`${PUBLIC_URL}/mcp`);
   });
 });

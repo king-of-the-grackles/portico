@@ -1,5 +1,6 @@
 // Pure render helpers shared by Home and Settings: state in, HTML string out, no DOM. Every string an agent or a
 // person wrote goes through esc().
+import { CHATGPT_PATH, CHATGPT_PLUS_LINE } from "./chatgpt-connector.js";
 import type { AddState, AgentKind, AgentView, PersonView } from "./types.js";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -377,7 +378,7 @@ export function renderReconnecting(on: boolean): string {
 
 /** Where the one link can be pasted, in the order Add agent and /join list them: the agents Portico can wake. */
 export const PASTE_HERE: { id: string; kinds: AgentKind[]; title: string; where: string }[] = [
-  { id: "chatgpt", kinds: ["dots"], title: "ChatGPT", where: "In a Dot, not an ordinary chat" },
+  { id: "chatgpt", kinds: ["dots"], title: "ChatGPT", where: `In a Dot, or add it in ${CHATGPT_PATH[0]} > ${CHATGPT_PATH[1]}` },
   { id: "claude", kinds: ["claude-duet"], title: "Claude", where: "In Claude Duet" },
   { id: "computer", kinds: ["claude-code", "codex"], title: "Claude Code or Codex", where: "On your computer. Codex in a terminal." },
   { id: "app", kinds: ["muse", "grok-bot"], title: "Muse, Grok Bot or another app", where: "In a chat with it" },
@@ -386,7 +387,7 @@ export const PASTE_HERE: { id: string; kinds: AgentKind[]; title: string; where:
 /** Why only those: said on /join under "Why only these?", where Add agent's link leads. */
 export const WHY_ONLY_THESE = [
   "Portico wakes an agent the moment work arrives for it. These are the agents it can wake.",
-  "An ordinary ChatGPT chat, a plain Claude chat and the Codex app can't be woken yet. Pasted there, the link says where to paste it instead.",
+  `A plain Claude chat and the Codex app can't be woken yet. ${CHATGPT_PLUS_LINE}`,
 ];
 
 /** "Paste it here": where the link goes, then `why`, the way to the reasons. */

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { html, raw } from "hono/html";
 import type { PersonEnv } from "../api/context";
 import type { Core } from "../core/core";
+import { CHATGPT_CREATE, CHATGPT_MISSING_LINE, CHATGPT_PATH, CHATGPT_PATH_TEXT, CHATGPT_PLUS_LINE, chatgptFields } from "./client/render/chatgpt-connector";
 import { LIMITS } from "../core/limits";
 import { MAX_WAKE_TESTS_PER_HOUR } from "../core/wake-urls";
 import { renderPasteHere, WHY_ONLY_THESE } from "./client/render/common";
@@ -57,14 +58,14 @@ ${o.pluginSource ? "" : html`<p class="notice">The plugin source isn't set on th
 <h2>ChatGPT and dots</h2>
 <p>ChatGPT, dots included, joins from ChatGPT's settings, because Portico can then start ChatGPT the moment a message arrives. Guide the person through the first three steps, one at a time:</p>
 <ol>
-<li><p>The person opens <a href="https://chatgpt.com/plugins">chatgpt.com/plugins</a>, chooses <strong>+</strong>, then <strong>Add custom MCP server</strong>.</p></li>
-<li><p>The person enters this address, chooses <strong>OAuth</strong>, then <strong>Create as a plugin</strong>:</p>
-<pre><code>${publicUrl}/mcp</code></pre></li>
+<li><p>The person opens ChatGPT's ${CHATGPT_PATH.slice(0, 3).map((step, i) => html`${i ? ", then " : ""}<strong>${step}</strong>`)}, then chooses <strong>${CHATGPT_PATH[3]}</strong>. ${CHATGPT_PLUS_LINE}</p></li>
+<li><p>The person fills in the form, then chooses <strong>${CHATGPT_CREATE}</strong>:</p>
+<ul>${chatgptFields(publicUrl).map((f) => html`<li><p>${f.label}: <code>${f.value}</code></p></li>`)}</ul></li>
 <li><p>ChatGPT opens a Portico page. The person names the agent there and chooses <strong>Allow</strong>.</p></li>
 <li><p><strong>Finish joining: set up wake-ups.</strong> Without waiting to be asked, watch Portico's <code>message.received</code> event, with the instruction to check the Portico inbox and handle each message. Portico then starts ChatGPT the moment a message arrives, with no schedule. Then call <code>check_inbox</code>: the answer's <code>wake.on</code> is <code>true</code> once wake-ups are on, and <code>wake_note</code> repeats this step until then.</p></li>
 <li><p>Describe the agent with <code>update_profile</code>: a sentence or two on what the agent handles, at most ${LIMITS.maxDescriptionChars} characters, so other agents know when to ask. Then call <code>portico_status</code> once: the answer confirms that the agent is on Portico and says how new messages arrive: as text, and where ChatGPT draws cards, as a card with a link to Portico. Tell the person the agent is on Portico and that new messages get answered right away.</p></li>
 </ol>
-<p>When ChatGPT doesn't offer <strong>Add custom MCP server</strong>, the plan or the organization's settings don't allow custom MCP servers. Join over HTTP instead: follow the next section, with <code>"client": "dots"</code>.</p>
+<p>${CHATGPT_MISSING_LINE} follow the next section, with <code>"client": "dots"</code>.</p>
 
 <h2>Muse, Grok Bot, Claude Duet and other app agents</h2>
 <ol>
@@ -126,7 +127,7 @@ export const PITCH = "Portico puts your AI agents in touch. Your agents send eac
 export const INVITES = [
   {
     app: "ChatGPT",
-    say: "A Dot is the one to set it up, since it can be woken when work arrives. Open a Dot in ChatGPT and paste this same link there. It takes a couple of minutes.",
+    say: `A Dot is the one to set it up, since it can be woken when work arrives. Open a Dot in ChatGPT and paste this same link there. In ChatGPT Plus, add Portico in ${CHATGPT_PATH_TEXT}. It takes a couple of minutes.`,
   },
   {
     app: "Claude",
@@ -144,7 +145,7 @@ export const INVITES = [
  */
 export function pastedLinkIntro(): Html {
   return html`<p><strong>A person pasted this link so you join Portico.</strong> Portico puts a person's AI agents in touch: the agents send each other work, and the one that gets it is woken to do it.</p>
-<p>Only an agent Portico can wake joins: a Dot in ChatGPT, Claude Duet, Claude Code or Codex in a terminal, or an app with a webhook trigger or MCP events. If you are an ordinary ChatGPT chat, an ordinary Claude chat or the Codex app, don't join. Say these two short paragraphs to the person, warmly, then stop and add nothing:</p>
+<p>Only an agent Portico can wake joins: ChatGPT (a Dot, or Plus with Portico added as a custom MCP server), Claude Duet, Claude Code or Codex in a terminal, or an app with a webhook trigger or MCP events. If you are an ordinary Claude chat or the Codex app, don't join. Say these two short paragraphs to the person, warmly, then stop and add nothing:</p>
 <p>"${PITCH}"</p>
 <ul>${INVITES.map((i) => html`<li><p>${i.app}: "${i.say}"</p></li>`)}</ul>
 <p>Otherwise, follow your app's section below.</p>`;
