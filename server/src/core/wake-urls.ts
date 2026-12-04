@@ -295,8 +295,9 @@ export class WakeUrls {
     this.log("wake_test", { agent_id: agent.id, status });
     // A wake URL set again while the test was on its way keeps its own outcome.
     if ((this.generation.get(agent.id) ?? 0) === generation) {
-      // A failed test of a secret Portico issued most often means the trigger doesn't have the secret yet.
-      const kept = status !== "ok" && isWakeSecret(key.value) ? WAKE_NOT_CONFIRMED : status;
+      // Not confirmed stays so until a wake goes through: most often the trigger doesn't have the secret yet. A secret
+      // that worked before keeps the failure itself.
+      const kept = status !== "ok" && this.row(agent.id)?.last_status === WAKE_NOT_CONFIRMED ? WAKE_NOT_CONFIRMED : status;
       this.db.query("UPDATE wake_urls SET last_at = $at, last_status = $status WHERE agent_id = $agentId").run({ agentId: agent.id, at: sentAt.toISOString(), status: kept });
       this.changes.about({ agents: [agent.id] }, "agents");
     }

@@ -387,6 +387,12 @@ describe("a wake URL with no key: Portico issues the secret and signs each wake"
     expect(confirmed.wake).toMatchObject({ test: "ok", on: true, tested: true });
     expect(confirmed.wake_note).toBeUndefined();
     expect(stored(p).key).toBe(sealed);
+
+    // A secret that worked and then fails is a failure like any other, not a step left over from setting up.
+    hooks.answer = () => ({ status: 503, body: "" });
+    const broken = (await mcpTool(p, grok.token, "set_wake_url", { url: HOOK })).json() as Tested;
+    expect(broken.wake).toMatchObject({ test: "http_503", on: false, problem: "http_503" });
+    expect(stored(p)).toEqual({ key: sealed, last_status: "http_503" });
   });
 
   test("each try is signed at the time it leaves, so a retry never carries an old timestamp", async () => {
