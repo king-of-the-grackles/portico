@@ -251,6 +251,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
             updated_at: { type: "string", format: "date-time" },
             ended_at: nullableTime,
             picked_up_at: nullableTime,
+            waiting_on: { type: "string", description: "For needs_approval: whose decision the task waits on, with the page when this agent's own person decides." },
             answer: {
               type: ["object", "null"],
               description: "The latest answer. done is false when more is coming.",

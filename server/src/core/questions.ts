@@ -12,7 +12,8 @@ import type { Agent } from "./types";
 
 /**
  * Where a question stands. `waiting` is the only open one. `answered` and `skipped` are the person's own doing;
- * `expired` is time running out; `withdrawn` is Portico taking the question back (its agent was revoked or removed).
+ * `expired` is time running out; `withdrawn` is Portico taking the question back: its agent was revoked or removed, or (`SETTLED`) a person decided
+ * the held message of the task the question was about.
  */
 export type QuestionStatus = "waiting" | "answered" | "skipped" | "expired" | "withdrawn";
 
@@ -190,6 +191,9 @@ export function waitWords(ms: number): string {
  * write that answers or skips takes the ID of a signed-in person, which only the person API has, and that person must
  * be the one the question is for. The agent hears how its question ended once, in a notice Portico writes.
  */
+/** Why a question is withdrawn when a person decides the held message of its task: what the agent is told. */
+const SETTLED = "a person decided the held message of the task it was about, so nothing waits on this answer any more";
+
 export class Questions {
   private readonly db: Database;
   private readonly keys: ContentKeys;
@@ -450,6 +454,7 @@ export class Questions {
     question: Question,
     status: Exclude<QuestionStatus, "waiting">,
     answer: { by: string; via: AnswerVia; option: number | null; text: string | null } | null,
+    why: string | null = null,
   ): Question {
     const at = status === "expired" ? question.expiresAt : this.now().toISOString();
     const { ended, noticeId } = this.db.transaction(() => {
@@ -481,7 +486,7 @@ export class Questions {
       const agentThere = this.agents.get(ended.agentId) !== null;
       let noticeId: string | null = null;
       if (agentThere) {
-        noticeId = this.saveNotice(ended.agentId, this.outcomeText(ended));
+        noticeId = this.saveNotice(ended.agentId, this.outcomeText(ended, why));
         this.db.query("UPDATE questions SET notice_id = $noticeId WHERE id = $id").run({ id: ended.id, noticeId });
       }
       if (status === "answered" || status === "skipped") {
@@ -504,7 +509,7 @@ export class Questions {
    * What the agent is told, in Portico's own words: who, the question, the answer, when, how far Portico checked and
    * by which path. The question is the agent's own text and the answer the person's: both go on lines of their own.
    */
-  private outcomeText(q: Question): string {
+  private outcomeText(q: Question, why: string | null = null): string {
     const person = this.people.get(q.personId);
     const name = person ? quote(person.name) : "the person who manages this agent";
     const asked = `Question: ${defangLine(q.question)}`;
@@ -538,7 +543,7 @@ export class Questions {
           page,
         ].join("\n");
       default:
-        return [`Portico withdrew this agent's question before ${name} answered: this agent was revoked or removed. No answer was given.`, asked, `Withdrawn at ${q.endedAt}. ${notAnAnswer}`].join("\n");
+        return [`Portico withdrew this agent's question before ${name} answered: ${why ?? "this agent was revoked or removed"}. No answer was given.`, asked, `Withdrawn at ${q.endedAt}. ${notAnAnswer}`].join("\n");
     }
   }
 
@@ -566,14 +571,32 @@ export class Questions {
   withdrawFor(agentIds: string[]): number {
     let withdrawn = 0;
     for (const agentId of agentIds) {
-      const rows = this.db.query("SELECT * FROM questions WHERE agent_id = $agentId AND status = 'waiting'").all({ agentId }) as QuestionRow[];
-      for (const row of rows) {
-        try {
-          this.end(toQuestion(row, this.keys), "withdrawn", null);
-          withdrawn++;
-        } catch (err) {
-          if (!(err instanceof PorticoError)) throw err;
-        }
+      withdrawn += this.withdraw(this.db.query("SELECT * FROM questions WHERE agent_id = $agentId AND status = 'waiting'").all({ agentId }) as QuestionRow[]);
+    }
+    return withdrawn;
+  }
+
+  /**
+   * A person decided the held message of a task: the questions asked about the task while the message was held wait
+   * on nothing now, so they are withdrawn and each agent is told once. A question asked before the hold stays.
+   * Returns how many.
+   */
+  settleTask(taskId: string, heldAt: string): number {
+    const rows = this.db
+      .query("SELECT * FROM questions WHERE task_id = $taskId AND status = 'waiting' AND created_at >= $heldAt ORDER BY created_at, rowid")
+      .all({ taskId, heldAt }) as QuestionRow[];
+    return this.withdraw(rows, SETTLED);
+  }
+
+  /** Withdraws each row that still waits. One that ended a moment ago is left as it ended. */
+  private withdraw(rows: QuestionRow[], why: string | null = null): number {
+    let withdrawn = 0;
+    for (const row of rows) {
+      try {
+        this.end(toQuestion(row, this.keys), "withdrawn", null, why);
+        withdrawn++;
+      } catch (err) {
+        if (!(err instanceof PorticoError)) throw err;
       }
     }
     return withdrawn;

@@ -38,6 +38,8 @@ export interface AgentTaskView {
   /** The first message said no reply is needed: the task is done once that message is picked up. */
   no_reply_needed: boolean;
   messages: number;
+  /** For needs_approval: whose decision the task waits on, in one sentence, with the page when it is this agent's own person. */
+  waiting_on?: string;
 }
 
 /**
@@ -64,8 +66,43 @@ export interface AgentTaskDeps {
   views: AgentViews;
 }
 
-export function agentTaskView(views: AgentViews, agent: Agent, t: Task): AgentTaskView {
+/**
+ * Whom a held task waits on, as its agent is told: one sentence, the same in list_tasks, get_task and a task handle's
+ * status. `own` when this agent's own person decides: the sentence then ends with the one page where that person
+ * allows the message or turns it down. Null for a task with nothing held.
+ */
+export function heldWait(deps: Pick<AgentTaskDeps, "agents" | "messages" | "views">, agent: Agent, t: Task): { own: boolean; text: string } | null {
+  if (t.outcome !== "needs_approval" || !t.heldMessageId || !t.heldDecider) return null;
+  const held = deps.messages.get({ agent: agent.id, workspace: t.workspaceId }, t.heldMessageId);
+  const own = deps.agents.get(t.heldDecider)?.ownerId === agent.ownerId;
+  const name = `\`${deps.views.nameOf(t.fromId === agent.id ? t.toId : t.fromId, agent)}\``;
+  const who = own ? "the person who manages this agent" : `the person who manages ${name}`;
+  const page = own ? deps.messages.heldPage(t.heldMessageId) : null;
+  // An answer from the other agent this side sees held waits for this agent's person.
+  const text =
+    held && held.fromId !== agent.id
+      ? `Held: an answer from ${name} waits for ${who} to allow it on Portico, and this agent gets it once allowed.`
+      : `Held: the message waits for ${who} to allow the message on Portico, and ${name} gets it once allowed.`;
+  return { own, text: page ? `${text} That person decides on this one page: ${page}` : text };
+}
+
+/**
+ * The task a question is asked about, or null for a question about no task. A task that waits for this agent's own
+ * person to allow a held message takes no question: the message's page is the one place to allow it, and an answer to
+ * a question would allow nothing.
+ */
+export function taskToAskAbout(deps: Pick<AgentTaskDeps, "agents" | "messages" | "tasks" | "views">, agent: Agent, id: unknown): string | null {
+  if (id === undefined || id === null || id === "") return null;
+  const { task } = findAgentTask(deps, agent, id);
+  const wait = heldWait(deps, agent, task);
+  if (wait?.own) throw new PorticoError("wrong_status", `Nothing was asked. ${wait.text} Show the person that page: an answer to a question allows nothing.`);
+  return task.id;
+}
+
+export function agentTaskView(deps: Pick<AgentTaskDeps, "agents" | "messages" | "views">, agent: Agent, t: Task): AgentTaskView {
+  const { views } = deps;
   const sent = t.fromId === agent.id;
+  const wait = heldWait(deps, agent, t);
   return {
     id: t.id,
     subject: t.subject,
@@ -82,6 +119,7 @@ export function agentTaskView(views: AgentViews, agent: Agent, t: Task): AgentTa
       : null,
     no_reply_needed: t.noReplyNeeded,
     messages: t.messageCount,
+    ...(wait ? { waiting_on: wait.text } : {}),
   };
 }
 
@@ -127,7 +165,7 @@ export function listAgentTasks(
     );
   const shown = tasks.slice(0, Math.min(limit, AGENT_TASKS_MAX));
   deps.agents.checkedIn(agent);
-  return { tasks: shown.map((t) => agentTaskView(deps.views, agent, t)), more: tasks.length > shown.length };
+  return { tasks: shown.map((t) => agentTaskView(deps, agent, t)), more: tasks.length > shown.length };
 }
 
 /** One of the agent's own tasks, found by its ID or any of its messages' IDs. Not found for a task the agent isn't in or may not see yet. */
@@ -162,7 +200,7 @@ export async function getAgentTask(
     if (!m || (m.fromId !== agent.id && neverSent(m))) continue;
     messages.push(await agentTaskMessage(deps, agent, m, shortFrames));
   }
-  return { task: agentTaskView(deps.views, agent, found.task), messages };
+  return { task: agentTaskView(deps, agent, found.task), messages };
 }
 
 /**

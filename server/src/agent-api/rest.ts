@@ -21,7 +21,7 @@ import { type AgentEnv, bearer, KEY_REPLACED, requireAgent, requireSession, type
 import { jsonBodyLimit } from "./limits";
 import { questionOutcome } from "./question-outcome";
 import { SERVER_VERSION } from "./mcp";
-import { findAgentTask, getAgentTask, listAgentTasks } from "./tasks";
+import { findAgentTask, getAgentTask, listAgentTasks, taskToAskAbout } from "./tasks";
 import { type AgentViews, UNTRUSTED_PROFILES } from "./views";
 import { SHORT_FRAMES_HEADER } from "../core/framing";
 import { runPorticoTool, PORTICO_TOOL_NAMES, type PorticoToolDeps, porticoFilter } from "./portico-tools";
@@ -336,7 +336,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
   api.post("/questions", async (c) => {
     const body = QuestionBody.parse(await readJson(c));
     const agent = c.get("agent");
-    const taskId = body.task === undefined || body.task === null || body.task === "" ? null : findAgentTask(deps, agent, body.task).task.id;
+    const taskId = taskToAskAbout(deps, agent, body.task);
     const question = deps.questions.ask(agent, { question: body.question, detail: body.detail, options: body.options, taskId, expiresInMinutes: body.expires_in_minutes });
     agents.checkedIn(agent);
     return c.json(views.asked(question, agent), 201);

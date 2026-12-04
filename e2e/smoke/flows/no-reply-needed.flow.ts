@@ -63,4 +63,12 @@ test("A note that needs no reply is done once it is picked up", async ({ world, 
   await expect(page.getByRole("heading", { level: 1, name: "Allowed" })).toBeVisible();
   await expect(page.getByText(/^(On its way|Delivered): /)).toBeVisible();
   await rec.step("held-allowed", "After Allow the page says what happened: allowed, and on its way to builder until builder picks it up.", { hold: 5000 });
+
+  // The one Allow sent the note and ended the wait: builder gets it, the card is gone, and nothing is left in progress.
+  await builder.receive(heldSubject);
+  await page.goto("/");
+  await expect(page.getByRole("region", { name: "Done today" }).getByRole("listitem").filter({ hasText: heldSubject })).toContainText("No reply needed. Picked up at");
+  await expect(page.getByRole("region", { name: "Needs a decision" })).not.toContainText(heldSubject);
+  await expect(page.getByRole("region", { name: "In progress" })).not.toContainText(heldSubject);
+  await rec.step("held-done", "builder picks the allowed note up. Nothing waits any more: the card is gone and the note is under Done today.", { hold: 3000, shot: false });
 });

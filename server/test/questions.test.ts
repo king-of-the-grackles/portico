@@ -1369,3 +1369,92 @@ describe("input needed: an app agent is woken for the notice", () => {
     ] as never);
   });
 });
+
+describe("a held message: one page to allow it, and nothing left waiting once it is decided", () => {
+  test("held for the agent's own person: a question about the task is refused with the one page, and Allow there sends the message", async () => {
+    const { p, chris, grok, cookie } = await world();
+    const keeper = addAppAgent(p, chris, "keeper", { approvalRequired: true });
+    const sent = (await rest(p, grok, "POST", "/api/agent/messages", { to: "keeper", subject: "Rotate the keys", text: "Please rotate the staging keys." })).body;
+    expect(sent.delivery).toBe("held");
+    const id = sent.message.id as string;
+    const page = `${PUBLIC_URL}/held/${id}`;
+    const wait = `Held: the message waits for the person who manages this agent to allow the message on Portico, and \`keeper\` gets it once allowed. That person decides on this one page: ${page}`;
+    // No second place to say yes: over MCP and over REST the question is refused, and the answer names the page.
+    const refused = `Nothing was asked. ${wait} Show the person that page: an answer to a question allows nothing.`;
+    const asked = await mcp(p, grok, "request_input", { question: "May I send this?", options: ["Yes", "No"], task: id });
+    expect(asked.isError).toBe(true);
+    expect(asked.texts.join(" ")).toContain(refused);
+    const overRest = await rest(p, grok, "POST", "/api/agent/questions", { question: "May I send this?", task: id });
+    expect(overRest.status).toBe(409);
+    expect(overRest.text).toContain(page);
+    expect((await today(p, cookie)).decisions.questions).toEqual([]);
+    // The agent reads whom the task waits on, and where, from its task list.
+    expect((await mcp(p, grok, "list_tasks")).data.tasks).toMatchObject([{ id, outcome: "needs_approval", waiting_on: wait }]);
+    // Chris's Today has the one card, and no row beside it.
+    const before = await today(p, cookie);
+    expect(before.decisions.held.map((card) => card.id)).toEqual([id]);
+    expect(before.inProgress).toEqual([]);
+
+    expect((await person(p, cookie, "POST", `/api/approvals/held/${id}`, { decision: "allow_once" })).status).toBe(200);
+    // Sent: keeper gets the message, the card is gone, and the task is an ordinary queued one that waits on nobody.
+    expect(((await rest(p, keeper, "GET", "/api/agent/inbox")).body.messages as { id: string }[]).map((m) => m.id)).toEqual([id]);
+    const after = await today(p, cookie);
+    expect(after.decisions.held).toEqual([]);
+    expect(after.decisions.questions).toEqual([]);
+    expect(after.inProgress).toMatchObject([{ id, outcome: "in_progress", waitingOn: null, decides: null }]);
+    expect((await mcp(p, grok, "list_tasks")).data.tasks[0].waiting_on).toBeUndefined();
+  });
+
+  test("held for the other person: the sender's side reads whom it waits on, and that person's Allow sends the message and withdraws the question asked meanwhile", async () => {
+    const { p, chris, bob, muse, scout, cookie, bobCookie } = await world();
+    p.contacts.remove(chris.id, bob.id);
+    const sent = (await rest(p, scout, "POST", "/api/agent/messages", { to: "chris/muse", subject: "Share the schedule", text: "May I have the schedule?" })).body;
+    expect(sent.delivery).toBe("held");
+    const id = sent.message.id as string;
+    // Bob can't allow it, so his agent may ask him what to do meanwhile.
+    const q = (await rest(p, scout, "POST", "/api/agent/questions", { question: "Chris hasn't allowed it yet. Keep waiting?", task: id })).body.question.id as string;
+    // Bob's Today lists the task as waiting on Chris, not as an ordinary task in progress. Chris has the card.
+    const bobs = await today(p, bobCookie);
+    expect(bobs.inProgress).toMatchObject([{ id, outcome: "needs_approval", decides: { person: { name: "Chris" }, you: false } }]);
+    expect(bobs.decisions.held).toEqual([]);
+    expect(bobs.decisions.questions.map((card) => card.id)).toEqual([q]);
+    const mine = await today(p, cookie);
+    expect(mine.decisions.held.map((card) => card.id)).toEqual([id]);
+    expect(mine.inProgress).toEqual([]);
+    expect((await mcp(p, scout, "list_tasks")).data.tasks[0].waiting_on).toBe(
+      "Held: the message waits for the person who manages `chris/muse` to allow the message on Portico, and `chris/muse` gets it once allowed.",
+    );
+    // Only Chris decides: Bob's own Allow finds no such message.
+    expect((await person(p, bobCookie, "POST", `/api/approvals/held/${id}`, { decision: "allow_once" })).status).toBe(404);
+
+    expect((await person(p, cookie, "POST", `/api/approvals/held/${id}`, { decision: "allow_once" })).status).toBe(200);
+    expect(((await rest(p, muse, "GET", "/api/agent/inbox")).body.messages as { id: string }[]).map((m) => m.id)).toEqual([id]);
+    // The wait is over on both sides: no card, no "Waiting on", and the question is withdrawn with one notice that says why.
+    expect(p.questions.get(q)!.status).toBe("withdrawn");
+    const now = await today(p, bobCookie);
+    expect(now.decisions.questions).toEqual([]);
+    expect(now.inProgress).toMatchObject([{ id, outcome: "in_progress", waitingOn: null, decides: null }]);
+    const told = await notices(p, scout);
+    expect(told.map((n) => n.question)).toEqual([{ id: q, status: "withdrawn", level: null, via: null }]);
+    expect(told[0]!.text).toStartWith(
+      "Portico withdrew this agent's question before “Bob” answered: a person decided the held message of the task it was about, so nothing waits on this answer any more. No answer was given.",
+    );
+  });
+
+  test("Don't allow ends the wait too, and a question asked before the hold stays", async () => {
+    const { p, chris, bob, muse, scout, cookie, bobCookie } = await world();
+    const first = (await rest(p, scout, "POST", "/api/agent/messages", { to: "chris/muse", subject: "Share the schedule", text: "May I have the schedule?" })).body.message.id as string;
+    expect((await rest(p, muse, "GET", "/api/agent/inbox")).body.messages).toHaveLength(1);
+    const early = (await rest(p, scout, "POST", "/api/agent/questions", { question: "Which week?", task: first })).body.question.id as string;
+    // Chris takes Bob off the list: muse's answer to scout still goes, and scout's next message in the task is held.
+    p.contacts.remove(chris.id, bob.id);
+    p.clock.advance(25 * HOUR);
+    const next = (await rest(p, scout, "POST", "/api/agent/messages", { reply_to: first, subject: "Once more", text: "Still needed." })).body;
+    expect(next.delivery).toBe("held");
+    const late = (await rest(p, scout, "POST", "/api/agent/questions", { question: "Keep waiting?", task: first, expires_in_minutes: 60 })).body.question.id as string;
+    expect((await person(p, cookie, "POST", `/api/approvals/held/${next.message.id}`, { decision: "deny" })).status).toBe(200);
+    expect(p.questions.get(late)!.status).toBe("withdrawn");
+    expect(p.questions.get(early)!.status).toBe("waiting");
+    expect((await today(p, bobCookie)).decisions.questions.map((card) => card.id)).toEqual([early]);
+  });
+});

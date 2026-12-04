@@ -20,8 +20,14 @@ export function statusPill(outcome: TaskOutcome): string {
   return `<span class="pill pill-${outcome}">${OUTCOME_LABEL[outcome]}</span>`;
 }
 
-/** A task's pill: where it stands, or while one of its agents waits for its own person's answer, whom it waits on. */
+/** Whose decision a held task waits on: "you" for the reader. */
+function decider(t: TaskView): string {
+  return t.decides?.you ? "you" : t.decides?.person.name || "a person";
+}
+
+/** A task's pill: where it stands, or whom it waits on: the person who decides a held message, or an agent's own person asked a question. */
 function taskPill(t: TaskView): string {
+  if (t.outcome === "needs_approval") return `<span class="pill pill-waiting">Waiting on ${esc(decider(t))}</span>`;
   if (t.waitingOn) return `<span class="pill pill-waiting">Waiting on ${esc(t.waitingOn.person.name || "a person")}</span>`;
   return statusPill(t.outcome);
 }
@@ -30,7 +36,7 @@ function taskPill(t: TaskView): string {
 export function taskLine(t: TaskView): string {
   switch (t.outcome) {
     case "needs_approval":
-      return "New contact, waiting for approval.";
+      return `Held until ${decider(t)} ${t.decides?.you ? "allow" : "allows"} it.`;
     case "in_progress":
       // Who asked whom and when: never what was asked, which is between an agent and its own person.
       if (t.waitingOn) return `${t.waitingOn.agent.display} asked ${t.waitingOn.person.name || "a person"} a question at ${clock(t.waitingOn.askedAt)}. No answer yet.`;
@@ -251,7 +257,7 @@ function questionOutcome(q: QuestionCard): string {
   }
   if (q.status === "skipped") return `Skipped${q.endedAt ? ` at ${clock(q.endedAt)}` : ""}.`;
   if (q.status === "expired") return "No answer in time: the question lapsed.";
-  if (q.status === "withdrawn") return "Withdrawn: the agent was revoked or removed.";
+  if (q.status === "withdrawn") return "Withdrawn: it no longer needs an answer.";
   return "";
 }
 

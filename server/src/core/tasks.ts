@@ -99,6 +99,8 @@ export interface Task {
   waitingOn: { questionId: string; agentId: string; personId: string; askedAt: string } | null;
   /** A held message in the task, for the decision buttons. */
   heldMessageId: string | null;
+  /** The agent whose person decides that held message (`decidingAgent`). Null when nothing is held. */
+  heldDecider: string | null;
   /**
    * The first message never left its sender's side (`neverSent`): only the sender's side may see the task.
    */
@@ -116,6 +118,14 @@ type TaskMessage = Omit<Message, "text" | "sendKey">;
  */
 export function letThrough(m: Pick<Message, "heldAt" | "decision">): boolean {
   return m.heldAt === null || m.decision === "allow_once" || m.decision === "always_allow";
+}
+
+/**
+ * The agent whose person decides a held message: the sender for a message held on its way out, otherwise the receiver.
+ * The one place that says who decides: the pages, the agent API and the decision itself all read it here.
+ */
+export function decidingAgent(m: Pick<Message, "fromId" | "toId" | "heldFor">): string {
+  return m.heldFor === "outbound" ? m.fromId : m.toId;
 }
 
 /**
@@ -244,6 +254,7 @@ export function taskOf(rootId: string, chain: TaskMessage[], now: Date, question
     noReplyNeeded,
     waitingOn: waiting ? { questionId: waiting.id, agentId: waiting.agentId, personId: waiting.personId, askedAt: waiting.createdAt } : null,
     heldMessageId: held?.id ?? null,
+    heldDecider: held ? decidingAgent(held) : null,
     outboundHeld: neverSent(root),
     messageCount: chain.length,
     steps,

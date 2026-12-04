@@ -18,7 +18,7 @@ import { clip, errorName, log } from "../log";
 import { bearer, KEY_REPLACED, type Resolver, signedIn, unauthorized } from "./auth";
 import { type JsonRpcId, type JsonRpcRequest, parseRequest, rpcError, rpcResult } from "./jsonrpc";
 import { jsonBodyLimit } from "./limits";
-import { findAgentTask, getAgentTask, listAgentTasks, TASK_FILTERS } from "./tasks";
+import { findAgentTask, getAgentTask, listAgentTasks, taskToAskAbout, TASK_FILTERS } from "./tasks";
 import { declaresTasks, McpTasks, missingTasksCapability, TASK_METHODS, TASKS_EXTENSION } from "./mcp-tasks";
 import { type AgentViews, UNTRUSTED_PROFILES } from "./views";
 import { cardPage } from "./card-page";
@@ -756,7 +756,7 @@ async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<
     }
     case "request_input": {
       // The task is one this agent is in and may see, or the call is refused: a question can't be hung on another's task.
-      const taskId = args.task === undefined || args.task === null || args.task === "" ? null : findAgentTask(deps, agent, args.task).task.id;
+      const taskId = taskToAskAbout(deps, agent, args.task);
       const question = deps.questions.ask(agent, { question: args.question, detail: args.detail, options: args.options, taskId, expiresInMinutes: args.expires_in_minutes });
       agents.checkedIn(agent);
       return json(views.asked(question, agent));

@@ -11,7 +11,7 @@ import { DAY_MS, HOUR_MS, LIMITS } from "../core/limits";
 import { type HandleEnd, letThrough, NO_ANSWER_AFTER_MS, type Task, type TaskReason } from "../core/tasks";
 import type { Agent, DeliveryTier, Message } from "../core/types";
 import { type JsonRpcId, rpcError, rpcResult } from "./jsonrpc";
-import { type AgentTaskDeps, agentTaskMessage, findAgentTask } from "./tasks";
+import { type AgentTaskDeps, agentTaskMessage, findAgentTask, heldWait } from "./tasks";
 
 export const TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
 const META_CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
@@ -212,16 +212,9 @@ export class McpTasks {
   /** A task still open: held for a person (working, with why), or with the other agent. */
   private open(agent: Agent, task: Task, newest: string): McpTask {
     const name = this.deps.views.nameOf(task.toId, agent);
-    if (task.outcome === "needs_approval") {
-      // Not input_required: that status asks the client to answer, and an allow is only a person's to give, on Portico.
-      const held = task.heldMessageId ? this.deps.messages.get({ agent: agent.id, workspace: task.workspaceId }, task.heldMessageId) : null;
-      // An answer from the other agent this side sees held waits for this agent's person.
-      const statusMessage =
-        held?.fromId === task.toId
-          ? `Held: an answer from \`${name}\` waits for the person who manages this agent to allow it on Portico, and this agent gets it once allowed.`
-          : `Held: the message waits for ${held?.heldFor === "outbound" ? "the person who manages this agent" : `the person who manages \`${name}\``} to allow the message on Portico, and \`${name}\` gets it once allowed.`;
-      return { ...this.times(task, newest), status: "working", statusMessage, pollIntervalMs: HELD_POLL_MS };
-    }
+    // Not input_required: that status asks the client to answer, and an allow is only a person's to give, on Portico.
+    const held = heldWait(this.deps, agent, task);
+    if (held) return { ...this.times(task, newest), status: "working", statusMessage: held.text, pollIntervalMs: HELD_POLL_MS };
     return { ...this.times(task, newest), status: "working", statusMessage: workingText(agent, task, name), pollIntervalMs: TASK_POLL_MS };
   }
 
