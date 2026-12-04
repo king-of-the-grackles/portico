@@ -28,7 +28,7 @@ test("A person signs in, an agent joins, and it shows in the app", async ({ worl
   await page.getByRole("button", { name: "Continue" }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();
-  await rec.step("today-empty", "Today opens, with no agents yet.");
+  await rec.step("today-empty", "Today opens, with no agents yet.", { shot: false });
 
   // The agent asks to join, as an app would, and shows its person this link.
   const join = await startJoin(agent, undefined, "grok-bot");
@@ -36,12 +36,15 @@ test("A person signs in, an agent joins, and it shows in the app", async ({ worl
   await expect(page.getByRole("heading", { level: 1, name: /^Allow .+ to join\?$/ })).toBeVisible();
   // The name the agent gave for itself, in the open: the person keeps it or types another.
   await expect(page.getByLabel("Agent name")).toHaveValue(agent);
-  await rec.step("allow-agent", `An agent asks to join as ${agent}, its own name. The person opens its link: the name is under Agent name, to keep or change.`, { hold: 6000 });
+  await expect(page.getByText("Only allow if you just started this.")).toBeVisible();
+  await rec.step("allow-agent", `An agent asks to join as ${agent}, its own name. The person opens its link: the app and the name are in the open, and the page says to allow only what you just started.`, { hold: 6000 });
   await page.getByRole("button", { name: "Allow", exact: true }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: /^Give this code to / })).toBeVisible();
   const code = await readJoinCode(page);
-  await rec.step("code", "After Allow the page shows a 4-digit code, says whom to give it to, and says it updates by itself.", { hold: 5000 });
+  await expect(page.getByText(`Only give it to ${agent}, the agent you started.`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "I didn't start this" })).toBeVisible();
+  await rec.step("code", "After Allow the page shows a 4-digit code and says to give it only to the agent you started, with 'I didn't start this' as the way out. Typing the code into the agent is the person's last step.", { hold: 6000 });
 
   const joined = await submitJoinCode(join, code);
   expect(joined.status).toBe(200);
@@ -49,7 +52,9 @@ test("A person signs in, an agent joins, and it shows in the app", async ({ worl
   expectWakeWalkthrough(joined.body.next);
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: `${agent} joined` })).toBeVisible();
-  await rec.step("joined", "The agent hands in the code and the page says it joined, with a Go to Portico button.", { hold: 5000, shot: false });
+  await expect(page.getByText(/is connected\. It finishes its own setup from here/)).toBeVisible();
+  await expect(page.getByText(/Did you start/)).toHaveCount(0);
+  await rec.step("joined", "The agent hands in the code and the page says it is connected and finishes its own setup: no question, nothing more to do.", { hold: 5000 });
 
   await page.getByRole("link", { name: "Go to Portico" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Today" })).toBeVisible();

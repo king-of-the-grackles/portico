@@ -19,6 +19,21 @@ export function utcDay(at: string, now: Date): string {
 /** What the person who manages a new agent reads about it, before that person has said the agent is theirs. */
 export const newAgentWords = (agent: { createdAt: string }, now: Date) => `New agent, added ${utcDay(agent.createdAt, now)}. You haven't confirmed this agent yet.`;
 
+/**
+ * An app agent's join after Allow. Allow on Portico's own page is the person saying "I started this agent", so the
+ * page with the code says whom the code is for, and the page after the join has nothing left to ask.
+ */
+export const JOIN_WORDS = {
+  /** Under the code, after the line that names the app: the one agent it is for. */
+  onlyFor: (name: string) => `Only give it to ${name}, the agent you started.`,
+  /** The way out on the page with the code: ends the join, and nothing joins. */
+  notMine: "I didn't start this",
+  /** After the join: what is left for the person, which is nothing. */
+  connected: (name: string, where: string) => `${name} is connected${where}. It finishes its own setup from here, so there's nothing more for you to do.`,
+  /** Only for a join allowed without the person's "I started this". */
+  askedFirst: (name: string) => `You're asked before the first messages from ${name} go out.`,
+};
+
 /** Why an agent that could act at once asks first. */
 const NEW_ASKER = (agent: Agent, me: string, now: Date) => `${newAgentWords(agent, now)} That is why Portico asks. Not an agent ${me} started? Choose Don't allow and revoke the agent on the agent's page.`;
 

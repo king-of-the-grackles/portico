@@ -659,8 +659,10 @@ export class Consents {
    * nothing: it makes the code the page then shows the person, and the join waits for the asker to hand that code back
    * (`submitCode`). `name` renames a joining app agent. `handle` is for a person who has none yet. `agents` is for a
    * share link: the person's own agents that come in, any number, under the one Allow (by default the asking one).
-   * `mine` is the join page's tick, "I started this join myself": without it the new agent, or every session on the
-   * new computer, starts unproven, and its first message to each other agent of the person waits for the person.
+   * `mine` says "I started this join myself". For an app agent, the person's Allow says it: the page tells the person
+   * to allow only what they started, so the agent joins confirmed unless this person's own answer says `mine: false`.
+   * For a computer it is said only with `mine: true`. Nothing the asker sends reaches it. Without it the new agent, or
+   * every session on the new computer, starts unproven, and its first message to each other agent of the person waits.
    * Don't allow also ends a join that was allowed and still waits for its code.
    */
   decide(personId: string, id: string, input: { decision: unknown; name?: unknown; handle?: unknown; person?: unknown; agents?: unknown; mine?: unknown; allow?: unknown }): Decided {
@@ -709,7 +711,8 @@ export class Consents {
         if (!this.agents.nameFree(name, person.id)) throw new PorticoError("conflict", `Another agent of ${person.name}'s is named ${name}, or reads the same at a glance. Pick another name.`);
       }
       // `allow`: the person's own tick on the page, with a share link, to take messages from the inviter's agents.
-      const detail = { ...request.detail, mine: input.mine === true, ...(share ? { bring: (picked ?? []).map((a) => a.id), allow: input.allow === true } : {}) };
+      const mine = request.kind === "agent" ? input.mine !== false : input.mine === true;
+      const detail = { ...request.detail, mine, ...(share ? { bring: (picked ?? []).map((a) => a.id), allow: input.allow === true } : {}) };
       const code = signInCode();
       this.db.transaction(() => {
         if (person.handle === null) {

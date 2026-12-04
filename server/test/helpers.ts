@@ -503,9 +503,9 @@ export const PRONOUNS = /\b(i|me|my|mine|myself|we|us|our|ours|ourselves|yoursel
 
 /**
  * The phrases the owner chose to keep: the empty-state heading, the name of a person's own Portico on that person's
- * pages, and two answers on a computer's Joined page, which are the reader's words, not Portico's.
+ * pages, two answers on a computer's Joined page and the way out on the page with a join's code, which are the reader's words, not Portico's.
  */
-const ALLOWED_PHRASES = [/\badd your first agent\b/gi, /\byour portico\b/gi, /\bask me about each new agent\b/gi, /\bthis wasn.t me, remove it\b/gi];
+const ALLOWED_PHRASES = [/\badd your first agent\b/gi, /\byour portico\b/gi, /\bask me about each new agent\b/gi, /\bthis wasn.t me, remove it\b/gi, /\bi didn.t start this\b/gi];
 
 /** The retired word. */
 export const HUB = /\bhubs?\b/i;

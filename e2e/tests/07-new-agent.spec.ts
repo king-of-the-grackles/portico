@@ -1,7 +1,7 @@
 // An agent that joined without its person's "I started this myself": its first message to each of the person's other
-// agents waits for the person, once. Revoking an agent stops it in one step. And the person can vouch for it on the
-// page the join ends on.
-import { allowOnConsentPage, decideHeld, startJoin, submitJoinCode } from "../lib/agent";
+// agents waits for the person, once. Revoking an agent stops it in one step. A plain Allow on the join page says it,
+// so the page the join ends on asks nothing.
+import { decideHeld, readJoinCode, startJoin, submitJoinCode } from "../lib/agent";
 import { nonce } from "../lib/env";
 import { expect, test, unique } from "../lib/fixtures";
 
@@ -71,40 +71,33 @@ test("a new agent nobody vouched for is held once, and revoking it stops it", as
   expect((await helper.agents()).agents.map((a: any) => a.name)).not.toContain(name);
 });
 
-test("the Joined page's Always allow vouches for a new agent, and lets through what was waiting", async ({ world, browserAs }) => {
+test("Allow on the join page confirms a new agent: the page it ends on asks nothing, and its first message goes through", async ({ world, browserAs }) => {
   const alice = await world.person("alice");
   const helper = await world.agent("alice", "helper");
   const page = await browserAs(alice);
 
-  // A join with the tick left off, by hand, so the page Alice ends on stays open.
+  // A join by hand, with nothing added to the page: Allow alone says "I started this agent".
   const name = `novice-${nonce(4)}`;
   const join = await startJoin(name);
-  const code = await allowOnConsentPage(page, join, { mine: false });
-  expect(code, "the code the page shows after Allow").not.toBeNull();
-  const handed = await submitJoinCode(join, code!);
+  await page.goto(join.link);
+  await expect(page.getByText("Only allow if you just started this.")).toBeVisible();
+  await page.getByRole("button", { name: "Allow", exact: true }).click();
+  // The page with the code names the one agent the code is for, and its way out says what it means.
+  await expect(page.getByText(`Only give it to ${name}, the agent you started.`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "I didn't start this" })).toBeVisible();
+  const handed = await submitJoinCode(join, await readJoinCode(page));
   expect(handed.status).toBe(200);
   const novice = world.adopt("alice", name, handed.body.token);
 
-  // ---- nobody vouched yet: its first message waits ----
-  const first = unique("Novice's first words");
-  const sent = await novice.send({ to: "helper", subject: first, text: "Hello, I am new here." });
-  expect(sent.delivery).toBe("held");
-  expect((await helper.inbox()).messages.map((m) => m.subject)).not.toContain(first);
-
-  // ---- the page Alice is on says the agent joined, with the question and the one button ----
+  // ---- the page says it is connected, and has no question ----
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: `${name} joined` })).toBeVisible();
-  await expect(page.getByText(`Did you start ${name}?`)).toBeVisible();
-  const vouched = page.waitForResponse((r) => r.request().method() === "POST" && /^\/api\/agents\/[^/]+\/always-allow$/.test(new URL(r.url()).pathname));
-  await page.getByRole("button", { name: `Yes, always allow ${name}` }).click();
-  expect((await vouched).status()).toBe(200);
-  // The page comes back without the question.
-  await expect(page.getByText(`Messages from ${name} go out without asking you first.`)).toBeVisible();
-  await expect(page.getByRole("button", { name: `Yes, always allow ${name}` })).toHaveCount(0);
+  await expect(page.getByText(`${name} is connected. It finishes its own setup from here, so there's nothing more for you to do.`)).toBeVisible();
+  await expect(page.getByText(/Did you start/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /always allow/i })).toHaveCount(0);
 
-  // ---- what waited for the agent being new arrives, and the next message is not held ----
+  // ---- nothing of it is held for being new ----
+  const first = unique("Novice's first words");
+  expect((await novice.send({ to: "helper", subject: first, text: "Hello, I am new here." })).delivery).not.toBe("held");
   expect((await helper.receive(first)).from).toBe(name);
-  const second = unique("Novice's second message");
-  expect((await novice.send({ to: "helper", subject: second, text: "And again." })).delivery).not.toBe("held");
-  await helper.receive(second);
 });

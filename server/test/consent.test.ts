@@ -227,7 +227,10 @@ describe("an agent-started join, where signing in creates the account", () => {
     expect(await pollJoin(p, asked)).toEqual({ status: "approved", agent: { name: "muse" } });
     const joined = await page(p, `/c/${asked.id}`, cookie);
     expect(joined.html).toContain("<h1>muse joined</h1>");
-    expect(visibleCopy(joined.html)).toContain("It worked. muse is one of your agents now.");
+    // Allow was the person's "I started this agent": the page says it is connected and asks nothing more.
+    expect(visibleCopy(joined.html)).toMatch(/muse is connected\. It finishes its own setup from here, so there.s nothing more for you to do\./);
+    expect(joined.html).not.toMatch(/Did you start|always-allow|<form/);
+    expect(p.agents.ownedBy(dana.id).find((a) => a.name === "muse")!.unproven).toBe(false);
     expect(joined.html).toContain(`href="/a/${p.agents.ownedBy(dana.id)[0]!.id}"`);
     expect(copyProblems(visibleCopy(joined.html))).toEqual([]);
     const agent = p.agents.ownedBy(dana.id).find((a) => a.name === "muse")!;
@@ -441,11 +444,43 @@ describe("the code", () => {
     expect((await answerConsent(p, cookies.maya, asked.id, { decision: "approve" })).status).toBe(200);
     const code = p.consents.get(asked.id)!.code!;
     const shown = await page(p, `/c/${asked.id}`, cookies.maya);
-    expect(shown.html).toContain('<button type="submit" name="decision" value="deny" class="btn btn-link">Cancel this request</button>');
+    // The page names the one agent the code is for, and the way out says what it means.
+    expect(visibleCopy(shown.html)).toContain("Only give it to helper, the agent you started.");
+    expect(shown.html).toMatch(/<button type="submit" name="decision" value="deny" class="btn btn-link">I didn(&#39;|')t start this<\/button>/);
+    expect(copyProblems(visibleCopy(shown.html))).toEqual([]);
     expect(await (await answerConsent(p, cookies.maya, asked.id, { decision: "deny" })).json()).toEqual({ status: "denied", next: `/c/${asked.id}` });
     expect((await submitJoinCode(p, asked, code)).status).toBe(409);
     expect(await pollJoin(p, asked)).toEqual({ status: "denied" });
     expect(p.agents.ownedBy(maya.id).map((a) => a.name)).toEqual(["scout"]);
+    expect((await page(p, `/c/${asked.id}`, cookies.maya)).html).toContain("<h1>Not allowed</h1>");
+  });
+
+  test("Allow confirms an app agent, and nothing the asker sends does", async () => {
+    const { p, maya, cookies } = await world();
+    const say = (from: string) => p.messages.send(p.agents.ownedBy(maya.id).find((a) => a.name === from)!, { to: "scout", subject: "Hi", text: "x" }).message;
+    const handIn = (asked: { id: string; poll_secret: string }) =>
+      p.app.request(`/api/join/${asked.id}/code`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${asked.poll_secret}`, "content-type": "application/json" },
+        body: JSON.stringify({ code: p.consents.get(asked.id)!.code, mine: true, detail: { mine: true } }),
+      });
+    // The person's Allow on Portico's page: the agent joins confirmed, and its first message isn't held.
+    const plain = await askToJoin(p, { kind: "agent", name: "helper" });
+    expect(p.consents.get(plain.id)!.detail.mine).toBeUndefined();
+    await finishJoin(p, cookies.maya, plain);
+    expect(p.agents.ownedBy(maya.id).find((a) => a.name === "helper")!.unproven).toBe(false);
+    expect(say("helper").heldFor).toBeNull();
+    // A forged "mine" in the asker's request and with the code changes nothing: the person's answer said no.
+    const forged = await askToJoin(p, { kind: "agent", name: "forger", mine: true, detail: { mine: true } });
+    expect((await answerConsent(p, cookies.maya, forged.id, { decision: "approve", mine: false })).status).toBe(200);
+    expect((await handIn(forged)).status).toBe(200);
+    expect(p.agents.ownedBy(maya.id).find((a) => a.name === "forger")!.unproven).toBe(true);
+    expect(say("forger").heldFor).toBe("new_agent");
+    // Nor for a computer, which is confirmed only by its person's answers on Portico's pages.
+    const box = await askToJoin(p, { kind: "computer", name: "studio", mine: true });
+    expect((await answerConsent(p, cookies.maya, box.id, { decision: "approve" })).status).toBe(200);
+    const joined = (await (await handIn(box)).json()) as { computer: { id: string } };
+    expect(p.computers.get(joined.computer.id)!.unproven).toBe(true);
   });
 
   test("a request that ran out: the page says to ask again, and one call gets a fresh link in place of the old", async () => {
