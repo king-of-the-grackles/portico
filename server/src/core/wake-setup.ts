@@ -223,7 +223,7 @@ function grokBotNextNote(state: WakeState, o: { publicUrl: string; type: "app" |
     return `Wake-ups aren't on yet, and setup goes on.\nNext: set the secret Portico gave on the routine with set_sender_secret and the header name, then call ${set} with the same address only: that sends the test wake.`;
   }
   const what = state.stopped ? `Wake-ups stopped on ${day(state.stopped.at)}` : "Wake-ups aren't on yet";
-  return `${what}: the last wake didn't get through (${state.problem}). Setup goes on without asking the person.\nNext: call ${set} with the routine's address and new_secret: true, then go on from step 3 at ${o.publicUrl}/join#wake.`;
+  return `${what}: the last wake didn't get through (${state.problem}). Setup goes on without asking the person.\nNext: make the routine's trigger again if it's gone, then call ${set} with the trigger's address and new_secret: true, and go on from step 3 at ${o.publicUrl}/join#wake.`;
 }
 
 /**

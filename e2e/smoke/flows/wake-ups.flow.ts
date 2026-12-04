@@ -7,6 +7,7 @@ import { BASE_URL } from "../../lib/env";
 import { expect, test } from "../lib/recorder";
 
 // What stands in for the routine's trigger: an address that answers every wake. SMOKE_WAKE_URL names another one.
+// It checks no signature, so this flow shows what Portico says at each point of setup, not a routine taking the secret.
 const TRIGGER = process.env.SMOKE_WAKE_URL || `${BASE_URL}/api/analytics`;
 
 test("Wake-ups: on with nothing pasted; not on yet: the page states the next step; stopped: one calm line", async ({ world, rec }) => {

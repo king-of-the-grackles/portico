@@ -337,7 +337,7 @@ describe("wake-ups that stopped: the agent is told the one step, without asking 
     expect(told.wake).toMatchObject({ on: false, problem: "http_401", stopped: { via: "wake_url", since: first, reason: "http_401" } });
     expect(told.wake_note).toBe(
       `Wake-ups stopped on ${day(first)}: the last wake didn't get through (http_401). Setup goes on without asking the person.\n` +
-        `Next: call PUT ${PUBLIC_URL}/api/agent/wake (or set_wake_url over MCP) with the routine's address and new_secret: true, then go on from step 3 at ${PUBLIC_URL}/join#wake.`,
+        `Next: make the routine's trigger again if it's gone, then call PUT ${PUBLIC_URL}/api/agent/wake (or set_wake_url over MCP) with the trigger's address and new_secret: true, and go on from step 3 at ${PUBLIC_URL}/join#wake.`,
     );
     expect(copyProblems(told.wake_note!)).toEqual([]);
     expect(stops(p).map((e) => e.detail)).toEqual([{ via: "wake_url", reason: "http_401" }]);
