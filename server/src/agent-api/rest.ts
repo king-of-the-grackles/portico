@@ -54,7 +54,7 @@ const QuestionBody = z.object({
   expires_in_minutes: z.number().nullish(),
 });
 const ProfileBody = z.object({ description: z.string().nullish(), doing: z.string().nullish(), app: z.string().nullish() });
-const WakeBody = z.union([z.object({ url: z.string(), key: z.string() }), z.object({ schedule_minutes: z.number().nullable() })]);
+const WakeBody = z.union([z.object({ url: z.string(), key: z.string().nullish() }), z.object({ schedule_minutes: z.number().nullable() })]);
 const AckIds = z.array(z.string()).max(DELIVERY_BATCH_MAX).default([]);
 const AckBody = z.object({ messages: AckIds, updates: AckIds, notices: AckIds });
 
@@ -250,7 +250,8 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
   });
 
   // An app's own webhook trigger, registered while joining, so no person has to paste the address and key. The key
-  // goes in once and never comes back out. The agent's page shows the host, and Activity records each change.
+  // goes in once and never comes back out. With no key, Portico makes a signing secret, and this answer is the one
+  // place the secret ever appears: nothing logs it. The agent's page shows the host, and Activity records each change.
   // Portico sends one test wake at once, and the answer says how the test went. An app that can't be woken states the
   // minutes between its scheduled checks here instead.
   api.put("/wake", async (c) => {
@@ -264,11 +265,12 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const keyReplaced = () => agents.keyReplaced(bearer(c.req.header("authorization")));
     if (keyReplaced()) throw new PorticoError("not_allowed", KEY_REPLACED);
     // Asked again just before the wake URL is stored: the token may be revoked, or the key replaced, meanwhile.
-    const wake = await deps.wakeUrls.set(agent, null, body, () => c.get("signedIn")() && !keyReplaced());
+    const { wake, issued } = await deps.wakeUrls.register(agent, body, () => c.get("signedIn")() && !keyReplaced());
     const test = await deps.wakeUrls.test(agent, agents.display(agent));
     agents.checkedIn(agent);
     const status = views.wakeStatus(agent);
-    return c.json({ ...status, wake: { host: wake.host, test, ...status.wake } });
+    if (issued) c.header("Cache-Control", "no-store");
+    return c.json({ ...status, wake: { host: wake.host, test, ...status.wake, ...issued } });
   });
 
   // An app's new key, asked for with the current one, which keeps working for a while beside it. The answer is the one
