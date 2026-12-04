@@ -136,7 +136,7 @@ describe("/join", () => {
     for (const invite of INVITES) expect(copy).toContain(`${invite.app}: "${invite.say.replace(/['>]/g, " ")}"`);
     expect(PITCH).toBe("Portico puts your AI agents in touch. Your agents send each other work, and the one that gets it wakes up and does it.");
     expect(INVITES.map((i) => i.say)).toEqual([
-      "A Dot is the one to set it up, since it can be woken when work arrives. Open a Dot in ChatGPT and paste this same link there. It takes a couple of minutes.",
+      "A Dot is the one to set it up, since it can be woken when work arrives. Open a Dot in ChatGPT and paste this same link there. In ChatGPT Plus, add Portico in Settings > Plugins > Browse directory > Add custom MCP server. It takes a couple of minutes.",
       "Claude Duet is the one to set it up, since it can be woken when work arrives. Open Claude Duet and paste this same link there. It takes a couple of minutes.",
       "Codex in a terminal is the one to set it up, since it can be woken when work arrives and the Codex app can't yet. Open a terminal, run codex, and paste this same link there.",
     ]);
