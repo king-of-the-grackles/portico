@@ -5,14 +5,24 @@ import type { Core } from "../core/core";
 import { CHATGPT_CREATE, CHATGPT_MISSING_LINE, CHATGPT_PATH, CHATGPT_PATH_TEXT, CHATGPT_PLUS_LINE, chatgptFields } from "./client/render/chatgpt-connector";
 import { LIMITS } from "../core/limits";
 import type { AgentKind } from "../core/types";
-import { WAKE_CONFIRM, wakeSteps } from "../core/wake-setup";
+import { checksOnSchedule, WAKE_CONFIRM, wakeSteps } from "../core/wake-setup";
 import { MAX_WAKE_TESTS_PER_HOUR } from "../core/wake-urls";
-import { OWN_NAME_LINE, renderPasteHere, WHY_ONLY_THESE } from "./client/render/common";
+import { KINDS, OWN_NAME_LINE, PASTE_HERE, PICK_ORDER, renderPasteHere } from "./client/render/common";
 import type { Html } from "./layout";
 import { HOMEMARK, sendPage } from "./layout";
 
 /** The plugin's folder, wherever Claude Code put the newest version. */
 const PLUGIN_CLI = `bun "$(ls -d ~/.claude/plugins/cache/portico/portico/*/ | sort -V | tail -n 1)src/cli.ts"`;
+
+/** "A, B and C", in the labels every page uses. */
+const names = (kinds: AgentKind[]) => kinds.map((k) => KINDS[k].label).join(", ").replace(/, ([^,]*)$/, " and $1");
+const LISTED = PICK_ORDER.filter((kind) => PASTE_HERE.some((row) => row.kinds.includes(kind)));
+
+/** Why only those: said on /join under "Why only these?", where Add agent's link leads. Who is woken comes from wake-setup. */
+export const WHY_ONLY_THESE = [
+  `Portico reaches these agents: ${names(LISTED.filter((k) => !checksOnSchedule(k)))} are woken when a message arrives; ${names(LISTED.filter(checksOnSchedule))} check on a schedule.`,
+  `A plain Claude chat and the Codex app can't be woken yet. ${CHATGPT_PLUS_LINE}`,
+];
 
 /** One app's wake steps from wake-setup, as a list with its own address on the page. */
 const stepList = (publicUrl: string, kind: AgentKind, type: "app" | "connector") =>

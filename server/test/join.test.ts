@@ -3,8 +3,8 @@ import type { Topic } from "../src/core/changes";
 import { CHATGPT_CREATE, CHATGPT_MISSING_LINE, CHATGPT_PATH, CHATGPT_PATH_TEXT, chatgptFields, chatgptSetupText } from "../src/web/client/render/chatgpt-connector";
 import { LIMITS } from "../src/core/limits";
 import { joinSkill } from "../src/skills";
-import { PASTE_HERE, WHY_ONLY_THESE } from "../src/web/client/render/common";
-import { INVITES, PITCH } from "../src/web/join-page";
+import { PASTE_HERE } from "../src/web/client/render/common";
+import { INVITES, PITCH, WHY_ONLY_THESE } from "../src/web/join-page";
 import {
   addComputer,
   addMember,

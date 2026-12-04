@@ -257,7 +257,7 @@ describe("every app's wake steps, on every surface: what the setup is, and the p
   /** The wording two agents refused as an untrusted instruction: set wake-ups up at once, without asking the person. */
   const PRESSURE = /\b(do (this|the step|it) (now|right away)|right after connecting|without waiting to be asked|without (the person's |the user's )?help|right away, without)\b/i;
   const NONE = { on: false, how: "none", tested: false, scheduleMinutes: null, problem: null, stopped: null, turnedOff: null } as const;
-  const plain = (page: unknown) => String(page).replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+  const plain = (page: unknown) => String(page).replace(/<[^>]+>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
   const u = PUBLIC_URL;
   /** Grok Bot's five steps, word for word as #91 left them: only the line around them changed. */
   const GROK_BOT = (check: string, set: string, status: string) => [
@@ -283,6 +283,7 @@ describe("every app's wake steps, on every surface: what the setup is, and the p
     const page = String(await joinSteps({ publicUrl: u, pluginSource: null }));
     texts["join page"] = plain(page);
     texts["pasted link"] = plain(pastedLinkIntro());
+    texts["join page, whole"] = plain(await (await p.app.request("/join")).text());
     texts["invites"] = INVITES.map((i) => i.say).join(" ");
     texts["join skill"] = await joinSkill(u, null);
     texts["share page"] = plain(shareSteps({ publicUrl: u }));
@@ -293,8 +294,10 @@ describe("every app's wake steps, on every surface: what the setup is, and the p
     for (const [where, text] of Object.entries(texts)) {
       expect(text, where).not.toMatch(PRESSURE);
       for (const sentence of text.split(/(?<=[.:;])\s+/).filter((s) => /Muse|Duet/.test(s))) {
-        expect(sentence, where).not.toMatch(/webhook trigger does this|can be woken/i);
+        expect(sentence, where).not.toMatch(/webhook trigger does this|\b(is|are|be|gets?) woken\b|\bwakes (Muse|Claude Duet)\b/i);
       }
+      // A line that calls every listed agent one Portico can wake says it of Muse and Claude Duet too.
+      expect(text, where).not.toMatch(/agents (it|Portico) can wake/i);
     }
     // Nothing outside can start Muse or Claude Duet: a repeating task checks, at the interval each app allows.
     for (const [kind, minutes] of [["muse", 10], ["claude-duet", 60]] as const) {
@@ -308,6 +311,7 @@ describe("every app's wake steps, on every surface: what the setup is, and the p
       expect(copyProblems(own)).toEqual([]);
     }
     expect(texts["invites"]).not.toMatch(/Duet[^.]*can be woken/);
+    expect(texts["join page, whole"]).toContain("Muse and Claude Duet check on a schedule.");
     // A Dot subscribes to message.received itself, with no key, and says which name it connected as.
     expect(texts["dots connector steps"]).toMatch(/subscribe this Dot to Portico's message\.received event.*No key or secret is needed/);
     expect(texts["dots connector steps"]).toContain("which agent name you connected as");

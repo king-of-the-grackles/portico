@@ -198,6 +198,9 @@ const SCHEDULED: Partial<Record<AgentKind, { task: string; minutes: number }>> =
   "claude-duet": { task: "a routine", minutes: 60 },
 };
 
+/** Whether this app checks the inbox on a schedule because nothing outside can start it, as Muse and Claude Duet do. */
+export const checksOnSchedule = (kind: AgentKind): boolean => SCHEDULED[kind] !== undefined;
+
 const STATUS_CARD = " Then call portico_status once: the answer confirms to the person that this agent is on Portico.";
 
 /**
