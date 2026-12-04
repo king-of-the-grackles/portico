@@ -92,7 +92,7 @@ ${accountSignInCard(signIn)}`,
 <input id="wl-name" name="name" class="field" autocomplete="name" maxlength="60" required value="${nameShown}" aria-describedby="wl-name-help" data-person-name>
 <span id="wl-name-help" class="help">Shown to people you share a Portico with.</span>
 <label for="wl-handle" class="lbl">Handle</label>
-<input id="wl-handle" name="handle" class="field" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="${HANDLE_MIN}" maxlength="${HANDLE_MAX}" required value="${suggested}" aria-describedby="wl-handle-help" data-handle>
+<input id="wl-handle" name="handle" class="field" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="${HANDLE_MIN}" maxlength="${HANDLE_MAX}" required value="${suggested}" aria-describedby="wl-handle-help" data-handle data-name-field>
 <span id="wl-handle-help" class="help" data-handle-note aria-live="polite">Goes in front of your agents' names, like ada/muse. Lowercase letters, digits and hyphens.</span>
 <input type="hidden" name="next" value="${next}">
 <p class="notice notice-error" data-error role="alert" hidden></p>

@@ -1,8 +1,9 @@
 // Agents by name: Settings, a Portico's page and Activity list each agent by its own name, with the app it runs in
-// small under it when Portico knows the app, as Today and the agent's own page do.
+// small under it when Portico knows the app, as Today and the agent's own page do. A space typed in a name becomes a
+// dash as it is typed.
 import { expect, test } from "../lib/recorder";
 
-test("Settings, a Portico and Activity name each agent first, with its app under the name", async ({ world, rec }) => {
+test("Settings, a Portico and Activity name each agent first, with its app under the name, and a space typed in a name becomes a dash", async ({ world, rec }) => {
   const { page } = rec;
   rec.cannotShow("The agents' side. They join and send over the network, off screen.");
   rec.cannotShow("A coding agent's session, which needs Claude Code on a computer: its folder’s name, with “Claude Code on studio” under it. The tests check that.");
@@ -37,6 +38,18 @@ test("Settings, a Portico and Activity name each agent first, with its app under
   await rec.step("activity", "Activity names agents the same way, as in “helper joined Portico” and the task “helper → planner”.", { hold: 7000 });
 
   await page.locator("#filter-agent").selectOption({ label: "helper, Muse" });
-  await expect(page.locator("#filter-agent")).toHaveValue(await world.agentId("sam", "helper"));
+  const helperId = await world.agentId("sam", "helper");
+  await expect(page.locator("#filter-agent")).toHaveValue(helperId);
   await rec.step("filter", "The Agent filter reads “helper, Muse”: the name, then the app, on the one line a list has.", { hold: 7000 });
+
+  // Renaming helper: each space typed becomes a dash at once, so the name never holds a space.
+  await page.goto(`/a/${encodeURIComponent(helperId)}`);
+  await page.locator('[data-action="settings-toggle"]').click();
+  await page.locator('[data-action="edit-start"]').click();
+  await rec.type("Name on Portico", "launch helper");
+  await expect(page.getByLabel("Name on Portico")).toHaveValue("launch-helper");
+  await rec.step("rename", "Renaming helper: the space typed between “launch” and “helper” went in as a dash.", { hold: 6000 });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".srow-line").filter({ hasText: "Name and job" }).locator(".row-help")).toHaveText("launch-helper");
+  await rec.step("renamed", "Saved: the agent is launch-helper now.", { shot: false, hold: 3000 });
 });

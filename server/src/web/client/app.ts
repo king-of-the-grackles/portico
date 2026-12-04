@@ -2,6 +2,7 @@
 // renders from state with the pure functions in render/, acts only through the person API, and refetches what changed
 // when the event stream says so. One delegated listener handles every data-action, data-form and data-input.
 import { api, ApiError, firstData } from "./api.js";
+import { dashNameFields } from "./name-field.js";
 import { clock, kindInfo, midnight, plural } from "./render/common.js";
 import { homeState, renderHome } from "./render/home.js";
 import { porticoOpen } from "./render/nav.js";
@@ -1672,6 +1673,7 @@ async function loadPasskeyModule(): Promise<PasskeyModule | null> {
 
 // ---- start ----
 
+dashNameFields();
 const root = document.getElementById("app");
 const data = firstData<HomeData | SettingsData>();
 if (root && data?.page === "home") startHome(root, data);

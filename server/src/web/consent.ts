@@ -389,7 +389,7 @@ ${
 ${
   request.kind === "agent" && !rekey
     ? html`<label for="cs-name" class="lbl">Name</label>
-<input id="cs-name" name="name" class="field" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="${LIMITS.maxNameChars}" required value="${request.name ?? ""}" aria-describedby="cs-name-help">
+<input id="cs-name" name="name" class="field" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="${LIMITS.maxNameChars}" required value="${request.name ?? ""}" aria-describedby="cs-name-help" data-name-field>
 <span id="cs-name-help" class="help">Lowercase letters, digits and hyphens.</span>`
     : ""
 }</details>`
@@ -402,7 +402,7 @@ ${
 <input id="cs-person" name="person" class="field" autocomplete="name" maxlength="60" required value="${nameShown}" aria-describedby="cs-person-help" data-person-name>
 <span id="cs-person-help" class="help">Shown to people you share a Portico with.</span>
 <label for="cs-handle" class="lbl">Handle</label>
-<input id="cs-handle" name="handle" class="field" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="${HANDLE_MIN}" maxlength="${HANDLE_MAX}" required value="${suggested}" aria-describedby="cs-handle-help" data-handle>
+<input id="cs-handle" name="handle" class="field" autocomplete="off" autocapitalize="none" spellcheck="false" minlength="${HANDLE_MIN}" maxlength="${HANDLE_MAX}" required value="${suggested}" aria-describedby="cs-handle-help" data-handle data-name-field>
 <span id="cs-handle-help" class="help" data-handle-note aria-live="polite">Goes in front of your agents' names, like ada/muse. Lowercase letters, digits and hyphens.</span>`
     : ""
 }
