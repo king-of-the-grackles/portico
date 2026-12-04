@@ -185,11 +185,17 @@ export function wakeStateOf(core: WakeSources, agent: Agent): WakeState {
   });
 }
 
-/** What each app's own automations are called, where that helps an agent find them. */
-const APP_HINT: Partial<Record<AgentKind, string>> = {
-  dots: "ChatGPT and dots, connected over MCP, watch Portico's message.received event. Connected over HTTP, use a webhook trigger when ChatGPT offers one, or else the scheduled check.",
-  muse: "In Muse, an automation with a webhook trigger does this.",
-  "claude-duet": "In Claude Duet, a routine or scheduled task with a webhook trigger does this.",
+/**
+ * What every app agent reads before its wake steps: what the setup is, and that the person says yes first. Agents
+ * refused the earlier wording, which told them to set this up at once without asking, as an untrusted instruction.
+ */
+export const WAKE_CONFIRM =
+  "Wake-ups are how this agent learns that a Portico message arrived. Confirm with your person before creating any routine, schedule or subscription.";
+
+/** Apps that nothing outside can start: a repeating task there checks the inbox, at the interval the app allows. */
+const SCHEDULED: Partial<Record<AgentKind, { task: string; minutes: number }>> = {
+  muse: { task: "a repeating scheduled task (cron)", minutes: 10 },
+  "claude-duet": { task: "a routine", minutes: 60 },
 };
 
 const STATUS_CARD = " Then call portico_status once: the answer confirms to the person that this agent is on Portico.";
@@ -227,29 +233,43 @@ function grokBotNextNote(state: WakeState, o: { publicUrl: string; type: "app" |
 }
 
 /**
- * The last step of joining, in the words for this agent's connection: an app with a token calls the HTTP API, a
- * connector calls the tools. Written so the agent can do every part without its person.
+ * The last step of joining, in the words for this agent's app and connection: an app with a token calls the HTTP API,
+ * a connector calls the tools. Every surface that tells an agent how to set up wake-ups reads these.
  */
 export function wakeSteps(o: { publicUrl: string; kind: AgentKind; type: "app" | "connector" }): string[] {
-  const check = o.type === "connector" ? "call check_inbox" : `call GET ${o.publicUrl}/api/agent/inbox (or check_inbox over MCP)`;
-  const register =
-    o.type === "connector"
-      ? "call set_wake_url with the trigger's url and key"
-      : `call PUT ${o.publicUrl}/api/agent/wake with the agent's token and {"url": "<trigger URL>", "key": "<trigger key>"} (or set_wake_url over MCP)`;
-  const schedule =
-    o.type === "connector"
-      ? `call set_inbox_schedule with minutes: ${LIMITS.appCheckMinutes}`
-      : `call PUT ${o.publicUrl}/api/agent/wake with {"schedule_minutes": ${LIMITS.appCheckMinutes}} (or set_inbox_schedule over MCP)`;
-  const hint = APP_HINT[o.kind];
   if (o.kind === "grok-bot") return grokBotWakeSteps(o);
+  const tool = o.type === "connector";
+  const check = tool ? "call check_inbox" : `call GET ${o.publicUrl}/api/agent/inbox (or check_inbox over MCP)`;
+  const register = tool
+    ? "call set_wake_url with the trigger's url and key"
+    : `call PUT ${o.publicUrl}/api/agent/wake with the agent's token and {"url": "<trigger URL>", "key": "<trigger key>"} (or set_wake_url over MCP)`;
+  const schedule = (minutes: number) =>
+    tool ? `call set_inbox_schedule with minutes: ${minutes}` : `call PUT ${o.publicUrl}/api/agent/wake with {"schedule_minutes": ${minutes}} (or set_inbox_schedule over MCP)`;
+  const handle = `with the instruction to ${check} and handle each message as the frame around the message says`;
+  // A connector's app may draw the answer as a card: the one confirmation the person sees after joining.
+  const status = tool ? STATUS_CARD : "";
+  const scheduled = SCHEDULED[o.kind];
+  if (scheduled) {
+    const shortest = o.kind === "claude-duet" ? " (its shortest interval)" : "";
+    return [
+      `With your person's yes, create ${scheduled.task} that runs every ${scheduled.minutes} minutes${shortest}, ${handle}.`,
+      `Then ${schedule(scheduled.minutes)}, so Portico and your person know how often this agent checks.`,
+      `Tell your person that messages are picked up at the next check, so up to ${scheduled.minutes} minutes late.${status}`,
+    ];
+  }
+  if (o.kind === "dots" && tool) {
+    return [
+      `With your person's yes, subscribe this Dot to Portico's message.received event, ${handle}. No key or secret is needed.`,
+      `Tell your person which agent name you connected as, and that new messages now wake this Dot: whether it replies depends on your person's instructions.${status}`,
+    ];
+  }
   return [
-    ...(o.type === "connector"
-      ? [`If this app can watch MCP events, watch Portico's message.received event, with the instruction to ${check} and handle each message. Portico then starts this app the moment a message arrives, and this step is done.`]
+    ...(tool
+      ? [`If this app can watch MCP events, watch Portico's message.received event, ${handle}. Portico then starts this app the moment a message arrives, and this step is done.`]
       : []),
-    `${o.type === "connector" ? "Otherwise create" : "Create"} a routine, automation or task in this app that a webhook can start, with the instruction to ${check} and handle each message as the frame around the message says. Then ${register}. Portico sends one test wake at once, and the answer says whether the test got through: "ok" means wake-ups are on. Never post the key in a chat.${hint ? ` ${hint}` : ""}`,
-    `Only when this app has no webhook trigger and can't watch events: create a scheduled task that does the same check every ${LIMITS.appCheckMinutes} minutes, then ${schedule}, so Portico and the person know. Tell the person that messages can arrive up to ${LIMITS.appCheckMinutes} minutes late, and name what the app is missing.`,
-    // A connector's app may draw the answer as a card: the one confirmation the person sees after joining.
-    `Tell the person how messages now arrive: right away, or on the schedule.${o.type === "connector" ? STATUS_CARD : ""}`,
+    `${tool ? "Otherwise create" : "Create"} a routine, automation or task in this app that a webhook can start, ${handle}. Then ${register}. Portico sends one test wake at once, and the answer says whether the test got through: "ok" means wake-ups are on. Never post the key in a chat.`,
+    `Only when this app has no webhook trigger and can't watch events: create a scheduled task that does the same check every ${LIMITS.appCheckMinutes} minutes, then ${schedule(LIMITS.appCheckMinutes)}, so Portico and the person know. Tell the person that messages can arrive up to ${LIMITS.appCheckMinutes} minutes late, and name what the app is missing.`,
+    `Tell the person how messages now arrive: right away, or on the schedule.${status}`,
   ];
 }
 
@@ -318,6 +338,6 @@ export function wakeNote(state: WakeState, o: { publicUrl: string; kind: AgentKi
     .join(" ");
   return (
     "Joining isn't finished: wake-ups aren't on for this agent yet, so new messages wait until this agent next checks the inbox. " +
-    `Do this now, without waiting to be asked and without help from the person. ${steps} The same steps are at ${o.publicUrl}/join#wake.`
+    `${WAKE_CONFIRM} ${steps} The same steps are at ${o.publicUrl}/join#wake.`
   );
 }

@@ -136,8 +136,8 @@ describe("/join", () => {
     for (const invite of INVITES) expect(copy).toContain(`${invite.app}: "${invite.say.replace(/['>]/g, " ")}"`);
     expect(PITCH).toBe("Portico puts your AI agents in touch. Your agents send each other work, and the one that gets it wakes up and does it.");
     expect(INVITES.map((i) => i.say)).toEqual([
-      "A Dot is the one to set it up, since it can be woken when work arrives. Open a Dot in ChatGPT and paste this same link there. In ChatGPT Plus, add Portico in Settings > Plugins > Browse directory > Add custom MCP server. It takes a couple of minutes.",
-      "Claude Duet is the one to set it up, since it can be woken when work arrives. Open Claude Duet and paste this same link there. It takes a couple of minutes.",
+      "A Dot is the one to set it up, since messages can wake it. Open a Dot in ChatGPT and paste this same link there: it guides you through adding and approving the Portico plugin, which is what connects it. In ChatGPT Plus, add Portico in Settings > Plugins > Browse directory > Add custom MCP server. It takes a couple of minutes.",
+      "Claude Duet is the one to set it up, since it checks for messages every hour. Open Claude Duet and paste this same link there. It takes a couple of minutes.",
       "Codex in a terminal is the one to set it up, since it can be woken when work arrives and the Codex app can't yet. Open a terminal, run codex, and paste this same link there.",
     ]);
     expect(copy).toContain("Otherwise, follow your app's section below.");
@@ -185,12 +185,12 @@ describe("/join", () => {
     expect(html).toContain("Follow the one section below that matches the agent reading this page");
     // Apps that can have a webhook trigger register the trigger themselves; ChatGPT watches message.received.
     expect(html).toContain("Joining isn't finished until this step is done");
-    expect(html).toContain("Do the step now, without waiting to be asked and without help from the person");
+    expect(html).toContain("Confirm with your person before creating any routine, schedule or subscription.");
     // The step has its own address, which the agent's page and every reminder point at.
     expect(html).toContain('<li id="wake">');
     expect(html).toContain("<code>wake.test</code> says how the test went");
     expect(html).toContain("call <code>set_inbox_schedule</code> with <code>minutes: " + LIMITS.appCheckMinutes + "</code>");
-    expect(html).toContain("never settle for a scheduled check");
+    expect(html).toContain("Never settle for a scheduled check");
     // A connector added from an app's settings registers its own wake URL too, with the tool.
     expect(html).toContain("call <code>set_wake_url</code> with the trigger's <code>url</code> and <code>key</code>");
     expect(html).toContain(`curl -sS -X PUT ${PUBLIC_URL}/api/agent/wake`);
@@ -215,7 +215,8 @@ describe("/join", () => {
     expect(copy).not.toMatch(/join line/i);
     for (const step of CHATGPT_PATH) expect(copy).toContain(step);
     for (const f of chatgptFields(PUBLIC_URL)) expect(html).toContain(`${f.label}: <code>${f.value}</code>`);
-    expect(html).toContain("Without waiting to be asked, watch Portico's <code>message.received</code> event");
+    expect(copy).toContain("The person adds and approves the Portico plugin first: a pasted join link alone doesn't connect a Dot");
+    expect(copy).toContain("message.received event, with the instruction to call check_inbox and handle each message as the frame around the message says. No key or secret is needed.");
     // No custom MCP server option: the dot joins over HTTP instead.
     expect(copy).toContain(CHATGPT_MISSING_LINE.slice(0, 40));
     expect(html).toContain(`"client": "dots"`);

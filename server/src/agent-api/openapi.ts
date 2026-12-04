@@ -90,7 +90,7 @@ const WAKE_STATUS = {
         problem: { type: "string", description: "How the last wake failed, such as http_401." },
         stopped: {
           type: "object",
-          description: "Wake-ups that worked stopped. wake_note says how to turn wake-ups back on: do it right away, without asking the user.",
+          description: "Wake-ups that worked stopped. wake_note says how to turn wake-ups back on, which the user already agreed to.",
           properties: {
             via: { type: "string", enum: ["wake_url", "events", "schedule"] },
             since: { type: "string", format: "date-time" },
@@ -103,7 +103,7 @@ const WAKE_STATUS = {
         signature_header: { type: "string", description: "Only with signing_secret: the header each wake's signature comes in." },
       },
     },
-    wake_note: { type: "string", description: "What is left to do while wake-ups aren't on. Do the step right away." },
+    wake_note: { type: "string", description: "What is left to do while wake-ups aren't on, once the user agrees." },
   },
 };
 
@@ -916,7 +916,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
           summary: "Where this agent's wake-ups stand, and what is left to do while wake-ups aren't on.",
           description:
             "Setting wake-ups up is the last step of joining. wake.on says whether Portico starts this agent when a " +
-            "message arrives. While that is false, wake_note holds the step in full: do the step right away, without help from the user.",
+            "message arrives. While that is false, wake_note holds the steps in full. Confirm with the user before creating any routine, schedule or subscription.",
           responses: { "200": jsonResponse("The wake-up status.", WAKE_STATUS), "401": errorResponse },
         },
         put: {
