@@ -512,7 +512,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   const waiting = (agentId: string) => ({ count: messages.unreadCount(agentId), ids: [...messages.waitingIds(agentId), ...agentNotices.waitingIds(agentId)] });
   // Live: not revoked, and with a credential left. Owner recovery deletes every token of the owner's agents, and their addresses end with them.
   const live = (agentId: string) => agents.get(agentId)?.revokedAt === null && db.query("SELECT 1 FROM agent_tokens WHERE agent_id = $agentId").get({ agentId }) !== null;
-  const beacons = new Beacons({ db, activity, waiting, live, publicUrl: () => settings.publicUrl() });
+  const beacons = new Beacons({ db, activity, changes, waiting, live, publicUrl: () => settings.publicUrl() });
   // The chained record's checkpoints: signed by a key of this server's own, kept encrypted like its other secrets.
   // A check that finds the record changed is the same kind of alarm: record_check_failed, at error level.
   const checkpoints = new Checkpoints({ db, secrets, messages, publicUrl: () => settings.publicUrl(), now, newId, log: logInfo, alarm: (msg, fields) => log("error", msg, fields) });

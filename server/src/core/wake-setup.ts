@@ -265,12 +265,14 @@ export function wakeSteps(o: { publicUrl: string; kind: AgentKind; type: "app" |
   if (pollsWaitingAddress(o.kind)) {
     // Muse's hook polls the waiting address with no token: the address lives only in a private file, never in the hook.
     const make = tool ? 'call waiting_address with action "make"' : `call PUT ${o.publicUrl}/api/agent/beacon with the agent's token and {} (or waiting_address with action "make" over MCP)`;
+    // An address left on would hide the fallback's schedule: Portico would count the agent as polling.
+    const off = tool ? 'call waiting_address with action "off"' : `call DELETE ${o.publicUrl}/api/agent/beacon (or waiting_address with action "off" over MCP)`;
     return [
       `With your person's yes, ${make}. The answer holds this agent's waiting address once: write it straight to a private file (mode 600), never into the chat, a script or a log.`,
       "Create a polling script (a hook) that runs every 60 seconds: it reads the address from that private file, fetches it, keeps the last mark, and starts a real run of this agent only when mark changed and waiting is above 0. On any error it does nothing, and 404 means the address is off.",
       `The run it starts has the instruction to ${check} and handle each message as the frame around the message says.`,
       `Tell your person that this agent now checks for messages about once a minute through its waiting address, which tells only how many messages wait.${status}`,
-      `If a polling script is not available: create a repeating scheduled task (cron) that runs every ${MUSE_FALLBACK_MINUTES} minutes ${handle}, then ${schedule(MUSE_FALLBACK_MINUTES)}.`,
+      `If a polling script is not available: ${off}, then create a repeating scheduled task (cron) that runs every ${MUSE_FALLBACK_MINUTES} minutes ${handle}, then ${schedule(MUSE_FALLBACK_MINUTES)}.`,
     ];
   }
   const scheduled = SCHEDULED[o.kind];

@@ -58,7 +58,7 @@ describe("wake-ups are the last step of joining", () => {
     // Muse has no webhook trigger: its polling script reads a waiting address, and a 10-minute task is the fallback.
     const muse = await finishJoin(p, cookie, await askToJoin(p, { kind: "agent", name: "muse", client: "muse" }), { name: "muse" });
     expect(muse.next).toContain(`With your person's yes, call PUT ${PUBLIC_URL}/api/agent/beacon with the agent's token and {}`);
-    expect(muse.next).toContain("If a polling script is not available: create a repeating scheduled task (cron) that runs every 10 minutes");
+    expect(muse.next).toContain(`If a polling script is not available: call DELETE ${PUBLIC_URL}/api/agent/beacon (or waiting_address with action "off" over MCP), then create a repeating scheduled task (cron) that runs every 10 minutes`);
     expect(muse.next).toContain(`{"schedule_minutes": 10}`);
     expect(muse.next).not.toMatch(/webhook|trigger key/);
     expect(joined.next).toContain(`${PUBLIC_URL}/join#wake`);
@@ -358,8 +358,8 @@ describe("every app's wake steps, on every surface: what the setup is, and the p
       expect(steps(type)[0]).toMatch(/^With your person's yes, .*waiting_address.*"make".*write it straight to a private file \(mode 600\), never into the chat, a script or a log\.$/);
       expect(steps(type)[1]).toMatch(/every 60 seconds: it reads the address from that private file.*keeps the last mark.*only when mark changed and waiting is above 0/);
       expect(steps(type)[2]).toContain(type === "app" ? `call GET ${u}/api/agent/inbox (or check_inbox over MCP)` : "call check_inbox");
-      // The fallback, in one line: a 10-minute task that checks the inbox, and the schedule said to Portico.
-      expect(steps(type).at(-1)).toMatch(/^If a polling script is not available: create a repeating scheduled task \(cron\) that runs every 10 minutes .*check_inbox.*, then .*(minutes: 10|"schedule_minutes": 10)/);
+      // The fallback, in one line: the address off, a 10-minute task that checks the inbox, and the schedule said to Portico.
+      expect(steps(type).at(-1)).toMatch(/^If a polling script is not available: .*waiting_address with action "off".*, then create a repeating scheduled task \(cron\) that runs every 10 minutes .*check_inbox.*, then .*(minutes: 10|"schedule_minutes": 10)/);
       expect(steps(type).filter((step) => /polling script is not available/.test(step))).toHaveLength(1);
       expect(copyProblems(steps(type).join(" "))).toEqual([]);
     }

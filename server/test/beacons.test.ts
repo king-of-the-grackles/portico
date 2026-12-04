@@ -45,7 +45,11 @@ describe("waiting addresses", () => {
     p.messages.send(addAppAgent(p, chris, "planner").agent, { to: "muse", subject: "Ping", text: "Hello" });
     expect(await pollJson(p, address)).toEqual({ waiting: 1, mark: expect.not.stringMatching(message) });
 
+    // Open agent lists hear of it, as they do of a wake URL: an "agents" change for the agent.
+    const heard: string[][] = [];
+    p.changes.on((topics) => heard.push(topics));
     expect((await callPerson(p, cookie, "DELETE", `/api/agents/${muse.agent.id}/beacon`)).status).toBe(204);
+    expect(heard.flat()).toContain("agents");
     expect((await poll(p, address)).status).toBe(404);
     expect([(await pageOf()).wakeHow, (await pageOf()).waitingAddress]).toEqual(["none", null]);
     expect(p.activity.list({ limit: 50 }).find((e) => e.kind === "beacon_removed")).toMatchObject({ agentId: muse.agent.id, personId: chris.id, detail: { by_person: true } });
@@ -154,7 +158,7 @@ describe("waiting addresses", () => {
     expect((await callAs(p, { token: computer.token, key: addSession(p, computer.computer).key }, "PUT", "/api/agent/beacon", {})).status).toBe(403);
     expect((await callAs(p, grok, "PUT", "/api/agent/beacon", { replace: "yes" })).status).toBe(400);
     const other = await put(p, grok);
-    const again = new Beacons({ db: p.db, activity: p.activity, waiting: () => ({ count: 0, ids: [] }), live: () => true, publicUrl: () => PUBLIC_URL });
+    const again = new Beacons({ db: p.db, activity: p.activity, changes: p.changes, waiting: () => ({ count: 0, ids: [] }), live: () => true, publicUrl: () => PUBLIC_URL });
     expect([again.find(address.slice(-43)), again.find(other.slice(-43)), again.find("A".repeat(43))]).toEqual([muse.agent.id, grok.agent.id, null]);
     p.agents.remove(chris.id, muse.agent.id);
     expect([rows(p), (await poll(p, address)).status]).toEqual([[`beacon:${grok.agent.id}`], 404]);
