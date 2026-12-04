@@ -45,7 +45,7 @@ test("Settings, a Portico and Activity name each agent first, with its app under
   // Renaming helper: each space typed becomes a dash at once, so the name never holds a space.
   await page.goto(`/a/${encodeURIComponent(helperId)}`);
   await page.locator('[data-action="settings-toggle"]').click();
-  await page.locator('[data-action="edit-start"]').click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
   await rec.type("Name on Portico", "launch helper");
   await expect(page.getByLabel("Name on Portico")).toHaveValue("launch-helper");
   await rec.step("rename", "Renaming helper: the space typed between “launch” and “helper” went in as a dash.", { hold: 6000 });
