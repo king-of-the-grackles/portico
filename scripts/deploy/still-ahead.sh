@@ -1,18 +1,12 @@
 #!/usr/bin/env bash
-# Production never goes backwards. The first step of the production deploy job: stops the job, before anything is
-# deployed, unless <commit> is still ahead of the commit that is live now (GET <live url>/healthz, read-only). The
-# plan and the approval came earlier, and production may have moved since: a newer commit went out meanwhile, or an
-# old run was started again. Needs the full git history (fetch-depth: 0).
+# Production never goes backwards. The first step of the production deploy job: stops unless <commit> is still ahead
+# of the commit live now (GET <live url>/healthz, read-only). Needs the full git history (fetch-depth: 0).
 #
 #   still-ahead.sh <commit> [live url, default https://app.portico.chat]
 #
-# Goes on when the live commit is an ancestor of <commit> and not <commit> itself. Stops when it is <commit>, when it
-# is any other commit of this repository (newer, or on another line), and when it can't be read or isn't in this
-# repository unless the plan already counted the deploy as a migration (MIGRATION=true): that is the plan's own
-# careful path for an unknown live commit, with the snapshot first, and it stays open so a broken production can be
-# fixed forward.
-#
-# Reads MIGRATION (from plan-production.sh). Writes why it stopped to $GITHUB_STEP_SUMMARY when that is set.
+# Stops when the live commit is <commit> itself or any other commit of this repository that is not behind it. When
+# it can't be read or isn't in this repository, goes on only if the plan already counted the deploy as a migration
+# (MIGRATION=true, the plan's careful path with the snapshot first), so a broken production can be fixed forward.
 # AHEAD_LIVE_COMMIT, when set, stands in for the answer of /healthz (for the tests).
 set -euo pipefail
 

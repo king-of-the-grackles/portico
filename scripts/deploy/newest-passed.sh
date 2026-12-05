@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# The one record of the newest commit that has passed the browser suite on dev: the branch RECORD_BRANCH, which only
+# ever moves forward. What must hold "for the newest commit that passed" asks this record, never the order in which
+# runs arrive and never a list of finished runs. Needs the full git history (fetch-depth: 0).
+#
+#   newest-passed.sh check <commit>    go on unless a newer commit has already passed (before dev is touched)
+#   newest-passed.sh record <commit>   move the record forward to <commit>; stop when it is already past it
+#   newest-passed.sh sweep <commit>    cancel the runs of older commits that are waiting for, or on their way to,
+#                                      their approval, so the only one left open is this commit's
+#   newest-passed.sh is <commit>       go on only when the record is exactly <commit> (before the approval is asked,
+#                                      and again after it, before anything is deployed)
+#
+# 'record' is GitHub's "update a reference" without force, which GitHub refuses unless it is a fast-forward: of two
+# runs that record at once, the older commit's loses. 'sweep' leaves a run alone once its approval was given: that
+# run's deploy job runs 'is' and stops by itself. Every doubt stops. NEWEST_API_DIR, when set, stands in for GitHub
+# (tests): a GET is answered from <dir>/<key>.json (no file: 404), anything else is written to <dir>/calls and
+# answered with the status in <dir>/<key>.code, or 200.
+set -euo pipefail
+
+action="${1:?usage: newest-passed.sh check|record|sweep|is <commit>}"
+target="${2:?usage: newest-passed.sh check|record|sweep|is <commit>}"
+RECORD_BRANCH=deploy/passed
+DEPLOY_WORKFLOW=.github/workflows/deploy.yml
+APPROVAL_JOB="Wait for the approval"
+TITLE_PREFIX="Deploy "
+STATUSES=(in_progress queued waiting pending requested)
+
+# api <method> <path> <key for the tests> [body]: the answer in $body, its HTTP status in $code.
+api() {
+  local out
+  if [ -n "${NEWEST_API_DIR:-}" ]; then
+    if [ "$1" != GET ]; then
+      echo "$1 $2${4:+ $4}" >>"$NEWEST_API_DIR/calls"
+      body="" code="$(cat "$NEWEST_API_DIR/$3.code" 2>/dev/null || echo 200)"
+    elif body="$(cat "$NEWEST_API_DIR/$3.json" 2>/dev/null)"; then code=200; else code=404; fi
+    return 0
+  fi
+  if out="$(curl -sS --max-time 20 --retry 2 --retry-delay 3 -w '\n%{http_code}' -X "$1" ${4:+-d "$4"} \
+    -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" ${GH_TOKEN:+-H "Authorization: Bearer $GH_TOKEN"} \
+    "${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}/$2")"; then
+    code="${out##*$'\n'}" body="${out%$'\n'*}"
+  else code=none body=""; fi
+}
+
+stop() {
+  echo "$1" >&2
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then { echo "### This run stops here"; echo "$1"; } >>"$GITHUB_STEP_SUMMARY"; fi
+  exit 1
+}
+superseded() { stop "A newer commit, \`$passed\`, has already passed the browser suite on dev, and it holds this one. This run does nothing more: dev, the approval and production are for the newer commit."; }
+
+mine="$(git rev-parse --verify --quiet "$target^{commit}")" || stop "The commit $target is not in this repository's history."
+
+# Sets $passed (empty when nothing was recorded yet) and $relation: none, same, ahead (this commit is newer than the
+# record), behind (the record is newer than this commit) or apart.
+read_record() {
+  api GET "git/ref/heads/$RECORD_BRANCH" record
+  passed="" relation=none
+  if [ "$code" = 404 ]; then return 0; fi
+  passed="$(jq -r '.object.sha // empty' <<<"$body" 2>/dev/null)" || passed=""
+  if [ "$code" != 200 ] || ! [[ "$passed" =~ ^[0-9a-f]{40}$ ]]; then
+    stop "GitHub did not say which commit passed last ($code), so whether this is the newest can't be told. Run this again."
+  fi
+  git cat-file -e "$passed^{commit}" 2>/dev/null || git fetch --quiet origin "$passed" 2>/dev/null || stop "The commit that passed last, $passed, could not be fetched."
+  if [ "$passed" = "$mine" ]; then relation=same
+  elif git merge-base --is-ancestor "$passed" "$mine"; then relation=ahead
+  elif git merge-base --is-ancestor "$mine" "$passed"; then relation=behind
+  else relation=apart; fi
+}
+
+read_record
+if [ "$relation" = behind ]; then superseded; fi
+if [ "$relation" = apart ]; then stop "The commit that passed last, \`$passed\`, and this one are on different lines of history. A person has to look."; fi
+
+case "$action" in
+  check) echo "No newer commit has passed (the record: ${passed:-nothing yet}): going on." ;;
+  is)
+    [ "$relation" = same ] || stop "This commit is not recorded as the newest that passed the suite (the record: ${passed:-nothing yet})."
+    echo "This commit is the newest that passed: going on."
+    ;;
+  record)
+    if [ "$relation" = same ]; then
+      echo "Already recorded as the newest commit that passed."
+      exit 0
+    elif [ "$relation" = none ]; then
+      api POST git/refs record "{\"ref\":\"refs/heads/$RECORD_BRANCH\",\"sha\":\"$mine\"}"
+    else
+      api PATCH "git/refs/heads/$RECORD_BRANCH" record "{\"sha\":\"$mine\",\"force\":false}"
+    fi
+    if [ "$code" != 200 ] && [ "$code" != 201 ]; then
+      # Refused: another run moved the record in this moment. Read it again; only the newest commit comes through.
+      refused="$code"
+      read_record
+      if [ "$relation" = behind ]; then superseded; fi
+      stop "GitHub did not record this commit as the newest that passed ($refused). Run this job again."
+    fi
+    echo "Recorded $mine as the newest commit that passed."
+    ;;
+  sweep)
+    [ "$relation" = same ] || stop "This commit is not recorded as the newest that passed (the record: ${passed:-nothing yet}), so it withdraws nothing."
+    for status in "${STATUSES[@]}"; do
+      page=1
+      while :; do
+        api GET "actions/runs?status=$status&per_page=100&page=$page" "runs_${status}_$page"
+        if [ "$code" = 404 ] && [ -n "${NEWEST_API_DIR:-}" ]; then break; fi
+        if [ "$code" != 200 ] || ! count="$(jq -e '.workflow_runs | length' <<<"$body" 2>/dev/null)"; then
+          stop "GitHub did not list the runs that are $status ($code), so older approval requests can't be withdrawn. Run this job again."
+        fi
+        # Only main's own copy of the workflow writes a title that is believed, and a commit goes to git only as an ID.
+        while read -r id sha; do
+          [[ "$id" =~ ^[0-9]+$ ]] && [[ "$sha" =~ ^[0-9a-f]{40}$ ]] && [ "$sha" != "$mine" ] || continue
+          git cat-file -e "$sha^{commit}" 2>/dev/null && git merge-base --is-ancestor "$sha" "$mine" || continue
+          api GET "actions/runs/$id/jobs?filter=latest&per_page=100" "jobs_$id"
+          [ "$code" = 200 ] || stop "GitHub did not list the jobs of run $id ($code), which is for an older commit. Run this job again."
+          if jq -e --arg job "$APPROVAL_JOB" 'any(.jobs[]?; .name == $job and .conclusion == "success")' <<<"$body" >/dev/null 2>&1; then
+            echo "Run $id ($sha) was already approved: left alone. Its deploy job stops by itself unless it has already started."
+            continue
+          fi
+          api POST "actions/runs/$id/cancel" "cancel_$id"
+          # 409: the run ended by itself in the meantime.
+          case "$code" in
+            200 | 202 | 409) echo "Cancelled run $id for the older commit $sha: its approval request is withdrawn." ;;
+            *) stop "GitHub did not cancel run $id for the older commit $sha ($code). Run this job again." ;;
+          esac
+        done < <(jq -r --arg me "${GITHUB_RUN_ID:-}" --arg prefix "$TITLE_PREFIX" --arg path "$DEPLOY_WORKFLOW" \
+          '.workflow_runs[] | select((.id | tostring) != $me and .head_branch == "main" and .path == $path and ((.display_title // "") | startswith($prefix))) | "\(.id) \(.display_title[($prefix | length):])"' <<<"$body")
+        if [ "$count" -lt 100 ]; then break; fi
+        page=$((page + 1))
+      done
+    done
+    echo "No run of an older commit is left waiting for an approval."
+    ;;
+  *) stop "Unknown action '$action'." ;;
+esac

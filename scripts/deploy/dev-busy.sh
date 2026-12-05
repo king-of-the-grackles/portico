@@ -5,15 +5,14 @@
 # group, where GitHub lets a newer pending run replace an older one. So a branch run never pushes a waiting deploy of
 # main out of the queue.
 #
-# A Deploy run that is past dev does not count: it only waits for its production approval, or deploys there. It is
-# past dev when its job DEV_JOB (the name in deploy.yml) is completed. When GitHub can't say, it counts as busy.
+# A Deploy run that is past dev does not count: its job DEV_JOB (the name in deploy.yml) is completed, and it only
+# waits for its production approval or deploys there. When GitHub can't say, it counts as busy.
 #
 #   dev-busy.sh
 #
 # Fails when a run of WORKFLOWS other than this one ($GITHUB_RUN_ID) is in one of STATUSES and not past dev, and when
 # GitHub does not answer. Reads: GITHUB_REPOSITORY, GITHUB_RUN_ID, GH_TOKEN, GITHUB_API_URL. BUSY_API_DIR, when set,
-# stands in for GitHub: the answer for a status is read from <dir>/<status>.json and a run's jobs from
-# <dir>/jobs_<run id>.json (for the tests).
+# stands in for GitHub (tests): <dir>/<status>.json for a status, <dir>/jobs_<run id>.json for a run's jobs.
 set -euo pipefail
 
 WORKFLOWS=(.github/workflows/deploy.yml .github/workflows/deploy-dev-branch.yml)

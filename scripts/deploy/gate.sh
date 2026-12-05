@@ -11,12 +11,10 @@
 # a reviewer, or GitHub does not answer, the script fails and nothing reaches production: GitHub runs a job in an
 # environment without a reviewer straight away, so the deploy would walk through unguarded.
 #
-# The approval is a job of its own (see deploy.yml), and GitHub asks once per job in an environment with a reviewer.
-# So the deploy job sits in the other environment when GitHub says that one has no reviewer and lets in the branch
-# 'main' alone, behind the approval job, and the person is asked once. That job is kept behind the approval by the
-# workflow file, so the environment must not be one a run from another branch, with another workflow file, can use.
-# When there is no such environment, the deploy job sits in the gate's own and GitHub asks a second time when the
-# deploy starts: one click more, never one less.
+# The approval is a job of its own, and GitHub asks once per job in an environment with a reviewer. So the deploy
+# job sits in the other environment when GitHub says that one has no reviewer and lets in the branch 'main' alone
+# (the workflow file keeps that job behind the approval, and only main's copy is trusted to). Otherwise it sits in
+# the gate's own and GitHub asks a second time when the deploy starts: one click more, never one less.
 #
 # Writes gate_environment and deploy_environment to $GITHUB_OUTPUT and the section "Production is waiting for one approval" to
 # $GITHUB_STEP_SUMMARY when those are set. Needs the full git history (fetch-depth: 0) to list the commits going out.
