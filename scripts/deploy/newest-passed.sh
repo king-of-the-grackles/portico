@@ -3,7 +3,7 @@
 # ever moves forward. What must hold "for the newest commit that passed" asks this record, never the order in which
 # runs arrive and never a list of finished runs. Needs the full git history (fetch-depth: 0).
 #
-#   newest-passed.sh check <commit>    go on unless a newer commit has already passed (before dev is touched)
+#   newest-passed.sh check <commit>    go on unless a newer commit has already recorded (best effort, before dev)
 #   newest-passed.sh record <commit>   move the record forward to <commit>; stop when it is already past it
 #   newest-passed.sh sweep <commit>    cancel the runs of older commits that are waiting for, or on their way to,
 #                                      their approval, so the only one left open is this commit's
@@ -49,7 +49,7 @@ stop() {
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then { echo "### This run stops here"; echo "$1"; } >>"$GITHUB_STEP_SUMMARY"; fi
   exit 1
 }
-superseded() { stop "A newer commit, \`$passed\`, has already passed the browser suite on dev, and it holds this one. This run does nothing more: dev, the approval and production are for the newer commit."; }
+superseded() { stop "A newer commit, \`$passed\`, has already passed the browser suite on dev, and it holds this one. This run does nothing more: the approval and production are for the newer commit."; }
 
 mine="$(git rev-parse --verify --quiet "$target^{commit}")" || stop "The commit $target is not in this repository's history."
 

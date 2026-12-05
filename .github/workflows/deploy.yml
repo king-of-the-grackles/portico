@@ -72,7 +72,9 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Before dev is touched: a run for an older commit stops here once a newer one has passed.
+      # Best effort, for dev only: a run for an older commit stops here once a newer one has RECORDED that it passed.
+      # In the short time between a newer commit's suite and its record, an older run started again can still put
+      # its commit on dev. It can never ask for an approval or reach production; the next run puts dev right.
       - name: No newer commit has already passed
         env:
           GH_TOKEN: ${{ github.token }}

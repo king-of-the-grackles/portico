@@ -366,7 +366,7 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
     expect(late.stderr).toContain(`A newer commit, \`${at.newer}\`, has already passed`);
   });
 
-  test("ordering 2, B then A (A's CI was slow), and A run again later: A stops before dev, at the plan and at the deploy", () => {
+  test("ordering 2, B then A (A's CI was slow), and A run again later: A stops at every place the record is asked", () => {
     fresh();
     recordIs(at.newer!);
     for (const action of ["check", "record", "sweep", "is"]) {
