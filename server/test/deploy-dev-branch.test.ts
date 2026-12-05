@@ -132,10 +132,7 @@ describe("scripts/deploy/dev-busy.sh", () => {
   const run = (id: number, path: string, name = "Deploy") => ({ id, path, name, html_url: `https://github.com/o/r/actions/runs/${id}` });
 
   const DEV_JOB = "Dev and browser suite";
-  /**
-   * `answers` is GitHub's list of runs per status; a status left out answers with an empty list, `null` with nothing.
-   * `jobs` is GitHub's list of jobs per run ID; a run left out gets no answer.
-   */
+  /** `answers`: GitHub's runs per status (left out: an empty list; `null`: no answer). `jobs`: its jobs per run ID. */
   function busy(answers: Record<string, unknown[] | null> = {}, jobs: Record<number, unknown> = {}) {
     const api = mkdtempSync(join(tmpdir(), "portico-dev-busy-"));
     for (const status of STATUSES) {
@@ -158,12 +155,10 @@ describe("scripts/deploy/dev-busy.sh", () => {
 
   test("a Deploy run that still has work on dev makes dev busy, in every state, and so does one GitHub says nothing about", () => {
     const notPast = [
-      undefined,
-      { jobs: [] },
+      ...[undefined, { jobs: [] }, { message: "Not Found" }],
       { jobs: [{ name: DEV_JOB, status: "in_progress" }] },
       { jobs: [{ name: DEV_JOB, status: "queued" }, { name: "Wait for the approval", status: "completed" }] },
       { jobs: [{ name: "Deploy to dev", status: "completed" }, { name: "Deploy to production", status: "waiting" }] },
-      { message: "Not Found" },
     ];
     for (const status of STATUSES) {
       for (const jobs of notPast) {

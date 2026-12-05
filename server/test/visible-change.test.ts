@@ -292,10 +292,8 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
   function ahead(live: string, opts: { target?: string; migration?: string } = {}) {
     const dir = mkdtempSync(join(tmpdir(), "portico-ahead-out-"));
     const summary = join(dir, "summary");
-    const done = Bun.spawnSync(["bash", aheadScript, opts.target ?? at.approved!], {
-      cwd: repo,
-      env: { PATH: process.env.PATH!, AHEAD_LIVE_COMMIT: live, GITHUB_STEP_SUMMARY: summary, MIGRATION: opts.migration ?? "false" },
-    });
+    const env = { PATH: process.env.PATH!, AHEAD_LIVE_COMMIT: live, GITHUB_STEP_SUMMARY: summary, MIGRATION: opts.migration ?? "false" };
+    const done = Bun.spawnSync(["bash", aheadScript, opts.target ?? at.approved!], { cwd: repo, env });
     const written = text(summary);
     rmSync(dir, { recursive: true, force: true });
     return { code: done.exitCode, stdout: done.stdout.toString(), stderr: done.stderr.toString(), summary: written };
@@ -351,28 +349,23 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
 
   test("ordering 1, A then B: B takes the record, A's waiting run is cancelled, and only B may ask or deploy", () => {
     fresh();
-    expect(newest("check", at.approved!).ok).toBe(true);
     expect(newest("record", at.approved!).made).toEqual([`POST git/refs {"ref":"refs/heads/deploy/passed","sha":"${at.approved}"}`]);
     expect(newest("is", at.approved!).ok).toBe(true);
     flying("waiting", [run(7, at.approved!)]);
     jobs(7, null);
-    expect(newest("check", at.newer!).ok).toBe(true);
     expect(newest("record", at.newer!).made).toEqual([`PATCH git/refs/heads/deploy/passed {"sha":"${at.newer}","force":false}`]);
     expect(newest("sweep", at.newer!).made).toEqual([cancelled(7)]);
     expect(newest("is", at.newer!).ok).toBe(true);
     // Approved in that same moment, A still deploys nothing: its deploy job asks the record first.
-    const late = newest("is", at.approved!);
-    expect(late.ok).toBe(false);
-    expect(late.stderr).toContain(`A newer commit, \`${at.newer}\`, has already passed`);
+    expect(newest("is", at.approved!)).toMatchObject({ ok: false, stderr: expect.stringContaining(`A newer commit, \`${at.newer}\`, has already passed`) });
   });
 
   test("ordering 2, B then A (A's CI was slow), and A run again later: A stops at every place the record is asked", () => {
     fresh();
     recordIs(at.newer!);
-    for (const action of ["check", "record", "sweep", "is"]) {
+    for (const action of ["record", "sweep", "is"]) {
       const r = newest(action, at.approved!);
-      expect(r.ok).toBe(false);
-      expect(r.made).toEqual([]);
+      expect(r).toMatchObject({ ok: false, made: [] });
       expect(r.stderr).toContain("has already passed the browser suite on dev");
     }
     expect(newest("record", at.newer!)).toMatchObject({ ok: true, made: [] });
@@ -405,12 +398,28 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
     jobs(7, "success");
     expect(newest("sweep", at.newer!)).toMatchObject({ ok: true, made: [] });
     expect(newest("is", at.approved!).ok).toBe(false);
-    // B's record job held up while A is on dev: A is not cancelled there (no rollback after a cancel), it stops at its record.
+    // A that has not recorded (its record job waits, failed or was skipped) is left alone: it stops at its record.
     for (const recorded of [null, "failure", "skipped"]) {
       jobs(7, undefined, recorded as string);
       expect(newest("sweep", at.newer!)).toMatchObject({ ok: true, made: [] });
     }
     expect(newest("record", at.approved!)).toMatchObject({ ok: false, made: [] });
+  });
+
+  test("dev only gets the head of main: an older commit stops before dev whatever the record says, and so does a doubt", () => {
+    fresh();
+    // B is the head and has not recorded yet (no record, or an older one): A stops all the same, B goes on.
+    for (const record of [undefined, at.older!, at.approved!, at.newer!]) {
+      put("main", { object: { sha: at.newer } });
+      if (record) recordIs(record);
+      expect(newest("head", at.approved!)).toMatchObject({ ok: false, made: [], stderr: expect.stringContaining(`main is now at \`${at.newer}\``) });
+      expect(newest("head", at.newer!)).toMatchObject({ ok: true, made: [] });
+    }
+    for (const answer of [undefined, "nonsense", { object: {} }, { object: { sha: "$(touch pwned)" } }, { object: { sha: at.newer!.slice(0, 12) } }]) {
+      if (answer) put("main", answer);
+      else rmSync(join(github, "main.json"));
+      expect(newest("head", at.newer!)).toMatchObject({ ok: false, stderr: expect.stringContaining("GitHub did not say which commit main is at") });
+    }
   });
 
   test("two runs of one commit: the sweep cancels neither (it could land on a deploy); the approval job's group settles them", () => {
@@ -426,7 +435,6 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
   test("ordering 4, B fails the suite after A waits: B never records, so A's approval stays and A may deploy", () => {
     fresh();
     recordIs(at.approved!);
-    expect(newest("check", at.newer!).ok).toBe(true);
     expect(newest("is", at.approved!).ok).toBe(true);
     expect(calls()).toEqual([]);
     flying("waiting", [run(7, at.older!)]);
@@ -438,7 +446,7 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
   test("any number of runs: the record is one place, and the sweep reads every page of what is in flight", () => {
     fresh();
     recordIs(at.newer!);
-    expect(newest("check", at.approved!).ok).toBe(false);
+    expect(newest("is", at.approved!).ok).toBe(false);
     flying("waiting", Array.from({ length: 100 }, (_, i) => run(1000 + i, at.side!)));
     flying("waiting", [run(7, at.approved!), run(8, at.older!)], 2);
     jobs(7, null);
@@ -470,7 +478,7 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
     for (const record of ["nonsense", { object: {} }, { object: { sha: "$(touch pwned)" } }, { object: { sha: at.side } }, { object: { sha: "0123456789abcdef0123456789abcdef01234567" } }]) {
       fresh();
       put("record", record);
-      for (const action of ["check", "record", "sweep", "is"]) expect(newest(action, at.approved!)).toMatchObject({ ok: false, made: [] });
+      for (const action of ["record", "sweep", "is"]) expect(newest(action, at.approved!)).toMatchObject({ ok: false, made: [] });
     }
     expect(Bun.spawnSync(["ls", repo]).stdout.toString()).not.toContain("pwned");
   });
@@ -526,7 +534,10 @@ describe("the Deploy workflow's one wait in front of production", () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(dev).toContain("    concurrency:\n      group: deploy\n      cancel-in-progress: false\n");
     const call = (action: string) => `scripts/deploy/newest-passed.sh ${action} "$DEPLOY_SHA"`;
-    expect(steps("dev")[1]).toBe(`name: No newer commit has already passed\n        env:\n          GH_TOKEN: \${{ github.token }}\n        run: ${call("check")}\n`);
+    // Dev only gets the head of main: asked inside the job that holds dev, before any step that has dev's token.
+    expect(steps("dev")[1]).toBe(`name: Still the head of main\n        env:\n          GH_TOKEN: \${{ github.token }}\n        run: ${call("head")}\n`);
+    expect(steps("dev")[0]).not.toContain("secrets.");
+    expect(dev.slice(dev.indexOf("    if: >-"), dev.indexOf("    runs-on:"))).toContain("&& github.event.workflow_run.head_sha == github.sha)\n");
     const record = job("newest-passed");
     expect(record).toContain("    needs: dev\n");
     expect(record).toContain("    permissions:\n      contents: write\n      actions: write\n");
@@ -564,8 +575,7 @@ describe("the Deploy workflow's one wait in front of production", () => {
     const list = steps("deploy-production");
     const ahead = list.findIndex((step) => step.includes('run: scripts/deploy/still-ahead.sh "$DEPLOY_SHA" "$PRODUCTION_URL"'));
     expect(ahead).toBe(1);
-    expect(list[0]).toContain("uses: actions/checkout@v7");
-    expect(list[0]).toContain("fetch-depth: 0");
+    expect(list[0]).toMatch(/^uses: actions\/checkout@v7\n[^]*fetch-depth: 0/);
     expect(list[ahead]).not.toMatch(/\n\s+if:|continue-on-error/);
     const withToken = list.map((step, i) => (step.includes("secrets.") ? i : -1)).filter((i) => i >= 0);
     expect(withToken.length).toBeGreaterThan(3);
@@ -588,9 +598,7 @@ describe("the Deploy workflow's one wait in front of production", () => {
     expect(job("approve-production")).toContain("      attempt: ${{ steps.approved.outputs.attempt }}\n");
     expect(condition).toContain(`contains(${ENVIRONMENTS}, needs.plan-production.outputs.deploy_environment)`);
     // Never always() or a bare !cancelled(): a failed suite, plan or gate check, or an approval that was cancelled,
-    expect(condition).not.toContain("always()");
-    expect(condition).not.toContain("cancelled()");
-    expect(condition).not.toContain("||");
+    expect(condition).not.toMatch(/always\(\)|cancelled\(\)|\|\|/);
     // The names the workflow accepts are the ones the script can answer with.
     expect(readFileSync(gateScript, "utf8")).toContain("GATE_ENVIRONMENTS=(production production-migration)");
     for (const name of ["dev", "newest-passed", "plan-production", "approve-production"]) for (const step of steps(name)) expect(step).not.toMatch(/-a "\$PRODUCTION_APP"|fly\.hosted\.toml/);

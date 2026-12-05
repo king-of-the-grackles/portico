@@ -1,6 +1,5 @@
 name: Deploy
-# The commit the run deploys, in its title: scripts/deploy/newest-passed.sh reads it there when a newer commit
-# withdraws the approval requests of older ones.
+# The commit in the title: scripts/deploy/newest-passed.sh reads it there to withdraw older approval requests.
 run-name: Deploy ${{ github.event.workflow_run.head_sha || github.sha }}
 
 # Dev first, the browser suite against dev, then production, which always waits for one approval by a person.
@@ -16,11 +15,9 @@ on:
 permissions:
   contents: read
 
-# No group for the whole run: a run that waits for its approval would hold it for hours. Two jobs have their own:
-#   dev                 'deploy'             dev and the suite, one run at a time, never cancelled
-#   deploy-production   'production-deploy'  one production deploy at a time, never cancelled once started
-# Groups order runs by when they arrive, not by commit, so which commit the open approval is for is decided by the
-# record in scripts/deploy/newest-passed.sh. The approval job's own group only settles two runs of one commit.
+# No group for the whole run: a run that waits for its approval would hold it for hours. The jobs 'dev' and
+# 'deploy-production' have their own. Groups order runs by when they arrive, not by commit, so which commit the
+# open approval is for is decided by the record in scripts/deploy/newest-passed.sh.
 
 # bash with -e and pipefail, so a failed flyctl in front of a pipe fails the step.
 defaults:
@@ -43,7 +40,8 @@ jobs:
   dev:
     name: Dev and browser suite
     # The kill switch: nothing runs unless the repository variable DEPLOY_ENABLED is 'true'. Every later job needs
-    # this one, so they are skipped with it.
+    # this one, so they are skipped with it. The last line: for a run started by CI, github.sha is the head of main
+    # at that moment, so a run for a commit main has already left behind is skipped and never queues for dev.
     if: >-
       vars.DEPLOY_ENABLED == 'true' && (
         (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
@@ -51,11 +49,11 @@ jobs:
           && github.event.workflow_run.conclusion == 'success'
           && github.event.workflow_run.event == 'push'
           && github.event.workflow_run.head_branch == 'main'
-          && github.event.workflow_run.head_repository.full_name == github.repository)
+          && github.event.workflow_run.head_repository.full_name == github.repository
+          && github.event.workflow_run.head_sha == github.sha)
       )
     runs-on: ubuntu-latest
-    # Only a backstop: the steps that can hang carry their own limits (two builds 17 minutes, release 10.5, wait 5,
-    # rollback 15.5, the rest about 2: 50 at the very worst, or the suite's 20 instead of the rollback).
+    # Only a backstop: the steps that can hang carry their own limits, 50 minutes together at the very worst.
     timeout-minutes: 90
     environment: dev
     # A run in progress is never cancelled. Of the runs waiting behind it, GitHub keeps the last to arrive.
@@ -68,17 +66,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.DEPLOY_SHA }}
-          # The whole history: the next step asks whether another run's commit is ahead of this one.
-          fetch-depth: 0
           persist-credentials: false
 
-      # Best effort, for dev only: a run for an older commit stops here once a newer one has RECORDED that it passed.
-      # In the short time between a newer commit's suite and its record, an older run started again can still put
-      # its commit on dev. It can never ask for an approval or reach production; the next run puts dev right.
-      - name: No newer commit has already passed
+      # Dev only ever gets the head of main, asked while this job holds dev. So dev never goes backwards: a newer
+      # commit that reached dev was the head when it asked here, and from then on no older commit is the head.
+      - name: Still the head of main
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/deploy/newest-passed.sh check "$DEPLOY_SHA"
+        run: scripts/deploy/newest-passed.sh head "$DEPLOY_SHA"
 
       - uses: superfly/flyctl-actions/setup-flyctl@1.5
         with:
@@ -285,8 +280,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/deploy/newest-passed.sh sweep "$DEPLOY_SHA"
 
-  # What would go to production, and where it waits. A job of its own: what it says decides where the approval is
-  # asked, so it shares no disk with the suite and what the suite installs. No secret, no environment, no group.
+  # What would go to production, and where it waits. A job of its own: it shares no disk with what the suite installs.
   plan-production:
     name: Plan production
     needs: newest-passed
@@ -356,14 +350,12 @@ jobs:
   # Every production deploy waits here, once, for a person: plain, visible, migration or all of them. The job's
   # environment has a required reviewer (scripts/deploy/gate.sh checked that); GitHub starts the job only after the
   # approval. What is being approved is in the summary of 'Plan production'.
-  #
   # The wait is a job of its own, with no secret. The run of a newer commit that passes the suite
   # cancels this run; if this is approved in that same moment, the deploy job below stops by itself.
   approve-production:
     name: Wait for the approval
     needs: plan-production
-    # Only after a plan that succeeded and named one of the two environments that can hold the gate (any other name
-    # would mean no environment, so no wait), and in the same try of the run as the plan and its last check.
+    # Only after a plan that succeeded and named an environment that can hold the gate, in the same try of the run.
     if: >-
       needs.plan-production.result == 'success'
       && needs.plan-production.outputs.attempt == format('{0}', github.run_attempt)
@@ -371,8 +363,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: ${{ needs.plan-production.outputs.gate_environment }}
-    # Only for two runs of one and the same commit: of two requests GitHub keeps the later, and cancels only this
-    # waiting job, never a deploy. Which commit may ask at all is decided before this job, by the record.
+    # Only settles two runs of one and the same commit: GitHub keeps the later request, and never cancels a deploy.
     concurrency:
       group: production-approval
       cancel-in-progress: true
@@ -387,9 +378,8 @@ jobs:
   deploy-production:
     name: Deploy to production
     needs: [plan-production, approve-production]
-    # Only after the approval, and only in the try of the run in which it was given: when this job alone is run again,
-    # GitHub keeps the approval job's old result. To deploy again, run all jobs of the run again.
-    # Never always() or !cancelled(): an approval that was cancelled, rejected or skipped must skip this job.
+    # Only after the approval, in the try of the run in which it was given (when this job alone is run again, GitHub
+    # keeps the approval job's old result). Never always() or !cancelled(): no approval must skip this job.
     if: >-
       needs.plan-production.result == 'success'
       && needs.approve-production.result == 'success'
@@ -400,8 +390,7 @@ jobs:
     # very worst, without a migration: two builds 17 minutes, release 10.5, smoke check 8, rollback 15.5, the rest
     # about 2: 53. With a migration: the snapshot 16 more and no rollback: 53.5.
     timeout-minutes: 70
-    # Where production's FLY_API_TOKEN comes from: the environment without a reviewer (gate.sh), so the approval
-    # above is the only one asked and 'needs' with the condition above keeps this job behind it; or the gate's own.
+    # Production's FLY_API_TOKEN: from the environment without a reviewer (gate.sh), or from the gate's own.
     environment: ${{ needs.plan-production.outputs.deploy_environment }}
     # A deploy that has started is never cancelled, and two never run together.
     concurrency:
@@ -418,7 +407,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.DEPLOY_SHA }}
-          # The whole history: the next step asks whether the commit live now is an ancestor of this one.
           fetch-depth: 0
           persist-credentials: false
 

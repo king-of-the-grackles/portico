@@ -13,8 +13,7 @@
 #
 # The approval is a job of its own, and GitHub asks once per job in an environment with a reviewer. So the deploy
 # job sits in the other environment when GitHub says that one has no reviewer and lets in the branch 'main' alone
-# (the workflow file keeps that job behind the approval, and only main's copy is trusted to). Otherwise it sits in
-# the gate's own and GitHub asks a second time when the deploy starts: one click more, never one less.
+# (only main's workflow file keeps that job behind the approval). Otherwise in the gate's own: GitHub asks twice.
 #
 # Writes gate_environment and deploy_environment to $GITHUB_OUTPUT and the section "Production is waiting for one approval" to
 # $GITHUB_STEP_SUMMARY when those are set. Needs the full git history (fetch-depth: 0) to list the commits going out.

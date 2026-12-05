@@ -1,25 +1,22 @@
 #!/usr/bin/env bash
 # The one record of the newest commit that has passed the browser suite on dev: the branch RECORD_BRANCH, which only
 # ever moves forward. What must hold "for the newest commit that passed" asks this record, never the order in which
-# runs arrive and never a list of finished runs. Needs the full git history (fetch-depth: 0).
+# runs arrive and never a list of finished runs. Needs the full git history (fetch-depth: 0), except for 'head'.
 #
-#   newest-passed.sh check <commit>    go on unless a newer commit has already recorded (best effort, before dev)
+#   newest-passed.sh head <commit>     go on only when <commit> is the head of main now (before dev is touched)
 #   newest-passed.sh record <commit>   move the record forward to <commit>; stop when it is already past it
-#   newest-passed.sh sweep <commit>    cancel the runs of older commits that are waiting for, or on their way to,
-#                                      their approval, so the only one left open is this commit's
-#   newest-passed.sh is <commit>       go on only when the record is exactly <commit> (before the approval is asked,
-#                                      and again after it, before anything is deployed)
+#   newest-passed.sh sweep <commit>    cancel the runs of older commits that wait for their approval
+#   newest-passed.sh is <commit>       go on only when the record is exactly <commit> (before the approval and after)
 #
 # 'record' is GitHub's "update a reference" without force, which GitHub refuses unless it is a fast-forward: of two
 # runs that record at once, the older commit's loses. 'sweep' cancels only a run that has recorded and has not been
-# approved: one still on dev stops by itself at its own 'record', an approved one at its deploy job's 'is'. It never
-# cancels another run of this same commit (the approval job's group settles those). Every doubt stops. NEWEST_API_DIR, when set, stands in for GitHub
-# (tests): a GET is answered from <dir>/<key>.json (no file: 404), anything else is written to <dir>/calls and
-# answered with the status in <dir>/<key>.code, or 200.
+# approved, and never another run of this same commit (the approval job's group settles those). Every doubt stops.
+# NEWEST_API_DIR, when set, stands in for GitHub (tests): a GET is answered from <dir>/<key>.json (no file: 404),
+# anything else is written to <dir>/calls and answered with the status in <dir>/<key>.code, or 200.
 set -euo pipefail
 
-action="${1:?usage: newest-passed.sh check|record|sweep|is <commit>}"
-target="${2:?usage: newest-passed.sh check|record|sweep|is <commit>}"
+action="${1:?usage: newest-passed.sh head|record|sweep|is <commit>}"
+target="${2:?usage: newest-passed.sh head|record|sweep|is <commit>}"
 RECORD_BRANCH=deploy/passed
 DEPLOY_WORKFLOW=.github/workflows/deploy.yml
 RECORD_JOB="Newest commit that passed"
@@ -53,6 +50,15 @@ superseded() { stop "A newer commit, \`$passed\`, has already passed the browser
 
 mine="$(git rev-parse --verify --quiet "$target^{commit}")" || stop "The commit $target is not in this repository's history."
 
+# Dev only ever gets the head of main: once main has moved on, an older commit is never the head again.
+if [ "$action" = head ]; then
+  api GET git/ref/heads/main main
+  head="$(jq -r '.object.sha // empty' <<<"$body" 2>/dev/null)" || head=""
+  if [ "$code" != 200 ] || ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then stop "GitHub did not say which commit main is at ($code). Run this again."; fi
+  [ "$head" = "$mine" ] || stop "main is now at \`$head\`, not at this commit, and only the head of main goes on dev. Dev was not touched. Nothing is lost: this commit goes to dev as part of that one, in that commit's own run."
+  echo "This commit is the head of main: going on." && exit 0
+fi
+
 # Sets $passed (empty when nothing was recorded yet) and $relation: none, same, ahead (this commit is newer than the
 # record), behind (the record is newer than this commit) or apart.
 read_record() {
@@ -75,15 +81,12 @@ if [ "$relation" = behind ]; then superseded; fi
 if [ "$relation" = apart ]; then stop "The commit that passed last, \`$passed\`, and this one are on different lines of history. A person has to look."; fi
 
 case "$action" in
-  check) echo "No newer commit has passed (the record: ${passed:-nothing yet}): going on." ;;
   is)
     [ "$relation" = same ] || stop "This commit is not recorded as the newest that passed the suite (the record: ${passed:-nothing yet})."
     echo "This commit is the newest that passed: going on."
     ;;
   record)
-    if [ "$relation" = same ]; then
-      echo "Already recorded as the newest commit that passed."
-      exit 0
+    if [ "$relation" = same ]; then exit 0
     elif [ "$relation" = none ]; then
       api POST git/refs record "{\"ref\":\"refs/heads/$RECORD_BRANCH\",\"sha\":\"$mine\"}"
     else
