@@ -413,14 +413,13 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
     expect(newest("record", at.approved!)).toMatchObject({ ok: false, made: [] });
   });
 
-  test("two runs of one commit: the later run withdraws the earlier one's request, never the other way round", () => {
+  test("two runs of one commit: the sweep cancels neither (it could land on a deploy); the approval job's group settles them", () => {
     fresh();
     recordIs(at.newer!);
     flying("waiting", [run(7, at.newer!), run(300, at.newer!)]);
     jobs(7, null);
     jobs(300, null);
-    expect(newest("sweep", at.newer!, "200").made).toEqual([cancelled(7)]);
-    // Two that get there in the same moment are settled by the approval job's own group: GitHub keeps the later.
+    expect(newest("sweep", at.newer!, "200")).toMatchObject({ ok: true, made: [] });
     expect(readFileSync(join(root, ".github", "workflows", "deploy.yml"), "utf8")).toContain("    concurrency:\n      group: production-approval\n      cancel-in-progress: true\n");
   });
 

@@ -12,8 +12,8 @@
 #
 # 'record' is GitHub's "update a reference" without force, which GitHub refuses unless it is a fast-forward: of two
 # runs that record at once, the older commit's loses. 'sweep' cancels only a run that has recorded and has not been
-# approved: one still on dev stops by itself at its own 'record', an approved one at its deploy job's 'is'. It also
-# cancels an earlier run of this same commit. Every doubt stops. NEWEST_API_DIR, when set, stands in for GitHub
+# approved: one still on dev stops by itself at its own 'record', an approved one at its deploy job's 'is'. It never
+# cancels another run of this same commit (the approval job's group settles those). Every doubt stops. NEWEST_API_DIR, when set, stands in for GitHub
 # (tests): a GET is answered from <dir>/<key>.json (no file: 404), anything else is written to <dir>/calls and
 # answered with the status in <dir>/<key>.code, or 200.
 set -euo pipefail
@@ -118,10 +118,10 @@ case "$action" in
       done
     done
     while read -r id sha; do
-      # A commit goes to git only as an ID. An older commit's run, or an earlier run of this same commit.
-      [[ "$id" =~ ^[0-9]+$ ]] && [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
-      if [ "$sha" = "$mine" ]; then [ "$id" -lt "${GITHUB_RUN_ID:-0}" ] || continue
-      else git cat-file -e "$sha^{commit}" 2>/dev/null && git merge-base --is-ancestor "$sha" "$mine" || continue; fi
+      # A commit goes to git only as an ID. Only an OLDER commit's run: if it is approved in this very moment, its
+      # deploy job's 'is' stops it before the cancel can land on a deploy. A run of this same commit would pass 'is'.
+      [[ "$id" =~ ^[0-9]+$ ]] && [[ "$sha" =~ ^[0-9a-f]{40}$ ]] && [ "$sha" != "$mine" ] || continue
+      git cat-file -e "$sha^{commit}" 2>/dev/null && git merge-base --is-ancestor "$sha" "$mine" || continue
       api GET "actions/runs/$id/jobs?filter=latest&per_page=100" "jobs_$id"
       [ "$code" = 200 ] || stop "GitHub did not list the jobs of run $id ($code), which is for an older commit. Run this job again."
       if ! jq -e --arg record "$RECORD_JOB" --arg approval "$APPROVAL_JOB" 'def done($n): any(.jobs[]?; .name == $n and .conclusion == "success"); done($record) and (done($approval) | not)' <<<"$body" >/dev/null 2>&1; then

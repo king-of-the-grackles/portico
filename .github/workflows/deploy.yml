@@ -371,8 +371,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: ${{ needs.plan-production.outputs.gate_environment }}
-    # Only for two runs of one commit that get here together: of two requests GitHub keeps the later. Which commit
-    # may ask at all is decided before this job, by the record.
+    # Only for two runs of one and the same commit: of two requests GitHub keeps the later, and cancels only this
+    # waiting job, never a deploy. Which commit may ask at all is decided before this job, by the record.
     concurrency:
       group: production-approval
       cancel-in-progress: true
