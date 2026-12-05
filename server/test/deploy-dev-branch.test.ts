@@ -131,7 +131,7 @@ describe("scripts/deploy/dev-busy.sh", () => {
   const STATUSES = ["in_progress", "queued", "waiting", "pending", "requested"];
   const run = (id: number, path: string, name = "Deploy") => ({ id, path, name, html_url: `https://github.com/o/r/actions/runs/${id}` });
 
-  const DEV_JOB = "Dev, browser suite and plan";
+  const DEV_JOB = "Dev and browser suite";
   /**
    * `answers` is GitHub's list of runs per status; a status left out answers with an empty list, `null` with nothing.
    * `jobs` is GitHub's list of jobs per run ID; a run left out gets no answer.
@@ -289,7 +289,7 @@ describe("the workflow that puts a branch on dev", () => {
     const group = "group: deploy\n";
     // In the Deploy workflow the group is held by the job that works on dev, not by the whole run: a run that waits
     // for its production approval no longer keeps dev.
-    const devJob = deploy.slice(deploy.indexOf("\n  dev:\n"), deploy.indexOf("\n  approve-production:\n"));
+    const devJob = deploy.slice(deploy.indexOf("\n  dev:\n"), deploy.indexOf("\n  plan-production:\n"));
     expect(devJob).toContain(`    concurrency:\n      ${group}      cancel-in-progress: false\n`);
     expect(deploy.match(/group: deploy\n/g)).toHaveLength(1);
     expect(workflow).toContain(`    concurrency:\n      ${group}      cancel-in-progress: false\n`);
@@ -310,7 +310,7 @@ describe("the workflow that puts a branch on dev", () => {
   });
 
   test("a Deploy run of main always puts main on dev first, and the suite's result is for that commit", () => {
-    const dev = deploy.slice(deploy.indexOf("\n  dev:\n"), deploy.indexOf("\n  approve-production:\n"));
+    const dev = deploy.slice(deploy.indexOf("\n  dev:\n"), deploy.indexOf("\n  plan-production:\n"));
     // The release and the wait for this commit carry no condition: whatever dev ran before, it runs main's commit after.
     for (const step of ["- name: Build the image", "- name: Deploy\n", "- name: Wait until dev answers with this commit"]) {
       const at = dev.indexOf(step);
@@ -325,7 +325,7 @@ describe("the workflow that puts a branch on dev", () => {
     const again = dev.indexOf('run: scripts/deploy/wait-healthz.sh "$DEV_URL" "$DEPLOY_SHA" 60');
     expect(suite).toBeGreaterThan(dev.indexOf("- name: Wait until dev answers with this commit"));
     expect(again).toBeGreaterThan(suite);
-    expect(again).toBeLessThan(dev.indexOf("scripts/deploy/gate.sh"));
+    expect(deploy.indexOf("scripts/deploy/gate.sh")).toBeGreaterThan(deploy.indexOf("\n  plan-production:\n"));
     expect(dev.slice(dev.lastIndexOf("\n      - ", again), again)).not.toMatch(/\n\s+if:|continue-on-error/);
     // The Deploy workflow itself still deploys main only.
     expect(deploy).toContain("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'");

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Refuses to put a branch on dev while another run still has work to do on dev: a branch run, or a Deploy run that
-# has not finished its dev deploy, suite and plan. Read-only. The two workflows also share a concurrency group, so
+# has not finished its dev deploy and suite. Read-only. The two workflows also share a concurrency group, so
 # they can never deploy at the same time; this check is what keeps a branch run from being left pending in that
 # group, where GitHub lets a newer pending run replace an older one. So a branch run never pushes a waiting deploy of
 # main out of the queue.
@@ -19,7 +19,7 @@ set -euo pipefail
 WORKFLOWS=(.github/workflows/deploy.yml .github/workflows/deploy-dev-branch.yml)
 STATUSES=(in_progress queued waiting pending requested)
 DEPLOY_WORKFLOW=.github/workflows/deploy.yml
-DEV_JOB="Dev, browser suite and plan"
+DEV_JOB="Dev and browser suite"
 
 runs() {
   if [ -n "${BUSY_API_DIR:-}" ]; then

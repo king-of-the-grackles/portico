@@ -1,4 +1,6 @@
 name: Deploy
+# The commit the run deploys, in its title: scripts/deploy/superseded.sh reads it there to tell which run is newer.
+run-name: Deploy ${{ github.event.workflow_run.head_sha || github.sha }}
 
 # Dev first, the browser suite against dev, then production, which always waits for one approval by a person.
 # A run that waits for its approval holds nothing a newer commit needs: dev is free again as soon as the plan is
@@ -15,7 +17,7 @@ permissions:
   contents: read
 
 # No group for the whole run: a run that waits for its approval would hold it for hours. Each job below has its own.
-#   dev                  'deploy'               dev, the suite and the plan, one run at a time, never cancelled
+#   dev                  'deploy'               dev and the suite, one run at a time, never cancelled
 #   approve-production   'production-approval'  one open approval; a newer run's takes the older one's place
 #   deploy-production    'production-deploy'    one production deploy at a time, never cancelled once started
 
@@ -35,12 +37,11 @@ env:
   PRODUCTION_URL: https://app.portico.chat
 
 jobs:
-  # One job from the dev deploy to the plan, because a group is held per job: between two jobs another run could put
-  # its own commit on dev under the suite, or write its plan first and have the older commit's approval replace the
-  # newer one's. deploy-dev-branch.yml (a branch on dev) is in the same group, and scripts/deploy/dev-busy.sh knows
-  # this job by its name.
+  # The dev deploy and the suite are one job, because a group is held per job: between two jobs another run could put
+  # its own commit on dev under the suite. deploy-dev-branch.yml (a branch on dev) is in the same group, and
+  # scripts/deploy/dev-busy.sh and superseded.sh know this job by its name.
   dev:
-    name: Dev, browser suite and plan
+    name: Dev and browser suite
     # The kill switch: nothing runs unless the repository variable DEPLOY_ENABLED is 'true'. Every later job needs
     # this one, so they are skipped with it.
     if: >-
@@ -54,8 +55,8 @@ jobs:
       )
     runs-on: ubuntu-latest
     # Only a backstop: the steps that can hang carry their own limits (two builds 17 minutes, release 10.5, wait 5,
-    # rollback 15.5, the rest about 2: 50 at the very worst), so the rollback is never what gets cut. The suite and
-    # the plan, which only run after a deploy that needed no rollback, add about 25.
+    # rollback 15.5, the rest about 2: 50 at the very worst), so the rollback is never what gets cut. The suite,
+    # which only runs after a deploy that needed no rollback, adds about 20.
     timeout-minutes: 90
     environment: dev
     # A run in progress is never cancelled. Of the runs waiting behind it, GitHub keeps the newest, which is enough:
@@ -63,30 +64,26 @@ jobs:
     concurrency:
       group: deploy
       cancel-in-progress: false
-    # The plan reads which pull requests the commits came from, and the settings of the environments production uses.
+    # The first step reads the list of Deploy runs.
     permissions:
       contents: read
-      pull-requests: read
       actions: read
-    outputs:
-      migration: ${{ steps.plan.outputs.migration }}
-      live_commit: ${{ steps.plan.outputs.live_commit }}
-      reason: ${{ steps.plan.outputs.reason }}
-      visible: ${{ steps.visible.outputs.visible }}
-      visible_reason: ${{ steps.visible.outputs.visible_reason }}
-      visible_prs: ${{ steps.visible.outputs.visible_prs }}
-      smoke_flows: ${{ steps.visible.outputs.smoke_flows }}
-      gate_environment: ${{ steps.gate.outputs.gate_environment }}
-      deploy_environment: ${{ steps.gate.outputs.deploy_environment }}
     env:
       E2E_BASE_URL: https://dev.portico.chat
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.DEPLOY_SHA }}
-          # The whole history: the plan asks whether the live commit is an ancestor and what changed since.
+          # The whole history: the next step asks whether another run's commit is ahead of this one.
           fetch-depth: 0
           persist-credentials: false
+
+      # Before dev is touched. Groups order runs by arrival, not by commit: a run for an older commit (its CI was
+      # slow, or it was run again) stops here once a newer commit has passed, and so never puts dev back.
+      - name: No newer commit has already passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/deploy/superseded.sh "$DEPLOY_SHA"
 
       - uses: superfly/flyctl-actions/setup-flyctl@1.5
         with:
@@ -139,7 +136,7 @@ jobs:
         run: scripts/deploy/wait-healthz.sh "$DEV_URL" "$DEPLOY_SHA" 300
 
       # Migration or not: dev's data is disposable, so the old code may run on whatever the new code left behind. The
-      # job still fails, so the suite, the plan and the later jobs are skipped.
+      # job still fails, so the suite and the later jobs are skipped.
       - name: Roll back to the previous image
         id: rollback
         if: >-
@@ -266,7 +263,39 @@ jobs:
             echo "- Traces and screenshots of failed tests are in the \`e2e-test-results\` artifact."
           } >>"$GITHUB_STEP_SUMMARY"
 
-      # The plan: what would go to production, and where it waits. These steps hold no secret.
+  # What would go to production, and where it waits. A job of its own, on a computer that has run nothing but the
+  # checkout: what it says decides where the approval is asked, so it shares no disk with the suite and what the suite
+  # installs. No secret, no environment, and no group: dev is free as soon as the job before this has ended.
+  plan-production:
+    name: Plan production
+    needs: dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Reads which pull requests the commits came from, the settings of the environments production uses, and the
+    # list of Deploy runs.
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      migration: ${{ steps.plan.outputs.migration }}
+      live_commit: ${{ steps.plan.outputs.live_commit }}
+      reason: ${{ steps.plan.outputs.reason }}
+      visible: ${{ steps.visible.outputs.visible }}
+      visible_reason: ${{ steps.visible.outputs.visible_reason }}
+      visible_prs: ${{ steps.visible.outputs.visible_prs }}
+      smoke_flows: ${{ steps.visible.outputs.smoke_flows }}
+      gate_environment: ${{ steps.gate.outputs.gate_environment }}
+      deploy_environment: ${{ steps.gate.outputs.deploy_environment }}
+      attempt: ${{ steps.newest.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+          # The whole history: the plan asks whether the live commit is an ancestor and what changed since.
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Compare with the commit live now
         id: plan
         run: scripts/deploy/plan-production.sh "$DEPLOY_SHA" "$PRODUCTION_URL"
@@ -294,9 +323,20 @@ jobs:
           SMOKE_FLOWS: ${{ steps.visible.outputs.smoke_flows }}
         run: scripts/deploy/gate.sh "$DEPLOY_SHA" "$LIVE_COMMIT"
 
+      # Once more, as the last thing before the approval is asked: this job is in no group, so a newer commit may have
+      # passed the suite while it ran, and then that commit's approval is the one to stay open. Also writes down which
+      # try of the run this is: the approval is asked only in the try in which this step passed.
+      - name: Still no newer commit has passed
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/deploy/superseded.sh "$DEPLOY_SHA"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >>"$GITHUB_OUTPUT"
+
   # Every production deploy waits here, once, for a person: plain, visible, migration or all of them. The job's
   # environment has a required reviewer (scripts/deploy/gate.sh checked that); GitHub starts the job only after the
-  # approval. What is being approved is in the summary of the job before this one.
+  # approval. What is being approved is in the summary of 'Plan production'.
   #
   # The wait is a job of its own so that it can be given up without touching a deploy. A job that waits for its
   # approval already holds its group, so when a newer run gets here GitHub cancels this one and the newer run's
@@ -304,15 +344,18 @@ jobs:
   # is over in seconds, and nothing after it is in this group.
   approve-production:
     name: Wait for the approval
-    needs: dev
+    needs: plan-production
     # Only after a plan that succeeded and named one of the two environments that can hold the gate. An empty or
-    # unexpected name would mean a job with no environment, so no wait: then this job does not run at all.
+    # unexpected name would mean a job with no environment, so no wait: then this job does not run at all. And only in
+    # the try of the run in which the plan was written: run alone again, this job would take the approval from a newer
+    # commit without the plan's last check. To ask again, run all jobs again, or 'Plan production' and what follows.
     if: >-
-      needs.dev.result == 'success'
-      && contains(fromJSON('["production", "production-migration"]'), needs.dev.outputs.gate_environment)
+      needs.plan-production.result == 'success'
+      && needs.plan-production.outputs.attempt == format('{0}', github.run_attempt)
+      && contains(fromJSON('["production", "production-migration"]'), needs.plan-production.outputs.gate_environment)
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    environment: ${{ needs.dev.outputs.gate_environment }}
+    environment: ${{ needs.plan-production.outputs.gate_environment }}
     concurrency:
       group: production-approval
       cancel-in-progress: true
@@ -326,16 +369,16 @@ jobs:
 
   deploy-production:
     name: Deploy to production
-    needs: [dev, approve-production]
+    needs: [plan-production, approve-production]
     # Only after the approval, and only in the try of the run in which it was given: when this job alone is run again,
     # GitHub keeps the approval job's old result, so without the last-but-one line it would deploy with nobody asked.
-    # To deploy again, run the job 'Wait for the approval' again: it asks again, and this job follows it.
+    # To deploy again, run all jobs of the run again: dev, the suite, and the approval is asked again.
     # Never always() or !cancelled(): an approval that was cancelled, rejected or skipped must skip this job.
     if: >-
-      needs.dev.result == 'success'
+      needs.plan-production.result == 'success'
       && needs.approve-production.result == 'success'
       && needs.approve-production.outputs.attempt == format('{0}', github.run_attempt)
-      && contains(fromJSON('["production", "production-migration"]'), needs.dev.outputs.deploy_environment)
+      && contains(fromJSON('["production", "production-migration"]'), needs.plan-production.outputs.deploy_environment)
     runs-on: ubuntu-latest
     # Only a backstop: the steps that can hang carry their own limits, so the rollback is never what gets cut. At the
     # very worst, without a migration: two builds 17 minutes, release 10.5, smoke check 8, rollback 15.5, the rest
@@ -344,19 +387,19 @@ jobs:
     # Where production's FLY_API_TOKEN comes from. gate.sh names the environment of the two that has no required
     # reviewer, so that the approval above is the only one asked; this job is kept behind that approval by 'needs'
     # and the condition above. When both have a reviewer it names the gate's own, and GitHub asks a second time here.
-    environment: ${{ needs.dev.outputs.deploy_environment }}
+    environment: ${{ needs.plan-production.outputs.deploy_environment }}
     # A deploy that has started is never cancelled, and two never run together. One approved while another runs waits
     # here; of those waiting GitHub keeps the newest.
     concurrency:
       group: production-deploy
       cancel-in-progress: false
     env:
-      MIGRATION: ${{ needs.dev.outputs.migration }}
-      PLAN_REASON: ${{ needs.dev.outputs.reason }}
-      VISIBLE: ${{ needs.dev.outputs.visible }}
-      VISIBLE_REASON: ${{ needs.dev.outputs.visible_reason }}
-      SMOKE_FLOWS: ${{ needs.dev.outputs.smoke_flows }}
-      GATE_ENVIRONMENT: ${{ needs.dev.outputs.gate_environment }}
+      MIGRATION: ${{ needs.plan-production.outputs.migration }}
+      PLAN_REASON: ${{ needs.plan-production.outputs.reason }}
+      VISIBLE: ${{ needs.plan-production.outputs.visible }}
+      VISIBLE_REASON: ${{ needs.plan-production.outputs.visible_reason }}
+      SMOKE_FLOWS: ${{ needs.plan-production.outputs.smoke_flows }}
+      GATE_ENVIRONMENT: ${{ needs.plan-production.outputs.gate_environment }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -525,7 +568,7 @@ jobs:
             echo "- Build: $BUILD_OUTCOME. Deploy: $DEPLOY_OUTCOME. Smoke check: $SMOKE_OUTCOME."
             if [ "$BUILD_OUTCOME" = "failure" ]; then
               echo
-              echo "**The image could not be built, in two tries. Production was not touched** and still runs \`$PREVIOUS_IMAGE\`. Commit \`$DEPLOY_SHA\` is not live. To try again, run the job 'Wait for the approval' again: it asks once more, then deploys."
+              echo "**The image could not be built, in two tries. Production was not touched** and still runs \`$PREVIOUS_IMAGE\`. Commit \`$DEPLOY_SHA\` is not live. To try again, run all jobs of this run again: it goes through dev and asks once more."
             fi
             if [ "$DEPLOY_OUTCOME" = "failure" ] || [ "$SMOKE_OUTCOME" = "failure" ]; then
               echo
