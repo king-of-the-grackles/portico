@@ -11,8 +11,9 @@
 #                                      and again after it, before anything is deployed)
 #
 # 'record' is GitHub's "update a reference" without force, which GitHub refuses unless it is a fast-forward: of two
-# runs that record at once, the older commit's loses. 'sweep' leaves a run alone once its approval was given: that
-# run's deploy job runs 'is' and stops by itself. Every doubt stops. NEWEST_API_DIR, when set, stands in for GitHub
+# runs that record at once, the older commit's loses. 'sweep' cancels only a run that has recorded and has not been
+# approved: one still on dev stops by itself at its own 'record', an approved one at its deploy job's 'is'. It also
+# cancels an earlier run of this same commit. Every doubt stops. NEWEST_API_DIR, when set, stands in for GitHub
 # (tests): a GET is answered from <dir>/<key>.json (no file: 404), anything else is written to <dir>/calls and
 # answered with the status in <dir>/<key>.code, or 200.
 set -euo pipefail
@@ -21,6 +22,7 @@ action="${1:?usage: newest-passed.sh check|record|sweep|is <commit>}"
 target="${2:?usage: newest-passed.sh check|record|sweep|is <commit>}"
 RECORD_BRANCH=deploy/passed
 DEPLOY_WORKFLOW=.github/workflows/deploy.yml
+RECORD_JOB="Newest commit that passed"
 APPROVAL_JOB="Wait for the approval"
 TITLE_PREFIX="Deploy "
 STATUSES=(in_progress queued waiting pending requested)
@@ -98,6 +100,8 @@ case "$action" in
     ;;
   sweep)
     [ "$relation" = same ] || stop "This commit is not recorded as the newest that passed (the record: ${passed:-nothing yet}), so it withdraws nothing."
+    # Listed first and cancelled afterwards: a cancelled run leaves these lists, and the pages behind it would shift.
+    listed=""
     for status in "${STATUSES[@]}"; do
       page=1
       while :; do
@@ -106,28 +110,31 @@ case "$action" in
         if [ "$code" != 200 ] || ! count="$(jq -e '.workflow_runs | length' <<<"$body" 2>/dev/null)"; then
           stop "GitHub did not list the runs that are $status ($code), so older approval requests can't be withdrawn. Run this job again."
         fi
-        # Only main's own copy of the workflow writes a title that is believed, and a commit goes to git only as an ID.
-        while read -r id sha; do
-          [[ "$id" =~ ^[0-9]+$ ]] && [[ "$sha" =~ ^[0-9a-f]{40}$ ]] && [ "$sha" != "$mine" ] || continue
-          git cat-file -e "$sha^{commit}" 2>/dev/null && git merge-base --is-ancestor "$sha" "$mine" || continue
-          api GET "actions/runs/$id/jobs?filter=latest&per_page=100" "jobs_$id"
-          [ "$code" = 200 ] || stop "GitHub did not list the jobs of run $id ($code), which is for an older commit. Run this job again."
-          if jq -e --arg job "$APPROVAL_JOB" 'any(.jobs[]?; .name == $job and .conclusion == "success")' <<<"$body" >/dev/null 2>&1; then
-            echo "Run $id ($sha) was already approved: left alone. Its deploy job stops by itself unless it has already started."
-            continue
-          fi
-          api POST "actions/runs/$id/cancel" "cancel_$id"
-          # 409: the run ended by itself in the meantime.
-          case "$code" in
-            200 | 202 | 409) echo "Cancelled run $id for the older commit $sha: its approval request is withdrawn." ;;
-            *) stop "GitHub did not cancel run $id for the older commit $sha ($code). Run this job again." ;;
-          esac
-        done < <(jq -r --arg me "${GITHUB_RUN_ID:-}" --arg prefix "$TITLE_PREFIX" --arg path "$DEPLOY_WORKFLOW" \
-          '.workflow_runs[] | select((.id | tostring) != $me and .head_branch == "main" and .path == $path and ((.display_title // "") | startswith($prefix))) | "\(.id) \(.display_title[($prefix | length):])"' <<<"$body")
+        # Only main's own copy of the workflow writes a title that is believed.
+        listed+="$(jq -r --arg me "${GITHUB_RUN_ID:-}" --arg prefix "$TITLE_PREFIX" --arg path "$DEPLOY_WORKFLOW" \
+          '.workflow_runs[] | select((.id | tostring) != $me and .head_branch == "main" and .path == $path and ((.display_title // "") | startswith($prefix))) | "\(.id) \(.display_title[($prefix | length):])"' <<<"$body")"$'\n'
         if [ "$count" -lt 100 ]; then break; fi
         page=$((page + 1))
       done
     done
+    while read -r id sha; do
+      # A commit goes to git only as an ID. An older commit's run, or an earlier run of this same commit.
+      [[ "$id" =~ ^[0-9]+$ ]] && [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || continue
+      if [ "$sha" = "$mine" ]; then [ "$id" -lt "${GITHUB_RUN_ID:-0}" ] || continue
+      else git cat-file -e "$sha^{commit}" 2>/dev/null && git merge-base --is-ancestor "$sha" "$mine" || continue; fi
+      api GET "actions/runs/$id/jobs?filter=latest&per_page=100" "jobs_$id"
+      [ "$code" = 200 ] || stop "GitHub did not list the jobs of run $id ($code), which is for an older commit. Run this job again."
+      if ! jq -e --arg record "$RECORD_JOB" --arg approval "$APPROVAL_JOB" 'def done($n): any(.jobs[]?; .name == $n and .conclusion == "success"); done($record) and (done($approval) | not)' <<<"$body" >/dev/null 2>&1; then
+        echo "Run $id ($sha) has not recorded yet, or was already approved: left alone, it stops by itself."
+        continue
+      fi
+      api POST "actions/runs/$id/cancel" "cancel_$id"
+      # 409: the run ended by itself in the meantime.
+      case "$code" in
+        200 | 202 | 409) echo "Cancelled run $id ($sha): its approval request is withdrawn." ;;
+        *) stop "GitHub did not cancel run $id ($sha) ($code). Run this job again." ;;
+      esac
+    done < <(sort -u <<<"$listed")
     echo "No run of an older commit is left waiting for an approval."
     ;;
   *) stop "Unknown action '$action'." ;;

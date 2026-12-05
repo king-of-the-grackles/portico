@@ -19,8 +19,8 @@ permissions:
 # No group for the whole run: a run that waits for its approval would hold it for hours. Two jobs have their own:
 #   dev                 'deploy'             dev and the suite, one run at a time, never cancelled
 #   deploy-production   'production-deploy'  one production deploy at a time, never cancelled once started
-# No group ever cancels anything. Groups order runs by when they arrive, not by commit, so which commit the open
-# approval is for is decided by the record in scripts/deploy/newest-passed.sh instead.
+# Groups order runs by when they arrive, not by commit, so which commit the open approval is for is decided by the
+# record in scripts/deploy/newest-passed.sh. The approval job's own group only settles two runs of one commit.
 
 # bash with -e and pipefail, so a failed flyctl in front of a pipe fails the step.
 defaults:
@@ -355,7 +355,7 @@ jobs:
   # environment has a required reviewer (scripts/deploy/gate.sh checked that); GitHub starts the job only after the
   # approval. What is being approved is in the summary of 'Plan production'.
   #
-  # The wait is a job of its own, with no secret and no group. The run of a newer commit that passes the suite
+  # The wait is a job of its own, with no secret. The run of a newer commit that passes the suite
   # cancels this run; if this is approved in that same moment, the deploy job below stops by itself.
   approve-production:
     name: Wait for the approval
@@ -369,6 +369,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: ${{ needs.plan-production.outputs.gate_environment }}
+    # Only for two runs of one commit that get here together: of two requests GitHub keeps the later. Which commit
+    # may ask at all is decided before this job, by the record.
+    concurrency:
+      group: production-approval
+      cancel-in-progress: true
     outputs:
       attempt: ${{ steps.approved.outputs.attempt }}
     steps:

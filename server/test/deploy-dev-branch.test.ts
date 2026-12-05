@@ -162,7 +162,6 @@ describe("scripts/deploy/dev-busy.sh", () => {
       { jobs: [] },
       { jobs: [{ name: DEV_JOB, status: "in_progress" }] },
       { jobs: [{ name: DEV_JOB, status: "queued" }, { name: "Wait for the approval", status: "completed" }] },
-      // A run from before the jobs were joined, whose whole run still holds the old group.
       { jobs: [{ name: "Deploy to dev", status: "completed" }, { name: "Deploy to production", status: "waiting" }] },
       { message: "Not Found" },
     ];
@@ -183,13 +182,11 @@ describe("scripts/deploy/dev-busy.sh", () => {
       expect(r.code).toBe(0);
       expect(r.summary).toBe("");
     }
-    // A branch run is never past dev, whatever its jobs are called; and one free run does not free another.
     const r = busy({ waiting: [run(41, ".github/workflows/deploy.yml")], in_progress: [run(42, ".github/workflows/deploy-dev-branch.yml", "Deploy a branch to dev"), run(43, ".github/workflows/deploy.yml")] }, { 41: past, 42: past });
     expect(r.code).toBe(1);
     expect(r.summary).toContain("- run 42 (Deploy a branch to dev, in_progress)");
     expect(r.summary).toContain("- run 43 (Deploy, in_progress)");
     expect(r.summary).not.toContain("run 41");
-    // The name the script looks for is the job's name in the workflow.
     expect(read(join(root, ".github", "workflows", "deploy.yml"))).toContain(`\n  dev:\n    name: ${DEV_JOB}\n`);
     expect(read(script)).toContain(`DEV_JOB="${DEV_JOB}"`);
   });
@@ -288,7 +285,6 @@ describe("the workflow that puts a branch on dev", () => {
   test("it never deploys while the Deploy workflow does: same group, never cancelled, and it asks first", () => {
     const group = "group: deploy\n";
     // In the Deploy workflow the group is held by the job that works on dev, not by the whole run: a run that waits
-    // for its production approval no longer keeps dev.
     const devJob = deploy.slice(deploy.indexOf("\n  dev:\n"), deploy.indexOf("\n  plan-production:\n"));
     expect(devJob).toContain(`    concurrency:\n      ${group}      cancel-in-progress: false\n`);
     expect(deploy.match(/group: deploy\n/g)).toHaveLength(1);
@@ -320,7 +316,6 @@ describe("the workflow that puts a branch on dev", () => {
     expect(dev).toContain('run: scripts/deploy/wait-healthz.sh "$DEV_URL" "$DEPLOY_SHA" 300');
     expect(dev).toContain('scripts/deploy/build-image.sh fly.dev.toml "$DEV_APP" "$DEPLOY_SHA"');
     // The suite runs in the job that holds the group, and dev is asked once more which commit it runs when the suite
-    // has finished, before the plan: what is approved is the commit the suite tested.
     const suite = dev.indexOf("- name: Run the suite");
     const again = dev.indexOf('run: scripts/deploy/wait-healthz.sh "$DEV_URL" "$DEPLOY_SHA" 60');
     expect(suite).toBeGreaterThan(dev.indexOf("- name: Wait until dev answers with this commit"));
