@@ -435,12 +435,12 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
   test("ordering 4, B fails the suite after A waits: B never records, so A's approval stays and A may deploy", () => {
     fresh();
     recordIs(at.approved!);
-    expect(newest("is", at.approved!).ok).toBe(true);
-    expect(calls()).toEqual([]);
-    flying("waiting", [run(7, at.older!)]);
+    // B's record job needs the dev job and has no condition of its own ("point 2"), so a failed suite writes nothing.
+    flying("waiting", [run(7, at.approved!)]);
     jobs(7, null);
-    recordIs(at.newer!);
-    expect(newest("sweep", at.approved!)).toMatchObject({ ok: false, made: [] });
+    expect(newest("is", at.approved!).ok).toBe(true);
+    for (const action of ["sweep", "is"]) expect(newest(action, at.newer!)).toMatchObject({ ok: false, made: [] });
+    expect(calls()).toEqual([]);
   });
 
   test("any number of runs: the record is one place, and the sweep reads every page of what is in flight", () => {
