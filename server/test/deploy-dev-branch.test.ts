@@ -131,13 +131,18 @@ describe("scripts/deploy/dev-busy.sh", () => {
   const STATUSES = ["in_progress", "queued", "waiting", "pending", "requested"];
   const run = (id: number, path: string, name = "Deploy") => ({ id, path, name, html_url: `https://github.com/o/r/actions/runs/${id}` });
 
-  /** `answers` is GitHub's list of runs per status; a status left out answers with an empty list, `null` with nothing. */
-  function busy(answers: Record<string, unknown[] | null> = {}) {
+  const DEV_JOB = "Dev, browser suite and plan";
+  /**
+   * `answers` is GitHub's list of runs per status; a status left out answers with an empty list, `null` with nothing.
+   * `jobs` is GitHub's list of jobs per run ID; a run left out gets no answer.
+   */
+  function busy(answers: Record<string, unknown[] | null> = {}, jobs: Record<number, unknown> = {}) {
     const api = mkdtempSync(join(tmpdir(), "portico-dev-busy-"));
     for (const status of STATUSES) {
       const answer = status in answers ? answers[status] : [];
       if (answer !== null) writeFileSync(join(api, `${status}.json`), JSON.stringify({ workflow_runs: answer }));
     }
+    for (const [id, answer] of Object.entries(jobs)) writeFileSync(join(api, `jobs_${id}.json`), JSON.stringify(answer));
     const done = Bun.spawnSync(["bash", script], { env: { PATH: process.env.PATH!, BUSY_API_DIR: api, GITHUB_RUN_ID: "100", GITHUB_STEP_SUMMARY: join(api, "summary") } });
     const result = { code: done.exitCode, stderr: done.stderr.toString(), summary: read(join(api, "summary")) };
     rmSync(api, { recursive: true, force: true });
@@ -151,13 +156,42 @@ describe("scripts/deploy/dev-busy.sh", () => {
     expect(r.summary).toBe("");
   });
 
-  test("a Deploy run that is going, queued or waiting for its approval makes dev busy, in every state", () => {
+  test("a Deploy run that still has work on dev makes dev busy, in every state, and so does one GitHub says nothing about", () => {
+    const notPast = [
+      undefined,
+      { jobs: [] },
+      { jobs: [{ name: DEV_JOB, status: "in_progress" }] },
+      { jobs: [{ name: DEV_JOB, status: "queued" }, { name: "Wait for the approval", status: "completed" }] },
+      // A run from before the jobs were joined, whose whole run still holds the old group.
+      { jobs: [{ name: "Deploy to dev", status: "completed" }, { name: "Deploy to production", status: "waiting" }] },
+      { message: "Not Found" },
+    ];
     for (const status of STATUSES) {
-      const r = busy({ [status]: [run(41, ".github/workflows/deploy.yml")] });
-      expect(r.code).toBe(1);
-      expect(r.stderr).toContain(`run 41 (Deploy, ${status}) https://github.com/o/r/actions/runs/41`);
-      expect(r.summary).toContain("Branch not put on dev: dev is in use");
+      for (const jobs of notPast) {
+        const r = busy({ [status]: [run(41, ".github/workflows/deploy.yml")] }, jobs === undefined ? {} : { 41: jobs });
+        expect(r.code).toBe(1);
+        expect(r.stderr).toContain(`run 41 (Deploy, ${status}) https://github.com/o/r/actions/runs/41`);
+        expect(r.summary).toContain("Branch not put on dev: dev is in use");
+      }
     }
+  });
+
+  test("a Deploy run that is past dev does not keep it: one waiting for its approval, or deploying to production", () => {
+    const past = { jobs: [{ name: DEV_JOB, status: "completed" }, { name: "Wait for the approval", status: "waiting" }] };
+    for (const status of ["waiting", "in_progress"]) {
+      const r = busy({ [status]: [run(41, ".github/workflows/deploy.yml")] }, { 41: past });
+      expect(r.code).toBe(0);
+      expect(r.summary).toBe("");
+    }
+    // A branch run is never past dev, whatever its jobs are called; and one free run does not free another.
+    const r = busy({ waiting: [run(41, ".github/workflows/deploy.yml")], in_progress: [run(42, ".github/workflows/deploy-dev-branch.yml", "Deploy a branch to dev"), run(43, ".github/workflows/deploy.yml")] }, { 41: past, 42: past });
+    expect(r.code).toBe(1);
+    expect(r.summary).toContain("- run 42 (Deploy a branch to dev, in_progress)");
+    expect(r.summary).toContain("- run 43 (Deploy, in_progress)");
+    expect(r.summary).not.toContain("run 41");
+    // The name the script looks for is the job's name in the workflow.
+    expect(read(join(root, ".github", "workflows", "deploy.yml"))).toContain(`\n  dev:\n    name: ${DEV_JOB}\n`);
+    expect(read(script)).toContain(`DEV_JOB="${DEV_JOB}"`);
   });
 
   test("another branch run makes dev busy too, and every busy run is named on its own line", () => {
@@ -253,7 +287,11 @@ describe("the workflow that puts a branch on dev", () => {
 
   test("it never deploys while the Deploy workflow does: same group, never cancelled, and it asks first", () => {
     const group = "group: deploy\n";
-    expect(deploy).toContain(`concurrency:\n  ${group}  cancel-in-progress: false\n`);
+    // In the Deploy workflow the group is held by the job that works on dev, not by the whole run: a run that waits
+    // for its production approval no longer keeps dev.
+    const devJob = deploy.slice(deploy.indexOf("\n  dev:\n"), deploy.indexOf("\n  approve-production:\n"));
+    expect(devJob).toContain(`    concurrency:\n      ${group}      cancel-in-progress: false\n`);
+    expect(deploy.match(/group: deploy\n/g)).toHaveLength(1);
     expect(workflow).toContain(`    concurrency:\n      ${group}      cancel-in-progress: false\n`);
     // The job that deploys needs the check, which runs dev-busy.sh and holds no secret and no environment.
     const check = workflow.slice(workflow.indexOf("\n  check:\n"), workflow.indexOf("\n  deploy:\n"));
@@ -271,9 +309,8 @@ describe("the workflow that puts a branch on dev", () => {
     expect(read(join(root, "scripts", "deploy", "dev-busy.sh"))).toContain("WORKFLOWS=(.github/workflows/deploy.yml .github/workflows/deploy-dev-branch.yml)");
   });
 
-  test("a Deploy run of main always puts main on dev first, and checks it again before the approval", () => {
-    const job = (name: string, next: string) => deploy.slice(deploy.indexOf(`\n  ${name}:\n`), deploy.indexOf(`\n  ${next}:\n`));
-    const dev = job("deploy-dev", "e2e-dev");
+  test("a Deploy run of main always puts main on dev first, and the suite's result is for that commit", () => {
+    const dev = deploy.slice(deploy.indexOf("\n  dev:\n"), deploy.indexOf("\n  approve-production:\n"));
     // The release and the wait for this commit carry no condition: whatever dev ran before, it runs main's commit after.
     for (const step of ["- name: Build the image", "- name: Deploy\n", "- name: Wait until dev answers with this commit"]) {
       const at = dev.indexOf(step);
@@ -282,12 +319,14 @@ describe("the workflow that puts a branch on dev", () => {
     }
     expect(dev).toContain('run: scripts/deploy/wait-healthz.sh "$DEV_URL" "$DEPLOY_SHA" 300');
     expect(dev).toContain('scripts/deploy/build-image.sh fly.dev.toml "$DEV_APP" "$DEPLOY_SHA"');
-    expect(job("e2e-dev", "plan-production")).toContain("needs: deploy-dev");
-    // And between the suite and the approval, dev is asked once more which commit it runs.
-    const plan = job("plan-production", "deploy-production");
-    const again = plan.indexOf('run: scripts/deploy/wait-healthz.sh "$DEV_URL" "$DEPLOY_SHA" 60');
-    expect(again).toBeGreaterThan(0);
-    expect(again).toBeLessThan(plan.indexOf("scripts/deploy/gate.sh"));
+    // The suite runs in the job that holds the group, and dev is asked once more which commit it runs when the suite
+    // has finished, before the plan: what is approved is the commit the suite tested.
+    const suite = dev.indexOf("- name: Run the suite");
+    const again = dev.indexOf('run: scripts/deploy/wait-healthz.sh "$DEV_URL" "$DEPLOY_SHA" 60');
+    expect(suite).toBeGreaterThan(dev.indexOf("- name: Wait until dev answers with this commit"));
+    expect(again).toBeGreaterThan(suite);
+    expect(again).toBeLessThan(dev.indexOf("scripts/deploy/gate.sh"));
+    expect(dev.slice(dev.lastIndexOf("\n      - ", again), again)).not.toMatch(/\n\s+if:|continue-on-error/);
     // The Deploy workflow itself still deploys main only.
     expect(deploy).toContain("github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'");
     expect(deploy).toContain("github.event.workflow_run.head_branch == 'main'");

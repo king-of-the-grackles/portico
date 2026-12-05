@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The one gate in front of production. Every production deploy waits for one approval by a person, in a GitHub
-# environment that has a required reviewer. This script picks that environment, refuses when there is none, and
-# writes what the approver is approving to the run's summary. It deploys nothing and changes nothing.
+# environment that has a required reviewer. This script picks that environment, refuses when there is none, picks the
+# environment the deploy job then takes production's token from, and writes what the approver is approving to the
+# run's summary. It deploys nothing and changes nothing.
 #
 #   gate.sh <commit> <live commit, as plan-production.sh reported it>
 #
@@ -10,7 +11,12 @@
 # a reviewer, or GitHub does not answer, the script fails and nothing reaches production: GitHub runs a job in an
 # environment without a reviewer straight away, so the deploy would walk through unguarded.
 #
-# Writes gate_environment to $GITHUB_OUTPUT and the section "Production is waiting for one approval" to
+# The approval is a job of its own (see deploy.yml), and GitHub asks once per job in an environment with a reviewer.
+# So the deploy job sits in the other environment when GitHub says that one has no reviewer, behind the approval job,
+# and the person is asked once. When there is no such environment, the deploy job sits in the gate's own and GitHub
+# asks a second time when the deploy starts: one click more, never one less.
+#
+# Writes gate_environment and deploy_environment to $GITHUB_OUTPUT and the section "Production is waiting for one approval" to
 # $GITHUB_STEP_SUMMARY when those are set. Needs the full git history (fetch-depth: 0) to list the commits going out.
 #
 # Reads: MIGRATION, PLAN_REASON (from plan-production.sh), VISIBLE, VISIBLE_REASON, SMOKE_FLOWS (from visible.sh),
@@ -40,11 +46,14 @@ api() {
 }
 
 environment=""
+unreviewed=""
 for name in "${GATE_ENVIRONMENTS[@]}"; do
-  if env_json="$(api "environments/$name")" \
-    && jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and ((.reviewers // []) | length > 0))' <<<"$env_json" >/dev/null 2>&1; then
-    environment="$name"
-    break
+  env_json="$(api "environments/$name")" || continue
+  if jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and ((.reviewers // []) | length > 0))' <<<"$env_json" >/dev/null 2>&1; then
+    [ -n "$environment" ] || environment="$name"
+  # Only an environment GitHub described, with no reviewer rule of any kind, is taken as one that will not ask.
+  elif [ -z "$unreviewed" ] && jq -e '(.protection_rules | type == "array") and all(.protection_rules[]; .type != "required_reviewers")' <<<"$env_json" >/dev/null 2>&1; then
+    unreviewed="$name"
   fi
 done
 
@@ -60,14 +69,20 @@ if [ -z "$environment" ]; then
   exit 1
 fi
 
-echo "Production waits for one approval in the environment '$environment'."
-if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "gate_environment=$environment" >>"$GITHUB_OUTPUT"; fi
+deploy_environment="${unreviewed:-$environment}"
+echo "Production waits for one approval in the environment '$environment'. The deploy job takes the token from '$deploy_environment'."
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  echo "gate_environment=$environment" >>"$GITHUB_OUTPUT"
+  echo "deploy_environment=$deploy_environment" >>"$GITHUB_OUTPUT"
+fi
 [ -n "${GITHUB_STEP_SUMMARY:-}" ] || exit 0
 
 repo_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}"
 {
   echo "### Production is waiting for one approval"
-  echo "Dev runs this commit and the browser suite passed against it. Nothing has reached production. To let it go: **Review deployments**, tick \`$environment\`, **Approve and deploy**. Rejecting stops the run and production stays as it is."
+  echo "The browser suite passed against this commit on dev. Nothing has reached production. To let it go: **Review deployments**, tick \`$environment\`, **Approve and deploy**. Rejecting stops the run and production stays as it is."
+  echo
+  echo "This is the commit that passed, which may no longer be the one on dev: dev moves on to newer commits while this waits, and that is not part of this approval. When a newer commit passes the suite, this request goes away by itself and a new one opens for that commit."
   echo
   echo "- Commit to deploy: \`$target\`"
   echo "- Commit live now: \`${live:-unknown}\`"
@@ -77,7 +92,7 @@ repo_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}"
   else
     count="$(git rev-list --count "$live..$target")"
     if [ "$count" = "0" ]; then
-      echo "- **What goes out: nothing new.** This is the commit already live; approving deploys it again."
+      echo "- **What goes out: nothing new.** This is the commit already live; approving deploys nothing, the deploy job stops when it sees that."
     else
       echo "- **What goes out: $count commit(s)**, newest first (a pull request's number is at the end of its line):"
       # Subjects are text for a person: angle brackets and backticks are taken out, and nothing here is run.
@@ -102,5 +117,10 @@ repo_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}"
     echo "- **Database migration: no.** Why: ${PLAN_REASON:-no reason was given}."
     echo "- **If it goes wrong:** no snapshot is taken. If the deploy or the check after it fails, the image running now is deployed again automatically and the run fails."
   fi
-  echo "- One approval, in the environment \`$environment\`, covers all of the above. Nothing else is asked."
+  echo "- **Production never goes backwards:** when the deploy starts it reads the live commit again, and stops without deploying unless this commit is still ahead of it."
+  if [ "$deploy_environment" = "$environment" ]; then
+    echo "- One approval, in the environment \`$environment\`, covers all of the above. **GitHub will ask a second time when the deploy starts**, because no environment that holds production's token is without a reviewer. See 'Deploys' in CONTRIBUTING.md."
+  else
+    echo "- One approval, in the environment \`$environment\`, covers all of the above. Nothing else is asked."
+  fi
 } >>"$GITHUB_STEP_SUMMARY"
