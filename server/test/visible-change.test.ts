@@ -369,7 +369,7 @@ describe("scripts/deploy/still-ahead.sh and superseded.sh", () => {
     rmSync(api, { recursive: true, force: true });
     return { code: done.exitCode, stderr: done.stderr.toString(), summary };
   }
-  const run = (id: number, sha: string) => ({ id, display_title: `Deploy ${sha}` });
+  const run = (id: number, sha: string, more: Record<string, unknown> = {}) => ({ id, display_title: `Deploy ${sha}`, head_branch: "main", path: ".github/workflows/deploy.yml", event: "workflow_run", ...more });
 
   test("point 2: a run for a commit behind one that already passed the suite stops before dev", () => {
     const r = superseded({ workflow_runs: [run(100, at.approved!), run(7, at.newer!)] }, { 7: passed });
@@ -386,6 +386,10 @@ describe("scripts/deploy/still-ahead.sh and superseded.sh", () => {
     expect(r.stderr).toBe("");
     expect(r.code).toBe(0);
     expect(superseded({ workflow_runs: [] }).code).toBe(0);
+    // Only main's copy of the workflow is believed: a run started on another branch writes its own title and job names.
+    const spoofed = [run(21, at.newer!, { head_branch: "agent/x", event: "workflow_dispatch" }), run(22, at.newer!, { path: ".github/workflows/other.yml" }), run(23, at.newer!, { event: "pull_request" }), run(24, at.newer!, { head_branch: null })];
+    expect(superseded({ workflow_runs: spoofed }, { 21: passed, 22: passed, 23: passed, 24: passed }).code).toBe(0);
+    expect(superseded({ workflow_runs: [run(25, at.newer!, { event: "workflow_dispatch", path: ".github/workflows/deploy.yml@refs/heads/main" })] }, { 25: passed }).code).toBe(1);
     expect(Bun.spawnSync(["ls", repo]).stdout.toString()).not.toContain("pwned");
   });
 

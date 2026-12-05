@@ -7,8 +7,10 @@
 #
 #   superseded.sh <commit>
 #
-# Another run counts when its title names a commit this one is an ancestor of (deploy.yml sets 'run-name' to
-# TITLE_PREFIX and the commit it deploys) and its job DEV_JOB succeeded in its latest try. A newer commit that failed
+# Another run counts when it ran main's copy of deploy.yml (on the branch main, started by CI or by hand: a run
+# started on another branch writes its own title and job names, and counts for nothing), its title names a commit
+# this one is an ancestor of (deploy.yml sets 'run-name' to TITLE_PREFIX and the commit it deploys) and its job
+# DEV_JOB succeeded in its latest try. A newer commit that failed
 # there replaces nothing. Fails too when GitHub does not answer: whether this is the newest can't be told then.
 #
 # Reads: GITHUB_REPOSITORY, GITHUB_RUN_ID, GH_TOKEN, GITHUB_API_URL. SUPERSEDED_API_DIR, when set, stands in for
@@ -52,5 +54,7 @@ while read -r id sha; do
     stop "Run $id already took the newer commit \`$sha\` through dev and the browser suite, and it holds this commit too. This run does nothing more and asks for no approval: dev and the open approval stay with the newer commit." "a newer commit has already passed"
   fi
 done < <(jq -r --arg me "${GITHUB_RUN_ID:-}" --arg prefix "$TITLE_PREFIX" \
-  '.workflow_runs[] | select((.id | tostring) != $me) | select((.display_title // "") | startswith($prefix)) | "\(.id) \(.display_title[($prefix | length):])"' <<<"$runs")
+  '.workflow_runs[] | select((.id | tostring) != $me)
+   | select(.head_branch == "main" and ((.path // "") | split("@")[0]) == ".github/workflows/deploy.yml" and (.event == "workflow_run" or .event == "workflow_dispatch"))
+   | select((.display_title // "") | startswith($prefix)) | "\(.id) \(.display_title[($prefix | length):])"' <<<"$runs")
 echo "No run for a newer commit has passed the suite: going on."
