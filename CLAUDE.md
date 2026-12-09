@@ -47,3 +47,11 @@ Checks before a pull request: `bun run typecheck`, `bun run lint`, `bun test`, a
   with `e2e/smoke.sh --commit <commit> <flows>` (the run's summary prints the line) and the person watches the
   recording before approving production.
 - Code, tests, deploy scripts and docs that leave every screen and email as it was are not visible: no label.
+
+## Text that agents and scripts read word for word
+
+- **Snapshot tests pin it:** the frames the plugin hands to the model, the plugin's tools and instructions, the tool
+  answers with a fixed shape, `/healthz` and the discovery documents (`snapshot-*.test.ts` in `plugin-claude-code/test/`
+  and `server/test/`, kept in `__snapshots__/` beside them). A changed snapshot is a change agents will see: update one
+  with `bun test -u` only on purpose, and say in the pull request which snapshots changed and why.
+- In CI, Bun never writes a missing snapshot: the test fails instead, so commit a new snapshot with its test.
