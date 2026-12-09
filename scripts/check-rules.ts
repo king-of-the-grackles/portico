@@ -1,13 +1,13 @@
 // Written rules that a script can decide, so that neither a reviewer nor a sentence in CLAUDE.md has to.
 //
-//   bun run rules                                         the rules on the repository's files (1 to 3)
+//   bun run rules                                         the rules on the repository's files (1 to 3, and 5)
 //   bun scripts/check-rules.ts --pull-request <event.json>  a visible change names its flows (4), from a GitHub
 //                                                         pull_request event (.github/workflows/visible-change.yml)
 //
 // One function per rule. Each takes what it checks and returns findings: the file, the line, and what to do instead.
 // It exits 1 when there is any. Plain Bun, no dependency.
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 export type SourceFile = { path: string; text: string };
 export type Finding = { path: string; line: number; message: string };
@@ -60,9 +60,75 @@ export function deployOnlyInWorkflows(files: SourceFile[]): Finding[] {
     .flatMap((f) => matchLines(f, [/\b(?:fly|flyctl)\s+deploy\b/, /\bwrangler\s+deploy\b/], message));
 }
 
-/** Rules 1 to 3 on the repository's files. */
+/** An import, `export ... from`, `import()` or `require()` in a file: what it names and the line it starts on. */
+export type Import = { line: number; specifier: string };
+
+const IMPORTS = [
+  /^[ \t]*(?:import|export)\b[^;'"`()=]*?\bfrom\s*(["'])([^"'\n]+)\1/gm, // import { a } from "x", across lines; export * from "x"
+  /^[ \t]*import\s*(["'])([^"'\n]+)\1/gm, // import "x"
+  /\b(?:import|require)\s*\(\s*(["'])([^"'\n]+)\1\s*\)/g, // import("x"), require("x"), typeof import("x")
+];
+
+/** What a source file imports, read from its text. */
+export function importsOf(file: SourceFile): Import[] {
+  return IMPORTS.flatMap((pattern) => [...file.text.matchAll(pattern)].map((m) => ({ line: file.text.slice(0, m.index).split("\n").length, specifier: m[2]! })));
+}
+
+/** The folders around server/src/core. They import core; core imports none of them. */
+const OUTER = ["web", "api", "agent-api", "computer-api", "join-api", "file-api", "feedback-api", "oauth", "commands"];
+
+/** Which folders a folder never imports from, and the rule in words. Shown with the table in CLAUDE.md, "Boundaries". */
+export const BOUNDARIES: { from: string; to: string[]; rule: string }[] = [
+  {
+    from: "plugin-claude-code/src/",
+    to: ["server/"],
+    rule: "the plugin's source never imports from server/ (its tests may): code both need lives in plugin-claude-code/src, which the server imports",
+  },
+  {
+    from: "server/src/core/",
+    to: OUTER.map((dir) => `server/src/${dir}/`),
+    rule: `server/src/core never imports from ${OUTER.slice(0, -1).join(", ")} or ${OUTER.at(-1)}, which import core: move what core needs into core`,
+  },
+  {
+    from: "server/src/",
+    to: ["server/test/", "server/scripts/", "e2e/", "scripts/"],
+    rule: "server/src never imports from server/test, server/scripts, e2e or scripts, which the running server does not have",
+  },
+];
+
+/**
+ * Imports that cross a boundary today and stay until their code moves; any other crossing fails, and so does an entry
+ * here once its import is gone. Both are type only: the Core object carries the live streams, whose classes live in
+ * agent-api and api.
+ */
+export const KNOWN_CROSSINGS = ["server/src/core/core.ts -> server/src/agent-api/stream", "server/src/core/core.ts -> server/src/api/events"];
+
+/** Rule 5: no folder imports from one its boundary forbids. Relative imports are resolved, so any spelling of a path counts. */
+export function importBoundaries(files: SourceFile[]): Finding[] {
+  const inside = (path: string, dir: string) => path.startsWith(dir) || path === dir.slice(0, -1);
+  const seen = new Set<string>();
+  const findings = files
+    .filter((f) => /\.[cm]?[jt]sx?$/.test(f.path))
+    .flatMap((f) =>
+      importsOf(f).flatMap(({ line, specifier }) => {
+        if (!specifier.startsWith(".")) return [];
+        const target = posix.normalize(posix.join(posix.dirname(f.path), specifier));
+        const crossing = `${f.path} -> ${target.replace(/\.[cm]?[jt]sx?$/, "")}`;
+        if (KNOWN_CROSSINGS.includes(crossing)) return seen.add(crossing), [];
+        return BOUNDARIES.filter((b) => f.path.startsWith(b.from) && b.to.some((dir) => inside(target, dir))).map((b) => ({
+          path: f.path,
+          line,
+          message: `imports ${target} ("${specifier}"), but ${b.rule}.`,
+        }));
+      }),
+    );
+  const gone = KNOWN_CROSSINGS.filter((c) => !seen.has(c) && files.some((f) => f.path === c.split(" -> ")[0]));
+  return [...findings, ...gone.map((c) => ({ path: c.split(" -> ")[0]!, line: 0, message: `no longer imports ${c.split(" -> ")[1]}: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts.` }))];
+}
+
+/** Rules 1 to 3 and 5 on the repository's files. */
 export function checkFiles(files: SourceFile[]): Finding[] {
-  return [...noKillByName(files), ...noFixedPorts(files), ...deployOnlyInWorkflows(files)];
+  return [...noKillByName(files), ...noFixedPorts(files), ...deployOnlyInWorkflows(files), ...importBoundaries(files)];
 }
 
 /** The line and the names scripts/deploy/visible.sh reads, to pick the flows it records after the merge. */

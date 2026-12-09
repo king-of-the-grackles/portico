@@ -3,7 +3,20 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FLOW_NAME, SMOKE_LINE, checkFiles, deployOnlyInWorkflows, noFixedPorts, noKillByName, pullRequestFromEvent, repoFiles, smokeFlows, visibleNamesFlows } from "../../scripts/check-rules";
+import {
+  FLOW_NAME,
+  SMOKE_LINE,
+  checkFiles,
+  deployOnlyInWorkflows,
+  importBoundaries,
+  importsOf,
+  noFixedPorts,
+  noKillByName,
+  pullRequestFromEvent,
+  repoFiles,
+  smokeFlows,
+  visibleNamesFlows,
+} from "../../scripts/check-rules";
 
 const root = join(import.meta.dir, "..", "..");
 const file = (path: string, ...lines: string[]) => ({ path, text: lines.join("\n") });
@@ -92,8 +105,90 @@ describe("rule 3: deploy commands stay in workflows", () => {
   });
 });
 
-test("checkFiles runs rules 1 to 3 together", () => {
+test("checkFiles runs rules 1 to 3 and 5 together", () => {
   expect(checkFiles([file("e2e/x.sh", "pkill bun", "PORT=3000", "fly deploy")]).map((f) => f.line)).toEqual([1, 2, 3]);
+  expect(where(checkFiles([file("server/src/core/x.ts", 'import { CSP } from "../web/layout";')]))).toEqual(["server/src/core/x.ts:1"]);
+});
+
+describe("rule 5: import boundaries", () => {
+  test("imports are read in every form, with the line each starts on", () => {
+    const sample = file(
+      "server/src/core/x.ts",
+      'import type { A } from "./a";',
+      "import {",
+      "  b,",
+      '} from "../b";',
+      'export * from "./c";',
+      'import "./d";',
+      'const e = await import("./e");',
+      'type F = typeof import("./f");',
+      'const g = require("./g");',
+      '// see import { y } in "./not-read"',
+      'export const h = "from ./not-read-either";',
+    );
+    const found = importsOf(sample).sort((a, b) => a.line - b.line);
+    expect(found).toEqual([
+      { line: 1, specifier: "./a" },
+      { line: 2, specifier: "../b" },
+      { line: 5, specifier: "./c" },
+      { line: 6, specifier: "./d" },
+      { line: 7, specifier: "./e" },
+      { line: 8, specifier: "./f" },
+      { line: 9, specifier: "./g" },
+    ]);
+  });
+
+  test("the plugin's source never imports from server/; its tests, and packages with server in the name, may", () => {
+    const findings = importBoundaries([
+      file("plugin-claude-code/src/a.ts", 'import { Server } from "@modelcontextprotocol/sdk/server/index.js";', 'import { x } from "../../server/src/core/x";'),
+      file("plugin-claude-code/src/codex/b.ts", 'import { y } from "../../../server/src/web/layout";'),
+      file("plugin-claude-code/test/a.test.ts", 'import { createApp } from "../../server/src/app";'),
+    ]);
+    expect(where(findings)).toEqual(["plugin-claude-code/src/a.ts:2", "plugin-claude-code/src/codex/b.ts:1"]);
+    expect(findings[0]!.message).toContain("the plugin's source never imports from server/");
+  });
+
+  test("core never imports the folders around it, however the path is written, and the message says file, import and rule", () => {
+    const findings = importBoundaries([
+      file("server/src/core/a.ts", 'import { CSP } from "../web/layout";', 'import type { PersonEnv } from "../../src/api/context";', 'export { x } from "./../oauth";', 'import { y } from "../commands/doctor";'),
+      file("server/src/core/b.ts", 'import { People } from "./people";', 'import { log } from "../log";', 'import { Portico } from "../db";'),
+    ]);
+    expect(where(findings)).toEqual(["server/src/core/a.ts:1", "server/src/core/a.ts:2", "server/src/core/a.ts:3", "server/src/core/a.ts:4"]);
+    expect(findings[0]!.message).toBe(
+      'imports server/src/web/layout ("../web/layout"), but server/src/core never imports from web, api, agent-api, computer-api, join-api, file-api, feedback-api, oauth or commands, which import core: move what core needs into core.',
+    );
+  });
+
+  test("the outer folders import core, and only the boundaries listed are checked", () => {
+    const outer = [
+      file("server/src/web/a.ts", 'import { x } from "../core/x";', 'import { requirePerson } from "../api/context";'),
+      file("server/src/api/b.ts", 'import { readJson } from "../agent-api/rest";'),
+    ];
+    expect(importBoundaries(outer)).toEqual([]);
+  });
+
+  test("server/src never imports from server/test, server/scripts, e2e or scripts; tests import server/src", () => {
+    const findings = importBoundaries([
+      file("server/src/app.ts", 'import { a } from "../test/helpers";', 'import { b } from "../scripts/dev-seed";', 'import { c } from "../../e2e/lib/x";', 'import { d } from "../../scripts/check-rules";'),
+      file("server/test/app.test.ts", 'import { createApp } from "../src/app";', 'import { e } from "../../scripts/check-rules";'),
+    ]);
+    expect(where(findings)).toEqual(["server/src/app.ts:1", "server/src/app.ts:2", "server/src/app.ts:3", "server/src/app.ts:4"]);
+    expect(findings[2]!.message).toContain("server/src never imports from server/test, server/scripts, e2e or scripts");
+  });
+
+  test("a known crossing passes while its import is there, and asks to be removed once it is gone", () => {
+    const both = file("server/src/core/core.ts", 'import type { AgentStreams } from "../agent-api/stream";', 'import type { PersonStreams } from "../api/events";');
+    expect(importBoundaries([both])).toEqual([]);
+    const one = file("server/src/core/core.ts", 'import type { AgentStreams } from "../agent-api/stream";');
+    expect(importBoundaries([one])).toEqual([
+      { path: "server/src/core/core.ts", line: 0, message: "no longer imports server/src/api/events: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts." },
+    ]);
+    expect(importBoundaries([file("server/src/core/other.ts", 'import type { PersonStreams } from "../api/events";')])).toHaveLength(1);
+  });
+
+  test("only source files are read", () => {
+    expect(importBoundaries([file("server/src/core/notes.md", 'import { CSP } from "../web/layout";')])).toEqual([]);
+  });
 });
 
 describe("rule 4: a visible change names its flows", () => {
