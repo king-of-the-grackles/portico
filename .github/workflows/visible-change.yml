@@ -1,0 +1,34 @@
+name: Visible change
+
+# A pull request with the label `visible` names the flows to record on dev, on a line `Smoke flows: join`, and each
+# one exists in e2e/smoke/flows/ (rule 4 of scripts/check-rules.ts). It is a workflow of its own so that adding a
+# label or editing the text runs only this check again, never the tests in ci.yml.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visible-change-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  flows:
+    name: Visible change names its flows
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          # The same Bun as ci.yml.
+          bun-version: 1.4.4
+
+      # The labels and the text are read from the event itself: no token, and nothing the pull request says reaches
+      # a shell. The flows are the ones in this pull request's own e2e/smoke/flows/.
+      - run: bun scripts/check-rules.ts --pull-request "$GITHUB_EVENT_PATH"

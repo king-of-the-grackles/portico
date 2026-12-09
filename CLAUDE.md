@@ -1,6 +1,6 @@
 # Working in this repository
 
-Checks before a pull request: `bun run typecheck`, `bun run lint`, `bun test`, and `bun run typecheck` in `e2e/`.
+Checks before a pull request: `bun run typecheck`, `bun run lint`, `bun test`, `bun run rules`, and `bun run typecheck` in `e2e/`.
 
 ## Testing a branch, and who deploys
 
@@ -16,8 +16,8 @@ Checks before a pull request: `bun run typecheck`, `bun run lint`, `bun test`, a
   (`gh workflow run deploy-dev-branch.yml --ref main -f branch=<branch>`, see CONTRIBUTING.md), never by hand: a
   hand-deployed branch with a migration broke the pipeline. That workflow refuses a branch that changes the database
   code unless `allow_migration=true`; set it only when a person has said so.
-- **Agents never run `fly deploy` or `wrangler deploy`**, for any app. The `fly deploy` steps in the README are for
-  people setting up their own Portico.
+- **Agents never deploy by hand**, with Fly or Wrangler, for any app; the README's Fly steps are for people setting up
+  their own Portico. `bun run rules` keeps deploy commands in `.github/workflows/` and `scripts/deploy/`.
 - **A change that touches `server/src/migrations.ts` or `server/src/db.ts` waits for a person.** Open the pull request,
   say that it changes the database, and leave merging and everything after it to them.
 
@@ -40,8 +40,8 @@ Checks before a pull request: `bun run typecheck`, `bun run lint`, `bun test`, a
 ## A change a user can see
 
 - **Label it `visible`** when a user would see or do something differently: a screen, its wording, a flow, an email.
-  In the pull request's text, name the flows to record on one line: `Smoke flows: join`. When no flow in
-  `e2e/smoke/flows/` shows the change, add or edit one in the same pull request (see `e2e/README.md`).
+  The check "Visible change" (`scripts/check-rules.ts`) then wants a line `Smoke flows: join` naming flows in
+  `e2e/smoke/flows/`; when none shows the change, add or edit one in the same pull request (see `e2e/README.md`).
 - **What the label does:** after the merge the Deploy workflow puts the commit on dev, runs the browser suite, and then
   waits for a person's approval, as every production deploy does. For a labelled change the flows are recorded on dev
   with `e2e/smoke.sh --commit <commit> <flows>` (the run's summary prints the line) and the person watches the

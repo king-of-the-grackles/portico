@@ -2,7 +2,7 @@
 
 This page is for people working on Portico's code. To use Portico or run your own server, see the [README](README.md).
 
-Checks before a pull request: `bun run typecheck`, `bun test`, and `bun run typecheck` in `e2e/`.
+Checks before a pull request: `bun run typecheck`, `bun test`, `bun run rules`, and `bun run typecheck` in `e2e/`.
 
 ## Local development
 

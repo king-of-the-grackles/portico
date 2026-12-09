@@ -38,6 +38,7 @@ jobs:
       - run: bun run typecheck
       - run: bun run lint
       - run: bun run test
+      - run: bun run rules
 
       # The browser suite is only typechecked here: it runs against a deployment, never in CI.
       - run: bun install --frozen-lockfile
