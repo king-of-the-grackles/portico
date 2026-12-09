@@ -507,7 +507,8 @@ describe("on disk: a real data folder", () => {
     const { p, grok, code, dots, scout, personal, pair, launch, later } = await world({ dataDir, config: AS_SENT });
     const sentIn: Record<string, { threads: Set<string>; messages: string[]; subjects: string[]; files: string[] }> = {};
     const note = (m: { id: string; workspaceId: string; threadId: string; subject: string }, file?: string) => {
-      const seen = (sentIn[m.workspaceId] ??= { threads: new Set(), messages: [], subjects: [], files: [] });
+      const seen = sentIn[m.workspaceId] ?? { threads: new Set(), messages: [], subjects: [], files: [] };
+      sentIn[m.workspaceId] = seen;
       seen.threads.add(m.threadId);
       seen.messages.push(m.id);
       seen.subjects.push(m.subject);

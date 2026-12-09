@@ -304,7 +304,7 @@ function renderTaskQuestion(s: HomeState, q: QuestionCard): string {
 }
 
 /** A coding agent stopped to ask something in its own terminal: the answer goes there, not through Portico. */
-export function renderWaitingCard(s: HomeState, a: AgentView): string {
+export function renderWaitingCard(_s: HomeState, a: AgentView): string {
   const where = a.computer ? ` on ${a.computer.name}` : "";
   return `<article class="dcard" aria-labelledby="dw-${esc(a.id)}" data-key="dw-${esc(a.id)}">
     <div class="dcard-head">${logo(a.kind, "", kindInfo(a.kind).label)}<div class="grow">

@@ -106,7 +106,10 @@ export class InboxDelivery {
         this.posted.set(key, this.now() + HOUR_MS);
         log("info", `${item.kind}_delivered`, { message_id: item.id });
       }
-      (ack[`${item.kind}s` as const] ??= []).push(item.id);
+      const field = `${item.kind}s` as const;
+      const ids = ack[field] ?? [];
+      ack[field] = ids;
+      ids.push(item.id);
       keys.push(key);
     }
     if (keys.length > 0) {

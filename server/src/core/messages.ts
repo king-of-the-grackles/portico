@@ -968,7 +968,7 @@ export class Messages {
     let withdrawn = false;
     const after = content.db.transaction(() => {
       const now = this.getIn(content, held.id);
-      if (!now || now.status !== "held" || now.heldFor !== "outbound") return null;
+      if (now?.status !== "held" || now.heldFor !== "outbound") return null;
       if (!this.workspaces.joins(now.workspaceId, now.fromId, now.toId)) {
         content.db.query("UPDATE messages SET status = 'withdrawn', withdrawn_at = $at WHERE id = $id AND status = 'held'").run({ id: now.id, at });
         withdrawn = true;

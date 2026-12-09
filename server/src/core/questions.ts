@@ -372,7 +372,9 @@ export class Questions {
     }
     const options = value.map(oneLine);
     if (options.some((option) => option === "")) throw new PorticoError("bad_request", "Each choice must be a few words of text.");
-    options.forEach((option, i) => checkLength(`options[${i}]`, option, LIMITS.maxQuestionOptionChars));
+    options.forEach((option, i) => {
+      checkLength(`options[${i}]`, option, LIMITS.maxQuestionOptionChars);
+    });
     if (new Set(options.map((option) => option.toLowerCase())).size !== options.length) throw new PorticoError("bad_request", "Each choice must differ from the others.");
     return options;
   }

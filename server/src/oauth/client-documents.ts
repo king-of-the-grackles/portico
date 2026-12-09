@@ -311,7 +311,7 @@ export class ClientDocuments {
     // a failed read allow: a caller can't make Portico fetch at will.
     if (this.known(clientId)) await this.resolve(clientId);
     const row = this.row(clientId);
-    if (!row || row.auth_method !== "private_key_jwt") return;
+    if (row?.auth_method !== "private_key_jwt") return;
     const refuse = (why: string) => new OAuthProblem("invalid_client", `This client signs its token requests, and ${why}.`, 401);
     // While the vendor's address is down the stored keys go on working, but not for ever: keys nobody could confirm
     // for a week are trusted no longer.

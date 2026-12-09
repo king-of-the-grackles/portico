@@ -99,7 +99,7 @@ export function videoFilter(caps: Caption[], captionDir: string, font: string): 
 }
 
 /** A path inside a filter: the characters the filter syntax reads are escaped. */
-const filterPath = (p: string) => p.replace(/([\\:',\[\];])/g, "\\$1");
+const filterPath = (p: string) => p.replace(/([\\:',[\];])/g, "\\$1");
 
 /** steps.md: one line per step, for someone who reads no code. */
 export function stepsMarkdown(rec: Recording): string {

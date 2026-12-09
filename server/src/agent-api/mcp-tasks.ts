@@ -274,6 +274,7 @@ function endOf(task: Pick<Task, "toId" | "outcome" | "reason" | "endedAt">, chai
 
 /** When the newest of the task's messages was sent: Portico keeps the conversation TASK_KEEP_MS after that. */
 function newestOf(task: Task, chain: readonly Message[]): string {
+  // biome-ignore lint/complexity/useMathMinMax: these are ISO timestamp strings; Math.max would turn them into NaN.
   return chain.reduce((newest, m) => (m.createdAt > newest ? m.createdAt : newest), task.startedAt);
 }
 

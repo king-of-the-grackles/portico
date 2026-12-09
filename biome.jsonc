@@ -1,0 +1,77 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": ["server/**", "plugin-claude-code/**", "scripts/**", "e2e/**"]
+  },
+  // Linter only: formatting is a separate change.
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "style": {
+        // Strict TypeScript here uses `!` on purpose after a lookup that cannot miss (about 2,000 sites, most in tests).
+        "noNonNullAssertion": "off"
+      },
+      "suspicious": {
+        // Sanitizers strip control characters from untrusted text on purpose, so the regexes must name them.
+        "noControlCharactersInRegex": "off"
+      },
+      "complexity": {
+        // `(record(x), value)` returns a value after a side effect on purpose; TypeScript already rejects a comma whose left side does nothing.
+        "noCommaOperator": "off",
+        // The CSS uses !important only to let `.phone-only` beat component display rules; removing it changes the layout.
+        "noImportantStyles": "off"
+      },
+      "a11y": {
+        // The icons are inlined beside a visible name; a <title> would add a tooltip and change what screen readers say.
+        "noSvgWithoutTitle": "off"
+      }
+    }
+  },
+  "css": {
+    "linter": { "enabled": true }
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.css"],
+      "linter": {
+        "rules": {
+          // Reordering selectors to satisfy this would change which rule wins, so how pages look.
+          "style": { "noDescendingSpecificity": "off" }
+        }
+      }
+    },
+    {
+      "includes": ["server/test/**", "plugin-claude-code/test/**", "e2e/**"],
+      "linter": {
+        "rules": {
+          // Tests and the browser suite read untyped JSON responses; source code keeps the rule.
+          "suspicious": { "noExplicitAny": "off", "noTemplateCurlyInString": "off" },
+          // Tests match YAML indentation, where literal spaces read better than ` {n}`.
+          "complexity": { "noAdjacentSpacesInRegex": "off" }
+        }
+      }
+    },
+    {
+      "includes": ["e2e/**"],
+      "linter": {
+        "rules": {
+          // Playwright's locator.innerText() is not the DOM property this rule is about; it waits and reads the shown text.
+          "performance": { "useDomNodeTextContent": "off" }
+        }
+      }
+    },
+    {
+      "includes": ["server/src/core/consent-words.ts"],
+      "linter": {
+        "rules": {
+          // Consent words are plain data with a `then` list of what happens next; they are never awaited.
+          "suspicious": { "noThenProperty": "off" }
+        }
+      }
+    }
+  ]
+}

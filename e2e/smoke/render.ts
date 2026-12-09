@@ -23,7 +23,9 @@ if (!font || !fs.existsSync(font)) throw new Error("fc-match found no font for t
 const caps = captions(rec.steps, rec.total);
 const capDir = fs.mkdtempSync(path.join(out, "captions-"));
 try {
-  caps.forEach((cap, i) => fs.writeFileSync(path.join(capDir, `${i}.txt`), cap.lines.join("\n")));
+  caps.forEach((cap, i) => {
+    fs.writeFileSync(path.join(capDir, `${i}.txt`), cap.lines.join("\n"));
+  });
   // H.264 High with yuv420p and the index up front: what an iPhone plays, in a chat or from Files.
   execFileSync(
     "ffmpeg",

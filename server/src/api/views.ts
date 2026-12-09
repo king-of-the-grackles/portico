@@ -609,7 +609,7 @@ export function personViews(deps: ViewDeps, me: Person) {
       options: q.options,
       status: q.status,
       task: q.taskId !== null && taskSubject !== null ? { id: q.taskId, subject: taskSubject } : null,
-      newAgent: asker && asker.unproven && asker.revokedAt === null ? { addedAt: asker.createdAt } : null,
+      newAgent: asker?.unproven && asker.revokedAt === null ? { addedAt: asker.createdAt } : null,
       createdAt: q.createdAt,
       expiresAt: q.expiresAt,
       endedAt: q.endedAt,

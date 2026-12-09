@@ -1,7 +1,7 @@
 // A Portico's page (/p/:id; a workspace, in this code), the Agents page (/agents), and the cards for what an agent
 // asked about a Portico.
 // Pure: state in, HTML out.
-import { agentState, date, esc, expiresIn, ICON, kindInfo, logo, monogram, personColor, plural, porticoHeading, rowApp, when } from "./common.js";
+import { agentState, date, esc, ICON, kindInfo, logo, monogram, personColor, plural, porticoHeading, rowApp, when } from "./common.js";
 import { renderTaskRow, taskHead } from "./tasks.js";
 import type { AgentView, HomeState, PersonRef, ShareView, WorkspaceForm, WorkspaceView } from "./types.js";
 
@@ -25,7 +25,7 @@ export function initials(w: WorkspaceView, meId: string): string {
 // ---- forms ----
 
 /** My agents as ticks: `data-action="ws-tick"` flips one in the open form. */
-function ticks(s: HomeState, agents: AgentView[], chosen: string[]): string {
+function ticks(_s: HomeState, agents: AgentView[], chosen: string[]): string {
   if (agents.length === 0) return `<p class="empty">No agents to add yet.</p>`;
   return `<ul class="ticks">${agents
     .map((a) => {

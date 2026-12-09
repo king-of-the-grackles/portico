@@ -293,7 +293,7 @@ export function wakeLine(data: AgentPageData, origin: string, s?: HomeState): st
   return `<p class="notice wake-line" role="status" data-key="wake-line"><strong>Not getting new messages automatically.</strong> ${body}</p>`;
 }
 
-function jobLine(s: HomeState, a: AgentView): string {
+function jobLine(_s: HomeState, a: AgentView): string {
   // A session reports what it's doing while busy; any agent can also say so itself with update_profile.
   if (a.doing) return `<p class="job">${esc(a.doing)}</p>`;
   if (a.description) return `<p class="job">${esc(a.description)}</p>`;

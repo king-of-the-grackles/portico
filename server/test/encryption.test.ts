@@ -67,7 +67,7 @@ async function world(opts: Parameters<typeof makePortico>[0] = {}) {
 
 /** Everything this change encrypts, used once: a task with an answer and a summary, a file, a question and its answer. */
 async function traffic(w: Awaited<ReturnType<typeof world>>) {
-  const { p, chris, muse, grok, scout } = w;
+  const { p, chris, muse, scout } = w;
   const { file } = await p.files.createUpload(muse.agent, { name: "figures.csv", text: FILE });
   const first = p.messages.send(muse.agent, { to: "bob/scout", subject: SUBJECT, text: TEXT, attachments: [file.id] }).message;
   await flush();

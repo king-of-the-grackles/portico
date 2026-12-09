@@ -3,14 +3,13 @@
 // when the event stream says so. One delegated listener handles every data-action, data-form and data-input.
 import { api, ApiError, firstData } from "./api.js";
 import { dashNameFields } from "./name-field.js";
-import { clock, kindInfo, midnight, plural } from "./render/common.js";
+import { clock, midnight, plural } from "./render/common.js";
 import { homeState, renderHome } from "./render/home.js";
 import { porticoOpen } from "./render/nav.js";
 import { renderSettings, settingsState } from "./render/settings.js";
 import type {
   ActivityView,
   AddState,
-  AgentKind,
   ConsentCard,
   ShareView,
   WorkspaceForm,

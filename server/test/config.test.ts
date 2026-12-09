@@ -4,14 +4,11 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConfigError, ensureSigningKey, loadConfig, parseEnv, resolveSigningKey } from "../src/config";
-import { INVITE_SEAL } from "../src/core/people";
-import { Secrets } from "../src/core/secrets";
-import { encryptStoredLinkSecrets } from "../src/core/stored-secrets";
-import { seal, sign, verifySigned } from "../src/core/tokens";
+import { sign, verifySigned } from "../src/core/tokens";
 import { startServer } from "../src/server";
 import { takePasskeyChallenge } from "../src/api/session";
 import { Hono } from "hono";
-import { addOwner, makePortico, T0, TEST_SECRETS_KEY } from "./helpers";
+import { makePortico, T0, TEST_SECRETS_KEY } from "./helpers";
 
 describe("config", () => {
   test("every setting is optional", () => {

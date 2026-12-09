@@ -74,7 +74,7 @@ describe("copies made before an upgrade", () => {
     const p = makePortico({ dataDir });
     const chris = await addOwner(p);
     const muse = addAppAgent(p, chris, "muse");
-    const grok = addAppAgent(p, chris, "grok");
+    addAppAgent(p, chris, "grok");
     p.messages.send(muse.agent, { to: "grok", subject: "Hello", text: "x" });
     // The one Portico the message went through has a content database now.
     const [workspaceId] = readdirSync(join(dataDir, "porticos"));

@@ -261,7 +261,6 @@ describe("scripts/deploy/gate.sh", () => {
 });
 
 describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
-  const DEV_JOB = "Dev and browser suite";
   const aheadScript = join(root, "scripts", "deploy", "still-ahead.sh");
   let repo: string;
   const at: Record<string, string> = {};
@@ -575,7 +574,7 @@ describe("the Deploy workflow's one wait in front of production", () => {
     const list = steps("deploy-production");
     const ahead = list.findIndex((step) => step.includes('run: scripts/deploy/still-ahead.sh "$DEPLOY_SHA" "$PRODUCTION_URL"'));
     expect(ahead).toBe(1);
-    expect(list[0]).toMatch(/^uses: actions\/checkout@v7\n[^]*fetch-depth: 0/);
+    expect(list[0]).toMatch(/^uses: actions\/checkout@v7\n[\s\S]*fetch-depth: 0/);
     expect(list[ahead]).not.toMatch(/\n\s+if:|continue-on-error/);
     const withToken = list.map((step, i) => (step.includes("secrets.") ? i : -1)).filter((i) => i >= 0);
     expect(withToken.length).toBeGreaterThan(3);

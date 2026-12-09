@@ -100,9 +100,8 @@ function blocks(node: Node, base: string): string[] {
 export function pageMarkdown(html: string, base: string): string {
   const root = parse(html);
   const main = find(root, "main") ?? find(root, "body") ?? root;
-  return (
-    blocks(main, base)
-      .join("\n\n")
-      .replace(/[ \t]+\n/g, "\n") + "\n"
-  );
+  const text = blocks(main, base)
+    .join("\n\n")
+    .replace(/[ \t]+\n/g, "\n");
+  return `${text}\n`;
 }

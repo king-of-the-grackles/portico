@@ -102,7 +102,7 @@ describe("first contact is asked first", () => {
   });
 
   test("this message only: the next one is asked about again. Always for this person: that person's agents get through to this person's agents", async () => {
-    const { p, chris, robert, muse, grok, dots, scout, launch } = await world();
+    const { p, chris, robert, grok, dots, scout, launch } = await world();
     p.workspaces.addAgent(robert.id, launch.id, scout.agent.id);
     p.workspaces.addAgent(chris.id, launch.id, grok.agent.id);
     const first = send(p, dots.agent, "chris/muse", "One").message;
@@ -572,7 +572,7 @@ describe("names that cannot be faked", () => {
   test("an agent can't take a name that reads like another agent of the same person, or a reserved word", async () => {
     const { p, chris, robert, muse, cookies } = await world();
     addAppAgent(p, chris, "claude-code");
-    for (const name of ["c1aude-code", "claude-c0de", "claudecode", "claude--code".replace("--", "-c").slice(0, 0) + "clau-de-code", "rnuse", "muse"]) {
+    for (const name of ["c1aude-code", "claude-c0de", "claudecode", `${"claude--code".replace("--", "-c").slice(0, 0)}clau-de-code`, "rnuse", "muse"]) {
       expect(errorCode(() => p.agents.create({ ownerId: chris.id, name, kind: "other", type: "app" }))).toBe("conflict");
     }
     for (const name of ["system", "portico", "a11", "everyone", "0wner"]) {

@@ -365,7 +365,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
       const first = messages.get({ agent: m.fromId, workspace: m.workspaceId }, m.rootId);
       // Once per task: a later final answer, in this process or after a restart, finds the earlier one stored.
       // A note that needed no reply was completed when it was picked up: an answer to it afterwards completes nothing.
-      const pickedUpNote = first !== null && first.noReplyNeeded && first.status === "delivered";
+      const pickedUpNote = first?.noReplyNeeded && first.status === "delivered";
       if (first && first.toId === m.fromId && !pickedUpNote && !messages.answeredBefore(first, m.id, { earlierOnly: notice.kind === "message_sent" })) taskCompleted(first, m.fromId);
     }
     // Or a first message that needs no reply, picked up.

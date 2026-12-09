@@ -159,9 +159,9 @@ export function checkProof(
   request: { method: string; urls: string[]; token?: string; now: number },
 ): { ok: true; x: string; thumbprint: string; jti: string; iat: number } | { ok: false; problem: ProofProblem } {
   const read = readJws(proof);
-  if (!read || read.header.typ !== "dpop+jwt") return { ok: false, problem: "malformed" };
+  if (read?.header.typ !== "dpop+jwt") return { ok: false, problem: "malformed" };
   const jwk = read.header.jwk as { kty?: unknown; crv?: unknown; x?: unknown; d?: unknown } | undefined;
-  if (!jwk || jwk.kty !== "OKP" || jwk.crv !== "Ed25519" || typeof jwk.x !== "string" || jwk.d !== undefined) return { ok: false, problem: "malformed" };
+  if (jwk?.kty !== "OKP" || jwk.crv !== "Ed25519" || typeof jwk.x !== "string" || jwk.d !== undefined) return { ok: false, problem: "malformed" };
   const key = publicKeyOf(jwk.x);
   if (!key) return { ok: false, problem: "malformed" };
   const verified = verifyJws(proof, key);

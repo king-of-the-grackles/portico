@@ -185,7 +185,7 @@ function checkLine(m: CheckedMessage, opts: { configPath: string; server: string
   const path = knownKeysPath(opts.configPath);
   const sig = m.signature;
   const from = shown(m.from);
-  if (!sig || sig.state !== "verified") {
+  if (sig?.state !== "verified") {
     // Nothing to check. Worth a word when this sender signed before: an unsigned message, or one whose signature
     // Portico itself found broken, is then out of character.
     if (!readKnown(path)[m.from]) return null;

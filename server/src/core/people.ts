@@ -621,7 +621,7 @@ export class People {
 
   private requireOwner(byId: string): Person {
     const person = this.get(byId);
-    if (!person || person.role !== "owner" || person.status !== "active") {
+    if (person?.role !== "owner" || person.status !== "active") {
       throw new PorticoError("not_allowed", "Only the owner can do this.");
     }
     return person;
