@@ -1,0 +1,2 @@
+# The one-time reformat when Biome's formatter was turned on (#104): layout only, so git blame skips it.
+7d73a0beefb4843016b4e3093c6422cc2004123f
