@@ -10,9 +10,10 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: visible-change-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+# No `concurrency` here, on purpose: a pull request often sends two events at once (a push and an edit of its text), and
+# a run that a concurrency group cancels stays on the pull request as a cancelled check, which reads as "CI not green".
+# `cancel-in-progress: false` would not be enough: a group also cancels a waiting run when a newer one arrives. Each run
+# takes seconds, so every one of them finishes.
 
 jobs:
   flows:
