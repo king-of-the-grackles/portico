@@ -57,7 +57,10 @@ function readSessionFile(path: string): OwnSession | null {
 }
 
 function psParent(pid: number): number | null {
-  const out = spawnSync("ps", ["-o", "ppid=", "-p", String(pid)], { encoding: "utf8", timeout: 2000 });
+  const out = spawnSync("ps", ["-o", "ppid=", "-p", String(pid)], {
+    encoding: "utf8",
+    timeout: 2000,
+  });
   const parent = Number.parseInt(out.stdout?.trim() ?? "", 10);
   return Number.isInteger(parent) && parent > 0 ? parent : null;
 }

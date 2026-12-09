@@ -142,9 +142,13 @@ const RESERVED_KEYS = new Set(RESERVED_HANDLES.map(handleKey));
 export function checkHandle(value: unknown): string {
   const handle = typeof value === "string" ? value.trim() : "";
   if (!HANDLE.test(handle) || handle.length < HANDLE_MIN || handle.length > HANDLE_MAX) {
-    throw new PorticoError("bad_request", `A handle uses lowercase letters, digits and single hyphens, ${HANDLE_MIN} to ${HANDLE_MAX} characters.`);
+    throw new PorticoError(
+      "bad_request",
+      `A handle uses lowercase letters, digits and single hyphens, ${HANDLE_MIN} to ${HANDLE_MAX} characters.`,
+    );
   }
-  if (RESERVED_KEYS.has(handleKey(handle))) throw new PorticoError("conflict", `The handle ${handle} is reserved.`);
+  if (RESERVED_KEYS.has(handleKey(handle)))
+    throw new PorticoError("conflict", `The handle ${handle} is reserved.`);
   return handle;
 }
 
@@ -163,7 +167,8 @@ export const MAX_PERSON_NAME = 60;
 export function cleanPersonName(value: unknown): string {
   if (typeof value !== "string") throw new PorticoError("bad_request", "name must be a string.");
   const name = value.replace(/\s+/g, " ").trim();
-  if (name === "" || /[\u0000-\u001f\u007f]/.test(name)) throw new PorticoError("bad_request", "Enter a name.");
+  if (name === "" || /[\u0000-\u001f\u007f]/.test(name))
+    throw new PorticoError("bad_request", "Enter a name.");
   if (Array.from(name).length > MAX_PERSON_NAME) {
     throw new PorticoError("bad_request", `A name can be at most ${MAX_PERSON_NAME} characters.`);
   }
@@ -231,11 +236,16 @@ export class People {
     externalId?: string | null;
   }): Person {
     const name = cleanPersonName(input.name);
-    if (this.signInByName && this.byName(name)) throw new PorticoError("conflict", `The name ${name} is already in use.`);
-    if (input.role === "owner" && this.owner()) throw new PorticoError("conflict", "Portico already has an owner.");
+    if (this.signInByName && this.byName(name))
+      throw new PorticoError("conflict", `The name ${name} is already in use.`);
+    if (input.role === "owner" && this.owner())
+      throw new PorticoError("conflict", "Portico already has an owner.");
     const externalId = input.externalId ?? null;
     if (externalId !== null && this.byExternalId(externalId)) {
-      throw new PorticoError("conflict", "This account already has a place on this Portico server.");
+      throw new PorticoError(
+        "conflict",
+        "This account already has a place on this Portico server.",
+      );
     }
     const at = this.iso();
     const person: Person = {
@@ -271,29 +281,39 @@ export class People {
   }
 
   get(id: string): Person | null {
-    const row = this.db.query("SELECT * FROM people WHERE id = $id").get({ id }) as PersonRow | null;
+    const row = this.db
+      .query("SELECT * FROM people WHERE id = $id")
+      .get({ id }) as PersonRow | null;
     return row ? toPerson(row) : null;
   }
 
   byName(name: string): Person | null {
-    const row = this.db.query("SELECT * FROM people WHERE name = $name").get({ name: name.trim() }) as PersonRow | null;
+    const row = this.db
+      .query("SELECT * FROM people WHERE name = $name")
+      .get({ name: name.trim() }) as PersonRow | null;
     return row ? toPerson(row) : null;
   }
 
   /** The person signed in through an outside account, in hosted Portico. */
   byExternalId(externalId: string): Person | null {
-    const row = this.db.query("SELECT * FROM people WHERE external_id = $externalId").get({ externalId }) as PersonRow | null;
+    const row = this.db
+      .query("SELECT * FROM people WHERE external_id = $externalId")
+      .get({ externalId }) as PersonRow | null;
     return row ? toPerson(row) : null;
   }
 
   owner(): Person | null {
-    const row = this.db.query("SELECT * FROM people WHERE role = 'owner'").get() as PersonRow | null;
+    const row = this.db
+      .query("SELECT * FROM people WHERE role = 'owner'")
+      .get() as PersonRow | null;
     return row ? toPerson(row) : null;
   }
 
   /** The owner first, then members by name. */
   list(): Person[] {
-    const rows = this.db.query("SELECT * FROM people ORDER BY role = 'owner' DESC, name COLLATE NOCASE").all() as PersonRow[];
+    const rows = this.db
+      .query("SELECT * FROM people ORDER BY role = 'owner' DESC, name COLLATE NOCASE")
+      .all() as PersonRow[];
     return rows.map(toPerson);
   }
 
@@ -307,7 +327,8 @@ export class People {
   rename(id: string, raw: string): Person {
     const name = cleanPersonName(raw);
     const taken = this.byName(name);
-    if (this.signInByName && taken && taken.id !== id) throw new PorticoError("conflict", `The name ${name} is already in use.`);
+    if (this.signInByName && taken && taken.id !== id)
+      throw new PorticoError("conflict", `The name ${name} is already in use.`);
     this.db.query("UPDATE people SET name = $name WHERE id = $id").run({ id, name });
     this.changes.emit("people", "agents", "me");
     return this.require(id);
@@ -316,7 +337,9 @@ export class People {
   // ---- handles ----
 
   byHandle(handle: string): Person | null {
-    const row = this.db.query("SELECT * FROM people WHERE handle = $handle").get({ handle }) as PersonRow | null;
+    const row = this.db
+      .query("SELECT * FROM people WHERE handle = $handle")
+      .get({ handle }) as PersonRow | null;
     return row ? toPerson(row) : null;
   }
 
@@ -352,8 +375,12 @@ export class People {
           )
           .run({ key: handleKey(person.handle), handle: person.handle, id, at });
       }
-      this.db.query("DELETE FROM released_handles WHERE handle_key = $key AND person_id = $id").run({ key: handleKey(handle), id });
-      this.db.query("UPDATE people SET handle = $handle, handle_key = $key WHERE id = $id").run({ id, handle, key: handleKey(handle) });
+      this.db
+        .query("DELETE FROM released_handles WHERE handle_key = $key AND person_id = $id")
+        .run({ key: handleKey(handle), id });
+      this.db
+        .query("UPDATE people SET handle = $handle, handle_key = $key WHERE id = $id")
+        .run({ id, handle, key: handleKey(handle) });
     })();
     this.changes.emit("people", "agents", "me");
     return this.require(id);
@@ -374,7 +401,9 @@ export class People {
 
   /** Stores the email the sign-in service verified for the person. */
   setEmail(id: string, raw: unknown): Person {
-    this.db.query("UPDATE people SET email = $email WHERE id = $id").run({ id, email: cleanEmail(raw) });
+    this.db
+      .query("UPDATE people SET email = $email WHERE id = $id")
+      .run({ id, email: cleanEmail(raw) });
     this.changes.emit("people", "me");
     return this.require(id);
   }
@@ -389,17 +418,29 @@ export class People {
     const key = handleKey(handle);
     const other = personId ?? "";
     const taken =
-      this.db.query("SELECT 1 FROM people WHERE handle_key = $key AND id != $other").get({ key, other }) !== null ||
-      this.db.query("SELECT 1 FROM released_handles WHERE handle_key = $key AND person_id != $other").get({ key, other }) !== null;
-    if (taken) throw new PorticoError("conflict", `The handle ${handle} is taken, or reads too much like one that is.`);
+      this.db
+        .query("SELECT 1 FROM people WHERE handle_key = $key AND id != $other")
+        .get({ key, other }) !== null ||
+      this.db
+        .query("SELECT 1 FROM released_handles WHERE handle_key = $key AND person_id != $other")
+        .get({ key, other }) !== null;
+    if (taken)
+      throw new PorticoError(
+        "conflict",
+        `The handle ${handle} is taken, or reads too much like one that is.`,
+      );
   }
 
   setPasswordHash(id: string, passwordHash: string): void {
-    this.db.query("UPDATE people SET password_hash = $passwordHash WHERE id = $id").run({ id, passwordHash });
+    this.db
+      .query("UPDATE people SET password_hash = $passwordHash WHERE id = $id")
+      .run({ id, passwordHash });
   }
 
   activate(id: string): Person {
-    this.db.query("UPDATE people SET status = 'active', approved_at = $at WHERE id = $id").run({ id, at: this.iso() });
+    this.db
+      .query("UPDATE people SET status = 'active', approved_at = $at WHERE id = $id")
+      .run({ id, at: this.iso() });
     this.changes.emit("people", "me");
     return this.require(id);
   }
@@ -414,16 +455,24 @@ export class People {
     // While the person and the person's agents still exist: the Porticos of other people hear that the person left.
     this.onRemoving?.(id);
     const handle = this.get(id)?.handle ?? null;
-    const agentIds = (this.db.query("SELECT id FROM agents WHERE owner_id = $id").all({ id }) as { id: string }[]).map((row) => row.id);
+    const agentIds = (
+      this.db.query("SELECT id FROM agents WHERE owner_id = $id").all({ id }) as { id: string }[]
+    ).map((row) => row.id);
     const clearContent = this.content?.gather(agentIds);
     // The workspaces that go with the person, and the other people's agents in each, who are told and whose waiting
     // messages there are withdrawn, as when a workspace is deleted.
-    const gone = (this.db.query("SELECT id FROM workspaces WHERE owner_id = $id AND archived_at IS NULL").all({ id }) as { id: string }[]).map((row) => ({
+    const gone = (
+      this.db
+        .query("SELECT id FROM workspaces WHERE owner_id = $id AND archived_at IS NULL")
+        .all({ id }) as { id: string }[]
+    ).map((row) => ({
       workspaceId: row.id,
       agentIds: (
-        this.db.query("SELECT wa.agent_id AS id FROM workspace_agents wa JOIN agents a ON a.id = wa.agent_id WHERE wa.workspace_id = $workspaceId AND wa.left_at IS NULL AND a.owner_id != $id").all({ workspaceId: row.id, id }) as {
-          id: string;
-        }[]
+        this.db
+          .query(
+            "SELECT wa.agent_id AS id FROM workspace_agents wa JOIN agents a ON a.id = wa.agent_id WHERE wa.workspace_id = $workspaceId AND wa.left_at IS NULL AND a.owner_id != $id",
+          )
+          .all({ workspaceId: row.id, id }) as { id: string }[]
       ).map((agent) => agent.id),
     }));
     this.db.transaction(() => {
@@ -496,7 +545,9 @@ export class People {
   }
 
   invite(id: string): Invite | null {
-    const row = this.db.query("SELECT * FROM invites WHERE id = $id").get({ id }) as InviteRow | null;
+    const row = this.db
+      .query("SELECT * FROM invites WHERE id = $id")
+      .get({ id }) as InviteRow | null;
     return row ? this.toInvite(row) : null;
   }
 
@@ -510,7 +561,11 @@ export class People {
    * Portico can't read any more (another secrets key): that link can't be shown again, only replaced.
    */
   inviteSecret(id: string): string | null {
-    const row = this.db.query("SELECT secret_box FROM invites WHERE id = $id AND claimed_at IS NULL AND revoked_at IS NULL AND expires_at > $now").get({ id, now: this.iso() }) as { secret_box: string | null } | null;
+    const row = this.db
+      .query(
+        "SELECT secret_box FROM invites WHERE id = $id AND claimed_at IS NULL AND revoked_at IS NULL AND expires_at > $now",
+      )
+      .get({ id, now: this.iso() }) as { secret_box: string | null } | null;
     if (!row?.secret_box || !this.secrets) return null;
     const opened = this.secrets.openSync(People.invitePlace(id), row.secret_box);
     return opened.ok ? opened.value : null;
@@ -529,8 +584,17 @@ export class People {
 
   /** The invite a link's secret belongs to, in any state. It never changes anything, so opening a link uses nothing up. */
   lookupInvite(secret: unknown): Invite {
-    const row = typeof secret === "string" && LINK_SECRET.test(secret) ? (this.db.query("SELECT * FROM invites WHERE secret_hash = $hash").get({ hash: hashSecret(secret) }) as InviteRow | null) : null;
-    if (!row) throw new PorticoError("not_found", "This invite link isn't valid. Check that the whole link was copied.");
+    const row =
+      typeof secret === "string" && LINK_SECRET.test(secret)
+        ? (this.db
+            .query("SELECT * FROM invites WHERE secret_hash = $hash")
+            .get({ hash: hashSecret(secret) }) as InviteRow | null)
+        : null;
+    if (!row)
+      throw new PorticoError(
+        "not_found",
+        "This invite link isn't valid. Check that the whole link was copied.",
+      );
     return this.toInvite(row);
   }
 
@@ -539,11 +603,17 @@ export class People {
     const invite = this.lookupInvite(secret);
     switch (invite.status) {
       case "claimed":
-        throw new PorticoError("wrong_status", "This invite link was already used. Each invite link works once.");
+        throw new PorticoError(
+          "wrong_status",
+          "This invite link was already used. Each invite link works once.",
+        );
       case "revoked":
         throw new PorticoError("wrong_status", "This invite link was revoked.");
       case "expired":
-        throw new PorticoError("wrong_status", `This invite link expired. Invite links last ${LIMITS.inviteDays} days.`);
+        throw new PorticoError(
+          "wrong_status",
+          `This invite link expired. Invite links last ${LIMITS.inviteDays} days.`,
+        );
       case "open":
         return invite;
     }
@@ -556,9 +626,14 @@ export class People {
     if (!invite) throw new PorticoError("not_found", "No such invite.");
     if (invite.status === "revoked") return invite;
     if (invite.status === "claimed") {
-      throw new PorticoError("wrong_status", `The invite for ${invite.name} was already claimed. Approve or decline the claim instead.`);
+      throw new PorticoError(
+        "wrong_status",
+        `The invite for ${invite.name} was already claimed. Approve or decline the claim instead.`,
+      );
     }
-    this.db.query("UPDATE invites SET revoked_at = $at WHERE id = $id").run({ id: invite.id, at: this.iso() });
+    this.db
+      .query("UPDATE invites SET revoked_at = $at WHERE id = $id")
+      .run({ id: invite.id, at: this.iso() });
     this.changes.emit("people");
     return this.invite(invite.id)!;
   }
@@ -579,7 +654,9 @@ export class People {
         passwordHash: input.passwordHash,
         inviteId: invite.id,
       });
-      this.db.query("UPDATE invites SET claimed_at = $at WHERE id = $id").run({ id: invite.id, at: person.createdAt });
+      this.db
+        .query("UPDATE invites SET claimed_at = $at WHERE id = $id")
+        .run({ id: invite.id, at: person.createdAt });
       return person;
     })();
   }
@@ -613,7 +690,9 @@ export class People {
     const person = this.requirePending(personId);
     this.db.transaction(() => {
       if (person.inviteId) {
-        this.db.query("UPDATE invites SET revoked_at = $at WHERE id = $id AND revoked_at IS NULL").run({ id: person.inviteId, at: this.iso() });
+        this.db
+          .query("UPDATE invites SET revoked_at = $at WHERE id = $id AND revoked_at IS NULL")
+          .run({ id: person.inviteId, at: this.iso() });
       }
       this.remove(person.id);
     })();
@@ -627,7 +706,8 @@ export class People {
   removeMember(byId: string, personId: string): Person {
     this.requireOwner(byId);
     const person = this.require(personId);
-    if (person.role === "owner") throw new PorticoError("not_allowed", "The owner of Portico can't be removed.");
+    if (person.role === "owner")
+      throw new PorticoError("not_allowed", "The owner of Portico can't be removed.");
     this.remove(person.id);
     return person;
   }
@@ -653,12 +733,19 @@ export class People {
 
   private requirePending(personId: string): Person {
     const person = this.require(personId);
-    if (person.status !== "pending") throw new PorticoError("wrong_status", `${person.name} already joined Portico.`);
+    if (person.status !== "pending")
+      throw new PorticoError("wrong_status", `${person.name} already joined Portico.`);
     return person;
   }
 
   private toInvite(row: InviteRow): Invite {
-    const status: InviteStatus = row.revoked_at ? "revoked" : row.claimed_at ? "claimed" : Date.parse(row.expires_at) <= this.now().getTime() ? "expired" : "open";
+    const status: InviteStatus = row.revoked_at
+      ? "revoked"
+      : row.claimed_at
+        ? "claimed"
+        : Date.parse(row.expires_at) <= this.now().getTime()
+          ? "expired"
+          : "open";
     return {
       id: row.id,
       name: row.name,

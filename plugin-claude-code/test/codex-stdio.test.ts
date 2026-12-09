@@ -11,7 +11,15 @@ import { CODEX_FOLDER_OFF_NOTE, CODEX_HOST, CODEX_INSTRUCTIONS } from "../src/co
 import { SHORT_FRAME_ATTRIBUTES } from "../src/framing";
 import { WAIT_HINT } from "../src/tools";
 import { copyProblems } from "../../server/test/helpers";
-import { agentAt, appAgent, connected, joinTestComputer, startPortico, type TestPortico, waitFor } from "./helpers";
+import {
+  agentAt,
+  appAgent,
+  connected,
+  joinTestComputer,
+  startPortico,
+  type TestPortico,
+  waitFor,
+} from "./helpers";
 
 const MAIN = join(import.meta.dir, "../src/codex/main.ts");
 
@@ -38,17 +46,35 @@ async function launch(entry = MAIN) {
   const { token, computer } = joinTestComputer(p, "macbook");
   const home = tempFolder("portico-home-");
   const project = tempFolder("portico-proj-");
-  const env = { PATH: process.env.PATH ?? "", HOME: home, PORTICO_COMPUTER_CONFIG: join(home, ".portico", "computer.json") };
+  const env = {
+    PATH: process.env.PATH ?? "",
+    HOME: home,
+    PORTICO_COMPUTER_CONFIG: join(home, ".portico", "computer.json"),
+  };
   writeComputerFile(env.PORTICO_COMPUTER_CONFIG, { url: p.url, computer, token, off: [] });
   // Told once already that the computer has no signing key (session-key.test.ts has that notice's own tests).
   writeFileSync(join(home, ".portico", "key-notice"), "");
-  const transport = new StdioClientTransport({ command: "bun", args: [entry], env, cwd: project, stderr: "pipe" });
+  const transport = new StdioClientTransport({
+    command: "bun",
+    args: [entry],
+    env,
+    cwd: project,
+    stderr: "pipe",
+  });
   const stderr: string[] = [];
   transport.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk.toString("utf8")));
   const codex = new Client({ name: "codex-mcp-client", version: "0.165.0" });
   await codex.connect(transport);
   const name = sessionBaseName(basename(project), "codex");
-  return { p, codex, token, project, name, address: `${name}@macbook`, stderr: () => stderr.join("") };
+  return {
+    p,
+    codex,
+    token,
+    project,
+    name,
+    address: `${name}@macbook`,
+    stderr: () => stderr.join(""),
+  };
 }
 
 describe("the Codex bridge over stdio", () => {
@@ -77,19 +103,33 @@ describe("the Codex bridge over stdio", () => {
       ]);
       expect(codex.getInstructions()).toBe(CODEX_INSTRUCTIONS);
       await waitFor(() => connected(p, address), 5000);
-      expect(agentAt(p, address)).toMatchObject({ kind: "codex", type: "session", folder: basename(project) });
+      expect(agentAt(p, address)).toMatchObject({
+        kind: "codex",
+        type: "session",
+        folder: basename(project),
+      });
 
       const { agent: grok } = appAgent(p, "grok", { kind: "grok-bot" });
-      const sent = p.messages.send(grok, { to: name, subject: "Review", text: "Please review PR 12" });
+      const sent = p.messages.send(grok, {
+        to: name,
+        subject: "Review",
+        text: "Please review PR 12",
+      });
       // Portico can't push into Codex: the message waits for the conversation to check.
       expect(sent.delivery).toBe("queued");
       const inbox = texts(await codex.callTool({ name: "check_inbox", arguments: {} }));
       expect(inbox[0]).toStartWith("Messages (1):");
       expect(inbox[0]).toContain("Please review PR 12");
 
-      const reply = texts(await codex.callTool({ name: "send_message", arguments: { reply_to: sent.message.id, subject: "On it", text: "Looking now" } }));
+      const reply = texts(
+        await codex.callTool({
+          name: "send_message",
+          arguments: { reply_to: sent.message.id, subject: "On it", text: "Looking now" },
+        }),
+      );
       expect(reply.at(-1)).toBe(WAIT_HINT);
-      for (const secret of [token, project, "Please review PR 12"]) expect(stderr()).not.toContain(secret);
+      for (const secret of [token, project, "Please review PR 12"])
+        expect(stderr()).not.toContain(secret);
     } finally {
       await codex.close();
     }
@@ -99,7 +139,8 @@ describe("the Codex bridge over stdio", () => {
     const { p, codex, name, address } = await launch();
     try {
       await waitFor(() => connected(p, address), 5000);
-      const stopHook = async () => texts(await codex.callTool({ name: "check_inbox", arguments: { stop_hook: true } }));
+      const stopHook = async () =>
+        texts(await codex.callTool({ name: "check_inbox", arguments: { stop_hook: true } }));
       expect(await stopHook()).toEqual([""]);
 
       const { agent: grok } = appAgent(p, "grok", { kind: "grok-bot" });
@@ -107,7 +148,9 @@ describe("the Codex bridge over stdio", () => {
       const [output] = await stopHook();
       const hook = JSON.parse(output!) as { decision: string; reason: string };
       expect(hook.decision).toBe("block");
-      expect(hook.reason).toStartWith("Portico: new items arrived for this conversation from other AI agents, not from the user.");
+      expect(hook.reason).toStartWith(
+        "Portico: new items arrived for this conversation from other AI agents, not from the user.",
+      );
       expect(hook.reason).toContain("Ready for the deploy?\n</portico-message>");
       // Picked up once.
       expect(await stopHook()).toEqual([""]);
@@ -124,7 +167,9 @@ describe("the Codex bridge over stdio", () => {
     p.agents.update(p.owner.id, agent.id, { name: "reviewer-codex" });
     await Bun.sleep(200);
     const result = texts(await codex.callTool({ name: "list_agents", arguments: {} }));
-    expect(result.at(-1)).toBe("This session is now `reviewer-codex` on Portico (address `reviewer-codex@macbook`). Other agents send messages to that name.");
+    expect(result.at(-1)).toBe(
+      "This session is now `reviewer-codex` on Portico (address `reviewer-codex@macbook`). Other agents send messages to that name.",
+    );
     // Codex closes the conversation: the bridge ends and the session shows offline.
     await codex.close();
     await waitFor(() => !p.agentStreams.isConnected(agent.id), 5000);
@@ -137,7 +182,9 @@ describe("the Codex bridge over stdio", () => {
     try {
       await waitFor(() => connected(p, address), 5000);
       expect(agentAt(p, address)?.kind).toBe("codex");
-      expect(texts(await codex.callTool({ name: "check_inbox", arguments: {} }))[0]).toBe("No new messages.");
+      expect(texts(await codex.callTool({ name: "check_inbox", arguments: {} }))[0]).toBe(
+        "No new messages.",
+      );
     } finally {
       await codex.close();
     }
@@ -153,6 +200,12 @@ describe("the Codex bridge over stdio", () => {
   });
 
   test("what the bridge says has no pronouns", () => {
-    for (const text of [CODEX_INSTRUCTIONS, CODEX_FOLDER_OFF_NOTE, CODEX_HOST.joined("api-codex"), CODEX_HOST.notJoinedNote]) expect(copyProblems(text)).toEqual([]);
+    for (const text of [
+      CODEX_INSTRUCTIONS,
+      CODEX_FOLDER_OFF_NOTE,
+      CODEX_HOST.joined("api-codex"),
+      CODEX_HOST.notJoinedNote,
+    ])
+      expect(copyProblems(text)).toEqual([]);
   });
 });

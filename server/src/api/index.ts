@@ -48,14 +48,26 @@ export function sameOrigin(c: Context, publicUrl: string | null): boolean {
   const own = new URL(publicUrl);
   if (from.host === own.host) return true;
   // A server on this computer is the same one under each of its loopback names: same scheme and port.
-  return LOOPBACK.has(own.hostname) && LOOPBACK.has(from.hostname) && from.port === own.port && from.protocol === own.protocol;
+  return (
+    LOOPBACK.has(own.hostname) &&
+    LOOPBACK.has(from.hostname) &&
+    from.port === own.port &&
+    from.protocol === own.protocol
+  );
 }
 
 /** Changes from another site are refused. SameSite=Lax cookies are the first defense; this is the second. */
 function requireSameOrigin(core: Core): MiddlewareHandler {
   return async (c, next) => {
-    if (c.req.method !== "GET" && c.req.method !== "HEAD" && !sameOrigin(c, core.settings.knownPublicUrl())) {
-      return c.json({ error: "not_allowed", message: "Requests from other sites aren't accepted." }, 403);
+    if (
+      c.req.method !== "GET" &&
+      c.req.method !== "HEAD" &&
+      !sameOrigin(c, core.settings.knownPublicUrl())
+    ) {
+      return c.json(
+        { error: "not_allowed", message: "Requests from other sites aren't accepted." },
+        403,
+      );
     }
     await next();
   };
@@ -65,7 +77,13 @@ function requireSameOrigin(core: Core): MiddlewareHandler {
 export function requireSetupDone(core: Core): MiddlewareHandler {
   return async (c, next) => {
     if (!core.settings.setupDone() && !OPEN_BEFORE_SETUP.test(c.req.path)) {
-      return c.json({ error: "setup_required", message: "Portico isn't set up yet. Run portico setup on the host for a setup link." }, 503);
+      return c.json(
+        {
+          error: "setup_required",
+          message: "Portico isn't set up yet. Run portico setup on the host for a setup link.",
+        },
+        503,
+      );
     }
     await next();
   };
@@ -82,7 +100,13 @@ export function personApi(core: Core, opts: { heartbeatMs?: number } = {}): Hono
   if (core.accountSignIn) {
     api.use("*", async (c, next) => {
       if (OFF_WITH_ACCOUNTS.test(c.req.path)) {
-        return c.json({ error: "not_found", message: "This Portico server signs people in at the Sign in page." }, 404);
+        return c.json(
+          {
+            error: "not_found",
+            message: "This Portico server signs people in at the Sign in page.",
+          },
+          404,
+        );
       }
       await next();
     });

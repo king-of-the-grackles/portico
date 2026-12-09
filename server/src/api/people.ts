@@ -28,24 +28,37 @@ function inviteView(invite: Invite, link: string | null = null): InviteView {
  * with its own sign-in, the owner invites and removes people, so the owner also gets everyone with an account, open
  * invites (with their links) and claims waiting for approval. That is a list of accounts, never of conversations.
  */
-export function peopleListing(core: Core, me: Person): { people: PeopleEntry[]; invites: InviteView[]; claims: ClaimView[] } {
+export function peopleListing(
+  core: Core,
+  me: Person,
+): { people: PeopleEntry[]; invites: InviteView[]; claims: ClaimView[] } {
   const { people, settings } = core;
   const views = personViews(core, me);
   const isOwner = me.role === "owner" && core.accountSignIn === null;
   const visible = core.workspaces.visiblePeople(me.id);
-  const link = (secret: string | null) => (secret ? `${settings.publicUrl()}/invite#${secret}` : null);
+  const link = (secret: string | null) =>
+    secret ? `${settings.publicUrl()}/invite#${secret}` : null;
   return {
     people: people
       .list()
       .filter((p) => p.status === "active" && (isOwner || visible.has(p.id)))
       .map((p) => ({ ...views.person(p), joinedAt: p.approvedAt ?? p.createdAt })),
-    invites: isOwner ? people.openInvites().map((invite) => inviteView(invite, link(people.inviteSecret(invite.id)))) : [],
+    invites: isOwner
+      ? people
+          .openInvites()
+          .map((invite) => inviteView(invite, link(people.inviteSecret(invite.id))))
+      : [],
     claims: isOwner ? people.claims().map(claimView) : [],
   };
 }
 
 function claimView(claim: Claim): ClaimView {
-  return { personId: claim.personId, name: claim.name, inviteName: claim.inviteName, claimedAt: claim.claimedAt };
+  return {
+    personId: claim.personId,
+    name: claim.name,
+    inviteName: claim.inviteName,
+    claimedAt: claim.claimedAt,
+  };
 }
 
 /**
@@ -60,13 +73,21 @@ function claimView(claim: Claim): ClaimView {
 export function peopleRoutes(core: Core): Hono<PersonEnv> {
   const { people, agents, settings } = core;
   const route = new Hono<PersonEnv>();
-  const inviteLink = (secret: string | null) => (secret ? `${settings.publicUrl()}/invite#${secret}` : null);
+  const inviteLink = (secret: string | null) =>
+    secret ? `${settings.publicUrl()}/invite#${secret}` : null;
 
   route.get("/people", (c) => c.json(peopleListing(core, currentPerson(c))));
 
   // With an outside sign-in nobody runs the accounts: signing in makes one.
   if (core.accountSignIn) {
-    const gone = (c: Context) => c.json({ error: "not_found", message: "Signing in creates the account here: there are no invites." }, 404);
+    const gone = (c: Context) =>
+      c.json(
+        {
+          error: "not_found",
+          message: "Signing in creates the account here: there are no invites.",
+        },
+        404,
+      );
     route.all("/invites", gone);
     route.all("/invites/*", gone);
     route.all("/claims/*", gone);
@@ -87,20 +108,32 @@ export function peopleRoutes(core: Core): Hono<PersonEnv> {
   route.post("/invites/check", async (c) => {
     const body = await jsonObject(c);
     const invite = people.lookupInvite(body.secret);
-    return c.json({ status: invite.status, invitedBy: people.get(invite.createdBy)?.name ?? "", expiresAt: invite.expiresAt });
+    return c.json({
+      status: invite.status,
+      invitedBy: people.get(invite.createdBy)?.name ?? "",
+      expiresAt: invite.expiresAt,
+    });
   });
 
   route.post("/invites/claim", async (c) => {
     if (c.get("person")) {
-      throw new PorticoError("not_allowed", "Already signed in to Portico. Sign out first to use this invite link.");
+      throw new PorticoError(
+        "not_allowed",
+        "Already signed in to Portico. Sign out first to use this invite link.",
+      );
     }
     const body = await jsonObject(c);
     // Every cheap check first, so a bad link or a name in use never waits on the slow password hash.
     people.openInvite(body.secret);
     const name = cleanPersonName(body.name);
-    if (people.byName(name)) throw new PorticoError("conflict", `The name ${name} is already in use.`);
+    if (people.byName(name))
+      throw new PorticoError("conflict", `The name ${name} is already in use.`);
     const password = checkNewPassword(body.password);
-    const person = people.claim({ secret: body.secret, name, passwordHash: await hashPassword(password) });
+    const person = people.claim({
+      secret: body.secret,
+      name,
+      passwordHash: await hashPassword(password),
+    });
     startBrowserSession(c, core, person.id);
     log("info", "invite_claimed", { invite_id: person.inviteId, person_id: person.id });
     return c.json({ person: personViews(core, person).person(person), next: "/invite" }, 201);

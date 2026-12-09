@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { PorticoClient } from "../src/portico-client";
 import { StreamClient, type StreamClientOptions, type StreamStop } from "../src/stream";
-import { appAgent, captureLog, connected, joinTestComputer, startPortico, type TestPortico, waitFor, computerNamed } from "./helpers";
+import {
+  appAgent,
+  captureLog,
+  connected,
+  joinTestComputer,
+  startPortico,
+  type TestPortico,
+  waitFor,
+  computerNamed,
+} from "./helpers";
 
 const running: StreamClient[] = [];
 afterEach(async () => {
@@ -47,7 +56,10 @@ describe("StreamClient against Portico", () => {
   const openAs =
     (key = "key-stream-001", folderId = FOLDER, withToken = () => token) =>
     (signal: AbortSignal) =>
-      new PorticoClient({ url: p.url, token: withToken(), sessionKey: key }).openStream(signal, { repo: "api", folderId });
+      new PorticoClient({ url: p.url, token: withToken(), sessionKey: key }).openStream(signal, {
+        repo: "api",
+        folderId,
+      });
 
   test("passes the hello and nudges through", async () => {
     const watched = watch(openAs());
@@ -56,7 +68,15 @@ describe("StreamClient against Portico", () => {
     p.messages.send(agent, { to: "api-claude", subject: "Hello", text: "hello" });
     await waitFor(() => watched.events.length > 1);
     expect(watched.events).toEqual([
-      { event: "hello", data: { address: "api-claude@macbook", name: "api-claude", computer: "macbook", handle: "chris" } },
+      {
+        event: "hello",
+        data: {
+          address: "api-claude@macbook",
+          name: "api-claude",
+          computer: "macbook",
+          handle: "chris",
+        },
+      },
       { event: "nudge", data: {} },
     ]);
   });
@@ -64,11 +84,18 @@ describe("StreamClient against Portico", () => {
   test("passes a rename through", async () => {
     const watched = watch(openAs());
     await waitFor(() => connected(p, "api-claude@macbook"));
-    p.agents.update(p.owner.id, p.agents.byAddress("api-claude@macbook")!.id, { name: "billing-claude" });
+    p.agents.update(p.owner.id, p.agents.byAddress("api-claude@macbook")!.id, {
+      name: "billing-claude",
+    });
     await waitFor(() => watched.events.length > 1);
     expect(watched.events[1]).toEqual({
       event: "renamed",
-      data: { address: "billing-claude@macbook", name: "billing-claude", computer: "macbook", handle: "chris" },
+      data: {
+        address: "billing-claude@macbook",
+        name: "billing-claude",
+        computer: "macbook",
+        handle: "chris",
+      },
     });
   });
 
@@ -83,10 +110,20 @@ describe("StreamClient against Portico", () => {
       message: "Only sessions on a computer open the live stream.",
     });
 
-    const unknown = watch(openAs("key-stream-001", FOLDER, () => "pc_wrong-token-0123456789abcdef"));
+    const unknown = watch(
+      openAs("key-stream-001", FOLDER, () => "pc_wrong-token-0123456789abcdef"),
+    );
     await waitFor(() => unknown.stops.length === 1);
-    expect(unknown.stops[0]).toMatchObject({ reason: "rejected", status: 401, code: "unauthorized" });
-    expect(unknown.logs.lines).toContainEqual({ level: "error", msg: "stream_refused", fields: { status: 401, code: "unauthorized" } });
+    expect(unknown.stops[0]).toMatchObject({
+      reason: "rejected",
+      status: 401,
+      code: "unauthorized",
+    });
+    expect(unknown.logs.lines).toContainEqual({
+      level: "error",
+      msg: "stream_refused",
+      fields: { status: 401, code: "unauthorized" },
+    });
 
     await Bun.sleep(100);
     expect(notSession.opens()).toBe(1);
@@ -100,15 +137,27 @@ describe("StreamClient against Portico", () => {
     expect(watched.stops[0]).toMatchObject({ reason: "rejected", status: 403, code: "folder_off" });
     await Bun.sleep(100);
     expect(watched.opens()).toBe(1);
-    expect(watched.logs.lines).toEqual([{ level: "info", msg: "stream_refused", fields: { status: 403, code: "folder_off" } }]);
+    expect(watched.logs.lines).toEqual([
+      { level: "info", msg: "stream_refused", fields: { status: 403, code: "folder_off" } },
+    ]);
   });
 
   test("stops for good on a 404 that Portico itself sent (not_found): the address points at the wrong path", async () => {
-    const server = Bun.serve({ port: 0, fetch: () => Response.json({ error: "not_found", message: "No such endpoint." }, { status: 404 }) });
+    const server = Bun.serve({
+      port: 0,
+      fetch: () =>
+        Response.json({ error: "not_found", message: "No such endpoint." }, { status: 404 }),
+    });
     try {
-      const watched = watch((signal) => fetch(`http://127.0.0.1:${server.port}/api/agent/stream`, { signal }));
+      const watched = watch((signal) =>
+        fetch(`http://127.0.0.1:${server.port}/api/agent/stream`, { signal }),
+      );
       await waitFor(() => watched.stops.length === 1);
-      expect(watched.stops[0]).toMatchObject({ reason: "rejected", status: 404, code: "not_found" });
+      expect(watched.stops[0]).toMatchObject({
+        reason: "rejected",
+        status: 404,
+        code: "not_found",
+      });
       await Bun.sleep(100);
       expect(watched.opens()).toBe(1);
     } finally {
@@ -124,7 +173,10 @@ describe("StreamClient against Portico", () => {
       fetch: () => {
         calls++;
         if (calls === 1) {
-          return new Response("<html>not found</html>", { status: 404, headers: { "content-type": "text/html" } });
+          return new Response("<html>not found</html>", {
+            status: 404,
+            headers: { "content-type": "text/html" },
+          });
         }
         return new Response(
           new ReadableStream({
@@ -137,11 +189,17 @@ describe("StreamClient against Portico", () => {
       },
     });
     try {
-      const watched = watch((signal) => fetch(`http://127.0.0.1:${server.port}/api/agent/stream`, { signal }));
+      const watched = watch((signal) =>
+        fetch(`http://127.0.0.1:${server.port}/api/agent/stream`, { signal }),
+      );
       await waitFor(() => watched.opens() >= 2);
       await waitFor(() => watched.logs.lines.some((line) => line.msg === "stream_connected"));
       expect(watched.stops).toEqual([]);
-      expect(watched.logs.lines).toContainEqual({ level: "warn", msg: "stream_failed", fields: { status: 404 } });
+      expect(watched.logs.lines).toContainEqual({
+        level: "warn",
+        msg: "stream_failed",
+        fields: { status: 404 },
+      });
     } finally {
       server.stop(true);
     }
@@ -191,7 +249,8 @@ function fakeSse(mode: "end" | "silent" | "replaced") {
         new ReadableStream({
           start(controller) {
             controller.enqueue(new TextEncoder().encode(": connected\n\n"));
-            if (mode === "replaced") controller.enqueue(new TextEncoder().encode("event: replaced\ndata: {}\n\n"));
+            if (mode === "replaced")
+              controller.enqueue(new TextEncoder().encode("event: replaced\ndata: {}\n\n"));
             if (mode === "end") controller.close();
           },
         }),
@@ -199,7 +258,8 @@ function fakeSse(mode: "end" | "silent" | "replaced") {
       ),
   });
   return {
-    open: (signal: AbortSignal) => fetch(`http://127.0.0.1:${server.port}/api/agent/stream`, { signal }),
+    open: (signal: AbortSignal) =>
+      fetch(`http://127.0.0.1:${server.port}/api/agent/stream`, { signal }),
     stop: () => server.stop(true),
   };
 }

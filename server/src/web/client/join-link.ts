@@ -17,7 +17,8 @@ function openTarget(): void {
   const id = decodeURIComponent(location.hash.slice(1));
   const target = id ? document.getElementById(id) : null;
   if (!target) return;
-  for (let el: HTMLElement | null = target; el; el = el.parentElement) if (el instanceof HTMLDetailsElement) el.open = true;
+  for (let el: HTMLElement | null = target; el; el = el.parentElement)
+    if (el instanceof HTMLDetailsElement) el.open = true;
   target.scrollIntoView();
 }
 

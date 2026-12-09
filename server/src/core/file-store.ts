@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { copyFileSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync, statSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statfsSync,
+  statSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { BucketConfig } from "./types";
 
@@ -260,7 +268,9 @@ export class FolderStore implements FileStore {
     } catch {
       // No folder, nothing left in it.
     }
-    for (const name of names) if (name.startsWith(start) && own.test(name.slice(start.length))) rmSync(join(dir, name), { force: true });
+    for (const name of names)
+      if (name.startsWith(start) && own.test(name.slice(start.length)))
+        rmSync(join(dir, name), { force: true });
   }
 }
 

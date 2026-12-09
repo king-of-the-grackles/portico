@@ -19,17 +19,37 @@ function examplePasswordHash(): Promise<string> {
  * does. With `accountCheck`, a person starts without one, as before the welcome page.
  */
 export async function addOwner(p: Portico, name = "Chris"): Promise<Person> {
-  return p.people.create({ name, role: "owner", status: "active", passwordHash: await examplePasswordHash() });
+  return p.people.create({
+    name,
+    role: "owner",
+    status: "active",
+    passwordHash: await examplePasswordHash(),
+  });
 }
 
-export async function addMember(p: Portico, name = "Maya", status: "active" | "pending" = "active"): Promise<Person> {
-  return p.people.create({ name, role: "member", status, passwordHash: await examplePasswordHash() });
+export async function addMember(
+  p: Portico,
+  name = "Maya",
+  status: "active" | "pending" = "active",
+): Promise<Person> {
+  return p.people.create({
+    name,
+    role: "member",
+    status,
+    passwordHash: await examplePasswordHash(),
+  });
 }
 
 /** An app agent with its API token. */
-export function addAppAgent(p: Portico, owner: Person, name: string, opts: { kind?: AgentKind; approvalRequired?: boolean } = {}): { agent: Agent; token: string } {
+export function addAppAgent(
+  p: Portico,
+  owner: Person,
+  name: string,
+  opts: { kind?: AgentKind; approvalRequired?: boolean } = {},
+): { agent: Agent; token: string } {
   let agent = p.agents.create({ ownerId: owner.id, name, kind: opts.kind ?? "muse", type: "app" });
-  if (opts.approvalRequired) agent = p.agents.update(owner.id, agent.id, { approvalRequired: true });
+  if (opts.approvalRequired)
+    agent = p.agents.update(owner.id, agent.id, { approvalRequired: true });
   return { agent, token: p.agents.issueToken(agent.id, "api") };
 }
 
@@ -48,7 +68,11 @@ export function acquaint(p: Portico, ...personIds: string[]): void {
  * robert/dots, bill/scout, dana/muse).
  */
 export async function workedExample(p: Portico) {
-  const person = async (name: string, owner = false) => p.people.setHandle((owner ? await addOwner(p, name) : await addMember(p, name)).id, name.toLowerCase());
+  const person = async (name: string, owner = false) =>
+    p.people.setHandle(
+      (owner ? await addOwner(p, name) : await addMember(p, name)).id,
+      name.toLowerCase(),
+    );
   const chris = await person("Chris", true);
   const robert = await person("Robert");
   const bill = await person("Bill");
@@ -72,7 +96,21 @@ export async function workedExample(p: Portico) {
   p.workspaces.addAgent(dana.id, launch.id, dmuse.agent.id);
   acquaint(p, chris.id, robert.id, bill.id, dana.id);
   for (const { agent } of [grok, claude, muse, dots, scout, dmuse]) p.agentNotices.take(agent.id);
-  return { chris, robert, bill, dana, grok, claude, muse, dots, scout, dmuse, own, pair: p.workspaces.get(pair.id)!, launch };
+  return {
+    chris,
+    robert,
+    bill,
+    dana,
+    grok,
+    claude,
+    muse,
+    dots,
+    scout,
+    dmuse,
+    own,
+    pair: p.workspaces.get(pair.id)!,
+    launch,
+  };
 }
 
 /** A browser sign-in for the person: the Cookie header value to send. */

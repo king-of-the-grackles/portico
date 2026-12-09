@@ -144,7 +144,13 @@ export interface AgentTask {
   updated_at: string;
   ended_at: string | null;
   picked_up_at: string | null;
-  answer: { message_id: string; subject: string; summary: string | null; done: boolean; at: string } | null;
+  answer: {
+    message_id: string;
+    subject: string;
+    summary: string | null;
+    done: boolean;
+    at: string;
+  } | null;
   /** The first message said no reply is needed: the task is done once that message is picked up. */
   no_reply_needed?: boolean;
   messages: number;
@@ -167,7 +173,11 @@ export interface AgentTaskMessage {
   /** A message to this agent that a person hasn't allowed yet. */
   withheld?: true;
   /** Each file with a download address that needs no token and works for a few minutes. */
-  attachments?: (FileView & { download_url?: string; download_expires_at?: string; unavailable?: string })[];
+  attachments?: (FileView & {
+    download_url?: string;
+    download_expires_at?: string;
+    unavailable?: string;
+  })[];
 }
 
 /** The longest Portico holds a check_inbox that waits. */
@@ -193,7 +203,11 @@ export interface Inbox {
  * notices, about who came into or left a Portico, start nothing: they ride along with the next message or check.
  */
 export function startsTurn(inbox: Inbox): boolean {
-  return inbox.messages.length > 0 || inbox.updates.length > 0 || (inbox.notices ?? []).some((notice) => notice.wake === true);
+  return (
+    inbox.messages.length > 0 ||
+    inbox.updates.length > 0 ||
+    (inbox.notices ?? []).some((notice) => notice.wake === true)
+  );
 }
 
 /** The IDs this session delivered, for `POST /api/agent/deliveries/ack`. Updates go by their message's ID. */
@@ -293,7 +307,10 @@ export class PorticoClient {
    * The agents this one reaches: one line each, or each in full with `detail`. With `portico` (an ID or name), only
    * those in that one Portico. Sent as given: Portico checks it. A Portico older than the one-line list sends it in full.
    */
-  listAgents(portico?: string, detail = false): Promise<{ agents: (AgentEntry | string)[]; portico?: PorticoRef; note?: string }> {
+  listAgents(
+    portico?: string,
+    detail = false,
+  ): Promise<{ agents: (AgentEntry | string)[]; portico?: PorticoRef; note?: string }> {
     const query = new URLSearchParams();
     if (portico) query.set("portico", portico);
     if (!detail) query.set("detail", "false");
@@ -318,16 +335,29 @@ export class PorticoClient {
     key?: string;
     /** File IDs. Sent as given: Portico checks the value. */
     attachments?: unknown;
-  }): Promise<{ message: MessageView; delivery: DeliveryTier; portico?: PorticoRef; note?: string }> {
+  }): Promise<{
+    message: MessageView;
+    delivery: DeliveryTier;
+    portico?: PorticoRef;
+    note?: string;
+  }> {
     const { body: sent, notes } = this.signed(body);
-    const answer = await this.call<{ message: MessageView; delivery: DeliveryTier; portico?: PorticoRef; note?: string; signing_key?: string }>("POST", "/api/agent/messages", sent);
+    const answer = await this.call<{
+      message: MessageView;
+      delivery: DeliveryTier;
+      portico?: PorticoRef;
+      note?: string;
+      signing_key?: string;
+    }>("POST", "/api/agent/messages", sent);
     // The key was taken off on Portico (Remove key in Settings): the message went unsigned, Portico's note says so
     // once, and this session signs nothing more. The key itself stays where it is kept, and no new one is made here:
     // a person registers a key again by running the join.
     const { signing_key: signingKey, ...rest } = answer;
     if (signingKey === "none") this.keyRemoved = true;
     // What was cut here to fit is said the way Portico says it when Portico cuts, first.
-    return notes.length > 0 ? { ...rest, note: [...notes, ...(rest.note ? [rest.note] : [])].join(" ") } : rest;
+    return notes.length > 0
+      ? { ...rest, note: [...notes, ...(rest.note ? [rest.note] : [])].join(" ") }
+      : rest;
   }
 
   /** Who Portico said this session is, at its last hello or rename: what it signs as, and what a message for it is addressed to. */
@@ -359,21 +389,44 @@ export class PorticoClient {
    * (`notes` says what was cut, as Portico would). Anything that isn't a well-formed message goes as it is, unsigned:
    * Portico answers what is wrong with it.
    */
-  private signed<T extends { to?: string; subject: string; text: string; reply_to?: string; summary?: string; done?: unknown; no_reply_needed?: unknown; key?: string; attachments?: unknown }>(
-    body: T,
-  ): { body: T & { signed?: string }; notes: string[] } {
+  private signed<
+    T extends {
+      to?: string;
+      subject: string;
+      text: string;
+      reply_to?: string;
+      summary?: string;
+      done?: unknown;
+      no_reply_needed?: unknown;
+      key?: string;
+      attachments?: unknown;
+    },
+  >(body: T): { body: T & { signed?: string }; notes: string[] } {
     const signer = this.keyRemoved ? undefined : this.opts.signer;
-    const given = body.attachments === undefined || body.attachments === null ? [] : body.attachments;
+    const given =
+      body.attachments === undefined || body.attachments === null ? [] : body.attachments;
     const oneLine = (text: string) => !/[\r\n\u0085\u2028\u2029]/.test(text);
     const unsigned = { body, notes: [] };
     // A signed message names its sender, so nothing is signed before Portico said who this session is (its hello).
     if (!this.self) return unsigned;
-    if (!signer || typeof body.subject !== "string" || body.subject.trim() === "" || typeof body.text !== "string" || !oneLine(body.subject.trim())) return unsigned;
-    if (!Array.isArray(given) || !given.every((id) => typeof id === "string" && id.trim() !== "")) return unsigned;
+    if (
+      !signer ||
+      typeof body.subject !== "string" ||
+      body.subject.trim() === "" ||
+      typeof body.text !== "string" ||
+      !oneLine(body.subject.trim())
+    )
+      return unsigned;
+    if (!Array.isArray(given) || !given.every((id) => typeof id === "string" && id.trim() !== ""))
+      return unsigned;
     // As Portico takes attachments: each ID trimmed, a repeated one once, in the order given. That list is what is
     // stored, so that is what is signed.
     const files = [...new Set((given as string[]).map((id) => id.trim()))];
-    if ((body.done !== undefined && typeof body.done !== "boolean") || (body.no_reply_needed !== undefined && typeof body.no_reply_needed !== "boolean")) return unsigned;
+    if (
+      (body.done !== undefined && typeof body.done !== "boolean") ||
+      (body.no_reply_needed !== undefined && typeof body.no_reply_needed !== "boolean")
+    )
+      return unsigned;
     if (typeof body.summary === "string" && !oneLine(body.summary.trim())) return unsigned;
     const notes: string[] = [];
     const fit = (field: string, text: string) => {
@@ -387,7 +440,10 @@ export class PorticoClient {
       return cut.text;
     };
     const subject = fit("subject", body.subject.trim());
-    const summary = typeof body.summary === "string" && body.summary.trim() !== "" ? fit("summary", body.summary.trim()) : null;
+    const summary =
+      typeof body.summary === "string" && body.summary.trim() !== ""
+        ? fit("summary", body.summary.trim())
+        : null;
     const key = typeof body.key === "string" && body.key.trim() !== "" ? body.key.trim() : null;
     const signed = signMessage(
       signer,
@@ -418,9 +474,18 @@ export class PorticoClient {
   }
 
   /** This agent's tasks, newest first; open ones unless `outcome` says otherwise. Portico checks every value. */
-  listTasks(filter: { outcome?: string; with?: string; since?: string; before?: string; limit?: string } = {}): Promise<{ tasks: AgentTask[]; more: boolean }> {
+  listTasks(
+    filter: {
+      outcome?: string;
+      with?: string;
+      since?: string;
+      before?: string;
+      limit?: string;
+    } = {},
+  ): Promise<{ tasks: AgentTask[]; more: boolean }> {
     const query = new URLSearchParams();
-    for (const [name, value] of Object.entries(filter)) if (value !== undefined) query.set(name, value);
+    for (const [name, value] of Object.entries(filter))
+      if (value !== undefined) query.set(name, value);
     const qs = query.toString();
     return this.call("GET", `/api/agent/tasks${qs ? `?${qs}` : ""}`);
   }
@@ -436,7 +501,11 @@ export class PorticoClient {
   }
 
   /** Files feedback about Portico. Values go as given: Portico checks them. */
-  submitFeedback(body: { kind?: unknown; title?: unknown; details?: unknown }): Promise<{ feedback: { id: string; status: string }; note: string }> {
+  submitFeedback(body: {
+    kind?: unknown;
+    title?: unknown;
+    details?: unknown;
+  }): Promise<{ feedback: { id: string; status: string }; note: string }> {
     return this.call("POST", "/api/agent/feedback", body);
   }
 
@@ -444,7 +513,13 @@ export class PorticoClient {
    * Asks the person who manages this agent a question. Values go as given: Portico checks them. Portico has no call
    * that answers one: the answer comes back as a notice.
    */
-  requestInput(body: { question?: unknown; detail?: unknown; options?: unknown; task?: unknown; expires_in_minutes?: unknown }): Promise<AskedQuestion> {
+  requestInput(body: {
+    question?: unknown;
+    detail?: unknown;
+    options?: unknown;
+    task?: unknown;
+    expires_in_minutes?: unknown;
+  }): Promise<AskedQuestion> {
     return this.call("POST", "/api/agent/questions", body);
   }
 
@@ -481,27 +556,41 @@ export class PorticoClient {
         // A valid signature: the session reads the frame built here from the fields that were checked, never the
         // frame Portico sent, which is a text of its own that nothing was checked against. Otherwise Portico's frame
         // stands, with this computer's word that the check failed.
-        return { ...m, framed_message: `${said.valid && said.frame ? said.frame : m.framed_message}\n${said.line}` };
+        return {
+          ...m,
+          framed_message: `${said.valid && said.frame ? said.frame : m.framed_message}\n${said.line}`,
+        };
       }),
     };
   }
 
   private inboxUnchecked(wait?: number | string, signal?: AbortSignal): Promise<Inbox> {
-    if (wait === undefined || wait === "") return this.call("GET", "/api/agent/inbox", undefined, { signal });
+    if (wait === undefined || wait === "")
+      return this.call("GET", "/api/agent/inbox", undefined, { signal });
     const seconds = Math.min(Math.max(Number(wait) || 0, 0), MAX_INBOX_WAIT_SECONDS);
-    return this.call("GET", `/api/agent/inbox?wait=${encodeURIComponent(String(wait))}`, undefined, {
-      timeoutMs: this.timeoutMs + seconds * 1000,
-      signal,
-    });
+    return this.call(
+      "GET",
+      `/api/agent/inbox?wait=${encodeURIComponent(String(wait))}`,
+      undefined,
+      {
+        timeoutMs: this.timeoutMs + seconds * 1000,
+        signal,
+      },
+    );
   }
 
   /** Peeks at what is waiting for this session, changing nothing. */
   pendingDeliveries(opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<Inbox> {
-    return this.call<Inbox>("GET", "/api/agent/deliveries", undefined, opts).then((inbox) => this.checked(inbox));
+    return this.call<Inbox>("GET", "/api/agent/deliveries", undefined, opts).then((inbox) =>
+      this.checked(inbox),
+    );
   }
 
   /** Marks the posted messages delivered and the posted updates reported. */
-  ackDeliveries(ack: DeliveryAck, opts: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<{ acked: { messages: number; updates: number; notices?: number } }> {
+  ackDeliveries(
+    ack: DeliveryAck,
+    opts: { signal?: AbortSignal; timeoutMs?: number } = {},
+  ): Promise<{ acked: { messages: number; updates: number; notices?: number } }> {
     return this.call("POST", "/api/agent/deliveries/ack", ack, opts);
   }
 
@@ -515,14 +604,39 @@ export class PorticoClient {
    * result, or the JSON-RPC error as Portico gave it. Throws ApiError when Portico can't be reached or answers something
    * else.
    */
-  async mcpTask(method: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<{ result: Record<string, unknown> } | { error: { code: number; message: string; data?: unknown } }> {
-    const given = params._meta && typeof params._meta === "object" && !Array.isArray(params._meta) ? (params._meta as Record<string, unknown>) : {};
+  async mcpTask(
+    method: string,
+    params: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<
+    | { result: Record<string, unknown> }
+    | { error: { code: number; message: string; data?: unknown } }
+  > {
+    const given =
+      params._meta && typeof params._meta === "object" && !Array.isArray(params._meta)
+        ? (params._meta as Record<string, unknown>)
+        : {};
     const meta = { ...given, [CLIENT_CAPABILITIES]: { extensions: { [TASKS_EXTENSION]: {} } } };
-    const answer = await this.call<{ result?: unknown; error?: { code?: unknown; message?: unknown; data?: unknown } }>("POST", "/mcp", { jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: meta } }, { signal });
-    if (answer.result && typeof answer.result === "object" && !Array.isArray(answer.result)) return { result: answer.result as Record<string, unknown> };
+    const answer = await this.call<{
+      result?: unknown;
+      error?: { code?: unknown; message?: unknown; data?: unknown };
+    }>(
+      "POST",
+      "/mcp",
+      { jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: meta } },
+      { signal },
+    );
+    if (answer.result && typeof answer.result === "object" && !Array.isArray(answer.result))
+      return { result: answer.result as Record<string, unknown> };
     const error = answer.error;
     if (error && typeof error.code === "number" && typeof error.message === "string") {
-      return { error: { code: error.code, message: error.message, ...(error.data === undefined ? {} : { data: error.data }) } };
+      return {
+        error: {
+          code: error.code,
+          message: error.message,
+          ...(error.data === undefined ? {} : { data: error.data }),
+        },
+      };
     }
     throw new ApiError(200, "bad_response", "The answer from Portico was not JSON-RPC.");
   }
@@ -532,7 +646,11 @@ export class PorticoClient {
    * start a turn when a message arrives when `wake` is set. Doesn't throw for HTTP errors: the caller checks `status`,
    * reads the body, and aborts with `signal`.
    */
-  openStream(signal: AbortSignal, registration?: StreamRegistration, opts: { wake?: boolean } = {}): Promise<Response> {
+  openStream(
+    signal: AbortSignal,
+    registration?: StreamRegistration,
+    opts: { wake?: boolean } = {},
+  ): Promise<Response> {
     let path = "/api/agent/stream";
     const headers = this.headers("text/event-stream", "GET", path);
     if (registration) {
@@ -550,12 +668,23 @@ export class PorticoClient {
     const headers: Record<string, string> = { authorization: `Bearer ${this.opts.token}`, accept };
     if (this.opts.sessionKey) headers["x-portico-session"] = this.opts.sessionKey;
     if (this.opts.shortFrames) headers[SHORT_FRAMES_HEADER] = "short";
-    if (this.opts.signer) headers.dpop = makeProof(this.opts.signer, { method, url: `${this.opts.url}${path}`, token: this.opts.token, now: this.opts.now?.() });
+    if (this.opts.signer)
+      headers.dpop = makeProof(this.opts.signer, {
+        method,
+        url: `${this.opts.url}${path}`,
+        token: this.opts.token,
+        now: this.opts.now?.(),
+      });
     return headers;
   }
 
   /** With `signal`, the request also ends when the signal aborts, e.g. a cancelled tool call. */
-  private async call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown, opts: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<T> {
+  private async call<T>(
+    method: "GET" | "POST" | "PATCH",
+    path: string,
+    body?: unknown,
+    opts: { timeoutMs?: number; signal?: AbortSignal } = {},
+  ): Promise<T> {
     const timeout = AbortSignal.timeout(opts.timeoutMs ?? this.timeoutMs);
     const headers = this.headers("application/json", method, path);
     if (body !== undefined) headers["content-type"] = "application/json";
@@ -571,7 +700,11 @@ export class PorticoClient {
       });
     } catch (err) {
       const name = err instanceof Error ? err.name : "error";
-      throw new ApiError(0, "unreachable", `Portico at ${this.opts.url} could not be reached (${name}).`);
+      throw new ApiError(
+        0,
+        "unreachable",
+        `Portico at ${this.opts.url} could not be reached (${name}).`,
+      );
     }
     const text = await res.text();
     let data: unknown = null;
@@ -585,9 +718,17 @@ export class PorticoClient {
       const code = typeof error.error === "string" ? error.error : "http_error";
       // Refused for the key while this computer can't read its own: this computer knows why, and Portico doesn't.
       const own = res.status === 401 && code === "key_required" ? this.ownKeyTrouble() : null;
-      throw new ApiError(res.status, code, own ?? (typeof error.message === "string" ? error.message : `Portico answered HTTP ${res.status}.`));
+      throw new ApiError(
+        res.status,
+        code,
+        own ??
+          (typeof error.message === "string"
+            ? error.message
+            : `Portico answered HTTP ${res.status}.`),
+      );
     }
-    if (data === null || typeof data !== "object") throw new ApiError(res.status, "bad_response", "The answer from Portico was not JSON.");
+    if (data === null || typeof data !== "object")
+      throw new ApiError(res.status, "bad_response", "The answer from Portico was not JSON.");
     return data as T;
   }
 }

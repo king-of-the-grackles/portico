@@ -22,10 +22,16 @@ describe("decisions", () => {
     together(p, scout, p.agents.require(held.toId));
     const fromMaya = p.messages.send(scout, { to: "chris/muse", subject: "s", text: "t" }).message;
     expect(fromMaya.status).toBe("held");
-    expect(errorCode(() => p.approvals.decide(maya.id, fromMaya.id, "allow_once"))).toBe("not_found");
+    expect(errorCode(() => p.approvals.decide(maya.id, fromMaya.id, "allow_once"))).toBe(
+      "not_found",
+    );
     expect(errorCode(() => p.approvals.decide(chris.id, held.id, "maybe"))).toBe("bad_request");
     const allowed = p.approvals.decide(chris.id, held.id, "allow_once");
-    expect(allowed).toMatchObject({ status: "pending", decision: "allow_once", decidedBy: chris.id });
+    expect(allowed).toMatchObject({
+      status: "pending",
+      decision: "allow_once",
+      decidedBy: chris.id,
+    });
     expect(errorCode(() => p.approvals.decide(chris.id, held.id, "deny"))).toBe("wrong_status");
   });
 
@@ -49,7 +55,9 @@ describe("decisions", () => {
   test("the allow list is the manager's only", async () => {
     const { p, maya, muse, grok } = await setup();
     expect(errorCode(() => p.approvals.allowListFor(maya.id, muse.id))).toBe("not_allowed");
-    expect(errorCode(() => p.approvals.removeAllowed(maya.id, muse.id, grok.id))).toBe("not_allowed");
+    expect(errorCode(() => p.approvals.removeAllowed(maya.id, muse.id, grok.id))).toBe(
+      "not_allowed",
+    );
   });
 });
 
@@ -58,18 +66,30 @@ describe("card facts", () => {
     const { p, maya, muse } = await setup();
     const mayaDot = addAppAgent(p, maya, "maya-dot", { kind: "dots" }).agent;
     together(p, mayaDot, muse);
-    const held = p.messages.send(mayaDot, { to: "chris/muse", subject: "Churn numbers", text: "Last quarter?" }).message;
+    const held = p.messages.send(mayaDot, {
+      to: "chris/muse",
+      subject: "Churn numbers",
+      text: "Last quarter?",
+    }).message;
     expect(p.approvals.facts(held).managedBy.name).toBe("Maya");
   });
 
   test("managed by, a reply to the recipient, and earlier decisions: all checked by Portico", async () => {
     const { p, chris, grok, muse } = await setup();
-    const first = p.messages.send(grok, { to: "muse", subject: "Find a time", text: "With Sam" }).message;
+    const first = p.messages.send(grok, {
+      to: "muse",
+      subject: "Find a time",
+      text: "With Sam",
+    }).message;
     p.clock.advance(60_000);
     p.approvals.decide(chris.id, first.id, "allow_once");
     p.messages.inbox(muse);
     p.messages.send(muse, { replyTo: first.id, subject: "Thursday 2pm", text: "Booked" });
-    const second = p.messages.send(grok, { to: "muse", subject: "Add the doc link", text: "docs/billing-v2.md" }).message;
+    const second = p.messages.send(grok, {
+      to: "muse",
+      subject: "Add the doc link",
+      text: "docs/billing-v2.md",
+    }).message;
     const facts = p.approvals.facts(second);
     expect(facts.managedBy.name).toBe("Chris");
     expect(facts.replyToRecipient).toBe(true);

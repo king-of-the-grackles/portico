@@ -13,7 +13,8 @@ for (const target of targets) {
   }
 }
 
-const run = (cmd: string[]) => Bun.spawnSync(cmd, { stdout: "inherit", stderr: "inherit" }).exitCode ?? 1;
+const run = (cmd: string[]) =>
+  Bun.spawnSync(cmd, { stdout: "inherit", stderr: "inherit" }).exitCode ?? 1;
 
 // Browser modules go into the binary as a generated module; the stub is put back afterwards.
 if (run(["bun", "server/scripts/bundle-client.ts"]) !== 0) process.exit(1);
@@ -21,7 +22,15 @@ let failed = 0;
 try {
   for (const target of targets) {
     const outfile = `dist/portico-${target.replace(/^bun-/, "")}`;
-    failed = run(["bun", "build", "server/src/cli.ts", "--compile", `--target=${target}`, "--no-compile-autoload-bunfig", `--outfile=${outfile}`]);
+    failed = run([
+      "bun",
+      "build",
+      "server/src/cli.ts",
+      "--compile",
+      `--target=${target}`,
+      "--no-compile-autoload-bunfig",
+      `--outfile=${outfile}`,
+    ]);
     if (failed !== 0) break;
     console.log(`Built ${outfile}`);
   }

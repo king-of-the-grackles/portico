@@ -47,32 +47,55 @@ export function pluginLock(rootText: string): string {
     for (const name of [...Object.keys(required), ...optional]) {
       const key = resolveKey(root.packages, from, name);
       if (key === undefined) {
-        if (name in required) throw new Error(`${name}, needed by ${from}, is not in the root bun.lock`);
+        if (name in required)
+          throw new Error(`${name}, needed by ${from}, is not in the root bun.lock`);
         continue;
       }
       // A copy nested under the workspace would sit at a different key in the plugin's own lock.
-      if (key.startsWith(`${workspace.name}/`)) throw new Error(`${key} is nested under the plugin in the root bun.lock`);
+      if (key.startsWith(`${workspace.name}/`))
+        throw new Error(`${key} is nested under the plugin in the root bun.lock`);
       if (keys.has(key)) continue;
       keys.add(key);
       const meta = root.packages[key]![2] ?? {};
-      const peers = Object.keys(meta.peerDependencies ?? {}).filter((peer) => !meta.optionalPeers?.includes(peer));
+      const peers = Object.keys(meta.peerDependencies ?? {}).filter(
+        (peer) => !meta.optionalPeers?.includes(peer),
+      );
       visit(key, meta.dependencies, [...Object.keys(meta.optionalDependencies ?? {}), ...peers]);
     }
   };
   visit(workspace.name, workspace.dependencies as Record<string, string>);
 
   // Entries are copied line for line, in the root lock's order, which is the order bun writes them in.
-  const lines = rootText.split("\n").filter((line) => keys.has(/^ {4}"([^"]+)": \[/.exec(line)?.[1] ?? ""));
-  if (lines.length !== keys.size) throw new Error("the root bun.lock has an entry that isn't on a line of its own");
+  const lines = rootText
+    .split("\n")
+    .filter((line) => keys.has(/^ {4}"([^"]+)": \[/.exec(line)?.[1] ?? ""));
+  if (lines.length !== keys.size)
+    throw new Error("the root bun.lock has an entry that isn't on a line of its own");
   const object = (value: object, indent: string): string =>
     `{\n${Object.entries(value)
-      .map(([key, item]) => `${indent}  ${JSON.stringify(key)}: ${typeof item === "object" ? object(item, `${indent}  `) : JSON.stringify(item)},\n`)
+      .map(
+        ([key, item]) =>
+          `${indent}  ${JSON.stringify(key)}: ${typeof item === "object" ? object(item, `${indent}  `) : JSON.stringify(item)},\n`,
+      )
       .join("")}${indent}}`;
-  return ["{", `  "lockfileVersion": ${root.lockfileVersion},`, `  "configVersion": ${root.configVersion},`, `  "workspaces": ${object({ "": workspace }, "  ")},`, `  "packages": {`, lines.join("\n\n"), "  }", "}", ""].join("\n");
+  return [
+    "{",
+    `  "lockfileVersion": ${root.lockfileVersion},`,
+    `  "configVersion": ${root.configVersion},`,
+    `  "workspaces": ${object({ "": workspace }, "  ")},`,
+    `  "packages": {`,
+    lines.join("\n\n"),
+    "  }",
+    "}",
+    "",
+  ].join("\n");
 }
 
 if (import.meta.main) {
   const root = join(import.meta.dir, "..");
-  writeFileSync(join(root, WORKSPACE, "bun.lock"), pluginLock(readFileSync(join(root, "bun.lock"), "utf8")));
+  writeFileSync(
+    join(root, WORKSPACE, "bun.lock"),
+    pluginLock(readFileSync(join(root, "bun.lock"), "utf8")),
+  );
   console.log(`Wrote ${WORKSPACE}/bun.lock`);
 }

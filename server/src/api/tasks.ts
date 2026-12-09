@@ -6,7 +6,15 @@ import type { Person } from "../core/types";
 import { type PersonEnv, currentPerson } from "./context";
 import { type ConsentCard, consentCards } from "./consents";
 import { questionCards } from "./questions";
-import { type ActivityView, type AgentView, agentsInOrder, type HeldCard, personViews, type QuestionCard, type TaskView } from "./views";
+import {
+  type ActivityView,
+  type AgentView,
+  agentsInOrder,
+  type HeldCard,
+  personViews,
+  type QuestionCard,
+  type TaskView,
+} from "./views";
 
 /**
  * The agents whose tasks and activity the person sees: the person's own, whatever the person's role. A conversation is
@@ -41,7 +49,12 @@ export interface TodayData {
   since: string;
   counts: { decide: number; inProgress: number; done: number; failed: number };
   /** `questions` is "Input needed": what the person's own agents asked the person. */
-  decisions: { held: HeldCard[]; consents: ConsentCard[]; waiting: AgentView[]; questions: QuestionCard[] };
+  decisions: {
+    held: HeldCard[];
+    consents: ConsentCard[];
+    waiting: AgentView[];
+    questions: QuestionCard[];
+  };
   inProgress: TaskView[];
   done: TaskView[];
   failed: TaskView[];
@@ -65,13 +78,23 @@ export function todayData(core: Core, me: Person, since: string): TodayData {
     .filter((a) => a.ownerId === me.id && core.agents.entry(a).state === "blocked")
     .map(views.agent);
   // A task held for the reader's own decision is a card above; one that waits on someone else is listed, saying on whom.
-  const inProgress = tasks.filter((t) => t.outcome === "in_progress" || (t.outcome === "needs_approval" && !held.some((card) => card.id === t.heldMessageId)));
-  const ended = (outcome: TaskOutcome) => tasks.filter((t) => t.outcome === outcome && t.endedAt !== null && t.endedAt >= since);
+  const inProgress = tasks.filter(
+    (t) =>
+      t.outcome === "in_progress" ||
+      (t.outcome === "needs_approval" && !held.some((card) => card.id === t.heldMessageId)),
+  );
+  const ended = (outcome: TaskOutcome) =>
+    tasks.filter((t) => t.outcome === outcome && t.endedAt !== null && t.endedAt >= since);
   const done = ended("done");
   const failed = ended("failed");
   return {
     since,
-    counts: { decide: held.length + consents.length + waiting.length + questions.length, inProgress: inProgress.length, done: done.length, failed: failed.length },
+    counts: {
+      decide: held.length + consents.length + waiting.length + questions.length,
+      inProgress: inProgress.length,
+      done: done.length,
+      failed: failed.length,
+    },
     decisions: { held, consents, waiting, questions },
     inProgress: inProgress.slice(0, 20).map(views.task),
     done: done.slice(0, 20).map(views.task),
@@ -122,7 +145,12 @@ export function taskListData(core: Core, me: Person, query: TaskQuery): TaskList
       limit: query.limit !== undefined && Number.isFinite(query.limit) ? query.limit : 50,
     },
   );
-  return { tasks: page.tasks.map(views.task), counts: page.counts, more: page.more, projects: projects(core, visible) };
+  return {
+    tasks: page.tasks.map(views.task),
+    counts: page.counts,
+    more: page.more,
+    projects: projects(core, visible),
+  };
 }
 
 /**
@@ -136,7 +164,9 @@ export function taskRoutes(core: Core): Hono<PersonEnv> {
   route.get("/today", (c) => {
     const me = currentPerson(c);
     // The page sends the start of its own day; without it, the server's.
-    return c.json(todayData(core, me, timeParam(c.req.query("since")) ?? serverMidnight(core.now())));
+    return c.json(
+      todayData(core, me, timeParam(c.req.query("since")) ?? serverMidnight(core.now())),
+    );
   });
 
   route.get("/tasks", (c) => {
@@ -158,10 +188,12 @@ export function taskRoutes(core: Core): Hono<PersonEnv> {
     const me = currentPerson(c);
     const views = personViews(core, me);
     const found = core.tasks.get({ person: me.id }, c.req.param("id"), visibleAgents(core, me));
-    if (!found || !sees(visibleAgents(core, me), found.task)) throw new PorticoError("not_found", "No such task.");
+    if (!found || !sees(visibleAgents(core, me), found.task))
+      throw new PorticoError("not_found", "No such task.");
     const within = { person: me.id, workspace: found.task.workspaceId };
     // A task or a reply still held on its way out is the sender's side's alone.
-    if (found.task.outboundHeld && !visibleAgents(core, me).includes(found.task.fromId)) throw new PorticoError("not_found", "No such task.");
+    if (found.task.outboundHeld && !visibleAgents(core, me).includes(found.task.fromId))
+      throw new PorticoError("not_found", "No such task.");
     const messages = found.messageIds
       .map((id) => core.messages.get(within, id))
       .filter((m) => m !== null)
@@ -187,22 +219,38 @@ export function taskRoutes(core: Core): Hono<PersonEnv> {
     if (agent && visible !== null && !visible.includes(agent)) return c.json({ entries: [] });
     const before = timeParam(c.req.query("before")) ?? undefined;
     const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 100) || 100, 1), 300);
-    const record = core.activity.list({ forPerson: me.id, agentIds: agentIds ?? undefined, withUnattached: !agent && visible === null, ownUnattached: !agent, before, limit }).map(views.activity);
-    const sessions: ActivityView[] = core.agents.recentRuns(agentIds, { before, limit }).flatMap((run) => {
-      const view = views.run(run);
-      const started: ActivityView = {
-        id: `${run.id}-started`,
-        at: run.startedAt,
-        kind: "session_started",
-        agent: view.agent,
-        other: null,
-        person: null,
-        detail: { client: run.client },
-      };
-      if (run.endedAt === null || (before && run.endedAt >= before)) return [started];
-      return [{ ...started, id: `${run.id}-ended`, at: run.endedAt, kind: "session_ended" as const }, started];
-    });
-    const entries = [...record, ...sessions].sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id)).slice(0, limit);
+    const record = core.activity
+      .list({
+        forPerson: me.id,
+        agentIds: agentIds ?? undefined,
+        withUnattached: !agent && visible === null,
+        ownUnattached: !agent,
+        before,
+        limit,
+      })
+      .map(views.activity);
+    const sessions: ActivityView[] = core.agents
+      .recentRuns(agentIds, { before, limit })
+      .flatMap((run) => {
+        const view = views.run(run);
+        const started: ActivityView = {
+          id: `${run.id}-started`,
+          at: run.startedAt,
+          kind: "session_started",
+          agent: view.agent,
+          other: null,
+          person: null,
+          detail: { client: run.client },
+        };
+        if (run.endedAt === null || (before && run.endedAt >= before)) return [started];
+        return [
+          { ...started, id: `${run.id}-ended`, at: run.endedAt, kind: "session_ended" as const },
+          started,
+        ];
+      });
+    const entries = [...record, ...sessions]
+      .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id))
+      .slice(0, limit);
     return c.json({ entries });
   });
 

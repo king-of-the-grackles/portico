@@ -27,9 +27,12 @@ type Env = Record<string, string | undefined>;
 
 /** Settings from before Portico had one data folder, and what replaces each. */
 const RETIRED: Record<string, string> = {
-  PORTICO_DB_PATH: "PORTICO_DB_PATH is no longer read. Set PORTICO_DATA_DIR to the data folder: the database is portico.db inside it.",
-  PORTICO_HOSTED_DOMAIN: "PORTICO_HOSTED_DOMAIN is no longer read. Set PORTICO_PUBLIC_URL to the address people open, and PORTICO_DATA_DIR to the data folder.",
-  PORTICO_HOSTED_DATA: "PORTICO_HOSTED_DATA is no longer read. Set PORTICO_DATA_DIR to the data folder.",
+  PORTICO_DB_PATH:
+    "PORTICO_DB_PATH is no longer read. Set PORTICO_DATA_DIR to the data folder: the database is portico.db inside it.",
+  PORTICO_HOSTED_DOMAIN:
+    "PORTICO_HOSTED_DOMAIN is no longer read. Set PORTICO_PUBLIC_URL to the address people open, and PORTICO_DATA_DIR to the data folder.",
+  PORTICO_HOSTED_DATA:
+    "PORTICO_HOSTED_DATA is no longer read. Set PORTICO_DATA_DIR to the data folder.",
 };
 
 /** The most PORTICO_JOIN_STARTS_PER_ADDRESS can raise the join limit to: still a limit, even on a test deployment. */
@@ -43,18 +46,23 @@ const JOIN_STARTS_MAX = 1000;
  */
 export function parseEnv(env: Env, signingKey: string): PorticoConfig {
   const problems: string[] = [];
-  for (const [name, problem] of Object.entries(RETIRED)) if (env[name]?.trim()) problems.push(problem);
+  for (const [name, problem] of Object.entries(RETIRED))
+    if (env[name]?.trim()) problems.push(problem);
   const port = env.PORT?.trim() ? Number(env.PORT) : DEFAULT_PORT;
-  if (!Number.isInteger(port) || port < 1 || port > 65535) problems.push(`PORT "${env.PORT}" is not a valid port`);
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    problems.push(`PORT "${env.PORT}" is not a valid port`);
   // An address, not a name: Bun listens on only one of the addresses a name has (localhost: ::1 alone, here).
   const listenHost = env.PORTICO_LISTEN_HOST?.trim() || null;
-  if (listenHost !== null && isIP(listenHost) === 0) problems.push(`PORTICO_LISTEN_HOST "${listenHost}" must be an IP address, such as 127.0.0.1`);
+  if (listenHost !== null && isIP(listenHost) === 0)
+    problems.push(`PORTICO_LISTEN_HOST "${listenHost}" must be an IP address, such as 127.0.0.1`);
   let publicUrl: string | null = null;
   const rawUrl = env.PORTICO_PUBLIC_URL?.trim();
   if (rawUrl) {
     publicUrl = cleanPublicUrl(rawUrl);
     if (!publicUrl) {
-      problems.push(`PORTICO_PUBLIC_URL "${rawUrl}" must be an https:// address (http:// is allowed only for localhost and 127.0.0.1)`);
+      problems.push(
+        `PORTICO_PUBLIC_URL "${rawUrl}" must be an https:// address (http:// is allowed only for localhost and 127.0.0.1)`,
+      );
     }
   }
   const retiredHosts = (env.PORTICO_RETIRED_HOSTS ?? "")
@@ -63,14 +71,20 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
     .filter((h) => h !== "");
   for (const host of retiredHosts) {
     if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)) {
-      problems.push(`PORTICO_RETIRED_HOSTS lists host names separated by commas, such as old.portico.example: "${host}" is not one`);
+      problems.push(
+        `PORTICO_RETIRED_HOSTS lists host names separated by commas, such as old.portico.example: "${host}" is not one`,
+      );
     } else if (publicUrl !== null && new URL(publicUrl).hostname === host) {
-      problems.push(`PORTICO_RETIRED_HOSTS can't list ${host}: PORTICO_PUBLIC_URL says this server answers there`);
+      problems.push(
+        `PORTICO_RETIRED_HOSTS can't list ${host}: PORTICO_PUBLIC_URL says this server answers there`,
+      );
     }
   }
   const descopeProjectId = env.PORTICO_DESCOPE_PROJECT_ID?.trim() || null;
   if (descopeProjectId !== null && !/^[A-Za-z0-9]{8,64}$/.test(descopeProjectId)) {
-    problems.push("PORTICO_DESCOPE_PROJECT_ID must be a Descope project ID: letters and digits only");
+    problems.push(
+      "PORTICO_DESCOPE_PROJECT_ID must be a Descope project ID: letters and digits only",
+    );
   }
   const secretsKey = env.PORTICO_SECRETS_KEY?.trim() || null;
   const secretsKeyOld = env.PORTICO_SECRETS_KEY_OLD?.trim() || null;
@@ -79,14 +93,18 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
     ["PORTICO_SECRETS_KEY", secretsKey],
     ["PORTICO_SECRETS_KEY_OLD", secretsKeyOld],
   ] as const) {
-    if (value !== null && !secretsKeyBytes(value)) problems.push(`${name} must be 32 random bytes as base64. ${SECRETS_KEY_HELP}`);
+    if (value !== null && !secretsKeyBytes(value))
+      problems.push(`${name} must be 32 random bytes as base64. ${SECRETS_KEY_HELP}`);
   }
   if (secretsKey !== null && secretsKey === secretsKeyOld) {
-    problems.push("PORTICO_SECRETS_KEY_OLD is the same key as PORTICO_SECRETS_KEY. Set PORTICO_SECRETS_KEY to a new key, or remove PORTICO_SECRETS_KEY_OLD.");
+    problems.push(
+      "PORTICO_SECRETS_KEY_OLD is the same key as PORTICO_SECRETS_KEY. Set PORTICO_SECRETS_KEY to a new key, or remove PORTICO_SECRETS_KEY_OLD.",
+    );
   }
   const signingKeySetting = env.PORTICO_SIGNING_KEY?.trim() || null;
   // Never the value itself in a message, as for the secrets key.
-  if (signingKeySetting !== null && !validSigningKey(signingKeySetting)) problems.push(`PORTICO_SIGNING_KEY must be a signing key. ${SIGNING_KEY_HELP}`);
+  if (signingKeySetting !== null && !validSigningKey(signingKeySetting))
+    problems.push(`PORTICO_SIGNING_KEY must be a signing key. ${SIGNING_KEY_HELP}`);
   const onOff = (name: string, fallback: boolean): boolean => {
     const raw = env[name]?.trim().toLowerCase();
     if (!raw) return fallback;
@@ -96,21 +114,37 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
   const clientDocuments = onOff("PORTICO_CLIENT_DOCUMENTS", true);
   const contentEncryption = onOff("PORTICO_CONTENT_ENCRYPTION", true);
   const fileEncryption = onOff("PORTICO_FILE_ENCRYPTION", contentEncryption);
-  if (fileEncryption && !contentEncryption) problems.push("PORTICO_FILE_ENCRYPTION can't be on while PORTICO_CONTENT_ENCRYPTION is off");
+  if (fileEncryption && !contentEncryption)
+    problems.push("PORTICO_FILE_ENCRYPTION can't be on while PORTICO_CONTENT_ENCRYPTION is off");
   const feedbackReviewToken = env.PORTICO_FEEDBACK_REVIEW_TOKEN?.trim() || null;
-  if (feedbackReviewToken !== null && (feedbackReviewToken.length < REVIEW_TOKEN_MIN_CHARS || /\s/.test(feedbackReviewToken))) {
-    problems.push(`PORTICO_FEEDBACK_REVIEW_TOKEN must be a random value of at least ${REVIEW_TOKEN_MIN_CHARS} characters, without spaces`);
+  if (
+    feedbackReviewToken !== null &&
+    (feedbackReviewToken.length < REVIEW_TOKEN_MIN_CHARS || /\s/.test(feedbackReviewToken))
+  ) {
+    problems.push(
+      `PORTICO_FEEDBACK_REVIEW_TOKEN must be a random value of at least ${REVIEW_TOKEN_MIN_CHARS} characters, without spaces`,
+    );
   }
   let joinStartsPerClient: number = LIMITS.consentStartsPerClient;
   const rawJoinStarts = env.PORTICO_JOIN_STARTS_PER_ADDRESS?.trim();
   if (rawJoinStarts) {
     joinStartsPerClient = Number(rawJoinStarts);
-    if (!/^\d+$/.test(rawJoinStarts) || joinStartsPerClient < 1 || joinStartsPerClient > JOIN_STARTS_MAX) {
-      problems.push(`PORTICO_JOIN_STARTS_PER_ADDRESS must be a whole number from 1 to ${JOIN_STARTS_MAX}`);
+    if (
+      !/^\d+$/.test(rawJoinStarts) ||
+      joinStartsPerClient < 1 ||
+      joinStartsPerClient > JOIN_STARTS_MAX
+    ) {
+      problems.push(
+        `PORTICO_JOIN_STARTS_PER_ADDRESS must be a whole number from 1 to ${JOIN_STARTS_MAX}`,
+      );
     }
   }
   const files = bucketConfig(env, problems);
-  const mail = mailConfig(env, problems, publicUrl ? `Portico <invites@mail.${new URL(publicUrl).hostname}>` : null);
+  const mail = mailConfig(
+    env,
+    problems,
+    publicUrl ? `Portico <invites@mail.${new URL(publicUrl).hostname}>` : null,
+  );
   const analytics = analyticsConfig(env, problems);
   if (problems.length > 0) throw new ConfigError(problems);
   const dataDir = env.PORTICO_DATA_DIR?.trim() || DEFAULT_DATA_DIR;
@@ -150,16 +184,28 @@ function analyticsConfig(env: Env, problems: string[]): AnalyticsConfig | null {
   const key = env.PORTICO_POSTHOG_KEY?.trim();
   if (!key) return null;
   const environment = env.PORTICO_POSTHOG_ENV?.trim();
-  if (environment !== "prod" && environment !== "dev") problems.push("PORTICO_POSTHOG_ENV must be prod or dev when PORTICO_POSTHOG_KEY is set");
+  if (environment !== "prod" && environment !== "dev")
+    problems.push("PORTICO_POSTHOG_ENV must be prod or dev when PORTICO_POSTHOG_KEY is set");
   const rawHost = env.PORTICO_POSTHOG_HOST?.trim() || "https://us.i.posthog.com";
   let host: string | null = null;
   try {
     const url = new URL(rawHost);
-    if (url.protocol === "https:" && url.pathname === "/" && !url.search && !url.hash && !url.username && !url.password) host = url.origin;
+    if (
+      url.protocol === "https:" &&
+      url.pathname === "/" &&
+      !url.search &&
+      !url.hash &&
+      !url.username &&
+      !url.password
+    )
+      host = url.origin;
   } catch {
     // Not an address at all.
   }
-  if (host === null) problems.push(`PORTICO_POSTHOG_HOST "${rawHost}" must be an https:// address with no path, such as https://us.i.posthog.com`);
+  if (host === null)
+    problems.push(
+      `PORTICO_POSTHOG_HOST "${rawHost}" must be an https:// address with no path, such as https://us.i.posthog.com`,
+    );
   if (host === null || (environment !== "prod" && environment !== "dev")) return null;
   return { key, host, environment };
 }
@@ -174,7 +220,9 @@ function mailConfig(env: Env, problems: string[], defaultFrom: string | null): M
   if (!apiKey) return null;
   const from = env.PORTICO_MAIL_FROM?.trim() || defaultFrom;
   if (!from || !/^[^<>\r\n]*<?[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>?$/.test(from)) {
-    problems.push("PORTICO_MAIL_FROM must name the sender, such as Portico <invites@mail.portico.example>");
+    problems.push(
+      "PORTICO_MAIL_FROM must name the sender, such as Portico <invites@mail.portico.example>",
+    );
     return null;
   }
   return { apiKey, from, webhookSecret: env.PORTICO_RESEND_WEBHOOK_SECRET?.trim() || null };
@@ -186,13 +234,16 @@ function mailConfig(env: Env, problems: string[], defaultFrom: string | null): M
  * Without a bucket, files live in the data folder.
  */
 function bucketConfig(env: Env, problems: string[]): BucketConfig | null {
-  const pick = (...names: string[]) => names.map((name) => env[name]?.trim()).find((value) => value) ?? null;
+  const pick = (...names: string[]) =>
+    names.map((name) => env[name]?.trim()).find((value) => value) ?? null;
   const bucket = pick("PORTICO_FILES_BUCKET");
   if (!bucket) return null;
   const accessKeyId = pick("PORTICO_FILES_ACCESS_KEY_ID", "AWS_ACCESS_KEY_ID");
   const secretAccessKey = pick("PORTICO_FILES_SECRET_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY");
   if (!accessKeyId || !secretAccessKey) {
-    problems.push(`The bucket "${bucket}" needs a key: PORTICO_FILES_ACCESS_KEY_ID and PORTICO_FILES_SECRET_ACCESS_KEY (or the AWS_ names)`);
+    problems.push(
+      `The bucket "${bucket}" needs a key: PORTICO_FILES_ACCESS_KEY_ID and PORTICO_FILES_SECRET_ACCESS_KEY (or the AWS_ names)`,
+    );
     return null;
   }
   return {
@@ -236,7 +287,9 @@ function readSigningKeyFile(dataDir: string): string | null {
   if (!existsSync(path)) return null;
   const key = readFileSync(path, "utf8").trim();
   if (/^[a-f0-9]{64}$/.test(key)) return key;
-  throw new ConfigError([`${path} isn't a Portico signing key. Move it aside and start again to make a new one.`]);
+  throw new ConfigError([
+    `${path} isn't a Portico signing key. Move it aside and start again to make a new one.`,
+  ]);
 }
 
 /** What a start says about where its signing key came from. Names the file, never a key. */
@@ -251,7 +304,11 @@ export type SigningKeyNotice = (msg: string, fields: Record<string, unknown>) =>
  * key can take over without cutting off the links sent before. Deleting the file ends that at once, without a
  * restart: each check reads the file again (oldKeyStillHeld).
  */
-export function resolveSigningKey(dataDir: string, setting: string | null, notice: SigningKeyNotice): { signingKey: string; signingKeyOld: OldSigningKey | null } {
+export function resolveSigningKey(
+  dataDir: string,
+  setting: string | null,
+  notice: SigningKeyNotice,
+): { signingKey: string; signingKeyOld: OldSigningKey | null } {
   const path = signingKeyPath(dataDir);
   if (setting === null) {
     const key = ensureSigningKey(dataDir);
@@ -265,12 +322,18 @@ export function resolveSigningKey(dataDir: string, setting: string | null, notic
   try {
     file = readSigningKeyFile(dataDir);
   } catch {
-    notice("signing_key_file_ignored", { path, next: "PORTICO_SIGNING_KEY is set and this file isn't a signing key: delete the file." });
+    notice("signing_key_file_ignored", {
+      path,
+      next: "PORTICO_SIGNING_KEY is set and this file isn't a signing key: delete the file.",
+    });
     return { signingKey: setting, signingKeyOld: null };
   }
   if (file === null) return { signingKey: setting, signingKeyOld: null };
   if (file === setting) {
-    notice("signing_key_file_left", { path, next: "PORTICO_SIGNING_KEY holds this file's key now: delete the file." });
+    notice("signing_key_file_left", {
+      path,
+      next: "PORTICO_SIGNING_KEY holds this file's key now: delete the file.",
+    });
     return { signingKey: setting, signingKeyOld: null };
   }
   notice("signing_key_file_differs", {
@@ -296,7 +359,11 @@ export function platformUrl(env: Env): string | null {
  * The address host-side commands (setup, doctor) put in links: PORTICO_PUBLIC_URL, else the URL confirmed at setup,
  * else the platform's address, else this computer's own.
  */
-export function hostUrl(config: Pick<PorticoConfig, "publicUrl" | "port">, env: Env, saved: string | null): string {
+export function hostUrl(
+  config: Pick<PorticoConfig, "publicUrl" | "port">,
+  env: Env,
+  saved: string | null,
+): string {
   return config.publicUrl ?? saved ?? platformUrl(env) ?? `http://localhost:${config.port}`;
 }
 
@@ -305,7 +372,10 @@ export function hostUrl(config: Pick<PorticoConfig, "publicUrl" | "port">, env: 
  * PORTICO_SIGNING_KEY, or else the data folder's signing.key, made if missing (see resolveSigningKey). Refused without
  * PORTICO_SECRETS_KEY, before anything is made. The names of the notices it gave are kept as startWarnings.
  */
-export function loadConfig(env: Env = process.env, notice: SigningKeyNotice = (msg, fields) => log("warn", msg, fields)): PorticoConfig {
+export function loadConfig(
+  env: Env = process.env,
+  notice: SigningKeyNotice = (msg, fields) => log("warn", msg, fields),
+): PorticoConfig {
   const config = parseEnv(env, "");
   if (config.secretsKey === null) throw new ConfigError([SECRETS_KEY_MISSING]);
   // The data folder is made here, whatever the signing key comes from: a new install with PORTICO_SIGNING_KEY makes no

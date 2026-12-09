@@ -45,12 +45,23 @@ export function homeData(core: Core, me: Person, route: Route): HomeData {
     me: views.person(me),
     publicUrl: core.settings.publicUrl(),
     agents: agentsInOrder(core.agents, me).map(views.agent),
-    approvals: { held: core.approvals.heldFor(me.id).map(views.held), consents: consentCards(core, me), questions: questionCards(core, me) },
+    approvals: {
+      held: core.approvals.heldFor(me.id).map(views.held),
+      consents: consentCards(core, me),
+      questions: questionCards(core, me),
+    },
     workspaces: workspaceViews(core, me).list(),
     workspacePage,
     route: resolved,
     today: resolved.page === "today" ? todayData(core, me, serverMidnight(core.now())) : null,
-    tasks: resolved.page === "activity" ? taskListData(core, me, {}) : resolved.page === "agent" ? taskListData(core, me, { agent: resolved.id }) : resolved.page === "workspace" ? taskListData(core, me, { workspace: resolved.id }) : null,
+    tasks:
+      resolved.page === "activity"
+        ? taskListData(core, me, {})
+        : resolved.page === "agent"
+          ? taskListData(core, me, { agent: resolved.id })
+          : resolved.page === "workspace"
+            ? taskListData(core, me, { workspace: resolved.id })
+            : null,
     agentPage,
   };
 }
@@ -67,7 +78,13 @@ export function homePage(core: Core): Hono<PersonEnv> {
     if (open.page !== data.route.page) return c.redirect("/", 303);
     const first = renderHome(homeState({ ...data, now: core.now().getTime() }));
     const title =
-      data.route.page === "activity" ? "Activity" : data.route.page === "agent" ? (data.agentPage?.agent.display ?? "Agent") : data.route.page === "workspace" ? porticoHeading(data.workspacePage?.workspace.name ?? "A Portico") : "Today";
+      data.route.page === "activity"
+        ? "Activity"
+        : data.route.page === "agent"
+          ? (data.agentPage?.agent.display ?? "Agent")
+          : data.route.page === "workspace"
+            ? porticoHeading(data.workspacePage?.workspace.name ?? "A Portico")
+            : "Today";
     return sendPage(c, {
       // "Launch on Portico", but "Personal Portico" as it is.
       title: /\bPortico$/.test(title) ? title : `${title} on Portico`,
@@ -81,8 +98,12 @@ export function homePage(core: Core): Hono<PersonEnv> {
   route.get("/", (c) => page(c, { page: "today" }));
   route.get("/activity", (c) => page(c, { page: "activity" }));
   route.get("/a/:agentId", (c) => page(c, { page: "agent", id: c.req.param("agentId") }));
-  route.get("/p/:workspaceId", (c) => page(c, { page: "workspace", id: c.req.param("workspaceId") }));
+  route.get("/p/:workspaceId", (c) =>
+    page(c, { page: "workspace", id: c.req.param("workspaceId") }),
+  );
   // The Agents page is gone: each Portico lists its agents, and Settings has every computer's. Old links go home.
-  route.get("/agents", (c) => (c.get("person") ? c.redirect("/", 303) : page(c, { page: "today" })));
+  route.get("/agents", (c) =>
+    c.get("person") ? c.redirect("/", 303) : page(c, { page: "today" }),
+  );
   return route;
 }

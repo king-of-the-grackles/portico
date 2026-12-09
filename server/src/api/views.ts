@@ -5,13 +5,49 @@ import type { Approvals } from "../core/approvals";
 import type { Files } from "../core/files";
 import type { Messages } from "../core/messages";
 import type { People } from "../core/people";
-import type { AnswerLevel, AnswerVia, Question, Questions, QuestionStatus } from "../core/questions";
-import { neverSent, type Task, type TaskOutcome, type TaskReason, type Tasks, type TaskStepKind } from "../core/tasks";
+import type {
+  AnswerLevel,
+  AnswerVia,
+  Question,
+  Questions,
+  QuestionStatus,
+} from "../core/questions";
+import {
+  neverSent,
+  type Task,
+  type TaskOutcome,
+  type TaskReason,
+  type Tasks,
+  type TaskStepKind,
+} from "../core/tasks";
 import type { Workspaces } from "../core/workspaces";
 import { newerPlugin, NOT_RESPONDING_AFTER_MS } from "../core/presence";
 import type { SigningKey, SigningKeys } from "../core/signing-keys";
-import { bannerDue, type WakeHow, type WakeSources, wakeRecheckAt, wakeStateOf } from "../core/wake-setup";
-import type { Agent, AgentKind, AgentStateWord, AgentType, PluginFacts, SessionReport, Decision, HeldFor, LiveStatus, Message, MessageStatus, Person, PersonStatus, Role, Thread, Workspace } from "../core/types";
+import {
+  bannerDue,
+  type WakeHow,
+  type WakeSources,
+  wakeRecheckAt,
+  wakeStateOf,
+} from "../core/wake-setup";
+import type {
+  Agent,
+  AgentKind,
+  AgentStateWord,
+  AgentType,
+  PluginFacts,
+  SessionReport,
+  Decision,
+  HeldFor,
+  LiveStatus,
+  Message,
+  MessageStatus,
+  Person,
+  PersonStatus,
+  Role,
+  Thread,
+  Workspace,
+} from "../core/types";
 
 // The person API's shapes, camelCase. Home, Settings and any later client render from these and nothing else.
 
@@ -46,13 +82,22 @@ export interface AgentRef {
 }
 
 /** A session on an older plugin: its place and state, with no values. */
-const NO_VALUES = { model: null, contextTokens: null, contextWindow: null, contextPercent: null, lastTurnAt: null, pluginVersion: null, claudeCodeVersion: null };
+const NO_VALUES = {
+  model: null,
+  contextTokens: null,
+  contextWindow: null,
+  contextPercent: null,
+  lastTurnAt: null,
+  pluginVersion: null,
+  claudeCodeVersion: null,
+};
 
 /**
  * One session's state, and what its plugin reported under "Reported by the plugin on <computer>": typed values, never
  * checked by Portico and never used for trust, approval, routing or a logo. newerPlugin: restarting the session gets it.
  */
-type ReportedView = Omit<SessionReport, "runId" | "facts"> & Omit<PluginFacts, "state" | "until"> & { newerPlugin: string | null };
+type ReportedView = Omit<SessionReport, "runId" | "facts"> &
+  Omit<PluginFacts, "state" | "until"> & { newerPlugin: string | null };
 
 export interface AgentView {
   id: string;
@@ -122,7 +167,9 @@ export interface KeyView {
 }
 
 export function keyView(key: SigningKey | null): KeyView | null {
-  return key ? { storage: key.storage, since: key.createdAt, name: key.thumbprint.slice(0, 8) } : null;
+  return key
+    ? { storage: key.storage, since: key.createdAt, name: key.thumbprint.slice(0, 8) }
+    : null;
 }
 
 export interface AllowEntry {
@@ -162,7 +209,13 @@ export interface MessageView {
 
 /** A held message as its approval card shows it, with the facts Portico checks itself (managedBy: the sender's manager). */
 export interface HeldCard extends MessageView {
-  facts: { managedBy: PersonRef; heldFor: HeldFor; newSender: boolean; replyToRecipient: boolean; earlier: { decision: Decision; at: string }[] };
+  facts: {
+    managedBy: PersonRef;
+    heldFor: HeldFor;
+    newSender: boolean;
+    replyToRecipient: boolean;
+    earlier: { decision: Decision; at: string }[];
+  };
 }
 
 /**
@@ -185,7 +238,13 @@ export interface QuestionCard {
   expiresAt: string;
   endedAt: string | null;
   /** The person's own answer, once given: the choice pressed, and what was typed. */
-  answer: { option: string | null; text: string | null; at: string; via: AnswerVia | null; level: AnswerLevel | null } | null;
+  answer: {
+    option: string | null;
+    text: string | null;
+    at: string;
+    via: AnswerVia | null;
+    level: AnswerLevel | null;
+  } | null;
 }
 
 /** One side of a thread, with who manages the agent: the panel names managers when two people's agents talk. */
@@ -210,15 +269,25 @@ export interface Place {
  * A Portico's name as its heading: a person's own is "Personal Portico" to that person, and the shared one the person
  * started with is "Shared Portico".
  */
-export function porticoTitle(w: Pick<Workspace, "kind" | "ownerId" | "name" | "starter">, me: Pick<Person, "id">): string {
+export function porticoTitle(
+  w: Pick<Workspace, "kind" | "ownerId" | "name" | "starter">,
+  me: Pick<Person, "id">,
+): string {
   if (w.ownerId !== me.id) return w.name;
   return w.kind === "personal" ? "Personal Portico" : w.starter ? "Shared Portico" : w.name;
 }
 
 /** The same Portico inside a sentence: "your Personal Portico", "the Launch Portico". */
-export function porticoPhrase(w: Pick<Workspace, "kind" | "ownerId" | "phrase" | "starter">, me: Pick<Person, "id">): string {
+export function porticoPhrase(
+  w: Pick<Workspace, "kind" | "ownerId" | "phrase" | "starter">,
+  me: Pick<Person, "id">,
+): string {
   if (w.ownerId !== me.id) return w.phrase;
-  return w.kind === "personal" ? "your Personal Portico" : w.starter ? "your Shared Portico" : w.phrase;
+  return w.kind === "personal"
+    ? "your Personal Portico"
+    : w.starter
+      ? "your Shared Portico"
+      : w.phrase;
 }
 
 export interface ThreadView extends Place {
@@ -248,7 +317,13 @@ export interface TaskView extends Place {
   heldAt: string | null;
   pickedUpAt: string | null;
   /** The latest answer: its subject, the one-line summary its sender wrote, and whether more is coming. */
-  answer: { id: string; subject: string; summary: string | null; final: boolean; createdAt: string } | null;
+  answer: {
+    id: string;
+    subject: string;
+    summary: string | null;
+    final: boolean;
+    createdAt: string;
+  } | null;
   /** The first message said no reply is needed: the task is done once that message is picked up. */
   noReplyNeeded: boolean;
   heldMessageId: string | null;
@@ -258,7 +333,13 @@ export interface TaskView extends Place {
   /** A session's folder on either side, for the Project filter. */
   project: string | null;
   /** `agent` is set on the steps about a question: the agent that asked its own person. */
-  steps: { kind: TaskStepKind; at: string; by: PersonRef | null; decision: Decision | null; agent?: AgentRef | null }[];
+  steps: {
+    kind: TaskStepKind;
+    at: string;
+    by: PersonRef | null;
+    decision: Decision | null;
+    agent?: AgentRef | null;
+  }[];
   /**
    * One of the two agents waits for its own person's answer: who asked whom. Both people of the task see this, and
    * never the question.
@@ -376,7 +457,11 @@ export function personViews(deps: ViewDeps, me: Person) {
       const w = workspaces.known(workspaceId);
       titles.set(workspaceId, w ? porticoTitle(w, me) : "");
     }
-    return { workspaceId, portico: titles.get(workspaceId)!, readOnly: !workspaces.joins(workspaceId, aId, bId) };
+    return {
+      workspaceId,
+      portico: titles.get(workspaceId)!,
+      readOnly: !workspaces.joins(workspaceId, aId, bId),
+    };
   };
   const peopleById = new Map<string, Person | null>();
   const personRef = (id: string): PersonRef => {
@@ -389,7 +474,15 @@ export function personViews(deps: ViewDeps, me: Person) {
     const known = refs.get(id);
     if (known) return known;
     const agent = agents.get(id);
-    const ref: AgentRef = agent ? { id, display: agents.nameFor(agent, me.id), label: agents.label(agent), runsIn: agents.runsIn(agent), kind: agent.kind } : { id, display: id, label: id, runsIn: null, kind: "other" };
+    const ref: AgentRef = agent
+      ? {
+          id,
+          display: agents.nameFor(agent, me.id),
+          label: agents.label(agent),
+          runsIn: agents.runsIn(agent),
+          kind: agent.kind,
+        }
+      : { id, display: id, label: id, runsIn: null, kind: "other" };
     refs.set(id, ref);
     return ref;
   };
@@ -416,7 +509,11 @@ export function personViews(deps: ViewDeps, me: Person) {
       reported:
         a.ownerId === me.id
           ? entry.sessions.map(({ runId: _run, facts, ...session }) => {
-              const { state: _state, until: _until, ...f } = facts ?? { state: null, until: null, ...NO_VALUES };
+              const {
+                state: _state,
+                until: _until,
+                ...f
+              } = facts ?? { state: null, until: null, ...NO_VALUES };
               return { ...session, ...f, newerPlugin: newerPlugin(f.pluginVersion) };
             })
           : [],
@@ -438,7 +535,10 @@ export function personViews(deps: ViewDeps, me: Person) {
       revokedAt: a.revokedAt,
       createdAt: a.createdAt,
       liveRuns: agents.liveRuns(a.id),
-      signingKey: a.ownerId === me.id && a.type === "app" ? keyView(deps.signingKeys?.active({ agentId: a.id }) ?? null) : null,
+      signingKey:
+        a.ownerId === me.id && a.type === "app"
+          ? keyView(deps.signingKeys?.active({ agentId: a.id }) ?? null)
+          : null,
       wake: a.ownerId === me.id ? wakeView(a) : null,
     };
   };
@@ -505,17 +605,32 @@ export function personViews(deps: ViewDeps, me: Person) {
             createdAt: previous.createdAt,
           }
         : view.replyTo,
-      facts: { managedBy: personRef(facts.managedBy.id), heldFor: facts.heldFor, newSender: facts.newSender, replyToRecipient: facts.replyToRecipient, earlier: facts.earlier },
+      facts: {
+        managedBy: personRef(facts.managedBy.id),
+        heldFor: facts.heldFor,
+        newSender: facts.newSender,
+        replyToRecipient: facts.replyToRecipient,
+        earlier: facts.earlier,
+      },
     };
   };
 
   const threadAgent = (id: string): ThreadAgent => {
     const agent = agents.get(id);
-    return agent ? { id, display: agents.nameFor(agent, me.id), label: agents.label(agent), kind: agent.kind, owner: personRef(agent.ownerId) } : { id, display: id, label: id, kind: "other", owner: personRef("") };
+    return agent
+      ? {
+          id,
+          display: agents.nameFor(agent, me.id),
+          label: agents.label(agent),
+          kind: agent.kind,
+          owner: personRef(agent.ownerId),
+        }
+      : { id, display: id, label: id, kind: "other", owner: personRef("") };
   };
 
   /** A message held on its way out is its sender's person's to see first: the other side reads it once it is let go. */
-  const notYetSent = (m: Pick<Message, "status" | "heldFor" | "fromId">): boolean => neverSent(m) && agents.get(m.fromId)?.ownerId !== me.id;
+  const notYetSent = (m: Pick<Message, "status" | "heldFor" | "fromId">): boolean =>
+    neverSent(m) && agents.get(m.fromId)?.ownerId !== me.id;
 
   const thread = (t: Thread): ThreadView => {
     // What never left someone else's side is neither the newest message nor counted, wherever in the thread it is.
@@ -553,19 +668,29 @@ export function personViews(deps: ViewDeps, me: Person) {
     isMe: p.id === me.id,
     // Someone else's agents count only as far as the signed-in person reaches them: an agent kept out of every shared
     // Portico stays unknown, even as a number. A Portico server's owner, who removes people, sees the whole count.
-    agentCount: p.id === me.id || me.role === "owner" ? agents.ownedBy(p.id).length : agents.ownedBy(p.id).filter((a) => seen().has(a.id)).length,
+    agentCount:
+      p.id === me.id || me.role === "owner"
+        ? agents.ownedBy(p.id).length
+        : agents.ownedBy(p.id).filter((a) => seen().has(a.id)).length,
     ...(p.handle ? { handle: p.handle } : {}),
     ...(p.id === me.id && p.email ? { email: p.email } : {}),
   });
 
-  const allowEntry = (entry: { senderId: string; addedBy: string; addedAt: string }): AllowEntry => ({
+  const allowEntry = (entry: {
+    senderId: string;
+    addedBy: string;
+    addedAt: string;
+  }): AllowEntry => ({
     sender: agentRef(entry.senderId),
     addedBy: personRef(entry.addedBy),
     addedAt: entry.addedAt,
   });
 
   /** A page of a thread's messages, the newest by default: what the thread panel shows. */
-  const threadData = (t: Thread, range: { before?: string; limit?: number } = {}): { thread: ThreadView; messages: MessageView[]; more: boolean } => {
+  const threadData = (
+    t: Thread,
+    range: { before?: string; limit?: number } = {},
+  ): { thread: ThreadView; messages: MessageView[]; more: boolean } => {
     const page = messages.inThread(t, range);
     const shown = page.messages.filter((m) => !notYetSent(m));
     return { thread: thread(t), messages: shown.map(message), more: page.more };
@@ -600,12 +725,22 @@ export function personViews(deps: ViewDeps, me: Person) {
       detail: q.detail,
       options: q.options,
       status: q.status,
-      task: q.taskId !== null && taskSubject !== null ? { id: q.taskId, subject: taskSubject } : null,
+      task:
+        q.taskId !== null && taskSubject !== null ? { id: q.taskId, subject: taskSubject } : null,
       newAgent: asker?.unproven && asker.revokedAt === null ? { addedAt: asker.createdAt } : null,
       createdAt: q.createdAt,
       expiresAt: q.expiresAt,
       endedAt: q.endedAt,
-      answer: q.status === "answered" && q.answeredAt ? { option: choice, text: q.answerText, at: q.answeredAt, via: q.answeredVia, level: q.answerLevel } : null,
+      answer:
+        q.status === "answered" && q.answeredAt
+          ? {
+              option: choice,
+              text: q.answerText,
+              at: q.answeredAt,
+              via: q.answeredVia,
+              level: q.answerLevel,
+            }
+          : null,
     };
   };
 
@@ -640,9 +775,17 @@ export function personViews(deps: ViewDeps, me: Person) {
       decision: step.decision,
       ...(step.agentId ? { agent: agentRef(step.agentId) } : {}),
     })),
-    waitingOn: t.waitingOn ? { person: personRef(t.waitingOn.personId), agent: agentRef(t.waitingOn.agentId), askedAt: t.waitingOn.askedAt } : null,
+    waitingOn: t.waitingOn
+      ? {
+          person: personRef(t.waitingOn.personId),
+          agent: agentRef(t.waitingOn.agentId),
+          askedAt: t.waitingOn.askedAt,
+        }
+      : null,
     // The text of a question is its own person's alone: the other person of the task sees the steps and no more.
-    questions: t.steps.some((step) => step.kind === "input_asked" && step.personId === me.id) ? questions.ofTaskFor(me.id, t.id).map((q) => question(q, t.subject)) : [],
+    questions: t.steps.some((step) => step.kind === "input_asked" && step.personId === me.id)
+      ? questions.ofTaskFor(me.id, t.id).map((q) => question(q, t.subject))
+      : [],
   });
 
   const run = (r: Run): RunView => ({
@@ -665,7 +808,23 @@ export function personViews(deps: ViewDeps, me: Person) {
     detail: e.detail,
   });
 
-  return { agent, message, held, thread, threadData, person, allowEntry, agentRef, personRef, task, question, run, activity, place, notYetSent };
+  return {
+    agent,
+    message,
+    held,
+    thread,
+    threadData,
+    person,
+    allowEntry,
+    agentRef,
+    personRef,
+    task,
+    question,
+    run,
+    activity,
+    place,
+    notYetSent,
+  };
 }
 
 /** A person reads a thread only when one of the person's own agents is in it. That holds for everyone, a server's owner too. */
@@ -681,5 +840,8 @@ export function canSeeThread(core: Pick<Core, "agents">, me: Person, thread: Thr
  */
 export function agentsInOrder(agents: Agents, me: Person): Agent[] {
   const entries = agents.entriesForPerson(me.id);
-  return [...entries.filter((e) => e.agent.ownerId === me.id), ...entries.filter((e) => e.agent.ownerId !== me.id)].map((e) => e.agent);
+  return [
+    ...entries.filter((e) => e.agent.ownerId === me.id),
+    ...entries.filter((e) => e.agent.ownerId !== me.id),
+  ].map((e) => e.agent);
 }

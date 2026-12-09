@@ -55,7 +55,13 @@ export class AgentStreams {
   private connections = 0;
 
   /** Registers the run's stream, closing any older one of the same run. Returns a function to call when this stream ends. */
-  connect(agentId: string, runId: string, conn: StreamConnection, mode: ReplaceMode = "notify", info: StreamInfo = NO_INFO): () => void {
+  connect(
+    agentId: string,
+    runId: string,
+    conn: StreamConnection,
+    mode: ReplaceMode = "notify",
+    info: StreamInfo = NO_INFO,
+  ): () => void {
     const entry: OpenStream = { agentId, conn, ...info, order: ++this.connections };
     const old = this.open.get(runId);
     this.open.set(runId, entry);
@@ -175,7 +181,12 @@ export class AgentStreams {
 }
 
 export function helloFor(agents: Agents, agent: Agent): HelloEvent {
-  return { address: agents.address(agent), name: agents.display(agent), computer: agent.computer, handle: agents.ownerHandle(agent) };
+  return {
+    address: agents.address(agent),
+    name: agents.display(agent),
+    computer: agent.computer,
+    handle: agents.ownerHandle(agent),
+  };
 }
 
 /** Below the server's 60-second idle timeout, so quiet streams stay open through proxies. */
@@ -204,15 +215,27 @@ export function streamRoutes(deps: StreamRouteDeps): Hono {
     try {
       principal = deps.resolver.authenticate(c, { session: false });
     } catch (err) {
-      if (err instanceof PorticoError && (err.code === "unauthorized" || err.code === "key_required")) return unauthorized(c, deps.resolver, err.message, err.code);
+      if (
+        err instanceof PorticoError &&
+        (err.code === "unauthorized" || err.code === "key_required")
+      )
+        return unauthorized(c, deps.resolver, err.message, err.code);
       throw err;
     }
     if (!principal) return unauthorized(c, deps.resolver);
     if (principal.type !== "computer") {
-      return c.json({ error: "not_allowed", message: "Only sessions on a computer open the live stream." }, 403);
+      return c.json(
+        { error: "not_allowed", message: "Only sessions on a computer open the live stream." },
+        403,
+      );
     }
     const computer = principal.computer;
-    const reg = parseRegistration(c.req.header("x-portico-session"), c.req.header("x-portico-folder"), c.req.query("repo"), c.req.header("x-portico-client"));
+    const reg = parseRegistration(
+      c.req.header("x-portico-session"),
+      c.req.header("x-portico-folder"),
+      c.req.query("repo"),
+      c.req.header("x-portico-client"),
+    );
     const { agent, runId } = agents.registerSession(computer, reg);
     // Only a session's stream may declare that it can be woken.
     const info: StreamInfo = { wake: c.req.header("x-portico-wake") === "1" };
@@ -249,12 +272,19 @@ export function streamRoutes(deps: StreamRouteDeps): Hono {
         const waiting = early;
         early = null;
         for (const item of waiting) write(item.event, item.data);
-        if (open && !waiting.some((item) => item.event === "nudge") && messages.hasWaiting(agent.id)) {
+        if (
+          open &&
+          !waiting.some((item) => item.event === "nudge") &&
+          messages.hasWaiting(agent.id)
+        ) {
           conn.send("nudge", {});
         }
         while (open) {
           let timer: ReturnType<typeof setTimeout> | undefined;
-          await Promise.race([new Promise<void>((resolve) => (timer = setTimeout(resolve, heartbeatMs))), ended]);
+          await Promise.race([
+            new Promise<void>((resolve) => (timer = setTimeout(resolve, heartbeatMs))),
+            ended,
+          ]);
           clearTimeout(timer);
           if (open) await stream.write(": ping\n\n").catch(() => end());
         }

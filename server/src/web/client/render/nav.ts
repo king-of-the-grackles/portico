@@ -24,7 +24,10 @@ export function porticoOpen(s: HomeState, w: WorkspaceView): boolean {
   const chosen = s.navFold[w.id];
   if (chosen !== undefined) return chosen;
   const route = s.route;
-  return (route.page === "workspace" && route.id === w.id) || (route.page === "agent" && w.agentIds.includes(route.id));
+  return (
+    (route.page === "workspace" && route.id === w.id) ||
+    (route.page === "agent" && w.agentIds.includes(route.id))
+  );
 }
 
 /** The agents in a Portico, the person's own first, each opening the agent's page. An agent in two Porticos shows under both. */

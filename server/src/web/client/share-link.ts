@@ -25,7 +25,10 @@ function secret(): string | null {
   const fromHash = location.hash.replace(/^#/, "");
   if (fromHash) return fromHash;
   try {
-    const kept = JSON.parse(localStorage.getItem(KEPT) ?? "null") as { secret?: string; at?: number } | null;
+    const kept = JSON.parse(localStorage.getItem(KEPT) ?? "null") as {
+      secret?: string;
+      at?: number;
+    } | null;
     localStorage.removeItem(KEPT);
     if (kept?.secret && typeof kept.at === "number" && Date.now() - kept.at < 15 * 60 * 1000) {
       history.replaceState(null, "", `#${kept.secret}`);
@@ -71,7 +74,9 @@ async function start(): Promise<void> {
 
   if (!preview.signedIn || !preview.ready) {
     // Not signed in, or signed up a moment ago with the name step still to do: both come back here afterwards.
-    note.textContent = preview.signedIn ? "One step first: your name." : "Sign in first. New here? Signing in creates your account.";
+    note.textContent = preview.signedIn
+      ? "One step first: your name."
+      : "Sign in first. New here? Signing in creates your account.";
     join.addEventListener("click", () => {
       try {
         localStorage.setItem(KEPT, JSON.stringify({ secret: s, at: Date.now() }));
@@ -85,7 +90,9 @@ async function start(): Promise<void> {
   if (preview.already && preview.workspaceId) {
     note.textContent = `Signed in as ${preview.me ?? ""}. Already in ${preview.portico}.`;
     join.textContent = `Open ${preview.portico}`;
-    join.addEventListener("click", () => location.assign(`/p/${encodeURIComponent(preview.workspaceId!)}`));
+    join.addEventListener("click", () =>
+      location.assign(`/p/${encodeURIComponent(preview.workspaceId!)}`),
+    );
     return;
   }
   if (!preview.forMe) {
@@ -118,8 +125,18 @@ async function start(): Promise<void> {
   join.addEventListener("click", async () => {
     join.disabled = true;
     try {
-      const picked = [...box.querySelectorAll<HTMLInputElement>("[data-invite-ticks] input:checked")].map((input) => input.value);
-      const { workspace } = await api<{ workspace: { id: string } }>("POST", "/api/share-links/enter", { link, agents: picked, allow: allow !== null && !allow.hidden && allow.querySelector("input")!.checked });
+      const picked = [
+        ...box.querySelectorAll<HTMLInputElement>("[data-invite-ticks] input:checked"),
+      ].map((input) => input.value);
+      const { workspace } = await api<{ workspace: { id: string } }>(
+        "POST",
+        "/api/share-links/enter",
+        {
+          link,
+          agents: picked,
+          allow: allow !== null && !allow.hidden && allow.querySelector("input")!.checked,
+        },
+      );
       location.assign(`/p/${encodeURIComponent(workspace.id)}`);
     } catch (err) {
       join.disabled = false;

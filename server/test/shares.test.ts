@@ -32,8 +32,14 @@ const on = () => makePortico({ accountCheck: fakeAccounts });
  */
 async function world(p: TestPortico = on()) {
   const chris = p.people.setHandle((await addOwner(p, "Chris")).id, "chris");
-  const robert = p.people.setEmail(p.people.setHandle((await addMember(p, "Robert")).id, "robert").id, "robert@example.com");
-  const maya = p.people.setEmail(p.people.setHandle((await addMember(p, "Maya")).id, "maya").id, "maya@example.com");
+  const robert = p.people.setEmail(
+    p.people.setHandle((await addMember(p, "Robert")).id, "robert").id,
+    "robert@example.com",
+  );
+  const maya = p.people.setEmail(
+    p.people.setHandle((await addMember(p, "Maya")).id, "maya").id,
+    "maya@example.com",
+  );
   const muse = addAppAgent(p, chris, "muse");
   const grok = addAppAgent(p, chris, "grok-bot", { kind: "grok-bot" });
   const rmuse = addAppAgent(p, robert, "muse");
@@ -46,8 +52,10 @@ async function world(p: TestPortico = on()) {
 }
 
 /** Allows what an agent of the person's asked, as the person does on the consent page: Allow, with no code. */
-const allow = (p: TestPortico, personId: string, id: string, extra: Record<string, unknown> = {}) => p.consents.decide(personId, id, { decision: "approve", ...extra });
-const deny = (p: TestPortico, personId: string, id: string) => p.consents.decide(personId, id, { decision: "deny" });
+const allow = (p: TestPortico, personId: string, id: string, extra: Record<string, unknown> = {}) =>
+  p.consents.decide(personId, id, { decision: "approve", ...extra });
+const deny = (p: TestPortico, personId: string, id: string) =>
+  p.consents.decide(personId, id, { decision: "deny" });
 
 const names = (p: TestPortico, viewer: Agent) => p.agents.entriesFor(viewer).map((e) => e.address);
 const link = (secret: string) => `https://portico.example.com/share#${secret}`;
@@ -56,10 +64,17 @@ describe("share links", () => {
   test("only the owner of a shared workspace makes a link; a personal workspace and a stranger's workspace can't be shared", async () => {
     const { p, chris, robert, maya, launch } = await world();
     const { share, secret } = p.shares.create(chris.id, launch.id);
-    expect(share).toMatchObject({ workspaceId: launch.id, createdBy: chris.id, email: null, claimedBy: null });
+    expect(share).toMatchObject({
+      workspaceId: launch.id,
+      createdBy: chris.id,
+      email: null,
+      claimedBy: null,
+    });
     expect(Date.parse(share.expiresAt) - Date.parse(share.createdAt)).toBe(7 * DAY);
     expect(secret).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
-    expect(errorCode(() => p.shares.create(chris.id, p.workspaces.personal(chris.id).id))).toBe("not_allowed");
+    expect(errorCode(() => p.shares.create(chris.id, p.workspaces.personal(chris.id).id))).toBe(
+      "not_allowed",
+    );
     // Not in the workspace: the same answer as a workspace that isn't there.
     expect(errorCode(() => p.shares.create(robert.id, launch.id))).toBe("not_found");
     expect(errorCode(() => p.shares.create(chris.id, "nope"))).toBe("not_found");
@@ -71,7 +86,9 @@ describe("share links", () => {
     // The owner's choice for the person coming in rides on the link.
     expect(share.agentsPolicy).toBe("self");
     expect(p.shares.create(chris.id, launch.id, { agents: "ask" }).share.agentsPolicy).toBe("ask");
-    expect(errorCode(() => p.shares.create(chris.id, launch.id, { agents: "anyone" }))).toBe("bad_request");
+    expect(errorCode(() => p.shares.create(chris.id, launch.id, { agents: "anyone" }))).toBe(
+      "bad_request",
+    );
   });
 
   test("the link shows again only to the workspace's owner, who made the link", async () => {
@@ -85,7 +102,10 @@ describe("share links", () => {
     expect(p.shares.openFor(robert.id, launch.id)).toEqual([]);
     expect(p.shares.openFor(chris.id, launch.id).map((s) => s.id)).toEqual([mine.share.id]);
     // The secret is stored sealed and hashed, never as written.
-    const row = p.db.query("SELECT secret_hash, secret_box FROM shares").get() as { secret_hash: string; secret_box: string };
+    const row = p.db.query("SELECT secret_hash, secret_box FROM shares").get() as {
+      secret_hash: string;
+      secret_box: string;
+    };
     expect(row.secret_hash).not.toContain(mine.secret);
     expect(row.secret_box).not.toContain(mine.secret);
   });
@@ -105,7 +125,9 @@ describe("share links", () => {
         messages.add((err as Error).message);
       }
     }
-    expect([...messages]).toEqual(["This share link doesn't work. Ask the person who sent the link for a new one."]);
+    expect([...messages]).toEqual([
+      "This share link doesn't work. Ask the person who sent the link for a new one.",
+    ]);
   });
 });
 
@@ -119,22 +141,40 @@ describe("a person opens a share link in a browser", () => {
     expect(html).toContain("For AI agents: how to use a share link");
     expect(html).toContain("join_portico");
     const preview = async (cookie: string | null, with_: string) => {
-      const res = await callPerson(p, cookie, "POST", "/api/share-links/preview", { link: link(with_) });
+      const res = await callPerson(p, cookie, "POST", "/api/share-links/preview", {
+        link: link(with_),
+      });
       return { status: res.status, body: (await res.json()) as Record<string, unknown> };
     };
     // The link is the credential: no sign-in needed to read what it is for, and a wrong one tells nothing.
-    expect(await preview(null, secret)).toEqual({ status: 200, body: { portico: "Launch", by: "Chris", signedIn: false } });
+    expect(await preview(null, secret)).toEqual({
+      status: 200,
+      body: { portico: "Launch", by: "Chris", signedIn: false },
+    });
     expect((await preview(null, "B".repeat(22))).status).toBe(404);
     const mine = await preview(cookies.maya, secret);
-    expect(mine.body).toMatchObject({ portico: "Launch", by: "Chris", signedIn: true, ready: true, forMe: true, already: false });
-    expect((mine.body.agents as { label: string }[]).map((a) => a.label)).toEqual(p.agents.ownedBy(maya.id).map((a) => a.name));
-    expect((await preview(cookies.chris, secret)).body).toMatchObject({ already: true, workspaceId: launch.id });
+    expect(mine.body).toMatchObject({
+      portico: "Launch",
+      by: "Chris",
+      signedIn: true,
+      ready: true,
+      forMe: true,
+      already: false,
+    });
+    expect((mine.body.agents as { label: string }[]).map((a) => a.label)).toEqual(
+      p.agents.ownedBy(maya.id).map((a) => a.name),
+    );
+    expect((await preview(cookies.chris, secret)).body).toMatchObject({
+      already: true,
+      workspaceId: launch.id,
+    });
   });
 
   test("the person joins from that page with the agents ticked, or none, and the link is used up", async () => {
     const { p, chris, robert, maya, launch, cookies } = await world();
     const { secret } = p.shares.create(chris.id, launch.id);
-    const enter = (cookie: string | null, agents: unknown) => callPerson(p, cookie, "POST", "/api/share-links/enter", { link: link(secret), agents });
+    const enter = (cookie: string | null, agents: unknown) =>
+      callPerson(p, cookie, "POST", "/api/share-links/enter", { link: link(secret), agents });
     expect((await enter(null, [])).status).toBe(401);
     const scout = p.agents.ownedBy(maya.id)[0]!;
     const theirs = p.agents.ownedBy(robert.id)[0]!;
@@ -150,14 +190,22 @@ describe("a person opens a share link in a browser", () => {
     // An account the owner hasn't approved yet joins nothing, though the link is good.
     const held = p.shares.create(chris.id, launch.id).secret;
     p.db.query("UPDATE people SET status = 'pending' WHERE id = $id").run({ id: robert.id });
-    expect((await callPerson(p, cookies.robert, "POST", "/api/share-links/enter", { link: link(held) })).status).toBe(403);
+    expect(
+      (await callPerson(p, cookies.robert, "POST", "/api/share-links/enter", { link: link(held) }))
+        .status,
+    ).toBe(403);
     expect(p.workspaces.hasPerson(launch.id, robert.id)).toBe(false);
     p.db.query("UPDATE people SET status = 'active' WHERE id = $id").run({ id: robert.id });
     // With no agent at all, the person still joins: agents come later.
     const again = p.shares.create(chris.id, launch.id).secret;
-    expect((await callPerson(p, cookies.robert, "POST", "/api/share-links/enter", { link: link(again) })).status).toBe(200);
+    expect(
+      (await callPerson(p, cookies.robert, "POST", "/api/share-links/enter", { link: link(again) }))
+        .status,
+    ).toBe(200);
     expect(p.workspaces.hasPerson(launch.id, robert.id)).toBe(true);
-    expect(p.workspaces.agentsIn(launch.id).some((id) => p.agents.get(id)?.ownerId === robert.id)).toBe(false);
+    expect(
+      p.workspaces.agentsIn(launch.id).some((id) => p.agents.get(id)?.ownerId === robert.id),
+    ).toBe(false);
   });
 });
 
@@ -172,7 +220,9 @@ describe("an agent on Portico comes in with a link", () => {
     expect(p.workspaces.hasPerson(launch.id, robert.id)).toBe(false);
     expect(p.workspaces.hasAgent(launch.id, rmuse.agent.id)).toBe(false);
     expect(names(p, muse.agent)).not.toContain("robert/muse");
-    expect(errorCode(() => p.messages.send(rmuse.agent, { to: "chris/muse", subject: "Hi", text: "x" }))).toBe("unknown_agent");
+    expect(
+      errorCode(() => p.messages.send(rmuse.agent, { to: "chris/muse", subject: "Hi", text: "x" })),
+    ).toBe("unknown_agent");
     // Asking twice answers the same request.
     expect(p.consents.enter(rmuse.agent, secret).id).toBe(request.id);
   });
@@ -194,7 +244,9 @@ describe("an agent on Portico comes in with a link", () => {
     expect(p.shares.get(share.id)!.claimedBy).toBe(robert.id);
     expect(names(p, muse.agent)).toContain("robert/muse");
     // Coming in lets the agents reach each other; the first message from Robert's agents is still Chris's to allow.
-    expect(p.messages.send(rmuse.agent, { to: "chris/muse", subject: "Hi", text: "x" }).message).toMatchObject({ status: "held", heldFor: "first_contact" });
+    expect(
+      p.messages.send(rmuse.agent, { to: "chris/muse", subject: "Hi", text: "x" }).message,
+    ).toMatchObject({ status: "held", heldFor: "first_contact" });
     // The link is used up: nobody comes in with it again, and Robert hears why.
     expect(p.shares.isOpen(p.shares.get(share.id)!)).toBe(false);
     expect(errorCode(() => p.consents.enter(dots.agent, secret))).toBe("wrong_status");
@@ -212,9 +264,16 @@ describe("an agent on Portico comes in with a link", () => {
     const { secret } = p.shares.create(chris.id, launch.id);
     const request = p.consents.enter(rmuse.agent, secret);
     // The page offers Robert's agents that aren't in yet, the asking one first; nobody else's can be named.
-    expect(p.consents.describe(robert, request.id)!.candidates.map((a) => a.id)).toEqual([rmuse.agent.id, dots.agent.id]);
-    allow(p, robert.id, request.id, { agents: [rmuse.agent.id, dots.agent.id, grok.agent.id, "nope"] });
-    expect(p.workspaces.agentsIn(launch.id).sort()).toEqual([muse.agent.id, rmuse.agent.id, dots.agent.id].sort());
+    expect(p.consents.describe(robert, request.id)!.candidates.map((a) => a.id)).toEqual([
+      rmuse.agent.id,
+      dots.agent.id,
+    ]);
+    allow(p, robert.id, request.id, {
+      agents: [rmuse.agent.id, dots.agent.id, grok.agent.id, "nope"],
+    });
+    expect(p.workspaces.agentsIn(launch.id).sort()).toEqual(
+      [muse.agent.id, rmuse.agent.id, dots.agent.id].sort(),
+    );
     // With nothing ticked, nobody comes in and the link is still good.
     const other = p.shares.create(chris.id, launch.id);
     p.workspaces.removePerson(chris.id, launch.id, robert.id);
@@ -285,13 +344,23 @@ describe("an agent that isn't on Portico joins with a link", () => {
   test("the agent asks with the link, the person allows on the one page, the agent hands in the code the page shows, and the token comes once", async () => {
     const { p, chris, robert, muse, dots, launch, cookies } = await world();
     const { secret } = p.shares.create(chris.id, launch.id);
-    const made = await askToJoin(p, { kind: "agent", name: "helper", client: "grok-bot", link: link(secret) });
+    const made = await askToJoin(p, {
+      kind: "agent",
+      name: "helper",
+      client: "grok-bot",
+      link: link(secret),
+    });
     expect(made.link).toBe(`https://portico.example.com/c/${made.id}`);
     expect(await pollJoin(p, made)).toEqual({ status: "pending" });
-    expect((await p.app.request(`/api/join/${made.id}`, { headers: { authorization: "Bearer nope" } })).status).toBe(401);
+    expect(
+      (await p.app.request(`/api/join/${made.id}`, { headers: { authorization: "Bearer nope" } }))
+        .status,
+    ).toBe(401);
     expect(p.agents.ownedBy(robert.id)).toHaveLength(2);
 
-    const page = await (await p.app.request(`/c/${made.id}`, { headers: { cookie: cookies.robert } })).text();
+    const page = await (
+      await p.app.request(`/c/${made.id}`, { headers: { cookie: cookies.robert } })
+    ).text();
     expect(page).toContain("<h1>Allow helper to join?</h1>");
     expect(page).toContain("Grok Bot, started");
     expect(page).toContain("comes into the Portico “Launch”, shared by Chris (chris)");
@@ -299,14 +368,20 @@ describe("an agent that isn't on Portico joins with a link", () => {
 
     // Allow joins nothing and uses nothing up: the page shows Robert the code, and the share link still waits.
     // Robert ticks dots to come in too: the tick is kept with the request until the code is handed in.
-    const allowed = await answerConsent(p, cookies.robert, made.id, { decision: "approve", name: "helper", agents: [dots.agent.id, "not-an-agent"] });
+    const allowed = await answerConsent(p, cookies.robert, made.id, {
+      decision: "approve",
+      name: "helper",
+      agents: [dots.agent.id, "not-an-agent"],
+    });
     expect(await allowed.json()).toEqual({ status: "allowed", next: `/c/${made.id}` });
     expect(p.agents.ownedBy(robert.id)).toHaveLength(2);
     expect(p.workspaces.hasPerson(launch.id, robert.id)).toBe(false);
     const code = (await joinCodeOn(p, cookies.robert, made.id))!;
     // The page with the code is Robert's alone: Chris, who made the share link, sees what an unknown address shows.
     expect(await joinCodeOn(p, cookies.chris, made.id)).toBeNull();
-    expect((await p.app.request(`/c/${made.id}`, { headers: { cookie: cookies.chris } })).status).toBe(404);
+    expect(
+      (await p.app.request(`/c/${made.id}`, { headers: { cookie: cookies.chris } })).status,
+    ).toBe(404);
     const wrong = await submitJoinCode(p, made, code === "0000" ? "0001" : "0000");
     expect(wrong.status).toBe(400);
     expect(p.agents.ownedBy(robert.id)).toHaveLength(2);
@@ -314,14 +389,22 @@ describe("an agent that isn't on Portico joins with a link", () => {
     expect(right.status).toBe(200);
 
     const first = (await right.json()) as Record<string, any>;
-    expect(first).toMatchObject({ status: "approved", agent: { name: "helper" }, mcp_url: "https://portico.example.com/mcp" });
+    expect(first).toMatchObject({
+      status: "approved",
+      agent: { name: "helper" },
+      mcp_url: "https://portico.example.com/mcp",
+    });
     expect(first.token).toMatch(/^pa_/);
     expect(await pollJoin(p, made)).toEqual({ status: "approved", agent: { name: "helper" } });
     const helper = p.agents.ownedBy(robert.id).find((a) => a.name === "helper")!;
     expect(helper).toMatchObject({ kind: "grok-bot", type: "app" });
     expect(p.workspaces.hasAgent(launch.id, helper.id)).toBe(true);
-    expect(p.workspaces.agentsOf(launch.id, robert.id).sort()).toEqual([helper.id, dots.agent.id].sort());
-    const list = (await (await callAs(p, { token: first.token }, "GET", "/api/agent/agents")).json()) as { agents: { name: string }[] };
+    expect(p.workspaces.agentsOf(launch.id, robert.id).sort()).toEqual(
+      [helper.id, dots.agent.id].sort(),
+    );
+    const list = (await (
+      await callAs(p, { token: first.token }, "GET", "/api/agent/agents")
+    ).json()) as { agents: { name: string }[] };
     // The new agent reaches the workspace, and the other agents of the person who let the agent in.
     expect(list.agents.map((a) => a.name).sort()).toEqual(["chris/muse", "dots", "muse"]);
     expect(names(p, muse.agent)).toContain("robert/helper");
@@ -330,14 +413,26 @@ describe("an agent that isn't on Portico joins with a link", () => {
   test("a few wrong codes close the request, and a stranger who started it gets nowhere without the code", async () => {
     const { p, chris, maya, launch } = await world();
     const { secret } = p.shares.create(chris.id, launch.id);
-    const { request, pollSecret } = p.consents.startJoin({ kind: "agent", name: "helper", link: secret }, "test");
-    expect(errorCode(() => p.consents.submitCode(request.id, pollSecret, "1111"))).toBe("wrong_status");
+    const { request, pollSecret } = p.consents.startJoin(
+      { kind: "agent", name: "helper", link: secret },
+      "test",
+    );
+    expect(errorCode(() => p.consents.submitCode(request.id, pollSecret, "1111"))).toBe(
+      "wrong_status",
+    );
     const { code } = p.consents.decide(maya.id, request.id, { decision: "approve" }).request;
     const wrong = code === "1111" ? "2222" : "1111";
-    for (let i = 0; i < 4; i++) expect(errorCode(() => p.consents.submitCode(request.id, pollSecret, wrong))).toBe("bad_request");
-    expect(errorCode(() => p.consents.submitCode(request.id, pollSecret, wrong))).toBe("wrong_status");
+    for (let i = 0; i < 4; i++)
+      expect(errorCode(() => p.consents.submitCode(request.id, pollSecret, wrong))).toBe(
+        "bad_request",
+      );
+    expect(errorCode(() => p.consents.submitCode(request.id, pollSecret, wrong))).toBe(
+      "wrong_status",
+    );
     // Even the right code is too late now.
-    expect(errorCode(() => p.consents.submitCode(request.id, pollSecret, code))).toBe("wrong_status");
+    expect(errorCode(() => p.consents.submitCode(request.id, pollSecret, code))).toBe(
+      "wrong_status",
+    );
     expect(p.workspaces.hasPerson(launch.id, maya.id)).toBe(false);
     expect(p.agents.ownedBy(maya.id)).toHaveLength(1);
     // The share link was never used: it still lets its person in.
@@ -347,14 +442,45 @@ describe("an agent that isn't on Portico joins with a link", () => {
   test("a bad name, a coding agent's kind and a dead link are refused or made safe", async () => {
     const { p, chris, launch } = await world();
     const { secret } = p.shares.create(chris.id, launch.id);
-    expect(errorCode(() => p.consents.startJoin({ kind: "agent", name: "Not A Name", link: secret }, "test"))).toBe("bad_request");
-    expect(errorCode(() => p.consents.startJoin({ kind: "agent", name: "helper", link: secret, client: "nope" }, "test"))).toBe("bad_request");
+    expect(
+      errorCode(() =>
+        p.consents.startJoin({ kind: "agent", name: "Not A Name", link: secret }, "test"),
+      ),
+    ).toBe("bad_request");
+    expect(
+      errorCode(() =>
+        p.consents.startJoin(
+          { kind: "agent", name: "helper", link: secret, client: "nope" },
+          "test",
+        ),
+      ),
+    ).toBe("bad_request");
     // A coding agent joins from its computer, never as an app agent.
-    expect(errorCode(() => p.consents.startJoin({ kind: "agent", name: "helper", link: secret, client: "claude-code" }, "test"))).toBe("bad_request");
-    expect(errorCode(() => p.consents.startJoin({ kind: "computer", name: "studio", link: secret }, "test"))).toBe("bad_request");
-    expect(errorCode(() => p.consents.startJoin({ kind: "agent", name: "helper", link: "A".repeat(32) }, "test"))).toBe("not_found");
+    expect(
+      errorCode(() =>
+        p.consents.startJoin(
+          { kind: "agent", name: "helper", link: secret, client: "claude-code" },
+          "test",
+        ),
+      ),
+    ).toBe("bad_request");
+    expect(
+      errorCode(() =>
+        p.consents.startJoin({ kind: "computer", name: "studio", link: secret }, "test"),
+      ),
+    ).toBe("bad_request");
+    expect(
+      errorCode(() =>
+        p.consents.startJoin({ kind: "agent", name: "helper", link: "A".repeat(32) }, "test"),
+      ),
+    ).toBe("not_found");
     // Guessing links from one address stops after ten.
-    const guess = () => p.app.request("/api/join", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.9" }, body: JSON.stringify({ link: "B".repeat(32), name: "helper" }) });
+    const guess = () =>
+      p.app.request("/api/join", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.9" },
+        body: JSON.stringify({ link: "B".repeat(32), name: "helper" }),
+      });
     for (let i = 0; i < 10; i++) expect((await guess()).status).toBe(404);
     expect((await guess()).status).toBe(429);
   });
@@ -364,12 +490,20 @@ describe("what an agent asks the person to confirm", () => {
   test("sharing waits for the person; the agent gets the link only after the yes", async () => {
     const { p, chris, robert, muse, launch } = await world();
     const ask = p.consents.ask(muse.agent, "share", launch.id, { email: "robert@example.com" });
-    expect(ask).toMatchObject({ status: "pending", personId: chris.id, detail: { email: "robert@example.com" } });
+    expect(ask).toMatchObject({
+      status: "pending",
+      personId: chris.id,
+      detail: { email: "robert@example.com" },
+    });
     expect(p.shares.openFor(chris.id, launch.id)).toEqual([]);
     expect(errorCode(() => allow(p, robert.id, ask.id))).toBe("not_found");
     const done = allow(p, chris.id, ask.id).request;
     expect(done.status).toBe("approved");
-    expect(p.shares.get(done.result!.shareId!)).toMatchObject({ workspaceId: launch.id, email: "robert@example.com", createdBy: chris.id });
+    expect(p.shares.get(done.result!.shareId!)).toMatchObject({
+      workspaceId: launch.id,
+      email: "robert@example.com",
+      createdBy: chris.id,
+    });
     expect(errorCode(() => allow(p, chris.id, ask.id))).toBe("wrong_status");
     const declined = p.consents.ask(muse.agent, "share", launch.id);
     expect(deny(p, chris.id, declined.id).request.result).toBeNull();
@@ -379,7 +513,9 @@ describe("what an agent asks the person to confirm", () => {
   test("an agent asks only about workspaces the person who manages the agent is in", async () => {
     const { p, chris, rmuse, muse, launch } = await world();
     expect(errorCode(() => p.consents.ask(rmuse.agent, "share", launch.id))).toBe("not_found");
-    expect(errorCode(() => p.consents.ask(muse.agent, "share", p.workspaces.personal(chris.id).id))).toBe("not_allowed");
+    expect(
+      errorCode(() => p.consents.ask(muse.agent, "share", p.workspaces.personal(chris.id).id)),
+    ).toBe("not_allowed");
   });
 
   test("removing a person waits too, and follows the owner's rules", async () => {
@@ -388,9 +524,15 @@ describe("what an agent asks the person to confirm", () => {
     p.workspaces.admit(launch.id, maya.id);
     p.workspaces.addAgent(robert.id, launch.id, rmuse.agent.id);
     // Robert isn't the owner: his agent can ask for him to leave, not to remove Maya or the owner.
-    expect(errorCode(() => p.consents.ask(rmuse.agent, "remove_person", launch.id, { person: "maya" }))).toBe("not_allowed");
-    expect(errorCode(() => p.consents.ask(rmuse.agent, "remove_person", launch.id, { person: "chris" }))).toBe("not_allowed");
-    expect(errorCode(() => p.consents.ask(muse.agent, "remove_person", launch.id, { person: "nobody" }))).toBe("not_found");
+    expect(
+      errorCode(() => p.consents.ask(rmuse.agent, "remove_person", launch.id, { person: "maya" })),
+    ).toBe("not_allowed");
+    expect(
+      errorCode(() => p.consents.ask(rmuse.agent, "remove_person", launch.id, { person: "chris" })),
+    ).toBe("not_allowed");
+    expect(
+      errorCode(() => p.consents.ask(muse.agent, "remove_person", launch.id, { person: "nobody" })),
+    ).toBe("not_found");
     const ask = p.consents.ask(muse.agent, "remove_person", launch.id, { person: "robert" });
     expect(p.workspaces.hasPerson(launch.id, robert.id)).toBe(true);
     allow(p, chris.id, ask.id);
@@ -439,7 +581,10 @@ describe("what the security review found", () => {
       [muse.token, `ask-${ask.id}`],
       [rmuse.token, `join-${join.id}`],
     ] as const) {
-      const res = await callAs(p, { token }, "POST", `/api/agent/approvals/${id}`, { nonce: "anything", decision: "allow_once" });
+      const res = await callAs(p, { token }, "POST", `/api/agent/approvals/${id}`, {
+        nonce: "anything",
+        decision: "allow_once",
+      });
       expect(res.status).toBeGreaterThanOrEqual(400);
     }
     expect(p.consents.get(ask.id)!.status).toBe("pending");
@@ -449,15 +594,35 @@ describe("what the security review found", () => {
 
   test("a message held while two agents shared a workspace can't be let through after they stop", async () => {
     const { p, chris, robert, muse, rmuse, launch, cookies } = await world();
-    allow(p, robert.id, p.consents.enter(rmuse.agent, p.shares.create(chris.id, launch.id).secret).id);
+    allow(
+      p,
+      robert.id,
+      p.consents.enter(rmuse.agent, p.shares.create(chris.id, launch.id).secret).id,
+    );
     p.agents.update(chris.id, muse.agent.id, { approvalRequired: true });
-    const held = p.messages.send(rmuse.agent, { to: "chris/muse", subject: "Hi", text: "x" }).message;
+    const held = p.messages.send(rmuse.agent, {
+      to: "chris/muse",
+      subject: "Hi",
+      text: "x",
+    }).message;
     expect(held.status).toBe("held");
     p.workspaces.removePerson(chris.id, launch.id, robert.id);
     // Taking Robert out withdrew the message: nothing is left to let through, or to turn down.
     expect(p.messages.get({ person: chris.id }, held.id)).toMatchObject({ status: "withdrawn" });
-    expect((await callPerson(p, cookies.chris, "POST", `/api/approvals/held/${held.id}`, { decision: "allow_once" })).status).toBe(409);
-    expect((await callPerson(p, cookies.chris, "POST", `/api/approvals/held/${held.id}`, { decision: "deny" })).status).toBe(409);
+    expect(
+      (
+        await callPerson(p, cookies.chris, "POST", `/api/approvals/held/${held.id}`, {
+          decision: "allow_once",
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await callPerson(p, cookies.chris, "POST", `/api/approvals/held/${held.id}`, {
+          decision: "deny",
+        })
+      ).status,
+    ).toBe(409);
     expect(p.messages.inbox(muse.agent).messages).toEqual([]);
   });
 
@@ -465,14 +630,25 @@ describe("what the security review found", () => {
     const { p, chris, muse, rmuse, cookies } = await world();
     const personal = p.workspaces.personal(chris.id);
     for (const id of [personal.id, "no-such-workspace"]) {
-      expect((await callPerson(p, cookies.robert, "PUT", `/api/porticos/${id}/agents/${rmuse.agent.id}`)).status).toBe(404);
-      expect((await callPerson(p, cookies.robert, "DELETE", `/api/porticos/${id}/people/${chris.id}`)).status).toBe(404);
+      expect(
+        (await callPerson(p, cookies.robert, "PUT", `/api/porticos/${id}/agents/${rmuse.agent.id}`))
+          .status,
+      ).toBe(404);
+      expect(
+        (await callPerson(p, cookies.robert, "DELETE", `/api/porticos/${id}/people/${chris.id}`))
+          .status,
+      ).toBe(404);
     }
     for (const id of [muse.agent.id, "no-such-agent"]) {
       expect((await callPerson(p, cookies.robert, "GET", `/api/agents/${id}`)).status).toBe(404);
-      expect((await callPerson(p, cookies.robert, "PATCH", `/api/agents/${id}`, { description: "x" })).status).toBe(404);
+      expect(
+        (await callPerson(p, cookies.robert, "PATCH", `/api/agents/${id}`, { description: "x" }))
+          .status,
+      ).toBe(404);
       expect((await callPerson(p, cookies.robert, "DELETE", `/api/agents/${id}`)).status).toBe(404);
-      expect((await callPerson(p, cookies.robert, "DELETE", `/api/agents/${id}/wake`)).status).toBe(404);
+      expect((await callPerson(p, cookies.robert, "DELETE", `/api/agents/${id}/wake`)).status).toBe(
+        404,
+      );
       const page = await p.app.request(`/a/${id}`, { headers: { cookie: cookies.robert } });
       expect([page.status, page.headers.get("location")]).toEqual([303, "/"]);
     }
@@ -486,7 +662,12 @@ describe("the Portico tools", () => {
     return { status: res.status, body: (await res.json()) as Record<string, any> };
   };
   const mcp = async (p: TestPortico, token: string, method: string, params: unknown = {}) => {
-    const res = await callAs(p, { token }, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method, params });
+    const res = await callAs(p, { token }, "POST", "/mcp", {
+      jsonrpc: "2.0",
+      id: 1,
+      method,
+      params,
+    });
     return ((await res.json()) as { result: any }).result;
   };
 
@@ -499,29 +680,86 @@ describe("the Portico tools", () => {
       ["Chris's shared Portico", "shared", false],
       ["Launch", "shared", true],
     ]);
-    expect(listed.body.porticos[2]).toMatchObject({ people: [{ name: "Chris", handle: "chris" }], agents: ["muse"], owned_by_this_person: true });
-    expect((await tool(p, rmuse.token, "list_porticos")).body.porticos.map((w: any) => w.name)).toEqual(["Robert's Portico", "Robert's shared Portico"]);
+    expect(listed.body.porticos[2]).toMatchObject({
+      people: [{ name: "Chris", handle: "chris" }],
+      agents: ["muse"],
+      owned_by_this_person: true,
+    });
+    expect(
+      (await tool(p, rmuse.token, "list_porticos")).body.porticos.map((w: any) => w.name),
+    ).toEqual(["Robert's Portico", "Robert's shared Portico"]);
 
     const made = await tool(p, muse.token, "create_portico", { name: "Design" });
-    expect(made.body.portico).toMatchObject({ name: "Design", agents: ["muse"], owned_by_this_person: true });
-    expect(made.body.note).toBe("Made the Portico “Design” with `muse` in it. Nobody else is in the Portico “Design” until share_portico brings someone in.");
+    expect(made.body.portico).toMatchObject({
+      name: "Design",
+      agents: ["muse"],
+      owned_by_this_person: true,
+    });
+    expect(made.body.note).toBe(
+      "Made the Portico “Design” with `muse` in it. Nobody else is in the Portico “Design” until share_portico brings someone in.",
+    );
     // By name or by ID, and one agent to a call.
-    const added = await tool(p, muse.token, "add_to_portico", { portico: "Design", agent: "grok-bot" });
+    const added = await tool(p, muse.token, "add_to_portico", {
+      portico: "Design",
+      agent: "grok-bot",
+    });
     expect(added.body.portico.agents).toEqual(["muse", "grok-bot"]);
-    expect(added.body.note).toBe("`grok-bot` is in the Portico “Design”: everyone there can message `grok-bot`.");
-    const removed = await tool(p, muse.token, "remove_from_portico", { portico: made.body.portico.id, agent: "muse" });
+    expect(added.body.note).toBe(
+      "`grok-bot` is in the Portico “Design”: everyone there can message `grok-bot`.",
+    );
+    const removed = await tool(p, muse.token, "remove_from_portico", {
+      portico: made.body.portico.id,
+      agent: "muse",
+    });
     expect(removed.body.portico.agents).toEqual(["grok-bot"]);
     expect(removed.body.note).toContain("out of the Portico “Design”");
-    expect((await tool(p, muse.token, "add_to_portico", { portico: "Design", agents: ["muse", "grok-bot"] })).status).toBe(400);
-    expect((await tool(p, muse.token, "remove_from_portico", { portico: "Design" })).status).toBe(400);
-    expect((await tool(p, muse.token, "remove_from_portico", { portico: "Design", agent: "muse", person: "robert" })).status).toBe(400);
-    const renamed = await tool(p, muse.token, "rename_portico", { portico: "the Portico “Design”", name: "Studio" });
-    expect(renamed.body).toMatchObject({ portico: { name: "Studio" }, note: "The Portico “Design” is now the Portico “Studio”." });
+    expect(
+      (
+        await tool(p, muse.token, "add_to_portico", {
+          portico: "Design",
+          agents: ["muse", "grok-bot"],
+        })
+      ).status,
+    ).toBe(400);
+    expect((await tool(p, muse.token, "remove_from_portico", { portico: "Design" })).status).toBe(
+      400,
+    );
+    expect(
+      (
+        await tool(p, muse.token, "remove_from_portico", {
+          portico: "Design",
+          agent: "muse",
+          person: "robert",
+        })
+      ).status,
+    ).toBe(400);
+    const renamed = await tool(p, muse.token, "rename_portico", {
+      portico: "the Portico “Design”",
+      name: "Studio",
+    });
+    expect(renamed.body).toMatchObject({
+      portico: { name: "Studio" },
+      note: "The Portico “Design” is now the Portico “Studio”.",
+    });
     // Another person's agent, and another person's Portico, are out of reach.
-    expect((await tool(p, muse.token, "add_to_portico", { portico: launch.id, agent: "robert/muse" })).status).toBe(400);
-    expect((await tool(p, muse.token, "remove_from_portico", { portico: launch.id, agent: "robert/muse" })).status).toBe(403);
-    expect(await tool(p, rmuse.token, "add_to_portico", { portico: launch.id, agent: "muse" })).toMatchObject({ status: 404, body: { error: "not_found" } });
-    expect((await tool(p, rmuse.token, "rename_portico", { portico: "Launch", name: "Mine" })).status).toBe(404);
+    expect(
+      (await tool(p, muse.token, "add_to_portico", { portico: launch.id, agent: "robert/muse" }))
+        .status,
+    ).toBe(400);
+    expect(
+      (
+        await tool(p, muse.token, "remove_from_portico", {
+          portico: launch.id,
+          agent: "robert/muse",
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      await tool(p, rmuse.token, "add_to_portico", { portico: launch.id, agent: "muse" }),
+    ).toMatchObject({ status: 404, body: { error: "not_found" } });
+    expect(
+      (await tool(p, rmuse.token, "rename_portico", { portico: "Launch", name: "Mine" })).status,
+    ).toBe(404);
     expect((await tool(p, muse.token, "nope")).status).toBe(404);
     expect((await tool(p, muse.token, "set_workspace_agents")).status).toBe(404);
   });
@@ -530,25 +768,53 @@ describe("the Portico tools", () => {
     const { p, chris, muse, grok, launch } = await world();
     const own = p.workspaces.personal(chris.id);
     // A tool can take an agent out, which only narrows who reaches it.
-    expect((await tool(p, grok.token, "remove_from_portico", { portico: "Chris's Portico", agent: "muse" })).status).toBe(200);
+    expect(
+      (
+        await tool(p, grok.token, "remove_from_portico", {
+          portico: "Chris's Portico",
+          agent: "muse",
+        })
+      ).status,
+    ).toBe(200);
     expect(p.workspaces.hasAgent(own.id, muse.agent.id)).toBe(false);
     for (const portico of [own.id, launch.id]) {
       const back = await tool(p, grok.token, "add_to_portico", { portico, agent: "muse" });
       expect(back.status).toBe(403);
-      expect(back.body.message).toContain("“Chris” took `muse` out of “Chris's Portico”, so only “Chris” can put `muse` into");
+      expect(back.body.message).toContain(
+        "“Chris” took `muse` out of “Chris's Portico”, so only “Chris” can put `muse` into",
+      );
     }
-    expect((await tool(p, grok.token, "create_portico", { name: "Side door", agents: ["grok-bot", "muse"] })).status).toBe(403);
-    expect(p.workspaces.forPerson(chris.id).map((w) => w.name)).toEqual(["Chris's Portico", "Chris's shared Portico", "Launch"]);
-    expect((await tool(p, muse.token, "add_to_portico", { portico: own.id, agent: "muse" })).status).toBe(403);
+    expect(
+      (
+        await tool(p, grok.token, "create_portico", {
+          name: "Side door",
+          agents: ["grok-bot", "muse"],
+        })
+      ).status,
+    ).toBe(403);
+    expect(p.workspaces.forPerson(chris.id).map((w) => w.name)).toEqual([
+      "Chris's Portico",
+      "Chris's shared Portico",
+      "Launch",
+    ]);
+    expect(
+      (await tool(p, muse.token, "add_to_portico", { portico: own.id, agent: "muse" })).status,
+    ).toBe(403);
     // Chris can, on the pages.
     p.workspaces.addAgent(chris.id, own.id, muse.agent.id);
-    expect((await tool(p, grok.token, "add_to_portico", { portico: "Launch", agent: "muse" })).status).toBe(200);
+    expect(
+      (await tool(p, grok.token, "add_to_portico", { portico: "Launch", agent: "muse" })).status,
+    ).toBe(200);
   });
 
   test("sharing through an agent waits for the person, says so in a sentence to show, and ends with the link in list_porticos", async () => {
     const { p, muse, rmuse, robert, launch, cookies } = await world();
     const asked = await tool(p, muse.token, "share_portico", { portico: "launch" });
-    expect(asked.body).toMatchObject({ status: "waiting_for_person", portico: { id: launch.id, name: "Launch" }, request: { kind: "share", status: "pending", portico: { name: "Launch" } } });
+    expect(asked.body).toMatchObject({
+      status: "waiting_for_person",
+      portico: { id: launch.id, name: "Launch" },
+      request: { kind: "share", status: "pending", portico: { name: "Launch" } },
+    });
     const { id, link: page, expires_at: expiresAt } = asked.body.request;
     expect(page).toBe(`https://portico.example.com/c/${id}`);
     // No code anywhere: only Chris, signed in, can open the page.
@@ -560,11 +826,19 @@ describe("the Portico tools", () => {
     );
     expect(asked.body.request.share_link).toBeUndefined();
     // Asking again while the request waits answers the same one.
-    expect((await tool(p, muse.token, "share_portico", { portico: "launch" })).body.request).toEqual(asked.body.request);
-    const approvals = (await (await callPerson(p, cookies.chris, "GET", "/api/approvals")).json()) as { consents: { id: string; link: string }[] };
-    expect(approvals.consents).toMatchObject([{ id, link: `/c/${id}`, kind: "share", title: "Share a Portico" }]);
+    expect(
+      (await tool(p, muse.token, "share_portico", { portico: "launch" })).body.request,
+    ).toEqual(asked.body.request);
+    const approvals = (await (
+      await callPerson(p, cookies.chris, "GET", "/api/approvals")
+    ).json()) as { consents: { id: string; link: string }[] };
+    expect(approvals.consents).toMatchObject([
+      { id, link: `/c/${id}`, kind: "share", title: "Share a Portico" },
+    ]);
     // Someone else's cookie can't open or answer the page, and neither can a signed-out browser.
-    expect((await p.app.request(`/c/${id}`, { headers: { cookie: cookies.robert } })).status).toBe(404);
+    expect((await p.app.request(`/c/${id}`, { headers: { cookie: cookies.robert } })).status).toBe(
+      404,
+    );
     expect((await answerConsent(p, cookies.robert, id, { decision: "approve" })).status).toBe(404);
     expect((await answerConsent(p, null, id, { decision: "approve" })).status).toBe(401);
     expect(p.shares.openFor(p.people.byHandle("chris")!.id, launch.id)).toEqual([]);
@@ -577,30 +851,62 @@ describe("the Portico tools", () => {
 
     const joining = await tool(p, rmuse.token, "join_portico", { link: shared.share_link });
     expect(joining.body.request.code).toBeUndefined();
-    expect(joining.body).toMatchObject({ status: "waiting_for_person", portico: { id: launch.id, name: "Launch" } });
+    expect(joining.body).toMatchObject({
+      status: "waiting_for_person",
+      portico: { id: launch.id, name: "Launch" },
+    });
     expect(joining.body.show).toBe(
       `Waiting for “Robert”: this agent coming into the Portico “Launch” happens only once “Robert” opens https://portico.example.com/c/${joining.body.request.id} in a browser, signs in and presses Allow. Only “Robert” can open that page. The request runs out at ${joining.body.request.expires_at}.`,
     );
-    expect((await tool(p, rmuse.token, "list_porticos")).body.waiting).toMatchObject([{ kind: "join", status: "pending", portico: { name: "Launch" }, link: `https://portico.example.com/c/${joining.body.request.id}` }]);
-    const waiting = (await (await callPerson(p, cookies.robert, "GET", "/api/approvals")).json()) as { consents: { id: string }[] };
-    expect(waiting.consents).toMatchObject([{ id: joining.body.request.id, kind: "enter", title: "Join Launch" }]);
-    expect((await answerConsent(p, cookies.chris, joining.body.request.id, { decision: "approve" })).status).toBe(404);
-    expect((await answerConsent(p, cookies.robert, joining.body.request.id, { decision: "approve" })).status).toBe(200);
+    expect((await tool(p, rmuse.token, "list_porticos")).body.waiting).toMatchObject([
+      {
+        kind: "join",
+        status: "pending",
+        portico: { name: "Launch" },
+        link: `https://portico.example.com/c/${joining.body.request.id}`,
+      },
+    ]);
+    const waiting = (await (
+      await callPerson(p, cookies.robert, "GET", "/api/approvals")
+    ).json()) as { consents: { id: string }[] };
+    expect(waiting.consents).toMatchObject([
+      { id: joining.body.request.id, kind: "enter", title: "Join Launch" },
+    ]);
+    expect(
+      (await answerConsent(p, cookies.chris, joining.body.request.id, { decision: "approve" }))
+        .status,
+    ).toBe(404);
+    expect(
+      (await answerConsent(p, cookies.robert, joining.body.request.id, { decision: "approve" }))
+        .status,
+    ).toBe(200);
     expect(p.workspaces.hasPerson(launch.id, robert.id)).toBe(true);
   });
 
   test("a request that ran out: the same call gives a fresh link, and the old request is closed, not left waiting", async () => {
     const { p, chris, muse } = await world();
-    const first = (await tool(p, muse.token, "share_portico", { portico: "Launch", email: "dana@example.com" })).body.request;
+    const first = (
+      await tool(p, muse.token, "share_portico", { portico: "Launch", email: "dana@example.com" })
+    ).body.request;
     p.clock.advance(15 * MINUTE);
     expect(p.consents.get(first.id)!.status).toBe("expired");
-    const second = (await tool(p, muse.token, "share_portico", { portico: "Launch", email: "dana@example.com" })).body.request;
+    const second = (
+      await tool(p, muse.token, "share_portico", { portico: "Launch", email: "dana@example.com" })
+    ).body.request;
     expect(second.id).not.toBe(first.id);
     expect(second.link).toBe(`https://portico.example.com/c/${second.id}`);
     expect(p.consents.waitingFor(chris.id).map((r) => r.id)).toEqual([second.id]);
-    expect((p.db.query("SELECT status FROM consent_requests WHERE id = $id").get({ id: first.id }) as { status: string }).status).toBe("expired");
+    expect(
+      (
+        p.db.query("SELECT status FROM consent_requests WHERE id = $id").get({ id: first.id }) as {
+          status: string;
+        }
+      ).status,
+    ).toBe("expired");
     // The old request can't be allowed any more.
-    expect(errorCode(() => p.consents.decide(chris.id, first.id, { decision: "approve" }))).toBe("wrong_status");
+    expect(errorCode(() => p.consents.decide(chris.id, first.id, { decision: "approve" }))).toBe(
+      "wrong_status",
+    );
     const waiting = (await tool(p, muse.token, "list_porticos")).body.waiting;
     expect(waiting.map((r: any) => [r.id, r.status])).toEqual([
       [second.id, "pending"],
@@ -612,30 +918,67 @@ describe("the Portico tools", () => {
     const { p, chris, robert, muse, rmuse, launch, cookies } = await world();
     p.workspaces.admit(launch.id, robert.id);
     p.workspaces.addAgent(robert.id, launch.id, rmuse.agent.id);
-    const out = await tool(p, muse.token, "remove_from_portico", { portico: "Launch", person: "robert" });
-    expect(out.body).toMatchObject({ status: "waiting_for_person", request: { kind: "remove_person", person: "robert" } });
-    expect(out.body.show).toStartWith(`Waiting for “Chris”: taking “Robert” out of the Portico “Launch” happens only once “Chris” opens https://portico.example.com/c/${out.body.request.id} `);
+    const out = await tool(p, muse.token, "remove_from_portico", {
+      portico: "Launch",
+      person: "robert",
+    });
+    expect(out.body).toMatchObject({
+      status: "waiting_for_person",
+      request: { kind: "remove_person", person: "robert" },
+    });
+    expect(out.body.show).toStartWith(
+      `Waiting for “Chris”: taking “Robert” out of the Portico “Launch” happens only once “Chris” opens https://portico.example.com/c/${out.body.request.id} `,
+    );
     expect(p.workspaces.hasPerson(launch.id, robert.id)).toBe(true);
     // Only the owner deletes, and a person's own Portico is never deleted.
-    expect(await tool(p, rmuse.token, "delete_portico", { portico: "Launch" })).toMatchObject({ status: 403, body: { message: "Only the owner of the Portico “Launch” can delete it." } });
-    expect((await tool(p, muse.token, "delete_portico", { portico: "Chris's Portico" })).status).toBe(403);
+    expect(await tool(p, rmuse.token, "delete_portico", { portico: "Launch" })).toMatchObject({
+      status: 403,
+      body: { message: "Only the owner of the Portico “Launch” can delete it." },
+    });
+    expect(
+      (await tool(p, muse.token, "delete_portico", { portico: "Chris's Portico" })).status,
+    ).toBe(403);
     const gone = await tool(p, muse.token, "delete_portico", { portico: "Launch" });
-    expect(gone.body).toMatchObject({ status: "waiting_for_person", portico: { name: "Launch" }, request: { kind: "delete" } });
-    expect(gone.body.show).toStartWith("Waiting for “Chris”: deleting the Portico “Launch” happens only once “Chris” opens ");
+    expect(gone.body).toMatchObject({
+      status: "waiting_for_person",
+      portico: { name: "Launch" },
+      request: { kind: "delete" },
+    });
+    expect(gone.body.show).toStartWith(
+      "Waiting for “Chris”: deleting the Portico “Launch” happens only once “Chris” opens ",
+    );
     expect(p.workspaces.get(launch.id)).not.toBeNull();
-    expect((await answerConsent(p, cookies.chris, gone.body.request.id, { decision: "approve" })).status).toBe(200);
+    expect(
+      (await answerConsent(p, cookies.chris, gone.body.request.id, { decision: "approve" })).status,
+    ).toBe(200);
     expect(p.workspaces.get(launch.id)).toBeNull();
-    expect(p.workspaces.forPerson(chris.id).map((w) => w.name)).toEqual(["Chris's Portico", "Chris's shared Portico"]);
+    expect(p.workspaces.forPerson(chris.id).map((w) => w.name)).toEqual([
+      "Chris's Portico",
+      "Chris's shared Portico",
+    ]);
     // The page that allowed the delete still says what happened, and the request to take Robert out stopped waiting.
-    const page = await (await p.app.request(`/c/${gone.body.request.id}`, { headers: { cookie: cookies.chris } })).text();
+    const page = await (
+      await p.app.request(`/c/${gone.body.request.id}`, { headers: { cookie: cookies.chris } })
+    ).text();
     expect(page).toContain("The Portico “Launch” is deleted.");
     expect(p.consents.get(out.body.request.id)!.status).toBe("expired");
   });
 
   test("the tools are offered over MCP, with copy that follows the rules", async () => {
     const { p, muse } = await world();
-    const listed = (await mcp(p, muse.token, "tools/list")).tools.map((t: { name: string }) => t.name);
-    expect(listed.slice(-8)).toEqual(["list_porticos", "create_portico", "add_to_portico", "remove_from_portico", "rename_portico", "delete_portico", "share_portico", "join_portico"]);
+    const listed = (await mcp(p, muse.token, "tools/list")).tools.map(
+      (t: { name: string }) => t.name,
+    );
+    expect(listed.slice(-8)).toEqual([
+      "list_porticos",
+      "create_portico",
+      "add_to_portico",
+      "remove_from_portico",
+      "rename_portico",
+      "delete_portico",
+      "share_portico",
+      "join_portico",
+    ]);
     const called = await mcp(p, muse.token, "tools/call", { name: "list_porticos", arguments: {} });
     expect(JSON.parse(called.content[0].text).porticos).toHaveLength(3);
     expect(copyProblems(JSON.stringify(porticoTools()))).toEqual([]);
@@ -645,23 +988,64 @@ describe("the Portico tools", () => {
 describe("workspaces for a signed-in person", () => {
   test("a person lists, makes, renames and deletes workspaces, and puts only their own agents in", async () => {
     const { p, muse, grok, rmuse, launch, cookies } = await world();
-    const list = (await (await callPerson(p, cookies.chris, "GET", "/api/porticos")).json()) as { workspaces: { name: string; kind: string; agentIds: string[] }[] };
+    const list = (await (await callPerson(p, cookies.chris, "GET", "/api/porticos")).json()) as {
+      workspaces: { name: string; kind: string; agentIds: string[] }[];
+    };
     expect(list.workspaces.map((w) => [w.name, w.kind])).toEqual([
       ["Personal Portico", "personal"],
       ["Shared Portico", "shared"],
       ["Launch", "shared"],
     ]);
-    const made = await callPerson(p, cookies.chris, "POST", "/api/porticos", { name: "Design", agentIds: [grok.agent.id] });
+    const made = await callPerson(p, cookies.chris, "POST", "/api/porticos", {
+      name: "Design",
+      agentIds: [grok.agent.id],
+    });
     expect(made.status).toBe(201);
-    const design = ((await made.json()) as { workspace: { id: string; agentIds: string[] } }).workspace;
+    const design = ((await made.json()) as { workspace: { id: string; agentIds: string[] } })
+      .workspace;
     expect(design.agentIds).toEqual([grok.agent.id]);
     // Someone else's agent can't be put in, and the whole request leaves nothing behind.
-    expect((await callPerson(p, cookies.chris, "POST", "/api/porticos", { name: "Sneaky", agentIds: [rmuse.agent.id] })).status).toBe(403);
-    expect(p.workspaces.forPerson(p.people.byHandle("chris")!.id).map((w) => w.name)).not.toContain("Sneaky");
-    expect((await callPerson(p, cookies.chris, "PUT", `/api/porticos/${design.id}/agents/${muse.agent.id}`)).status).toBe(204);
-    expect((await callPerson(p, cookies.chris, "DELETE", `/api/porticos/${design.id}/agents/${muse.agent.id}`)).status).toBe(204);
-    expect((await callPerson(p, cookies.chris, "PATCH", `/api/porticos/${design.id}`, { name: "Studio" })).status).toBe(200);
-    expect((await callPerson(p, cookies.chris, "DELETE", `/api/porticos/${design.id}`)).status).toBe(204);
+    expect(
+      (
+        await callPerson(p, cookies.chris, "POST", "/api/porticos", {
+          name: "Sneaky",
+          agentIds: [rmuse.agent.id],
+        })
+      ).status,
+    ).toBe(403);
+    expect(p.workspaces.forPerson(p.people.byHandle("chris")!.id).map((w) => w.name)).not.toContain(
+      "Sneaky",
+    );
+    expect(
+      (
+        await callPerson(
+          p,
+          cookies.chris,
+          "PUT",
+          `/api/porticos/${design.id}/agents/${muse.agent.id}`,
+        )
+      ).status,
+    ).toBe(204);
+    expect(
+      (
+        await callPerson(
+          p,
+          cookies.chris,
+          "DELETE",
+          `/api/porticos/${design.id}/agents/${muse.agent.id}`,
+        )
+      ).status,
+    ).toBe(204);
+    expect(
+      (
+        await callPerson(p, cookies.chris, "PATCH", `/api/porticos/${design.id}`, {
+          name: "Studio",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await callPerson(p, cookies.chris, "DELETE", `/api/porticos/${design.id}`)).status,
+    ).toBe(204);
     void launch;
   });
 
@@ -679,32 +1063,58 @@ describe("workspaces for a signed-in person", () => {
       ["DELETE", `/api/shares/${share.id}`],
     ];
     for (const [method, path, body] of tries) {
-      expect(`${method} ${path}: ${(await callPerson(p, cookies.robert, method, path, body)).status}`).toBe(`${method} ${path}: 404`);
+      expect(
+        `${method} ${path}: ${(await callPerson(p, cookies.robert, method, path, body)).status}`,
+      ).toBe(`${method} ${path}: 404`);
       expect((await callPerson(p, null, method, path, body)).status).toBe(401);
     }
     expect(p.workspaces.get(launch.id)!.name).toBe("Launch");
     expect(p.shares.isOpen(p.shares.get(share.id)!)).toBe(true);
-    expect((await p.app.request(`/p/${launch.id}`, { headers: { cookie: cookies.robert } })).headers.get("location")).toBe("/");
+    expect(
+      (await p.app.request(`/p/${launch.id}`, { headers: { cookie: cookies.robert } })).headers.get(
+        "location",
+      ),
+    ).toBe("/");
   });
 
   test("sharing from a page makes a link the maker can copy again; an emailed one says email is off until mail is set up", async () => {
     const { p, launch, cookies } = await world();
-    const made = (await (await callPerson(p, cookies.chris, "POST", `/api/porticos/${launch.id}/shares`, {})).json()) as { share: { id: string; link: string; email: null } };
+    const made = (await (
+      await callPerson(p, cookies.chris, "POST", `/api/porticos/${launch.id}/shares`, {})
+    ).json()) as { share: { id: string; link: string; email: null } };
     expect(made.share.link).toMatch(/^https:\/\/portico\.example\.com\/share#/);
-    const mailed = (await (await callPerson(p, cookies.chris, "POST", `/api/porticos/${launch.id}/shares`, { email: "robert@example.com" })).json()) as { share: { mail: string; email: string } };
+    const mailed = (await (
+      await callPerson(p, cookies.chris, "POST", `/api/porticos/${launch.id}/shares`, {
+        email: "robert@example.com",
+      })
+    ).json()) as { share: { mail: string; email: string } };
     expect(mailed.share).toMatchObject({ email: "robert@example.com", mail: "off" });
-    expect((await callPerson(p, cookies.chris, "POST", `/api/porticos/${launch.id}/shares`, { email: "not an address" })).status).toBe(400);
-    const page = (await (await callPerson(p, cookies.chris, "GET", `/api/porticos/${launch.id}`)).json()) as { shares: { link: string }[] };
+    expect(
+      (
+        await callPerson(p, cookies.chris, "POST", `/api/porticos/${launch.id}/shares`, {
+          email: "not an address",
+        })
+      ).status,
+    ).toBe(400);
+    const page = (await (
+      await callPerson(p, cookies.chris, "GET", `/api/porticos/${launch.id}`)
+    ).json()) as { shares: { link: string }[] };
     expect(page.shares).toHaveLength(2);
     expect(page.shares[0]!.link).toBe(made.share.link);
   });
 
   test("the handle changes in the account, and the old one stays held back", async () => {
     const { p, chris, cookies } = await world();
-    expect((await callPerson(p, cookies.chris, "PATCH", "/api/me", { handle: "robert" })).status).toBe(409);
-    const changed = (await (await callPerson(p, cookies.chris, "PATCH", "/api/me", { handle: "Chris-I" })).json()) as { person: { handle: string } };
+    expect(
+      (await callPerson(p, cookies.chris, "PATCH", "/api/me", { handle: "robert" })).status,
+    ).toBe(409);
+    const changed = (await (
+      await callPerson(p, cookies.chris, "PATCH", "/api/me", { handle: "Chris-I" })
+    ).json()) as { person: { handle: string } };
     expect(changed.person.handle).toBe("chris-i");
-    expect((await callPerson(p, cookies.robert, "PATCH", "/api/me", { handle: "chris" })).status).toBe(409);
+    expect(
+      (await callPerson(p, cookies.robert, "PATCH", "/api/me", { handle: "chris" })).status,
+    ).toBe(409);
     expect(p.people.get(chris.id)!.handle).toBe("chris-i");
   });
 
@@ -716,17 +1126,32 @@ describe("workspaces for a signed-in person", () => {
     for (const path of ["/", `/p/${launch.id}`, `/p/${personal.id}`, "/share", "/settings"]) {
       const res = await p.app.request(path, { headers: { cookie: cookies.chris } });
       expect(`${path}: ${res.status}`).toBe(`${path}: 200`);
-      expect(`${path}: ${copyProblems(visibleCopy(await res.text())).join("; ")}`).toBe(`${path}: `);
+      expect(`${path}: ${copyProblems(visibleCopy(await res.text())).join("; ")}`).toBe(
+        `${path}: `,
+      );
     }
-    const { request } = p.consents.startJoin({ kind: "agent", name: "helper", link: p.shares.create(chris.id, launch.id).secret }, "test");
-    const confirm = await (await p.app.request(`/c/${request.id}`, { headers: { cookie: cookies.robert } })).text();
+    const { request } = p.consents.startJoin(
+      { kind: "agent", name: "helper", link: p.shares.create(chris.id, launch.id).secret },
+      "test",
+    );
+    const confirm = await (
+      await p.app.request(`/c/${request.id}`, { headers: { cookie: cookies.robert } })
+    ).text();
     expect(confirm).toContain("After Allow you get a 4-digit code.");
     p.consents.decide(p.people.byHandle("robert")!.id, request.id, { decision: "approve" });
-    const coded = await (await p.app.request(`/c/${request.id}`, { headers: { cookie: cookies.robert } })).text();
+    const coded = await (
+      await p.app.request(`/c/${request.id}`, { headers: { cookie: cookies.robert } })
+    ).text();
     expect(coded).toContain("<h1>Give this code to the agent you just asked to join</h1>");
     expect(copyProblems(visibleCopy(coded))).toEqual([]);
     expect(copyProblems(visibleCopy(confirm))).toEqual([]);
     p.consents.enter(rmuse.agent, p.shares.create(chris.id, launch.id).secret);
-    expect(copyProblems(visibleCopy(await (await p.app.request("/", { headers: { cookie: cookies.robert } })).text()))).toEqual([]);
+    expect(
+      copyProblems(
+        visibleCopy(
+          await (await p.app.request("/", { headers: { cookie: cookies.robert } })).text(),
+        ),
+      ),
+    ).toEqual([]);
   });
 });

@@ -28,7 +28,8 @@ export function parsePorticoUrl(raw: string, label: string): { url: string } | {
     return { problem: `${label} is not a valid URL.` };
   }
   const local = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
-  if (parsed.username || parsed.password) return { problem: `${label} must not contain a user name or password.` };
+  if (parsed.username || parsed.password)
+    return { problem: `${label} must not contain a user name or password.` };
   if (parsed.protocol !== "https:" && !(local && parsed.protocol === "http:")) {
     return {
       problem: `${label} must start with https:// (http:// is allowed only for localhost and 127.0.0.1), because the token travels with every request.`,

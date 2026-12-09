@@ -18,7 +18,10 @@ export function beaconRoute(core: Pick<Core, "beacons" | "now">): (c: Context) =
   const allowed = (c: Context, limiter: WindowLimiter, key: string): Response | null => {
     if (!limiter.blocked(key)) return (limiter.record(key), null);
     c.header("Retry-After", String(limiter.retryAfter(key)));
-    return c.json({ error: "rate_limited", message: `Too many polls. At most ${POLLS_PER_MINUTE} a minute.` }, 429);
+    return c.json(
+      { error: "rate_limited", message: `Too many polls. At most ${POLLS_PER_MINUTE} a minute.` },
+      429,
+    );
   };
   return (c) => {
     c.header("Cache-Control", "no-store");

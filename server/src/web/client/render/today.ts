@@ -1,16 +1,38 @@
 // Today: what needs a decision, what's in progress, and what got done today. Pure: state in, HTML out.
-import { clock, CONTEXT_FULL_PERCENT, esc, ICON, longDate, PICK_ORDER, logo, plural, when } from "./common.js";
-import { renderConsentCard, renderHeldCard, renderQuestionCard, renderTaskRow, renderWaitingCard, taskHead, waitingAgents } from "./tasks.js";
+import {
+  clock,
+  CONTEXT_FULL_PERCENT,
+  esc,
+  ICON,
+  longDate,
+  PICK_ORDER,
+  logo,
+  plural,
+  when,
+} from "./common.js";
+import {
+  renderConsentCard,
+  renderHeldCard,
+  renderQuestionCard,
+  renderTaskRow,
+  renderWaitingCard,
+  taskHead,
+  waitingAgents,
+} from "./tasks.js";
 import type { HomeState, TaskView } from "./types.js";
 
 function joinNames(list: string[]): string {
-  return list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+  return list.length < 2
+    ? list.join("")
+    : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
 }
 
 /** No agents of the signed-in person yet: "Add your first agent". */
 function renderFirst(s: HomeState): string {
   const others = [...new Set(s.agents.filter((a) => !a.mine).map((a) => a.owner.name))];
-  const body = others.length ? `Agents from ${esc(joinNames(others))} are already here.` : "Tell Claude Code, Codex or a chat app to join Portico.";
+  const body = others.length
+    ? `Agents from ${esc(joinNames(others))} are already here.`
+    : "Tell Claude Code, Codex or a chat app to join Portico.";
   return `<section aria-labelledby="first-h" class="first enter" data-key="first">
     <div aria-hidden="true" class="first-logos">${PICK_ORDER.map((k) => logo(k)).join("")}</div>
     <div><h2 id="first-h" class="h-first">Add your first agent</h2><p class="first-body">${body}</p></div>
@@ -31,7 +53,10 @@ function contextLines(s: HomeState): string {
     .flatMap((a) =>
       a.reported.map((r, i) => {
         if (r.contextPercent === null || r.contextPercent < CONTEXT_FULL_PERCENT) return "";
-        const which = a.reported.length > 1 && r.startedAt ? ` in the session started ${clock(r.startedAt)}` : "";
+        const which =
+          a.reported.length > 1 && r.startedAt
+            ? ` in the session started ${clock(r.startedAt)}`
+            : "";
         const where = a.computer ? ` on ${a.computer.name}` : "";
         return `<p class="notice" role="status" data-key="ctx-${esc(a.id)}-${i}">${esc(`${a.display}: Context ${r.contextPercent}% full${which}, reported by the plugin${where}.`)}</p>`;
       }),
@@ -59,7 +84,10 @@ export function renderToday(s: HomeState): string {
     `<a class="cchip cchip-decide" href="#decide">${decide} need${decide === 1 ? "s" : ""} a decision</a>`,
     `<a class="cchip cchip-progress" href="#progress">${today ? today.counts.inProgress : 0} in progress</a>`,
     `<a class="cchip cchip-done" href="#done">${today ? today.counts.done : 0} done</a>`,
-    when((today?.counts.failed ?? 0) > 0, `<a class="cchip cchip-failed" href="#failed">${plural(today?.counts.failed ?? 0, "didn't go through", "didn't go through")}</a>`),
+    when(
+      (today?.counts.failed ?? 0) > 0,
+      `<a class="cchip cchip-failed" href="#failed">${plural(today?.counts.failed ?? 0, "didn't go through", "didn't go through")}</a>`,
+    ),
   ].join("");
   const first = s.agents.filter((a) => a.mine).length === 0;
   return `<div class="page today" data-key="page-today">

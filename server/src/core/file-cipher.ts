@@ -43,7 +43,10 @@ function nonce(counter: number, last: boolean): Buffer {
 }
 
 /** Gathers what a stream gives into pieces of a fixed size; the last piece is whatever is left (possibly nothing). */
-async function* pieces(source: AsyncIterable<Uint8Array>, size: number): AsyncGenerator<{ bytes: Buffer; last: boolean }> {
+async function* pieces(
+  source: AsyncIterable<Uint8Array>,
+  size: number,
+): AsyncGenerator<{ bytes: Buffer; last: boolean }> {
   let held: Buffer[] = [];
   let length = 0;
   for await (const chunk of source) {
@@ -63,7 +66,11 @@ async function* pieces(source: AsyncIterable<Uint8Array>, size: number): AsyncGe
 }
 
 /** The encrypted form of the bytes `source` gives, for the file at `place`, under the data key. */
-export async function* encryptStream(key: { bytes: Uint8Array; id: string }, place: SecretPlace, source: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+export async function* encryptStream(
+  key: { bytes: Uint8Array; id: string },
+  place: SecretPlace,
+  source: AsyncIterable<Uint8Array>,
+): AsyncGenerator<Uint8Array> {
   const salt = randomBytes(SALT_BYTES);
   const fileKey = pieceKey(key.bytes, salt, place);
   const aad = Buffer.from(placeBytes(place));
@@ -80,7 +87,11 @@ export async function* encryptStream(key: { bytes: Uint8Array; id: string }, pla
  * The file's bytes again, from the encrypted form. Throws FileCipherError as soon as a piece doesn't check out: bytes
  * that aren't the encrypted form at all, another key's, or changed, cut short or moved from another place.
  */
-export async function* decryptStream(key: { bytes: Uint8Array; id: string }, place: SecretPlace, source: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+export async function* decryptStream(
+  key: { bytes: Uint8Array; id: string },
+  place: SecretPlace,
+  source: AsyncIterable<Uint8Array>,
+): AsyncGenerator<Uint8Array> {
   const aad = Buffer.from(placeBytes(place));
   let fileKey: Buffer | null = null;
   let counter = 0;
@@ -98,8 +109,10 @@ export async function* decryptStream(key: { bytes: Uint8Array; id: string }, pla
       if (have < HEADER_BYTES) continue;
       const all = Buffer.concat(header);
       header = [];
-      if (all.subarray(0, 8).toString("latin1") !== FILE_MAGIC) throw new FileCipherError("not_encrypted");
-      if (all.subarray(8, 16).toString("latin1") !== key.id) throw new FileCipherError("unknown_key");
+      if (all.subarray(0, 8).toString("latin1") !== FILE_MAGIC)
+        throw new FileCipherError("not_encrypted");
+      if (all.subarray(8, 16).toString("latin1") !== key.id)
+        throw new FileCipherError("unknown_key");
       fileKey = pieceKey(key.bytes, all.subarray(16, HEADER_BYTES), place);
       if (all.length > HEADER_BYTES) yield all.subarray(HEADER_BYTES);
     }
@@ -111,7 +124,10 @@ export async function* decryptStream(key: { bytes: Uint8Array; id: string }, pla
       const decipher = createDecipheriv("aes-256-gcm", fileKey, nonce(counter++, piece.last));
       decipher.setAAD(aad);
       decipher.setAuthTag(piece.bytes.subarray(piece.bytes.length - TAG_BYTES));
-      yield Buffer.concat([decipher.update(piece.bytes.subarray(0, piece.bytes.length - TAG_BYTES)), decipher.final()]);
+      yield Buffer.concat([
+        decipher.update(piece.bytes.subarray(0, piece.bytes.length - TAG_BYTES)),
+        decipher.final(),
+      ]);
     } catch {
       throw new FileCipherError("damaged");
     }

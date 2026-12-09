@@ -1,6 +1,16 @@
 // Runs before the plugin's dependencies are installed (the join and leave commands), so it imports only node:* and
 // computer.ts.
-import { accessSync, chmodSync, constants, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { claudeHome, writeFileAtomically } from "./computer";
 
@@ -9,14 +19,17 @@ export const PORTICO_ALLOW_RULE = "mcp__plugin_portico_portico";
 
 export type AllowOutcome =
   /** `backup`: the `.portico.bak` written by this run, or null (no original, or an older backup kept). */
-  { kind: "added"; path: string; backup: string | null } | { kind: "present"; path: string } | { kind: "manual"; path: string; why: string };
+  | { kind: "added"; path: string; backup: string | null }
+  | { kind: "present"; path: string }
+  | { kind: "manual"; path: string; why: string };
 
 export function claudeSettingsPath(env: Record<string, string | undefined>): string {
   return join(claudeHome(env), "settings.json");
 }
 
 const code = (err: unknown) => (err as NodeJS.ErrnoException).code ?? "error";
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
  * Adds Portico's allow rule to Claude Code's user settings, once. Other keys and their order are kept. The file is
@@ -49,17 +62,25 @@ export function allowPorticoTools(path: string): AllowOutcome {
   const permissions = settings.permissions ?? {};
   if (!isObject(permissions)) return { kind: "manual", path, why: "permissions is not an object" };
   const allow = permissions.allow ?? [];
-  if (!Array.isArray(allow)) return { kind: "manual", path, why: "permissions.allow is not a list" };
+  if (!Array.isArray(allow))
+    return { kind: "manual", path, why: "permissions.allow is not a list" };
   if (allow.includes(PORTICO_ALLOW_RULE)) return { kind: "present", path };
 
-  const next = { ...settings, permissions: { ...permissions, allow: [...allow, PORTICO_ALLOW_RULE] } };
+  const next = {
+    ...settings,
+    permissions: { ...permissions, allow: [...allow, PORTICO_ALLOW_RULE] },
+  };
   const backupPath = `${path}.portico.bak`;
   try {
     // A read-only file is left alone: the rename below would replace it even so, in a folder that can be written.
     if (text !== null) accessSync(target, constants.W_OK);
     const backup = text !== null && keepBackup(backupPath, text) ? backupPath : null;
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-    writeFileAtomically(target, `${JSON.stringify(next, null, 2)}\n`, text === null ? 0o600 : statSync(target).mode & 0o777);
+    writeFileAtomically(
+      target,
+      `${JSON.stringify(next, null, 2)}\n`,
+      text === null ? 0o600 : statSync(target).mode & 0o777,
+    );
     return { kind: "added", path, backup };
   } catch (err) {
     return { kind: "manual", path, why: `not writable (${code(err)})` };
@@ -70,15 +91,24 @@ export function allowPorticoTools(path: string): AllowOutcome {
 export function allowLine(outcome: AllowOutcome): string | null {
   switch (outcome.kind) {
     case "added":
-      return `Added ${PORTICO_ALLOW_RULE} to permissions.allow in ${outcome.path}, so Claude Code runs the Portico tools ` + "without asking. To skip this step, join with --no-allow.";
+      return (
+        `Added ${PORTICO_ALLOW_RULE} to permissions.allow in ${outcome.path}, so Claude Code runs the Portico tools ` +
+        "without asking. To skip this step, join with --no-allow."
+      );
     case "present":
       return null;
     case "manual":
-      return `${outcome.path} was left unchanged (${outcome.why}). To let Claude Code run the Portico tools without asking, ` + `add "${PORTICO_ALLOW_RULE}" to permissions.allow in that file.`;
+      return (
+        `${outcome.path} was left unchanged (${outcome.why}). To let Claude Code run the Portico tools without asking, ` +
+        `add "${PORTICO_ALLOW_RULE}" to permissions.allow in that file.`
+      );
   }
 }
 
-export type RemoveOutcome = { kind: "removed"; path: string } | { kind: "absent"; path: string } | { kind: "manual"; path: string; why: string };
+export type RemoveOutcome =
+  | { kind: "removed"; path: string }
+  | { kind: "absent"; path: string }
+  | { kind: "manual"; path: string; why: string };
 
 /**
  * Takes Portico's allow rule back out of Claude Code's user settings, keeping everything else. Written atomically,
@@ -108,13 +138,21 @@ export function removePorticoAllowRule(path: string): RemoveOutcome {
   if (!isObject(permissions)) return { kind: "manual", path, why: "permissions is not an object" };
   const allow = permissions.allow;
   if (allow === undefined) return { kind: "absent", path };
-  if (!Array.isArray(allow)) return { kind: "manual", path, why: "permissions.allow is not a list" };
+  if (!Array.isArray(allow))
+    return { kind: "manual", path, why: "permissions.allow is not a list" };
   if (!allow.includes(PORTICO_ALLOW_RULE)) return { kind: "absent", path };
 
-  const next = { ...settings, permissions: { ...permissions, allow: allow.filter((rule) => rule !== PORTICO_ALLOW_RULE) } };
+  const next = {
+    ...settings,
+    permissions: { ...permissions, allow: allow.filter((rule) => rule !== PORTICO_ALLOW_RULE) },
+  };
   try {
     accessSync(target, constants.W_OK);
-    writeFileAtomically(target, `${JSON.stringify(next, null, 2)}\n`, statSync(target).mode & 0o777);
+    writeFileAtomically(
+      target,
+      `${JSON.stringify(next, null, 2)}\n`,
+      statSync(target).mode & 0o777,
+    );
     return { kind: "removed", path };
   } catch (err) {
     return { kind: "manual", path, why: `not writable (${code(err)})` };
@@ -160,7 +198,10 @@ export type SettingsOutcome = { kind: "written" | "unchanged" } | { kind: "manua
  * the file has to be changed by hand. Written as the allow rule is: atomically, through a symlink to its target, after
  * the one-time backup. A missing file counts as empty settings.
  */
-export function updateClaudeSettings(path: string, change: (settings: Record<string, unknown>) => Record<string, unknown> | string | null): SettingsOutcome {
+export function updateClaudeSettings(
+  path: string,
+  change: (settings: Record<string, unknown>) => Record<string, unknown> | string | null,
+): SettingsOutcome {
   let target = path;
   let text: string | null = null;
   try {
@@ -186,7 +227,11 @@ export function updateClaudeSettings(path: string, change: (settings: Record<str
     if (text !== null) accessSync(target, constants.W_OK);
     if (text !== null) keepBackup(`${path}.portico.bak`, text);
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-    writeFileAtomically(target, `${JSON.stringify(next, null, 2)}\n`, text === null ? 0o600 : statSync(target).mode & 0o777);
+    writeFileAtomically(
+      target,
+      `${JSON.stringify(next, null, 2)}\n`,
+      text === null ? 0o600 : statSync(target).mode & 0o777,
+    );
     return { kind: "written" };
   } catch (err) {
     return { kind: "manual", why: `not writable (${code(err)})` };

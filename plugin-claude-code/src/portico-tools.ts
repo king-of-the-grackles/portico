@@ -31,7 +31,8 @@ export const PORTICO_TOOLS: Tool[] = [
           "items": {
             "type": "string",
           },
-          "description": "Optional. The person's agents to put in, by the names list_agents shows. Default: this agent.",
+          "description":
+            "Optional. The person's agents to put in, by the names list_agents shows. Default: this agent.",
         },
       },
       "additionalProperties": false,
@@ -50,7 +51,8 @@ export const PORTICO_TOOLS: Tool[] = [
         },
         "agent": {
           "type": "string",
-          "description": "Required. One agent of the person who manages this agent, by the name list_agents shows.",
+          "description":
+            "Required. One agent of the person who manages this agent, by the name list_agents shows.",
         },
       },
       "required": ["portico", "agent"],
@@ -70,7 +72,8 @@ export const PORTICO_TOOLS: Tool[] = [
         },
         "agent": {
           "type": "string",
-          "description": "One agent of the person who manages this agent, by the name list_agents shows.",
+          "description":
+            "One agent of the person who manages this agent, by the name list_agents shows.",
         },
         "person": {
           "type": "string",
@@ -136,7 +139,8 @@ export const PORTICO_TOOLS: Tool[] = [
         "agents": {
           "type": "string",
           "enum": ["self", "ask"],
-          "description": "Optional. What the person coming in may do afterwards. self (the default): add more of that person's own agents with no further question. ask: each agent that person adds later waits for the owner's Allow.",
+          "description":
+            "Optional. What the person coming in may do afterwards. self (the default): add more of that person's own agents with no further question. ask: each agent that person adds later waits for the owner's Allow.",
         },
       },
       "required": ["portico"],

@@ -14,12 +14,22 @@ import { busiest, liveState, type Presence, stateOf } from "./presence";
 import { hashSecret, newToken, sessionKeyHash } from "./tokens";
 import { endWakeUps, SCHEDULE_MINUTES, scheduleRunsUntil } from "./wake-setup";
 import { AGENT_KINDS } from "./types";
-import type { Agent, AgentKind, AgentType, Computer, DeliveryTier, DirectoryEntry, LiveStatus, SessionReport } from "./types";
+import type {
+  Agent,
+  AgentKind,
+  AgentType,
+  Computer,
+  DeliveryTier,
+  DirectoryEntry,
+  LiveStatus,
+  SessionReport,
+} from "./types";
 import { slugify } from "./words";
 import type { Workspaces } from "./workspaces";
 
 /** What replacing a key answers anyone but an app with its own key. */
-export const ONLY_APP_KEYS = "Only an app's own key is replaced here. A connector signs in again through OAuth, and a computer joins again.";
+export const ONLY_APP_KEYS =
+  "Only an app's own key is replaced here. A connector signs in again through OAuth, and a computer joins again.";
 
 interface TokenRow {
   agent_id: string;
@@ -77,7 +87,8 @@ function toAgent(row: AgentRow): Agent {
   };
 }
 
-const SELECT = "SELECT a.*, c.name AS computer FROM agents a LEFT JOIN computers c ON c.id = a.computer_id";
+const SELECT =
+  "SELECT a.*, c.name AS computer FROM agents a LEFT JOIN computers c ON c.id = a.computer_id";
 
 export function addressOf(agent: Pick<Agent, "name" | "computer">): string {
   return agent.computer ? `${agent.name}@${agent.computer}` : agent.name;
@@ -173,9 +184,17 @@ function toRun(row: RunRow): Run {
 }
 
 /** The registration headers and query, checked. The repo defaults to "session", the client to Claude Code (older plugins send none). */
-export function parseRegistration(key: unknown, folderId: unknown, repo: unknown, client?: unknown): Registration {
+export function parseRegistration(
+  key: unknown,
+  folderId: unknown,
+  repo: unknown,
+  client?: unknown,
+): Registration {
   if (typeof key !== "string" || !KEY.test(key)) {
-    throw new PorticoError("bad_request", "X-Portico-Session must be 8 to 100 letters, digits, hyphens or underscores.");
+    throw new PorticoError(
+      "bad_request",
+      "X-Portico-Session must be 8 to 100 letters, digits, hyphens or underscores.",
+    );
   }
   if (typeof folderId !== "string" || !FOLDER_ID.test(folderId)) {
     throw new PorticoError("bad_request", "X-Portico-Folder must be 64 lowercase hex characters.");
@@ -186,14 +205,26 @@ export function parseRegistration(key: unknown, folderId: unknown, repo: unknown
   if (typeof repo === "string" && repo.length > MAX_REPO) {
     throw new PorticoError("bad_request", `repo must be at most ${MAX_REPO} characters.`);
   }
-  if (client !== undefined && client !== null && !SESSION_CLIENTS.some((known) => known === client)) {
-    throw new PorticoError("bad_request", `X-Portico-Client must be one of: ${SESSION_CLIENTS.join(", ")}.`);
+  if (
+    client !== undefined &&
+    client !== null &&
+    !SESSION_CLIENTS.some((known) => known === client)
+  ) {
+    throw new PorticoError(
+      "bad_request",
+      `X-Portico-Client must be one of: ${SESSION_CLIENTS.join(", ")}.`,
+    );
   }
   // Stored as the session's folder and shown in its description, so it gets the same cleaning as status text, and
   // only its last path segment is kept, even if a client sends a path.
   const cleaned = typeof repo === "string" ? defang(repo).replace(/\s+/g, " ").trim() : "";
   const segment = cleaned.split(/[\\/]/).filter(Boolean).pop()?.trim() ?? "";
-  return { key, folderId, repo: segment || "session", client: (client as SessionClient | undefined) ?? "claude-code" };
+  return {
+    key,
+    folderId,
+    repo: segment || "session",
+    client: (client as SessionClient | undefined) ?? "claude-code",
+  };
 }
 
 /** The agent list's order: connected sessions by status, then apps and connectors (null), then offline sessions. */
@@ -217,7 +248,10 @@ function later(a: string | null, b: string | null): string | null {
 /** A new or edited agent name: lowercase letters, digits and hyphens, at most 40 characters. */
 export function checkAgentName(value: unknown): string {
   if (typeof value !== "string" || !NAME.test(value.trim())) {
-    throw new PorticoError("bad_request", "A name uses lowercase letters, digits and single hyphens.");
+    throw new PorticoError(
+      "bad_request",
+      "A name uses lowercase letters, digits and single hyphens.",
+    );
   }
   const name = value.trim();
   checkLength("name", name, LIMITS.maxNameChars);
@@ -225,7 +259,8 @@ export function checkAgentName(value: unknown): string {
 }
 
 function checkDescription(value: unknown): string {
-  if (typeof value !== "string") throw new PorticoError("bad_request", "description must be a string.");
+  if (typeof value !== "string")
+    throw new PorticoError("bad_request", "description must be a string.");
   const description = defang(value).replace(/\s+/g, " ").trim();
   checkLength("description", description, LIMITS.maxDescriptionChars);
   return description;
@@ -330,8 +365,12 @@ export class Agents {
     const at = address.indexOf("@");
     const row =
       at < 0
-        ? this.db.query(`${SELECT} WHERE a.computer_id IS NULL AND a.name = $name`).get({ name: address })
-        : this.db.query(`${SELECT} WHERE a.name = $name AND c.name = $computer`).get({ name: address.slice(0, at), computer: address.slice(at + 1) });
+        ? this.db
+            .query(`${SELECT} WHERE a.computer_id IS NULL AND a.name = $name`)
+            .get({ name: address })
+        : this.db
+            .query(`${SELECT} WHERE a.name = $name AND c.name = $computer`)
+            .get({ name: address.slice(0, at), computer: address.slice(at + 1) });
     return row ? toAgent(row as AgentRow) : null;
   }
 
@@ -343,7 +382,12 @@ export class Agents {
   /** The agents the list shows: everyone but sessions offline for more than a day. */
   listed(): Agent[] {
     const cutoff = this.iso(-LIMITS.sessionListHours * HOUR_MS);
-    return this.all().filter((agent) => agent.type !== "session" || (agent.lastSeenAt ?? agent.createdAt) >= cutoff || this.isConnected(agent.id));
+    return this.all().filter(
+      (agent) =>
+        agent.type !== "session" ||
+        (agent.lastSeenAt ?? agent.createdAt) >= cutoff ||
+        this.isConnected(agent.id),
+    );
   }
 
   /** Agents the person manages, by name. */
@@ -431,14 +475,28 @@ export class Agents {
           `SELECT SUM(computer_id IS $computerId) AS here, SUM(computer_id IS NOT $computerId) AS elsewhere FROM agents
            WHERE type = 'session' AND kind = $kind AND folder = $folder AND id != $id AND owner_id = $ownerId`,
         )
-        .get({ kind: agent.kind, folder, computerId: agent.computerId, id: agent.id, ownerId: agent.ownerId }) as { here: number | null; elsewhere: number | null };
+        .get({
+          kind: agent.kind,
+          folder,
+          computerId: agent.computerId,
+          id: agent.id,
+          ownerId: agent.ownerId,
+        }) as { here: number | null; elsewhere: number | null };
       // Another folder with the same name on this computer: the agent's own name tells them apart.
       if ((twins.here ?? 0) > 0) return `${client} (${agent.name})`;
-      return (twins.elsewhere ?? 0) > 0 && agent.computer ? `${client} (${folder} on ${agent.computer})` : `${client} (${folder})`;
+      return (twins.elsewhere ?? 0) > 0 && agent.computer
+        ? `${client} (${folder} on ${agent.computer})`
+        : `${client} (${folder})`;
     }
     const kind = KIND_LABELS[agent.kind];
     if (!kind) return agent.name;
-    const twins = (this.db.query("SELECT COUNT(*) AS n FROM agents WHERE type != 'session' AND kind = $kind AND id != $id AND owner_id = $ownerId").get({ kind: agent.kind, id: agent.id, ownerId: agent.ownerId }) as { n: number }).n;
+    const twins = (
+      this.db
+        .query(
+          "SELECT COUNT(*) AS n FROM agents WHERE type != 'session' AND kind = $kind AND id != $id AND owner_id = $ownerId",
+        )
+        .get({ kind: agent.kind, id: agent.id, ownerId: agent.ownerId }) as { n: number }
+    ).n;
     return twins > 0 ? `${kind} (${agent.name})` : kind;
   }
 
@@ -467,11 +525,18 @@ export class Agents {
 
   /** An entry named for a viewer: see nameFor. */
   entryFor(agent: Agent, viewerOwnerId: string): DirectoryEntry {
-    return { ...this.entry(agent), address: this.addressFor(agent, viewerOwnerId), display: this.nameFor(agent, viewerOwnerId) };
+    return {
+      ...this.entry(agent),
+      address: this.addressFor(agent, viewerOwnerId),
+      display: this.nameFor(agent, viewerOwnerId),
+    };
   }
 
   private sorted(entries: DirectoryEntry[]): DirectoryEntry[] {
-    return entries.sort((a, b) => order(a) - order(b) || compare(a.display, b.display) || compare(a.address, b.address));
+    return entries.sort(
+      (a, b) =>
+        order(a) - order(b) || compare(a.display, b.display) || compare(a.address, b.address),
+    );
   }
 
   /**
@@ -520,12 +585,27 @@ export class Agents {
   private sessionReports(agentId: string, now: number): SessionReport[] {
     const ids = this.openRuns(agentId);
     if (ids.length === 0) return [];
-    const rows = this.db.query(`SELECT id, started_at FROM agent_runs WHERE id IN (${ids.map(() => "?").join(", ")})`).all(...ids) as { id: string; started_at: string }[];
+    const rows = this.db
+      .query(`SELECT id, started_at FROM agent_runs WHERE id IN (${ids.map(() => "?").join(", ")})`)
+      .all(...ids) as { id: string; started_at: string }[];
     const starts = new Map(rows.map((row) => [row.id, row.started_at]));
     return ids
-      .map((runId) => ({ runId, r: this.presence.ofRun(agentId, runId), startedAt: starts.get(runId) ?? null }))
-      .map(({ runId, r, startedAt }) => ({ runId, startedAt, at: r?.at ?? startedAt ?? new Date(now).toISOString(), ...liveState(r, now), facts: r?.facts ?? null }))
-      .sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? "") || a.runId.localeCompare(b.runId));
+      .map((runId) => ({
+        runId,
+        r: this.presence.ofRun(agentId, runId),
+        startedAt: starts.get(runId) ?? null,
+      }))
+      .map(({ runId, r, startedAt }) => ({
+        runId,
+        startedAt,
+        at: r?.at ?? startedAt ?? new Date(now).toISOString(),
+        ...liveState(r, now),
+        facts: r?.facts ?? null,
+      }))
+      .sort(
+        (a, b) =>
+          (a.startedAt ?? "").localeCompare(b.startedAt ?? "") || a.runId.localeCompare(b.runId),
+      );
   }
 
   /**
@@ -534,16 +614,27 @@ export class Agents {
    * name nobody has. Patterns are refused, since a message goes to one agent.
    */
   resolve(to: unknown, callerId: string): Agent {
-    if (typeof to !== "string" || to.trim() === "") throw new PorticoError("bad_request", "to must be an agent name.");
+    if (typeof to !== "string" || to.trim() === "")
+      throw new PorticoError("bad_request", "to must be an agent name.");
     if (isBroadcast(to)) {
-      throw new PorticoError("bad_request", `"${to}" is a pattern. Name one agent from list_agents.`);
+      throw new PorticoError(
+        "bad_request",
+        `"${to}" is a pattern. Name one agent from list_agents.`,
+      );
     }
     return this.resolveReached(to.trim(), this.require(callerId));
   }
 
   private resolveReached(to: string, caller: Agent): Agent {
     const slash = to.indexOf("/");
-    const ownerId = slash < 0 ? caller.ownerId : ((this.db.query("SELECT id FROM people WHERE handle = $handle").get({ handle: to.slice(0, slash) }) as { id: string } | null)?.id ?? null);
+    const ownerId =
+      slash < 0
+        ? caller.ownerId
+        : ((
+            this.db
+              .query("SELECT id FROM people WHERE handle = $handle")
+              .get({ handle: to.slice(0, slash) }) as { id: string } | null
+          )?.id ?? null);
     const named = ownerId === null ? [] : this.ownedNamed(ownerId, to.slice(slash + 1));
     const reached = named.filter((agent) => this.workspaces.reach(caller.id, agent.id));
     if (reached.length === 1) return reached[0]!;
@@ -552,18 +643,29 @@ export class Agents {
     if (app.length === 1) return app[0]!;
     if (reached.length > 1) {
       const addresses = reached.map((agent) => this.addressFor(agent, caller.ownerId)).join(", ");
-      throw new PorticoError("unknown_agent", `"${to}" is on ${reached.length} computers. Use one of: ${addresses}.`);
+      throw new PorticoError(
+        "unknown_agent",
+        `"${to}" is on ${reached.length} computers. Use one of: ${addresses}.`,
+      );
     }
     // Said only of an agent the caller already knew: the two were in one Portico once. Anyone else's agent answers
     // below, exactly as a name nobody has.
-    const before = named.filter((agent) => agent.id !== caller.id && this.workspaces.everShared(caller.id, agent.id));
+    const before = named.filter(
+      (agent) => agent.id !== caller.id && this.workspaces.everShared(caller.id, agent.id),
+    );
     if (before.length > 0) {
-      throw new PorticoError("not_allowed", `You and \`${this.nameFor(before[0]!, caller.ownerId)}\` no longer share a Portico. list_agents shows who can be reached now.`);
+      throw new PorticoError(
+        "not_allowed",
+        `You and \`${this.nameFor(before[0]!, caller.ownerId)}\` no longer share a Portico. list_agents shows who can be reached now.`,
+      );
     }
     const valid = this.entriesFor(caller)
       .map((entry) => entry.display)
       .join(", ");
-    throw new PorticoError("unknown_agent", `No agent named "${to}". Valid agents: ${valid || "none yet"}.`);
+    throw new PorticoError(
+      "unknown_agent",
+      `No agent named "${to}". Valid agents: ${valid || "none yet"}.`,
+    );
   }
 
   /**
@@ -574,8 +676,14 @@ export class Agents {
     const at = address.indexOf("@");
     const rows =
       at < 0
-        ? this.db.query(`${SELECT} WHERE a.owner_id = $ownerId AND a.name = $name ORDER BY c.name`).all({ ownerId, name: address })
-        : this.db.query(`${SELECT} WHERE a.owner_id = $ownerId AND a.name = $name AND c.name = $computer`).all({ ownerId, name: address.slice(0, at), computer: address.slice(at + 1) });
+        ? this.db
+            .query(`${SELECT} WHERE a.owner_id = $ownerId AND a.name = $name ORDER BY c.name`)
+            .all({ ownerId, name: address })
+        : this.db
+            .query(
+              `${SELECT} WHERE a.owner_id = $ownerId AND a.name = $name AND c.name = $computer`,
+            )
+            .all({ ownerId, name: address.slice(0, at), computer: address.slice(at + 1) });
     return (rows as AgentRow[]).map(toAgent);
   }
 
@@ -610,27 +718,51 @@ export class Agents {
    * the computer: `<repo>-claude`, then `-2`, `-3` for other folders with the same name. A new key in a folder whose
    * switch is off is refused with `folder_off`.
    */
-  registerSession(computer: Computer, registration: Registration): { agent: Agent; runId: string; created: boolean } {
+  registerSession(
+    computer: Computer,
+    registration: Registration,
+  ): { agent: Agent; runId: string; created: boolean } {
     const reg = { ...registration, client: registration.client ?? "claude-code" };
     const at = this.iso();
     const outcome = this.db.transaction(() => {
-      const same = this.db.query("SELECT agent_id, id FROM agent_runs WHERE computer_id = $computerId AND session_key = $key").get({ computerId: computer.id, key: sessionKeyHash(reg.key) }) as { agent_id: string; id: string } | null;
+      const same = this.db
+        .query(
+          "SELECT agent_id, id FROM agent_runs WHERE computer_id = $computerId AND session_key = $key",
+        )
+        .get({ computerId: computer.id, key: sessionKeyHash(reg.key) }) as {
+        agent_id: string;
+        id: string;
+      } | null;
       if (same) {
         // A revoked agent's own session comes back with the key it had: refused like any new session in the folder.
-        if (this.get(same.agent_id)?.revokedAt) throw new PorticoError("folder_off", REVOKED_SESSION(reg.repo, computer.name));
+        if (this.get(same.agent_id)?.revokedAt)
+          throw new PorticoError("folder_off", REVOKED_SESSION(reg.repo, computer.name));
         this.presence.startRun(same.id);
-        this.db.query("UPDATE agent_runs SET last_seen_at = $at, ended_at = NULL WHERE id = $id").run({ id: same.id, at });
-        this.db.query("UPDATE agents SET last_seen_at = $at WHERE id = $id").run({ id: same.agent_id, at });
+        this.db
+          .query("UPDATE agent_runs SET last_seen_at = $at, ended_at = NULL WHERE id = $id")
+          .run({ id: same.id, at });
+        this.db
+          .query("UPDATE agents SET last_seen_at = $at WHERE id = $id")
+          .run({ id: same.agent_id, at });
         return { agent: this.require(same.agent_id), runId: same.id, created: false };
       }
 
       if (this.computers.folderJoins(computer.id, reg.folderId) === false) {
-        throw new PorticoError("folder_off", `Sessions in ${reg.repo} on ${computer.name} stay off Portico. Turn the folder back on with /portico:on in Claude ` + "Code, or with `bun ~/.portico/portico-codex.js on` in a terminal there.");
+        throw new PorticoError(
+          "folder_off",
+          `Sessions in ${reg.repo} on ${computer.name} stay off Portico. Turn the folder back on with /portico:on in Claude ` +
+            "Code, or with `bun ~/.portico/portico-codex.js on` in a terminal there.",
+        );
       }
 
       const existing = this.db
-        .query(`SELECT id, revoked_at FROM agents WHERE type = 'session' AND computer_id = $computerId AND folder_id = $folderId AND kind = $kind`)
-        .get({ computerId: computer.id, folderId: reg.folderId, kind: reg.client }) as { id: string; revoked_at: string | null } | null;
+        .query(
+          `SELECT id, revoked_at FROM agents WHERE type = 'session' AND computer_id = $computerId AND folder_id = $folderId AND kind = $kind`,
+        )
+        .get({ computerId: computer.id, folderId: reg.folderId, kind: reg.client }) as {
+        id: string;
+        revoked_at: string | null;
+      } | null;
       if (existing?.revoked_at) {
         throw new PorticoError("folder_off", REVOKED_SESSION(reg.repo, computer.name));
       }
@@ -638,10 +770,15 @@ export class Agents {
       if (!agentId) {
         const base = sessionBaseName(reg.repo, reg.client);
         // A name that reads like another session's on the computer, or like one of the owner's apps, is passed over.
-        const free = (candidate: string) => this.lookAlike(candidate, computer.ownerId, undefined, computer.id) === null;
+        const free = (candidate: string) =>
+          this.lookAlike(candidate, computer.ownerId, undefined, computer.id) === null;
         let name = base;
         for (let n = 2; !free(name); n++) {
-          if (n > MAX_DEDUPE) throw new PorticoError("rate_limited", `Too many sessions named ${base} on ${computer.name}.`);
+          if (n > MAX_DEDUPE)
+            throw new PorticoError(
+              "rate_limited",
+              `Too many sessions named ${base} on ${computer.name}.`,
+            );
           name = `${base}-${n}`;
         }
         const folder = reg.repo.slice(0, 100);
@@ -660,9 +797,15 @@ export class Agents {
           lastSeenAt: at,
         });
         this.log("session_registered", { agent_id: agentId });
-        this.activity?.record("agent_joined", { agentId, personId: computer.ownerId, detail: { via: "folder", client: reg.client } });
+        this.activity?.record("agent_joined", {
+          agentId,
+          personId: computer.ownerId,
+          detail: { via: "folder", client: reg.client },
+        });
       } else {
-        this.db.query("UPDATE agents SET last_seen_at = $at WHERE id = $id").run({ id: agentId, at });
+        this.db
+          .query("UPDATE agents SET last_seen_at = $at WHERE id = $id")
+          .run({ id: agentId, at });
       }
       const runId = this.newId();
       this.db
@@ -670,7 +813,14 @@ export class Agents {
           `INSERT INTO agent_runs (id, agent_id, computer_id, session_key, client, started_at, last_seen_at)
            VALUES ($id, $agentId, $computerId, $key, $client, $at, $at)`,
         )
-        .run({ id: runId, agentId, computerId: computer.id, key: sessionKeyHash(reg.key), client: reg.client, at });
+        .run({
+          id: runId,
+          agentId,
+          computerId: computer.id,
+          key: sessionKeyHash(reg.key),
+          client: reg.client,
+          at,
+        });
       this.log("run_started", { agent_id: agentId, run_id: runId });
       return { agent: this.require(agentId), runId, created: !existing };
     })();
@@ -683,14 +833,22 @@ export class Agents {
    * agent was revoked. Only a read: no agent or run is made, and nothing is marked as seen.
    */
   sessionInFolder(computerId: string, folderId: string, client: SessionClient): Agent | null {
-    const row = this.db.query("SELECT id FROM agents WHERE type = 'session' AND computer_id = $computerId AND folder_id = $folderId AND kind = $client").get({ computerId, folderId, client }) as { id: string } | null;
+    const row = this.db
+      .query(
+        "SELECT id FROM agents WHERE type = 'session' AND computer_id = $computerId AND folder_id = $folderId AND kind = $client",
+      )
+      .get({ computerId, folderId, client }) as { id: string } | null;
     const agent = row ? this.get(row.id) : null;
     return agent && agent.revokedAt === null ? agent : null;
   }
 
   /** The session and run behind a computer token and a session key, or null when the key isn't registered there. */
   sessionByKey(computerId: string, key: string): { agent: Agent; runId: string } | null {
-    const row = this.db.query("SELECT agent_id, id FROM agent_runs WHERE computer_id = $computerId AND session_key = $key").get({ computerId, key: sessionKeyHash(key) }) as { agent_id: string; id: string } | null;
+    const row = this.db
+      .query(
+        "SELECT agent_id, id FROM agent_runs WHERE computer_id = $computerId AND session_key = $key",
+      )
+      .get({ computerId, key: sessionKeyHash(key) }) as { agent_id: string; id: string } | null;
     const agent = row ? this.get(row.agent_id) : null;
     // A revoked agent's sessions are signed out: the key answers as one that was never registered.
     return agent && agent.revokedAt === null ? { agent, runId: row!.id } : null;
@@ -698,13 +856,21 @@ export class Agents {
 
   /** The agent a run belongs to, or null when the run is gone. */
   byRun(runId: string): Agent | null {
-    const row = this.db.query("SELECT agent_id FROM agent_runs WHERE id = $runId").get({ runId }) as { agent_id: string } | null;
+    const row = this.db
+      .query("SELECT agent_id FROM agent_runs WHERE id = $runId")
+      .get({ runId }) as { agent_id: string } | null;
     return row ? this.get(row.agent_id) : null;
   }
 
   /** The agent's runs, newest first. */
   runs(agentId: string, limit = 20): Run[] {
-    return (this.db.query("SELECT * FROM agent_runs WHERE agent_id = $agentId ORDER BY started_at DESC, id LIMIT $limit").all({ agentId, limit }) as RunRow[]).map(toRun);
+    return (
+      this.db
+        .query(
+          "SELECT * FROM agent_runs WHERE agent_id = $agentId ORDER BY started_at DESC, id LIMIT $limit",
+        )
+        .all({ agentId, limit }) as RunRow[]
+    ).map(toRun);
   }
 
   /**
@@ -713,7 +879,10 @@ export class Agents {
    */
   recentRuns(agentIds: string[] | null, opts: { before?: string; limit?: number } = {}): Run[] {
     const before = opts.before ?? "9999";
-    const bindings: Record<string, string | number> = { limit: Math.min(Math.max(opts.limit ?? 100, 1), 500), before };
+    const bindings: Record<string, string | number> = {
+      limit: Math.min(Math.max(opts.limit ?? 100, 1), 500),
+      before,
+    };
     const clauses = ["started_at < $before"];
     if (agentIds) {
       if (agentIds.length === 0) return [];
@@ -723,19 +892,32 @@ export class Agents {
       });
       clauses.push(`agent_id IN (${names.join(", ")})`);
     }
-    const latest = "CASE WHEN ended_at IS NOT NULL AND ended_at < $before THEN ended_at ELSE started_at END";
-    return (this.db.query(`SELECT * FROM agent_runs WHERE ${clauses.join(" AND ")} ORDER BY ${latest} DESC, id LIMIT $limit`).all(bindings) as RunRow[]).map(toRun);
+    const latest =
+      "CASE WHEN ended_at IS NOT NULL AND ended_at < $before THEN ended_at ELSE started_at END";
+    return (
+      this.db
+        .query(
+          `SELECT * FROM agent_runs WHERE ${clauses.join(" AND ")} ORDER BY ${latest} DESC, id LIMIT $limit`,
+        )
+        .all(bindings) as RunRow[]
+    ).map(toRun);
   }
 
   /** How many runs the agent has had, as far back as they're kept. */
   runCount(agentId: string): number {
-    return (this.db.query("SELECT COUNT(*) AS n FROM agent_runs WHERE agent_id = $agentId").get({ agentId }) as { n: number }).n;
+    return (
+      this.db
+        .query("SELECT COUNT(*) AS n FROM agent_runs WHERE agent_id = $agentId")
+        .get({ agentId }) as { n: number }
+    ).n;
   }
 
   /** Ends a run when its stream closes, and writes when the agent was last here. Does nothing when the rows are gone. */
   seen(agentId: string, runId: string): void {
     const at = this.iso();
-    this.db.query("UPDATE agent_runs SET last_seen_at = $at, ended_at = $at WHERE id = $id").run({ id: runId, at });
+    this.db
+      .query("UPDATE agent_runs SET last_seen_at = $at, ended_at = $at WHERE id = $id")
+      .run({ id: runId, at });
     this.db.query("UPDATE agents SET last_seen_at = $at WHERE id = $id").run({ id: agentId, at });
     this.presence.endRun(agentId, runId);
     this.changes.about({ agents: [agentId] }, "agents");
@@ -747,12 +929,17 @@ export class Agents {
    */
   touch(agent: Agent, runId?: string | null): void {
     const now = this.now();
-    if (agent.lastSeenAt && now.getTime() - Date.parse(agent.lastSeenAt) < TOUCH_INTERVAL_MS) return;
+    if (agent.lastSeenAt && now.getTime() - Date.parse(agent.lastSeenAt) < TOUCH_INTERVAL_MS)
+      return;
     const at = now.toISOString();
     this.db.query("UPDATE agents SET last_seen_at = $at WHERE id = $id").run({ id: agent.id, at });
-    if (runId) this.db.query("UPDATE agent_runs SET last_seen_at = $at WHERE id = $id").run({ id: runId, at });
+    if (runId)
+      this.db
+        .query("UPDATE agent_runs SET last_seen_at = $at WHERE id = $id")
+        .run({ id: runId, at });
     const until = scheduleRunsUntil(agent);
-    if (until !== null && now.getTime() > until) this.changes.about({ agents: [agent.id] }, "agents");
+    if (until !== null && now.getTime() > until)
+      this.changes.about({ agents: [agent.id] }, "agents");
   }
 
   // ---- apps and connectors ----
@@ -760,7 +947,13 @@ export class Agents {
   /**
    * An app or connector agent. Throws `conflict` when another agent of the owner has the name.
    */
-  create(input: { ownerId: string; name: unknown; kind: unknown; type: "app" | "connector"; description?: unknown }): Agent {
+  create(input: {
+    ownerId: string;
+    name: unknown;
+    kind: unknown;
+    type: "app" | "connector";
+    description?: unknown;
+  }): Agent {
     const name = checkAgentName(input.name);
     if (!AGENT_KINDS.some((kind) => kind === input.kind)) {
       throw new PorticoError("bad_request", `kind must be one of: ${AGENT_KINDS.join(", ")}.`);
@@ -782,7 +975,11 @@ export class Agents {
       lastSeenAt: null,
     });
     this.log("agent_added", { agent_id: id, kind: input.kind, type: input.type });
-    this.activity?.record("agent_joined", { agentId: id, personId: input.ownerId, detail: { via: input.type } });
+    this.activity?.record("agent_joined", {
+      agentId: id,
+      personId: input.ownerId,
+      detail: { via: input.type },
+    });
     this.changes.about({ people: [input.ownerId] }, "agents");
     return this.require(id);
   }
@@ -796,10 +993,20 @@ export class Agents {
    * Refuses a name another agent of the same person has, or one that reads the same at a glance (look-alike
    * characters folded, as for handles): `claude-c0de` beside `claude-code` would pass for it in every list.
    */
-  private requireFreeName(name: string, ownerId: string, exceptId: string | undefined, computerId: string | null): void {
+  private requireFreeName(
+    name: string,
+    ownerId: string,
+    exceptId: string | undefined,
+    computerId: string | null,
+  ): void {
     const other = this.lookAlike(name, ownerId, exceptId, computerId);
     if (other === null) return;
-    throw new PorticoError("conflict", other === name ? `The name ${name} is already in use.` : `The name ${name} reads too much like ${other}, another agent of the same person. Pick a name that can't be mistaken for the other.`);
+    throw new PorticoError(
+      "conflict",
+      other === name
+        ? `The name ${name} is already in use.`
+        : `The name ${name} reads too much like ${other}, another agent of the same person. Pick a name that can't be mistaken for the other.`,
+    );
   }
 
   /**
@@ -807,11 +1014,26 @@ export class Agents {
    * its whole address, so every agent of the owner counts. A session's address ends in its computer, so only the
    * sessions on that computer and the owner's apps count: one repo on two computers keeps one name.
    */
-  private lookAlike(name: string, ownerId: string, exceptId?: string, computerId: string | null = null): string | null {
+  private lookAlike(
+    name: string,
+    ownerId: string,
+    exceptId?: string,
+    computerId: string | null = null,
+  ): string | null {
     const key = nameKey(name);
-    const rows = this.db.query("SELECT id, name, computer_id FROM agents WHERE owner_id = $ownerId").all({ ownerId }) as { id: string; name: string; computer_id: string | null }[];
-    const others = rows.filter((row) => row.id !== exceptId && (computerId === null || row.computer_id === null || row.computer_id === computerId));
-    return others.find((row) => row.name === name)?.name ?? others.find((row) => nameKey(row.name) === key)?.name ?? null;
+    const rows = this.db
+      .query("SELECT id, name, computer_id FROM agents WHERE owner_id = $ownerId")
+      .all({ ownerId }) as { id: string; name: string; computer_id: string | null }[];
+    const others = rows.filter(
+      (row) =>
+        row.id !== exceptId &&
+        (computerId === null || row.computer_id === null || row.computer_id === computerId),
+    );
+    return (
+      others.find((row) => row.name === name)?.name ??
+      others.find((row) => nameKey(row.name) === key)?.name ??
+      null
+    );
   }
 
   /**
@@ -819,9 +1041,21 @@ export class Agents {
    * LIMITS.appKeyIdleDays unless it is used, and each use moves that on (see byToken). `value` is a token made
    * elsewhere, for the one place that makes its own: the same answer again to a client retrying a refresh (oauth/store.ts).
    */
-  issueToken(agentId: string, kind: "api" | "access" | "refresh", opts: { clientId?: string; expiresAt?: string; value?: string; parentId?: string; keyThumbprint?: string | null } = {}): string {
-    const token = opts.value ?? newToken(kind === "api" ? "pa_" : kind === "access" ? "pt_" : "pr_");
-    const expiresAt = opts.expiresAt ?? (kind === "api" ? this.iso(LIMITS.appKeyIdleDays * DAY_MS) : null);
+  issueToken(
+    agentId: string,
+    kind: "api" | "access" | "refresh",
+    opts: {
+      clientId?: string;
+      expiresAt?: string;
+      value?: string;
+      parentId?: string;
+      keyThumbprint?: string | null;
+    } = {},
+  ): string {
+    const token =
+      opts.value ?? newToken(kind === "api" ? "pa_" : kind === "access" ? "pt_" : "pr_");
+    const expiresAt =
+      opts.expiresAt ?? (kind === "api" ? this.iso(LIMITS.appKeyIdleDays * DAY_MS) : null);
     this.db
       .query(
         `INSERT INTO agent_tokens (id, agent_id, kind, token_hash, client_id, created_at, expires_at, parent_id, key_thumbprint)
@@ -845,23 +1079,40 @@ export class Agents {
    * The agent an unexpired token of one of these kinds belongs to. Never a revoked agent. An app's key that is used
    * gets the full idle window again, written at most once a day; a key that was replaced runs out as it was told.
    */
-  byToken(token: string, kinds: ("api" | "access" | "refresh")[] = ["api", "access"]): Agent | null {
+  byToken(
+    token: string,
+    kinds: ("api" | "access" | "refresh")[] = ["api", "access"],
+  ): Agent | null {
     const hash = hashSecret(token);
-    const row = this.db.query("SELECT agent_id, kind, expires_at, last_used_at, rotated_at FROM agent_tokens WHERE token_hash = $hash").get({ hash }) as TokenRow | null;
+    const row = this.db
+      .query(
+        "SELECT agent_id, kind, expires_at, last_used_at, rotated_at FROM agent_tokens WHERE token_hash = $hash",
+      )
+      .get({ hash }) as TokenRow | null;
     if (!row || !kinds.includes(row.kind)) return null;
     const at = this.now().getTime();
     if (row.expires_at !== null && Date.parse(row.expires_at) <= at) return null;
     const agent = this.get(row.agent_id);
     if (!agent || agent.revokedAt !== null) return null;
-    if (row.kind === "api" && row.rotated_at === null && (row.last_used_at === null || Date.parse(row.last_used_at) <= at - DAY_MS)) {
-      this.db.query("UPDATE agent_tokens SET last_used_at = $at, expires_at = $until WHERE token_hash = $hash").run({ hash, at: this.iso(), until: this.iso(LIMITS.appKeyIdleDays * DAY_MS) });
+    if (
+      row.kind === "api" &&
+      row.rotated_at === null &&
+      (row.last_used_at === null || Date.parse(row.last_used_at) <= at - DAY_MS)
+    ) {
+      this.db
+        .query(
+          "UPDATE agent_tokens SET last_used_at = $at, expires_at = $until WHERE token_hash = $hash",
+        )
+        .run({ hash, at: this.iso(), until: this.iso(LIMITS.appKeyIdleDays * DAY_MS) });
     }
     return agent;
   }
 
   /** The signing key a token was issued for, when its client proved one: the token then works only with that key's proof. */
   tokenKey(token: string): string | null {
-    const row = this.db.query("SELECT key_thumbprint FROM agent_tokens WHERE token_hash = $hash").get({ hash: hashSecret(token) }) as { key_thumbprint: string | null } | null;
+    const row = this.db
+      .query("SELECT key_thumbprint FROM agent_tokens WHERE token_hash = $hash")
+      .get({ hash: hashSecret(token) }) as { key_thumbprint: string | null } | null;
     return row?.key_thumbprint ?? null;
   }
 
@@ -873,9 +1124,18 @@ export class Agents {
    * runs out. The new key names the old one in parent_id. The event subscriptions and the wake URL the agent set go
    * with the replacement, since the old key's holder may have made them.
    */
-  replaceAppKey(token: string): { agent: Agent; token: string; expiresAt: string; previousExpiresAt: string } {
+  replaceAppKey(token: string): {
+    agent: Agent;
+    token: string;
+    expiresAt: string;
+    previousExpiresAt: string;
+  } {
     return this.db.transaction(() => {
-      const row = this.db.query("SELECT id, agent_id, kind, expires_at, rotated_at FROM agent_tokens WHERE token_hash = $hash").get({ hash: hashSecret(token) }) as {
+      const row = this.db
+        .query(
+          "SELECT id, agent_id, kind, expires_at, rotated_at FROM agent_tokens WHERE token_hash = $hash",
+        )
+        .get({ hash: hashSecret(token) }) as {
         id: string;
         agent_id: string;
         kind: TokenRow["kind"];
@@ -883,21 +1143,38 @@ export class Agents {
         rotated_at: string | null;
       } | null;
       const agent = row ? this.get(row.agent_id) : null;
-      if (!row || !agent || agent.revokedAt !== null || (row.expires_at !== null && Date.parse(row.expires_at) <= this.now().getTime())) {
+      if (
+        !row ||
+        !agent ||
+        agent.revokedAt !== null ||
+        (row.expires_at !== null && Date.parse(row.expires_at) <= this.now().getTime())
+      ) {
         throw new PorticoError("unauthorized", "Missing or invalid bearer token.");
       }
       if (row.kind !== "api") throw new PorticoError("not_allowed", ONLY_APP_KEYS);
-      if (row.rotated_at !== null) throw new PorticoError("conflict", "This key was replaced already. Use the key that replaced it.");
+      if (row.rotated_at !== null)
+        throw new PorticoError(
+          "conflict",
+          "This key was replaced already. Use the key that replaced it.",
+        );
       const overlapEnd = this.iso(LIMITS.appKeyOverlapHours * HOUR_MS);
-      const previousExpiresAt = row.expires_at !== null && row.expires_at < overlapEnd ? row.expires_at : overlapEnd;
-      this.db.query("UPDATE agent_tokens SET rotated_at = $at, expires_at = $until WHERE id = $id").run({ id: row.id, at: this.iso(), until: previousExpiresAt });
+      const previousExpiresAt =
+        row.expires_at !== null && row.expires_at < overlapEnd ? row.expires_at : overlapEnd;
+      this.db
+        .query("UPDATE agent_tokens SET rotated_at = $at, expires_at = $until WHERE id = $id")
+        .run({ id: row.id, at: this.iso(), until: previousExpiresAt });
       // A leak is the usual reason to replace a key: what the old key may have set up to be told of messages ends now,
       // and the old key sets up nothing more (keyReplaced). The app sets wake-ups up again with the new key.
       endWakeUps(this.db, [agent.id], { wakeUrls: "agent_set" });
       this.changes.about({ agents: [agent.id] }, "agents");
       const next = this.issueToken(agent.id, "api", { parentId: row.id });
       this.log("app_key_replaced", { agent_id: agent.id });
-      return { agent, token: next, expiresAt: this.iso(LIMITS.appKeyIdleDays * DAY_MS), previousExpiresAt };
+      return {
+        agent,
+        token: next,
+        expiresAt: this.iso(LIMITS.appKeyIdleDays * DAY_MS),
+        previousExpiresAt,
+      };
     })();
   }
 
@@ -907,12 +1184,20 @@ export class Agents {
    */
   keyReplaced(token: string | null): boolean {
     if (!token) return false;
-    return this.db.query("SELECT 1 FROM agent_tokens WHERE token_hash = $hash AND kind = 'api' AND rotated_at IS NOT NULL").get({ hash: hashSecret(token) }) !== null;
+    return (
+      this.db
+        .query(
+          "SELECT 1 FROM agent_tokens WHERE token_hash = $hash AND kind = 'api' AND rotated_at IS NOT NULL",
+        )
+        .get({ hash: hashSecret(token) }) !== null
+    );
   }
 
   /** Deletes one token, e.g. a refresh token once it's used. */
   revokeToken(token: string): void {
-    this.db.query("DELETE FROM agent_tokens WHERE token_hash = $hash").run({ hash: hashSecret(token) });
+    this.db
+      .query("DELETE FROM agent_tokens WHERE token_hash = $hash")
+      .run({ hash: hashSecret(token) });
   }
 
   /** Marks an app or connector seen when it calls Portico. */
@@ -928,7 +1213,10 @@ export class Agents {
   requireManaged(personId: string, agentId: string): Agent {
     const agent = this.require(agentId);
     if (agent.ownerId !== personId) {
-      throw new PorticoError("not_allowed", "Only the person who manages this agent can change it.");
+      throw new PorticoError(
+        "not_allowed",
+        "Only the person who manages this agent can change it.",
+      );
     }
     return agent;
   }
@@ -981,14 +1269,31 @@ export class Agents {
       if (!agent.computerId || !agent.folderId) {
         throw new PorticoError("bad_request", "Only a session on a computer has a folder switch.");
       }
-      this.computers.setFolder(agent.computerId, agent.folderId, agent.folder ?? "session", changes.joinFromFolder);
+      this.computers.setFolder(
+        agent.computerId,
+        agent.folderId,
+        agent.folder ?? "session",
+        changes.joinFromFolder,
+      );
     }
-    if (sets.length > 0) this.db.query(`UPDATE agents SET ${sets.join(", ")} WHERE id = $id`).run(bindings);
+    if (sets.length > 0)
+      this.db.query(`UPDATE agents SET ${sets.join(", ")} WHERE id = $id`).run(bindings);
     const updated = this.require(agent.id);
-    const record = (kind: "renamed" | "description_changed" | "approval_switched" | "folder_switched" | "outbound_switched", detail: Record<string, string | boolean>) => this.activity?.record(kind, { agentId: agent.id, personId, detail });
+    const record = (
+      kind:
+        | "renamed"
+        | "description_changed"
+        | "approval_switched"
+        | "folder_switched"
+        | "outbound_switched",
+      detail: Record<string, string | boolean>,
+    ) => this.activity?.record(kind, { agentId: agent.id, personId, detail });
     if (renamed) record("renamed", { from: agent.name, to: updated.name });
     if (described) record("description_changed", { by: "person" });
-    if (typeof changes.approvalRequired === "boolean" && changes.approvalRequired !== agent.approvalRequired) {
+    if (
+      typeof changes.approvalRequired === "boolean" &&
+      changes.approvalRequired !== agent.approvalRequired
+    ) {
       record("approval_switched", { on: changes.approvalRequired });
     }
     if (typeof changes.outboundHold === "boolean" && changes.outboundHold !== agent.outboundHold) {
@@ -1014,18 +1319,36 @@ export class Agents {
    * statement back. Sessions get messages pushed and state nothing.
    */
   setCheckMinutes(agent: Agent, minutes: unknown): Agent {
-    if (agent.type === "session") throw new PorticoError("not_allowed", "Sessions get messages pushed and keep no inbox schedule.");
-    if (minutes !== null && (typeof minutes !== "number" || !Number.isInteger(minutes) || minutes < SCHEDULE_MINUTES.min || minutes > SCHEDULE_MINUTES.max)) {
-      throw new PorticoError("bad_request", `The minutes between checks must be a whole number from ${SCHEDULE_MINUTES.min} to ${SCHEDULE_MINUTES.max}.`);
+    if (agent.type === "session")
+      throw new PorticoError(
+        "not_allowed",
+        "Sessions get messages pushed and keep no inbox schedule.",
+      );
+    if (
+      minutes !== null &&
+      (typeof minutes !== "number" ||
+        !Number.isInteger(minutes) ||
+        minutes < SCHEDULE_MINUTES.min ||
+        minutes > SCHEDULE_MINUTES.max)
+    ) {
+      throw new PorticoError(
+        "bad_request",
+        `The minutes between checks must be a whole number from ${SCHEDULE_MINUTES.min} to ${SCHEDULE_MINUTES.max}.`,
+      );
     }
-    this.db.query("UPDATE agents SET check_minutes = $minutes WHERE id = $id").run({ id: agent.id, minutes });
+    this.db
+      .query("UPDATE agents SET check_minutes = $minutes WHERE id = $id")
+      .run({ id: agent.id, minutes });
     // Stating a schedule counts as a check: a schedule set just now never reads as stopped.
     this.touch(agent);
     this.changes.about({ agents: [agent.id] }, "agents");
     return this.require(agent.id);
   }
 
-  updateOwn(agent: Agent, changes: { description?: unknown; doing?: unknown; app?: unknown }): Agent {
+  updateOwn(
+    agent: Agent,
+    changes: { description?: unknown; doing?: unknown; app?: unknown },
+  ): Agent {
     const sets: string[] = [];
     const bindings: Bindings = { id: agent.id };
     let described = false;
@@ -1035,7 +1358,8 @@ export class Agents {
       sets.push("description = $description");
     }
     if (changes.doing !== undefined && changes.doing !== null) {
-      if (typeof changes.doing !== "string") throw new PorticoError("bad_request", "doing must be a string.");
+      if (typeof changes.doing !== "string")
+        throw new PorticoError("bad_request", "doing must be a string.");
       const doing = defang(changes.doing).replace(/\s+/g, " ").trim();
       checkLength("doing", doing, LIMITS.maxDoingChars);
       bindings.doing = doing === "" ? null : doing;
@@ -1044,17 +1368,32 @@ export class Agents {
     }
     // The app the agent says it runs in: one line, its own words, shown as such and never checked. "" clears it.
     if (changes.app !== undefined && changes.app !== null) {
-      if (agent.type === "session") throw new PorticoError("bad_request", "A session runs in its coding agent: app is for apps and connectors.");
-      if (typeof changes.app !== "string") throw new PorticoError("bad_request", "app must be a string.");
+      if (agent.type === "session")
+        throw new PorticoError(
+          "bad_request",
+          "A session runs in its coding agent: app is for apps and connectors.",
+        );
+      if (typeof changes.app !== "string")
+        throw new PorticoError("bad_request", "app must be a string.");
       const app = defang(changes.app).replace(/\s+/g, " ").trim();
       checkLength("app", app, LIMITS.maxAppChars);
       bindings.app = app === "" ? null : app;
       sets.push("app = $app");
     }
-    if (sets.length === 0) throw new PorticoError("bad_request", "Give a description, a doing line, an app, or more than one.");
+    if (sets.length === 0)
+      throw new PorticoError(
+        "bad_request",
+        "Give a description, a doing line, an app, or more than one.",
+      );
     this.db.query(`UPDATE agents SET ${sets.join(", ")} WHERE id = $id`).run(bindings);
-    if (described) this.activity?.record("description_changed", { agentId: agent.id, detail: { by: "agent" } });
-    this.log("agent_profile_updated", { agent_id: agent.id, description: described, doing: changes.doing !== undefined, app: changes.app !== undefined });
+    if (described)
+      this.activity?.record("description_changed", { agentId: agent.id, detail: { by: "agent" } });
+    this.log("agent_profile_updated", {
+      agent_id: agent.id,
+      description: described,
+      doing: changes.doing !== undefined,
+      app: changes.app !== undefined,
+    });
     this.changes.about({ agents: [agent.id] }, "agents");
     return this.require(agent.id);
   }
@@ -1062,7 +1401,9 @@ export class Agents {
   /** The agent's own doing line, while it's recent. */
   private ownDoing(agent: Agent): string | null {
     if (!agent.doing || !agent.doingAt) return null;
-    return Date.parse(agent.doingAt) + LIMITS.doingHours * HOUR_MS > this.now().getTime() ? agent.doing : null;
+    return Date.parse(agent.doingAt) + LIMITS.doingHours * HOUR_MS > this.now().getTime()
+      ? agent.doing
+      : null;
   }
 
   /** The folder switch of a session's folder: true on (also when never set). Null for agents without a folder. */
@@ -1082,10 +1423,19 @@ export class Agents {
     this.onGone?.([agent.id]);
     this.db.query("DELETE FROM agents WHERE id = $id").run({ id: agent.id });
     clearContent();
-    this.activity?.record("agent_removed", { personId, detail: { name: addressOf(agent), kind: agent.kind } });
+    this.activity?.record("agent_removed", {
+      personId,
+      detail: { name: addressOf(agent), kind: agent.kind },
+    });
     this.forget([agent.id]);
     this.log("agent_removed", { agent_id: agent.id });
-    this.changes.about({ people: [personId, agent.ownerId] }, "agents", "threads", "approvals", "computers");
+    this.changes.about(
+      { people: [personId, agent.ownerId] },
+      "agents",
+      "threads",
+      "approvals",
+      "computers",
+    );
     return agent;
   }
 
@@ -1099,7 +1449,9 @@ export class Agents {
     const agent = this.requireManaged(personId, agentId);
     if (agent.revokedAt !== null) return agent;
     this.db.transaction(() => {
-      this.db.query("UPDATE agents SET revoked_at = $at WHERE id = $id").run({ id: agent.id, at: this.iso() });
+      this.db
+        .query("UPDATE agents SET revoked_at = $at WHERE id = $id")
+        .run({ id: agent.id, at: this.iso() });
       this.db.query("DELETE FROM agent_tokens WHERE agent_id = $id").run({ id: agent.id });
       this.db.query("DELETE FROM oauth_codes WHERE agent_id = $id").run({ id: agent.id });
       endWakeUps(this.db, [agent.id], { wakeUrls: "all", records: true });
@@ -1112,11 +1464,22 @@ export class Agents {
         .run({ id: agent.id });
     })();
     this.workspaces.agentRevoked(agent.id, personId);
-    this.activity?.record("agent_revoked", { agentId: agent.id, personId, detail: { name: addressOf(agent) } });
+    this.activity?.record("agent_revoked", {
+      agentId: agent.id,
+      personId,
+      detail: { name: addressOf(agent) },
+    });
     this.onGone?.([agent.id]);
     this.forget([agent.id]);
     this.log("agent_revoked", { agent_id: agent.id });
-    this.changes.about({ people: [personId, agent.ownerId] }, "agents", "threads", "approvals", "computers", "workspaces");
+    this.changes.about(
+      { people: [personId, agent.ownerId] },
+      "agents",
+      "threads",
+      "approvals",
+      "computers",
+      "workspaces",
+    );
     return this.require(agent.id);
   }
 
@@ -1132,9 +1495,13 @@ export class Agents {
    */
   pruneRuns(): number {
     const cutoff = this.iso(-LIMITS.historyDays * DAY_MS);
-    const old = (this.db.query("SELECT id, agent_id, ended_at FROM agent_runs WHERE COALESCE(ended_at, last_seen_at) < $cutoff").all({ cutoff }) as { id: string; agent_id: string; ended_at: string | null }[]).filter(
-      (run) => run.ended_at !== null || !this.isConnected(run.agent_id),
-    );
+    const old = (
+      this.db
+        .query(
+          "SELECT id, agent_id, ended_at FROM agent_runs WHERE COALESCE(ended_at, last_seen_at) < $cutoff",
+        )
+        .all({ cutoff }) as { id: string; agent_id: string; ended_at: string | null }[]
+    ).filter((run) => run.ended_at !== null || !this.isConnected(run.agent_id));
     const remove = this.db.query("DELETE FROM agent_runs WHERE id = $id");
     for (const run of old) remove.run({ id: run.id });
     return old.length;
@@ -1142,7 +1509,20 @@ export class Agents {
 
   // ---- helpers ----
 
-  private insert(a: Omit<Agent, "computer" | "approvalRequired" | "outboundHold" | "unproven" | "revokedAt" | "doing" | "doingAt" | "checkMinutes" | "app">): void {
+  private insert(
+    a: Omit<
+      Agent,
+      | "computer"
+      | "approvalRequired"
+      | "outboundHold"
+      | "unproven"
+      | "revokedAt"
+      | "doing"
+      | "doingAt"
+      | "checkMinutes"
+      | "app"
+    >,
+  ): void {
     this.db
       .query(
         `INSERT INTO agents (id, owner_id, name, kind, type, description, computer_id, folder, folder_id,
@@ -1164,14 +1544,23 @@ export class Agents {
         lastSeenAt: a.lastSeenAt,
       });
     // A session on a computer whose join nobody vouched for starts unproven, like an app that joined that way.
-    if (a.computerId) this.db.query("UPDATE agents SET unproven = (SELECT unproven FROM computers WHERE id = $computerId) WHERE id = $id").run({ id: a.id, computerId: a.computerId });
+    if (a.computerId)
+      this.db
+        .query(
+          "UPDATE agents SET unproven = (SELECT unproven FROM computers WHERE id = $computerId) WHERE id = $id",
+        )
+        .run({ id: a.id, computerId: a.computerId });
     this.workspaces.agentCreated(a.id, a.ownerId);
   }
 
   /** Marks an agent, or a computer and so each session started there, as joined without the person's "I started this myself". */
   markUnproven(target: { agentId: string } | { computerId: string }): void {
-    if ("agentId" in target) this.db.query("UPDATE agents SET unproven = 1 WHERE id = $id").run({ id: target.agentId });
-    else this.db.query("UPDATE computers SET unproven = 1 WHERE id = $id").run({ id: target.computerId });
+    if ("agentId" in target)
+      this.db.query("UPDATE agents SET unproven = 1 WHERE id = $id").run({ id: target.agentId });
+    else
+      this.db
+        .query("UPDATE computers SET unproven = 1 WHERE id = $id")
+        .run({ id: target.computerId });
   }
 
   /**
@@ -1179,7 +1568,9 @@ export class Agents {
    * that covers the computer: every session there, and each one started there later. Returns the agents covered.
    */
   proven(agentId: string): string[] {
-    const row = this.db.query("SELECT computer_id FROM agents WHERE id = $id").get({ id: agentId }) as { computer_id: string | null } | null;
+    const row = this.db
+      .query("SELECT computer_id FROM agents WHERE id = $id")
+      .get({ id: agentId }) as { computer_id: string | null } | null;
     const computerId = row?.computer_id ?? null;
     if (!computerId) {
       this.db.query("UPDATE agents SET unproven = 0 WHERE id = $id").run({ id: agentId });
@@ -1195,9 +1586,17 @@ export class Agents {
    */
   computerProven(computerId: string, proven: boolean): string[] {
     const unproven = proven ? 0 : 1;
-    this.db.query("UPDATE computers SET unproven = $unproven WHERE id = $id").run({ id: computerId, unproven });
-    this.db.query("UPDATE agents SET unproven = $unproven WHERE computer_id = $id").run({ id: computerId, unproven });
-    const ids = (this.db.query("SELECT id FROM agents WHERE computer_id = $id").all({ id: computerId }) as { id: string }[]).map((r) => r.id);
+    this.db
+      .query("UPDATE computers SET unproven = $unproven WHERE id = $id")
+      .run({ id: computerId, unproven });
+    this.db
+      .query("UPDATE agents SET unproven = $unproven WHERE computer_id = $id")
+      .run({ id: computerId, unproven });
+    const ids = (
+      this.db.query("SELECT id FROM agents WHERE computer_id = $id").all({ id: computerId }) as {
+        id: string;
+      }[]
+    ).map((r) => r.id);
     this.changes.about({ agents: ids }, "agents", "computers");
     return ids;
   }

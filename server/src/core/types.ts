@@ -1,6 +1,14 @@
 import type { OldSigningKey } from "./old-signing-key";
 /** What an agent is, for icons and labels. */
-export const AGENT_KINDS = ["claude-code", "codex", "muse", "grok-bot", "dots", "claude-duet", "other"] as const;
+export const AGENT_KINDS = [
+  "claude-code",
+  "codex",
+  "muse",
+  "grok-bot",
+  "dots",
+  "claude-duet",
+  "other",
+] as const;
 export type AgentKind = (typeof AGENT_KINDS)[number];
 
 /** How an agent joined: a session on a computer, an app with a token, or an MCP connector with OAuth. */
@@ -120,7 +128,13 @@ export interface StatusReport {
 }
 
 /** One vocabulary for people and agents: Working, Available, Blocked, Paused on its usage limit, Not responding, Not running. */
-export type AgentStateWord = "working" | "available" | "blocked" | "paused" | "not_responding" | "not_running";
+export type AgentStateWord =
+  | "working"
+  | "available"
+  | "blocked"
+  | "paused"
+  | "not_responding"
+  | "not_running";
 
 /**
  * What a session's plugin reported (null: not reported), typed and checked. A changed plugin could send anything that

@@ -6,14 +6,32 @@ import { PorticoError } from "./errors";
  * Portico server, agent names and computer names within one person.
  */
 export function nameKey(name: string): string {
-  return name.replace(/-/g, "").replace(/0/g, "o").replace(/[1i]/g, "l").replace(/rn/g, "m").replace(/vv/g, "w");
+  return name
+    .replace(/-/g, "")
+    .replace(/0/g, "o")
+    .replace(/[1i]/g, "l")
+    .replace(/rn/g, "m")
+    .replace(/vv/g, "w");
 }
 
 /**
  * Words an agent or a computer can't be named: they read as Portico itself, as everyone at once, or as a part of an
  * address, so a message "from system" or "to all" would look like something it isn't.
  */
-const RESERVED_NAMES = ["admin", "all", "anyone", "everyone", "me", "none", "null", "owner", "portico", "self", "system", "undefined"];
+const RESERVED_NAMES = [
+  "admin",
+  "all",
+  "anyone",
+  "everyone",
+  "me",
+  "none",
+  "null",
+  "owner",
+  "portico",
+  "self",
+  "system",
+  "undefined",
+];
 const RESERVED_NAME_KEYS = new Set(RESERVED_NAMES.map(nameKey));
 
 /** Whether the name reads as one of the reserved words. */
@@ -23,7 +41,11 @@ export function isReservedName(name: string): boolean {
 
 /** Refuses a reserved word as an agent's name. */
 export function requireUnreservedName(name: string): void {
-  if (isReservedName(name)) throw new PorticoError("conflict", `The name ${name} is reserved: the name reads as Portico's own word. Pick another name.`);
+  if (isReservedName(name))
+    throw new PorticoError(
+      "conflict",
+      `The name ${name} is reserved: the name reads as Portico's own word. Pick another name.`,
+    );
 }
 
 /**

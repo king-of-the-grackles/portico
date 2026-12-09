@@ -2,7 +2,9 @@ import { errorName, type Logger } from "./log";
 import { SseParser } from "./sse";
 
 /** Why the stream stopped for good. `code` is the error code Portico sent with a refusal, such as `folder_off`. */
-export type StreamStop = { reason: "replaced" } | { reason: "rejected"; status: number; code: string | null; message: string };
+export type StreamStop =
+  | { reason: "replaced" }
+  | { reason: "rejected"; status: number; code: string | null; message: string };
 
 export interface StreamClientOptions {
   /** Opens GET /api/agent/stream (PorticoClient.openStream). */
@@ -93,7 +95,10 @@ export class StreamClient {
         if (res.status !== 404 || code === "not_found") {
           // A folder that's off is expected, not an error: this one line is all the log says about it.
           const level = code === "folder_off" ? "info" : "error";
-          this.opts.log(level, "stream_refused", { status: res.status, ...(code ? { code: code.slice(0, 40) } : {}) });
+          this.opts.log(level, "stream_refused", {
+            status: res.status,
+            ...(code ? { code: code.slice(0, 40) } : {}),
+          });
           this.opts.onStop({ reason: "rejected", status: res.status, code: code ?? null, message });
           return "stopped";
         }

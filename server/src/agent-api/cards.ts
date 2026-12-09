@@ -68,7 +68,11 @@ export interface CardDeps {
 const cap = (sentence: string) => sentence.charAt(0).toUpperCase() + sentence.slice(1);
 
 /** portico_status: the card for a message this agent sent, a request this agent made, or this agent's own standing. */
-export function statusCard(deps: CardDeps, agent: Agent, args: Record<string, unknown>): StatusCard {
+export function statusCard(
+  deps: CardDeps,
+  agent: Agent,
+  args: Record<string, unknown>,
+): StatusCard {
   const id = (key: string): string | null => {
     const value = args[key];
     if (value === undefined || value === null || value === "") return null;
@@ -77,7 +81,8 @@ export function statusCard(deps: CardDeps, agent: Agent, args: Record<string, un
   };
   const message = id("message");
   const request = id("request");
-  if (message !== null && request !== null) throw new PorticoError("bad_request", "Give message or request, not both.");
+  if (message !== null && request !== null)
+    throw new PorticoError("bad_request", "Give message or request, not both.");
   if (message !== null) return messageCard(deps, agent, message);
   if (request !== null) return requestCard(deps, agent, request);
   return joinedCard(deps, agent);
@@ -100,11 +105,26 @@ function joinedCard(deps: CardDeps, agent: Agent): StatusCard {
   const facts: StatusCard["facts"] = [];
   if (wake) {
     if (wake.on) facts.push({ text: "New messages wake this agent right away", tone: "ok" });
-    else if (wake.how === "waiting_address") facts.push({ text: "This agent checks for new messages about once a minute through its waiting address", tone: "ok" });
-    else if (wake.how === "schedule" && wake.schedule_minutes !== null) facts.push({ text: `This agent checks for new messages every ${wake.schedule_minutes} minutes`, tone: "warn" });
+    else if (wake.how === "waiting_address")
+      facts.push({
+        text: "This agent checks for new messages about once a minute through its waiting address",
+        tone: "ok",
+      });
+    else if (wake.how === "schedule" && wake.schedule_minutes !== null)
+      facts.push({
+        text: `This agent checks for new messages every ${wake.schedule_minutes} minutes`,
+        tone: "warn",
+      });
     else facts.push({ text: "Not getting new messages automatically yet", tone: "warn" });
   }
-  facts.push(held === 0 ? { text: `Nothing waits for a decision by ${me}`, tone: "ok" } : { text: `${held === 1 ? "1 message waits" : `${held} messages wait`} for a decision by ${me}`, tone: "warn" });
+  facts.push(
+    held === 0
+      ? { text: `Nothing waits for a decision by ${me}`, tone: "ok" }
+      : {
+          text: `${held === 1 ? "1 message waits" : `${held} messages wait`} for a decision by ${me}`,
+          tone: "warn",
+        },
+  );
   const waits = held === 1 ? "1 message waits" : `${held} messages wait`;
   // What the person can act on comes first: decisions that wait. Otherwise the one thing not working yet, if any.
   const display: StatusCard["display"] =
@@ -113,7 +133,12 @@ function joinedCard(deps: CardDeps, agent: Agent): StatusCard {
       : {
           header: `${name} is on Portico`,
           ...(wake && !wake.on && wake.how !== "waiting_address"
-            ? { note: wake.how === "schedule" && wake.schedule_minutes !== null ? `Checks for new messages every ${wake.schedule_minutes} minutes.` : "Not getting new messages automatically yet." }
+            ? {
+                note:
+                  wake.how === "schedule" && wake.schedule_minutes !== null
+                    ? `Checks for new messages every ${wake.schedule_minutes} minutes.`
+                    : "Not getting new messages automatically yet.",
+              }
             : {}),
         };
   return {
@@ -122,12 +147,24 @@ function joinedCard(deps: CardDeps, agent: Agent): StatusCard {
     display,
     pill: { text: "Joined", tone: "ok" },
     title: `${name} is on Portico`,
-    lines: [`Joined as ${name}, managed by ${me}. Agents that share a Portico with ${name} can message this agent.`],
+    lines: [
+      `Joined as ${name}, managed by ${me}. Agents that share a Portico with ${name} can message this agent.`,
+    ],
     facts,
     link:
       held === 0
-        ? { label: "Open Portico", url: `${deps.publicUrl()}/`, primary: false, help: `Opens ${host(deps)}.` }
-        : { label: "Review on Portico", url: `${deps.publicUrl()}/`, primary: true, help: `Opens ${host(deps)}. Decisions happen there, after ${me} signs in.` },
+        ? {
+            label: "Open Portico",
+            url: `${deps.publicUrl()}/`,
+            primary: false,
+            help: `Opens ${host(deps)}.`,
+          }
+        : {
+            label: "Review on Portico",
+            url: `${deps.publicUrl()}/`,
+            primary: true,
+            help: `Opens ${host(deps)}. Decisions happen there, after ${me} signs in.`,
+          },
   };
 }
 
@@ -141,25 +178,52 @@ function messageCard(deps: CardDeps, agent: Agent, id: string): StatusCard {
   const open = m.status === "held" || m.status === "pending";
   const status = open && m.expiresAt <= deps.now().toISOString() ? "expired" : m.status;
   const by = named(deps, m.decidedBy, "A person");
-  const shown = (header: string, note: { note?: string; noteAt?: string } = {}): StatusCard["display"] => ({ header: `Your message to ${to} ${header}`, subject: m.subject, ...note });
+  const shown = (
+    header: string,
+    note: { note?: string; noteAt?: string } = {},
+  ): StatusCard["display"] => ({
+    header: `Your message to ${to} ${header}`,
+    subject: m.subject,
+    ...note,
+  });
   switch (status) {
     case "held": {
       // The sender's own person for an outbound hold, otherwise the receiver's. Null once that agent is gone.
-      const deciderId = deps.agents.get(m.heldFor === "outbound" ? m.fromId : m.toId)?.ownerId ?? null;
+      const deciderId =
+        deps.agents.get(m.heldFor === "outbound" ? m.fromId : m.toId)?.ownerId ?? null;
       const own = deciderId === agent.ownerId;
       const decider = own ? me : named(deps, deciderId, "that agent's person");
       // One quiet line: why, when the reason is a surprise (a new agent), otherwise who decides and by when.
-      const newAgent = m.heldFor === "new_agent" || (m.heldFor === "outbound" && !agent.outboundHold);
-      const note = own ? (newAgent ? { note: "New agent, not confirmed yet." } : { note: "Waits for your decision until", noteAt: m.expiresAt }) : { note: `Waits for ${decider} to decide until`, noteAt: m.expiresAt };
+      const newAgent =
+        m.heldFor === "new_agent" || (m.heldFor === "outbound" && !agent.outboundHold);
+      const note = own
+        ? newAgent
+          ? { note: "New agent, not confirmed yet." }
+          : { note: "Waits for your decision until", noteAt: m.expiresAt }
+        : { note: `Waits for ${decider} to decide until`, noteAt: m.expiresAt };
       return {
         ...base,
         status,
         display: shown("is held", note),
         pill: { text: "Held", tone: "wait" },
         title: `Message to ${to} is held`,
-        lines: [heldWhy(m, agent, me, decider, to), own ? `Nothing is delivered until ${me} decides on Portico.` : `Nothing is delivered until ${decider} decides on Portico. Only ${decider} can open that page.`],
+        lines: [
+          heldWhy(m, agent, me, decider, to),
+          own
+            ? `Nothing is delivered until ${me} decides on Portico.`
+            : `Nothing is delivered until ${decider} decides on Portico. Only ${decider} can open that page.`,
+        ],
         ends: { label: "The message waits until", at: m.expiresAt },
-        ...(own ? { link: { label: "Review on Portico", url: `${deps.publicUrl()}/held/${m.id}`, primary: true, help: `Opens ${host(deps)}. Allowing happens there, after ${me} signs in.` } } : {}),
+        ...(own
+          ? {
+              link: {
+                label: "Review on Portico",
+                url: `${deps.publicUrl()}/held/${m.id}`,
+                primary: true,
+                help: `Opens ${host(deps)}. Allowing happens there, after ${me} signs in.`,
+              },
+            }
+          : {}),
       };
     }
     case "pending":
@@ -169,22 +233,31 @@ function messageCard(deps: CardDeps, agent: Agent, id: string): StatusCard {
         display: shown("is on the way"),
         pill: m.heldAt === null ? { text: "Sent", tone: "quiet" } : { text: "Allowed", tone: "ok" },
         title: `Message to ${to} is on the way`,
-        lines: [`${m.heldAt === null ? "" : `${by} allowed the message. `}${to} hasn't picked the message up yet.`],
+        lines: [
+          `${m.heldAt === null ? "" : `${by} allowed the message. `}${to} hasn't picked the message up yet.`,
+        ],
       };
     case "delivered":
       return {
         ...base,
         status,
         display: shown("was delivered"),
-        pill: m.heldAt === null ? { text: "Delivered", tone: "ok" } : { text: "Allowed", tone: "ok" },
+        pill:
+          m.heldAt === null ? { text: "Delivered", tone: "ok" } : { text: "Allowed", tone: "ok" },
         title: `Message to ${to} was delivered`,
-        lines: [m.heldAt === null ? `${to} has the message now.` : `${by} allowed the message, and ${to} has the message now.`],
+        lines: [
+          m.heldAt === null
+            ? `${to} has the message now.`
+            : `${by} allowed the message, and ${to} has the message now.`,
+        ],
       };
     case "declined":
       return {
         ...base,
         status,
-        display: shown("was not allowed", { note: `${m.decidedBy === agent.ownerId ? "You" : by} chose Don't allow.` }),
+        display: shown("was not allowed", {
+          note: `${m.decidedBy === agent.ownerId ? "You" : by} chose Don't allow.`,
+        }),
         pill: { text: "Not allowed", tone: "no" },
         title: `Message to ${to} was not delivered`,
         lines: [`${by} chose Don't allow on Portico. Nothing was delivered.`],
@@ -193,10 +266,17 @@ function messageCard(deps: CardDeps, agent: Agent, id: string): StatusCard {
       return {
         ...base,
         status,
-        display: shown("expired", m.heldAt !== null && m.decision === null ? { note: "Nobody decided in time." } : {}),
+        display: shown(
+          "expired",
+          m.heldAt !== null && m.decision === null ? { note: "Nobody decided in time." } : {},
+        ),
         pill: { text: "Expired", tone: "quiet" },
         title: `Message to ${to} expired`,
-        lines: [m.heldAt !== null && m.decision === null ? "Nobody decided in time. Nothing was delivered." : `${to} didn't pick the message up in time.`],
+        lines: [
+          m.heldAt !== null && m.decision === null
+            ? "Nobody decided in time. Nothing was delivered."
+            : `${to} didn't pick the message up in time.`,
+        ],
       };
     default:
       return {
@@ -205,7 +285,9 @@ function messageCard(deps: CardDeps, agent: Agent, id: string): StatusCard {
         display: shown("was withdrawn"),
         pill: { text: "Withdrawn", tone: "quiet" },
         title: `Message to ${to} was withdrawn`,
-        lines: ["The Portico the message went through was paused, or one of the two agents left. The message was not delivered."],
+        lines: [
+          "The Portico the message went through was paused, or one of the two agents left. The message was not delivered.",
+        ],
       };
   }
 }
@@ -217,8 +299,10 @@ function heldWhy(m: Message, agent: Agent, me: string, decider: string, to: stri
       ? `${me} asked to see each message this agent sends to other people's agents first.`
       : `This agent is new and ${me} hasn't confirmed this agent yet, so ${me} sees each message this agent sends to other people's agents first.`;
   }
-  if (m.heldFor === "new_agent") return `This agent is new and ${me} hasn't confirmed this agent yet, so ${me} is asked once before this agent's first message reaches ${to}.`;
-  if (m.heldFor === "first_contact") return `${decider}, who manages ${to}, hasn't allowed messages from ${me}'s agents yet.`;
+  if (m.heldFor === "new_agent")
+    return `This agent is new and ${me} hasn't confirmed this agent yet, so ${me} is asked once before this agent's first message reaches ${to}.`;
+  if (m.heldFor === "first_contact")
+    return `${decider}, who manages ${to}, hasn't allowed messages from ${me}'s agents yet.`;
   return `${to} requires approval for new conversations.`;
 }
 
@@ -226,11 +310,15 @@ function requestCard(deps: CardDeps, agent: Agent, id: string): StatusCard {
   const request = deps.consents.get(id);
   // A join is never shown: the page behind a join holds the code, which no agent gets from Portico. Another agent's
   // request and no request at all answer the same.
-  if (!request || request.agentId !== agent.id || isJoin(request.kind)) throw new PorticoError("not_found", "No such request.");
+  if (!request || request.agentId !== agent.id || isJoin(request.kind))
+    throw new PorticoError("not_found", "No such request.");
   const me = named(deps, agent.ownerId, MANAGER);
   const what = requestWhat(deps, agent, request);
   const base = { state: "request" as const, id: request.id, facts: [] };
-  const status = request.status === "pending" && request.expiresAt <= deps.now().toISOString() ? "expired" : request.status;
+  const status =
+    request.status === "pending" && request.expiresAt <= deps.now().toISOString()
+      ? "expired"
+      : request.status;
   // What waits for a Portico's owner has a page that is the owner's alone.
   const forOwner = request.kind === "admit_agent";
   const place = request.workspaceId ? deps.workspaces.known(request.workspaceId) : null;
@@ -243,22 +331,39 @@ function requestCard(deps: CardDeps, agent: Agent, id: string): StatusCard {
         return {
           ...base,
           status,
-          display: { header: cap(ask), note: `Waits for ${owner} to allow until`, noteAt: request.expiresAt },
+          display: {
+            header: cap(ask),
+            note: `Waits for ${owner} to allow until`,
+            noteAt: request.expiresAt,
+          },
           pill: { text: "Waiting", tone: "wait" },
           title: `${cap(what)} waits for ${owner}`,
-          lines: [`${owner} asked to allow each agent ${me} adds there, and decides on Portico. Only ${owner} can open that page. Nothing has changed yet.`],
+          lines: [
+            `${owner} asked to allow each agent ${me} adds there, and decides on Portico. Only ${owner} can open that page. Nothing has changed yet.`,
+          ],
           ends: { label: "The request waits until", at: request.expiresAt },
         };
       }
       return {
         ...base,
         status,
-        display: { header: `${cap(ask)}?`, note: `Asked by ${deps.views.nameOf(agent.id, agent)}. Runs out at`, noteAt: request.expiresAt },
+        display: {
+          header: `${cap(ask)}?`,
+          note: `Asked by ${deps.views.nameOf(agent.id, agent)}. Runs out at`,
+          noteAt: request.expiresAt,
+        },
         pill: { text: "Waiting", tone: "wait" },
         title: `Allow ${what}?`,
-        lines: [`${deps.views.nameOf(agent.id, agent)} asks ${me} to allow ${what}. Nothing has changed yet.`],
+        lines: [
+          `${deps.views.nameOf(agent.id, agent)} asks ${me} to allow ${what}. Nothing has changed yet.`,
+        ],
         ends: { label: "The request runs out at", at: request.expiresAt },
-        link: { label: "Review on Portico", url: `${deps.publicUrl()}/c/${request.id}`, primary: true, help: `Opens ${host(deps)}. Allowing happens there, after ${me} signs in.` },
+        link: {
+          label: "Review on Portico",
+          url: `${deps.publicUrl()}/c/${request.id}`,
+          primary: true,
+          help: `Opens ${host(deps)}. Allowing happens there, after ${me} signs in.`,
+        },
       };
     case "approved":
       return {
@@ -267,7 +372,9 @@ function requestCard(deps: CardDeps, agent: Agent, id: string): StatusCard {
         display: { header: `Allowed: ${ask}` },
         pill: { text: "Allowed", tone: "ok" },
         title: `${cap(what)} was allowed`,
-        lines: [`${by} chose Allow on Portico.${request.kind === "share" ? " list_porticos shows the share link to the agent that asked." : ""}`],
+        lines: [
+          `${by} chose Allow on Portico.${request.kind === "share" ? " list_porticos shows the share link to the agent that asked." : ""}`,
+        ],
       };
     case "denied":
       return {
@@ -285,7 +392,9 @@ function requestCard(deps: CardDeps, agent: Agent, id: string): StatusCard {
         display: { header: `Ran out: ${ask}` },
         pill: { text: "Ran out", tone: "quiet" },
         title: "The request ran out",
-        lines: [`Nobody allowed ${what} in time. Nothing has changed. The same call again makes a fresh request.`],
+        lines: [
+          `Nobody allowed ${what} in time. Nothing has changed. The same call again makes a fresh request.`,
+        ],
       };
   }
 }
@@ -313,7 +422,9 @@ function requestAsk(deps: CardDeps, agent: Agent, request: ConsentRequest): stri
     case "rename":
       return `rename ${where}${request.detail.name ? ` to ${quote(request.detail.name)}` : ""}`;
     case "create":
-      return request.detail.name ? `make the Portico ${quote(request.detail.name)}` : "make a new Portico";
+      return request.detail.name
+        ? `make the Portico ${quote(request.detail.name)}`
+        : "make a new Portico";
     default:
       return "make a change";
   }
@@ -342,7 +453,9 @@ function requestWhat(deps: CardDeps, agent: Agent, request: ConsentRequest): str
     case "rename":
       return `renaming ${phrase}`;
     case "create":
-      return request.detail.name ? `making the Portico ${quote(request.detail.name)}` : "making a Portico";
+      return request.detail.name
+        ? `making the Portico ${quote(request.detail.name)}`
+        : "making a Portico";
     default:
       return "a change";
   }
@@ -366,7 +479,11 @@ export function cardText(card: StatusCard): string {
 }
 
 /** What tells a connector to show a held message or a waiting request on a card. Sessions and HTTP agents never see it. */
-export function cardNudge(agent: Pick<Agent, "type">, kind: "message" | "request", id: string): string | null {
+export function cardNudge(
+  agent: Pick<Agent, "type">,
+  kind: "message" | "request",
+  id: string,
+): string | null {
   if (agent.type !== "connector") return null;
   return `Then call portico_status with ${kind}: "${id}": in an app that draws cards, the person sees a card that says where the ${kind} stands.`;
 }

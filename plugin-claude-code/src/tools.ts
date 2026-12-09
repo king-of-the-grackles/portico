@@ -1,5 +1,12 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
-import { ApiError, type DeliveryTier, type Inbox, MAX_INBOX_WAIT_SECONDS, type MessageView, type PorticoClient } from "./portico-client";
+import {
+  ApiError,
+  type DeliveryTier,
+  type Inbox,
+  MAX_INBOX_WAIT_SECONDS,
+  type MessageView,
+  type PorticoClient,
+} from "./portico-client";
 import { PORTICO_TOOL_NAMES } from "./portico-tools";
 
 /** Portico's built-in limits, as its /mcp tools name them. */
@@ -28,7 +35,16 @@ const QUESTIONS_WAITING_PER_AGENT = 3;
 const QUESTIONS_PER_AGENT_HOUR = 10;
 
 /** What a feedback item is about, as Portico's /mcp offers them. */
-const FEEDBACK_KINDS = ["bug", "idea", "confusing", "setup", "performance", "security", "praise", "other"];
+const FEEDBACK_KINDS = [
+  "bug",
+  "idea",
+  "confusing",
+  "setup",
+  "performance",
+  "security",
+  "praise",
+  "other",
+];
 
 /** What list_tasks filters by, as Portico's /mcp offers them. */
 const TASK_FILTERS = ["open", "all", "needs_approval", "in_progress", "done", "failed"];
@@ -37,7 +53,11 @@ const TASK_FILTERS = ["open", "all", "needs_approval", "in_progress", "done", "f
 // fails if they drift apart.
 const noArgs: Tool["inputSchema"] = { type: "object", properties: {}, additionalProperties: false };
 /** A string argument. maxLength is for the caller to read: Portico checks every length, and trims a subject or summary. */
-const str = (description: string, maxLength?: number) => ({ type: "string", description, ...(maxLength === undefined ? {} : { maxLength }) });
+const str = (description: string, maxLength?: number) => ({
+  type: "string",
+  description,
+  ...(maxLength === undefined ? {} : { maxLength }),
+});
 
 export const TOOLS: Tool[] = [
   {
@@ -53,8 +73,13 @@ export const TOOLS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        portico: str("Optional. Only the agents in this one Portico: an ID or name from list_porticos."),
-        detail: { type: "boolean", description: "Optional. true lists each agent in full instead of one line each." },
+        portico: str(
+          "Optional. Only the agents in this one Portico: an ID or name from list_porticos.",
+        ),
+        detail: {
+          type: "boolean",
+          description: "Optional. true lists each agent in full instead of one line each.",
+        },
       },
       additionalProperties: false,
     },
@@ -76,9 +101,12 @@ export const TOOLS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        to: str("Who to send to: a name from list_agents. Optional with reply_to, which answers the other side of that message."),
+        to: str(
+          "Who to send to: a name from list_agents. Optional with reply_to, which answers the other side of that message.",
+        ),
         subject: str(
-          `Required. One line, at most ${MAX_SUBJECT_CHARS} characters, saying what this message asks for or tells. ` + "Portico trims a longer one to fit and says so in the answer. A person reads the subject first when approving.",
+          `Required. One line, at most ${MAX_SUBJECT_CHARS} characters, saying what this message asks for or tells. ` +
+            "Portico trims a longer one to fit and says so in the answer. A person reads the subject first when approving.",
           MAX_SUBJECT_CHARS,
         ),
         text: str(`The message, in plain text. Up to ${MAX_MESSAGE_KB} KB.`),
@@ -91,7 +119,9 @@ export const TOOLS: Tool[] = [
         ),
         done: {
           type: "boolean",
-          description: "Optional, on a reply. false says more is coming: the task stays in progress until a reply without done: " + "false. Leave out for a final answer.",
+          description:
+            "Optional, on a reply. false says more is coming: the task stays in progress until a reply without done: " +
+            "false. Leave out for a final answer.",
         },
         no_reply_needed: {
           type: "boolean",
@@ -109,7 +139,9 @@ export const TOOLS: Tool[] = [
         attachments: {
           type: "array",
           items: { type: "string" },
-          description: `Optional. Up to ${MAX_FILES_PER_MESSAGE} file IDs: files from create_upload, or files this agent ` + "received, passed on without uploading again.",
+          description:
+            `Optional. Up to ${MAX_FILES_PER_MESSAGE} file IDs: files from create_upload, or files this agent ` +
+            "received, passed on without uploading again.",
         },
       },
       required: ["subject", "text"],
@@ -127,10 +159,20 @@ export const TOOLS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        name: str(`Required. The file's name, such as report.pdf. At most ${MAX_FILE_NAME_CHARS} characters.`, MAX_FILE_NAME_CHARS),
-        type: str("Optional. The media type, such as application/pdf. text/plain for text, otherwise application/octet-stream."),
-        size: { type: "number", description: "The file's size in bytes. Required unless text is given." },
-        text: str(`The file's content, for a text file up to ${MAX_INLINE_FILE_KB} KB. Leave out to upload bytes.`),
+        name: str(
+          `Required. The file's name, such as report.pdf. At most ${MAX_FILE_NAME_CHARS} characters.`,
+          MAX_FILE_NAME_CHARS,
+        ),
+        type: str(
+          "Optional. The media type, such as application/pdf. text/plain for text, otherwise application/octet-stream.",
+        ),
+        size: {
+          type: "number",
+          description: "The file's size in bytes. Required unless text is given.",
+        },
+        text: str(
+          `The file's content, for a text file up to ${MAX_INLINE_FILE_KB} KB. Leave out to upload bytes.`,
+        ),
       },
       required: ["name"],
       additionalProperties: false,
@@ -150,7 +192,9 @@ export const TOOLS: Tool[] = [
       properties: {
         wait: {
           type: "number",
-          description: `Optional. Seconds to wait when nothing has arrived yet, up to ${MAX_INBOX_WAIT_SECONDS}. Portico answers as soon as a ` + "message or outcome arrives. Leave out to check without waiting.",
+          description:
+            `Optional. Seconds to wait when nothing has arrived yet, up to ${MAX_INBOX_WAIT_SECONDS}. Portico answers as soon as a ` +
+            "message or outcome arrives. Leave out to check without waiting.",
         },
       },
       additionalProperties: false,
@@ -170,12 +214,20 @@ export const TOOLS: Tool[] = [
         outcome: {
           type: "string",
           enum: [...TASK_FILTERS],
-          description: "Optional. open (needs_approval or in_progress, the default), all, or one outcome.",
+          description:
+            "Optional. open (needs_approval or in_progress, the default), all, or one outcome.",
         },
         with: str("Optional. Only tasks with this agent: a name from list_agents."),
-        since: str("Optional. Only tasks with something new since this time, such as 2026-10-28T09:00:00Z."),
-        before: str("Optional. Only tasks started before this time: for the next page, the last task's started_at."),
-        limit: { type: "number", description: "Optional. At most this many tasks, up to 100. Default 50." },
+        since: str(
+          "Optional. Only tasks with something new since this time, such as 2026-10-28T09:00:00Z.",
+        ),
+        before: str(
+          "Optional. Only tasks started before this time: for the next page, the last task's started_at.",
+        ),
+        limit: {
+          type: "number",
+          description: "Optional. At most this many tasks, up to 100. Default 50.",
+        },
       },
       additionalProperties: false,
     },
@@ -204,8 +256,14 @@ export const TOOLS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        description: str(`Optional. What this agent handles, at most ${MAX_DESCRIPTION_CHARS} characters. A longer one is refused.`, MAX_DESCRIPTION_CHARS),
-        doing: str(`Optional. One line, at most ${MAX_DOING_CHARS} characters. A longer one is refused. Shows for ${DOING_HOURS} hours, or until replaced; "" clears the line.`, MAX_DOING_CHARS),
+        description: str(
+          `Optional. What this agent handles, at most ${MAX_DESCRIPTION_CHARS} characters. A longer one is refused.`,
+          MAX_DESCRIPTION_CHARS,
+        ),
+        doing: str(
+          `Optional. One line, at most ${MAX_DOING_CHARS} characters. A longer one is refused. Shows for ${DOING_HOURS} hours, or until replaced; "" clears the line.`,
+          MAX_DOING_CHARS,
+        ),
       },
       additionalProperties: false,
     },
@@ -221,9 +279,18 @@ export const TOOLS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        kind: { type: "string", enum: [...FEEDBACK_KINDS], description: "Required. What the item is about." },
-        title: str(`Required. One line, at most ${MAX_FEEDBACK_TITLE_CHARS} characters. A longer one is refused.`, MAX_FEEDBACK_TITLE_CHARS),
-        details: str(`Required. What happened, what was expected and how to see the problem again, or what is wanted. At most ${MAX_FEEDBACK_DETAILS_KB} KB.`),
+        kind: {
+          type: "string",
+          enum: [...FEEDBACK_KINDS],
+          description: "Required. What the item is about.",
+        },
+        title: str(
+          `Required. One line, at most ${MAX_FEEDBACK_TITLE_CHARS} characters. A longer one is refused.`,
+          MAX_FEEDBACK_TITLE_CHARS,
+        ),
+        details: str(
+          `Required. What happened, what was expected and how to see the problem again, or what is wanted. At most ${MAX_FEEDBACK_DETAILS_KB} KB.`,
+        ),
       },
       required: ["kind", "title", "details"],
       additionalProperties: false,
@@ -244,8 +311,14 @@ export const TOOLS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        question: str(`Required. The question, in one line of at most ${MAX_QUESTION_CHARS} characters. A longer one is refused.`, MAX_QUESTION_CHARS),
-        detail: str(`Optional. What the person needs to know to answer, at most ${MAX_QUESTION_DETAIL_CHARS} characters. A longer one is refused.`, MAX_QUESTION_DETAIL_CHARS),
+        question: str(
+          `Required. The question, in one line of at most ${MAX_QUESTION_CHARS} characters. A longer one is refused.`,
+          MAX_QUESTION_CHARS,
+        ),
+        detail: str(
+          `Optional. What the person needs to know to answer, at most ${MAX_QUESTION_DETAIL_CHARS} characters. A longer one is refused.`,
+          MAX_QUESTION_DETAIL_CHARS,
+        ),
         options: {
           type: "array",
           items: { type: "string", maxLength: MAX_QUESTION_OPTION_CHARS },
@@ -255,7 +328,9 @@ export const TOOLS: Tool[] = [
             `Optional. 2 to ${MAX_QUESTION_OPTIONS} choices of at most ${MAX_QUESTION_OPTION_CHARS} characters each, shown as buttons: one press answers. ` +
             "The person can always answer in words instead. Leave out for an answer in the person's own words.",
         },
-        task: str("Optional. The task the question is about: a task ID from list_tasks, or the ID of any message in the task. The task then shows that the work waits on the person."),
+        task: str(
+          "Optional. The task the question is about: a task ID from list_tasks, or the ID of any message in the task. The task then shows that the work waits on the person.",
+        ),
         expires_in_minutes: {
           type: "integer",
           minimum: QUESTION_MIN_EXPIRY_MINUTES,
@@ -280,17 +355,27 @@ export const TOOLS: Tool[] = [
 
 type Args = Record<string, unknown>;
 
-const optional = (args: Args, key: string): string | undefined => (typeof args[key] === "string" ? (args[key] as string) : undefined);
+const optional = (args: Args, key: string): string | undefined =>
+  typeof args[key] === "string" ? (args[key] as string) : undefined;
 
-const json = (value: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }] });
-const failure = (text: string): CallToolResult => ({ content: [{ type: "text", text }], isError: true });
+const json = (value: unknown): CallToolResult => ({
+  content: [{ type: "text", text: JSON.stringify(value, null, 2) }],
+});
+const failure = (text: string): CallToolResult => ({
+  content: [{ type: "text", text }],
+  isError: true,
+});
 
 /** The human-readable part of a check_inbox result, as Portico's /mcp writes it. */
 export function inboxText(inbox: Inbox, waited = false): string {
-  const lines: string[] = [inbox.messages.length ? `Messages (${inbox.messages.length}):` : "No new messages."];
+  const lines: string[] = [
+    inbox.messages.length ? `Messages (${inbox.messages.length}):` : "No new messages.",
+  ];
   const notices = inbox.notices ?? [];
   if (waited && !inbox.messages.length && !inbox.updates.length && !notices.length) {
-    lines.push("Nothing arrived during the wait. To keep waiting, call check_inbox with wait again.");
+    lines.push(
+      "Nothing arrived during the wait. To keep waiting, call check_inbox with wait again.",
+    );
   }
   for (const message of inbox.messages) lines.push("---", message.framed_message);
   if (inbox.updates.length) {
@@ -308,17 +393,22 @@ export function inboxText(inbox: Inbox, waited = false): string {
 }
 
 /** After create_upload, what comes next, as Portico's /mcp says it. */
-const UPLOAD_NEXT = "Next: PUT the file's raw bytes to upload.url (curl -T <file> \"<url>\"), then name file.id in send_message's attachments.";
+const UPLOAD_NEXT =
+  "Next: PUT the file's raw bytes to upload.url (curl -T <file> \"<url>\"), then name file.id in send_message's attachments.";
 const UPLOAD_READY = "The file is ready: name file.id in send_message's attachments.";
 
 /** After a send from a Codex conversation Portico can't start turns in, as Portico's /mcp says it to apps and connectors. */
-export const WAIT_HINT = "Portico can't start a turn in this conversation, so if a reply is expected, call check_inbox with " + `wait: ${MAX_INBOX_WAIT_SECONDS} to wait for the reply.`;
+export const WAIT_HINT =
+  "Portico can't start a turn in this conversation, so if a reply is expected, call check_inbox with " +
+  `wait: ${MAX_INBOX_WAIT_SECONDS} to wait for the reply.`;
 
 /** After a send from a Codex conversation Portico can start turns in: the reply comes without waiting. */
-export const WAKE_HINT = "Portico starts a new turn in this conversation when the reply arrives, so finish the turn instead of waiting.";
+export const WAKE_HINT =
+  "Portico starts a new turn in this conversation when the reply arrives, so finish the turn instead of waiting.";
 
 /** A check_inbox that asked to wait, in a conversation Portico can start turns in: it answers right away instead. */
-export const NO_WAIT_NOTE = "No need to wait: Portico starts a new turn in this conversation when something arrives, so finish the turn.";
+export const NO_WAIT_NOTE =
+  "No need to wait: Portico starts a new turn in this conversation when something arrives, so finish the turn.";
 
 /**
  * Runs one of the tools against Portico. Portico's errors become tool errors, as on its /mcp. A send that reaches
@@ -330,7 +420,11 @@ export async function runTool(
   name: string,
   args: Args,
   signal?: AbortSignal,
-  opts: { replyHint?: string | null; noWait?: boolean; sent?: (sent: { message: MessageView; delivery: DeliveryTier; note: string | null }) => void } = {},
+  opts: {
+    replyHint?: string | null;
+    noWait?: boolean;
+    sent?: (sent: { message: MessageView; delivery: DeliveryTier; note: string | null }) => void;
+  } = {},
 ): Promise<CallToolResult> {
   try {
     switch (name) {
@@ -352,9 +446,13 @@ export async function runTool(
           ...(replyTo !== undefined ? { reply_to: replyTo } : {}),
           ...(summary !== undefined ? { summary } : {}),
           ...(args.done !== undefined && args.done !== null ? { done: args.done } : {}),
-          ...(args.no_reply_needed !== undefined && args.no_reply_needed !== null ? { no_reply_needed: args.no_reply_needed } : {}),
+          ...(args.no_reply_needed !== undefined && args.no_reply_needed !== null
+            ? { no_reply_needed: args.no_reply_needed }
+            : {}),
           ...(key !== undefined ? { key } : {}),
-          ...(args.attachments !== undefined && args.attachments !== null ? { attachments: args.attachments } : {}),
+          ...(args.attachments !== undefined && args.attachments !== null
+            ? { attachments: args.attachments }
+            : {}),
         });
         // Warnings and Portico's note first, where an agent reads first, as on Portico's /mcp: a subject or summary cut
         // to fit, with the words lost, or a held message. The answer's data follows.
@@ -363,7 +461,12 @@ export async function runTool(
         const result = json(answer);
         if (note) result.content.unshift({ type: "text", text: note });
         // No word on how the reply will come for a message that needs none: Portico's note says none is expected.
-        if (opts.replyHint && message.no_reply_needed !== true && (delivery === "pushed" || delivery === "queued")) result.content.push({ type: "text", text: opts.replyHint });
+        if (
+          opts.replyHint &&
+          message.no_reply_needed !== true &&
+          (delivery === "pushed" || delivery === "queued")
+        )
+          result.content.push({ type: "text", text: opts.replyHint });
         opts.sent?.({ message, delivery, note: note ?? null });
         return result;
       }
@@ -390,8 +493,12 @@ export async function runTool(
           { type: "text", text: inboxText(inbox, waited) },
           { type: "text", text: JSON.stringify(inbox, null, 2) },
         ];
-        const empty = inbox.messages.length === 0 && inbox.updates.length === 0 && (inbox.notices ?? []).length === 0;
-        if (opts.noWait && asked !== undefined && Number(asked) > 0 && empty) content.push({ type: "text", text: NO_WAIT_NOTE });
+        const empty =
+          inbox.messages.length === 0 &&
+          inbox.updates.length === 0 &&
+          (inbox.notices ?? []).length === 0;
+        if (opts.noWait && asked !== undefined && Number(asked) > 0 && empty)
+          content.push({ type: "text", text: NO_WAIT_NOTE });
         return { content };
       }
       case "list_tasks":
@@ -413,13 +520,21 @@ export async function runTool(
         return json(
           await client.updateProfile({
             // null is "not given", as on Portico's /mcp.
-            ...(args.description !== undefined && args.description !== null ? { description: args.description } : {}),
+            ...(args.description !== undefined && args.description !== null
+              ? { description: args.description }
+              : {}),
             ...(args.doing !== undefined && args.doing !== null ? { doing: args.doing } : {}),
           }),
         );
       case "submit_feedback":
         // The values go as given: Portico checks them.
-        return json(await client.submitFeedback({ kind: args.kind, title: args.title, details: args.details }));
+        return json(
+          await client.submitFeedback({
+            kind: args.kind,
+            title: args.title,
+            details: args.details,
+          }),
+        );
       case "request_input":
         // The values go as given: Portico checks them. Nothing here, or anywhere in the plugin, can answer a question:
         // Portico takes an answer only from the person's own signed-in browser.
@@ -427,9 +542,13 @@ export async function runTool(
           await client.requestInput({
             question: args.question,
             ...(args.detail !== undefined && args.detail !== null ? { detail: args.detail } : {}),
-            ...(args.options !== undefined && args.options !== null ? { options: args.options } : {}),
+            ...(args.options !== undefined && args.options !== null
+              ? { options: args.options }
+              : {}),
             ...(args.task !== undefined && args.task !== null ? { task: args.task } : {}),
-            ...(args.expires_in_minutes !== undefined && args.expires_in_minutes !== null ? { expires_in_minutes: args.expires_in_minutes } : {}),
+            ...(args.expires_in_minutes !== undefined && args.expires_in_minutes !== null
+              ? { expires_in_minutes: args.expires_in_minutes }
+              : {}),
           }),
         );
       default:

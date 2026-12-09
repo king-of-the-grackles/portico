@@ -1,14 +1,39 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentPageData } from "../src/api/agents";
 import { EventSubscriptions } from "../src/core/events";
-import { grokBotWakeSteps, WAKE_CONFIRM, wakeNote, wakeStateOf, wakeSteps } from "../src/core/wake-setup";
+import {
+  grokBotWakeSteps,
+  WAKE_CONFIRM,
+  wakeNote,
+  wakeStateOf,
+  wakeSteps,
+} from "../src/core/wake-setup";
 import { SERVER_INSTRUCTIONS, SKILLS_INSTRUCTIONS } from "../src/agent-api/mcp";
 import { joinSkill } from "../src/skills";
 import { INVITES, joinSteps, pastedLinkIntro } from "../src/web/join-page";
 import { shareSteps } from "../src/web/share";
 import { MAX_WAKE_TESTS_PER_HOUR } from "../src/core/wake-urls";
 import { wakeLine } from "../src/web/client/render/agent";
-import { addAppAgent, addComputer, addOwner, addSession, askToJoin, callAs, callPerson, copyProblems, DAY, fakeWebhooks, finishJoin, flush, HOUR, makePortico, MINUTE, openSessionStream, PUBLIC_URL, signIn } from "./helpers";
+import {
+  addAppAgent,
+  addComputer,
+  addOwner,
+  addSession,
+  askToJoin,
+  callAs,
+  callPerson,
+  copyProblems,
+  DAY,
+  fakeWebhooks,
+  finishJoin,
+  flush,
+  HOUR,
+  makePortico,
+  MINUTE,
+  openSessionStream,
+  PUBLIC_URL,
+  signIn,
+} from "./helpers";
 
 const HOOK = "https://api.x.ai/routines/r_123/fire";
 
@@ -19,8 +44,18 @@ async function setup(answer?: Parameters<typeof fakeWebhooks>[0]) {
   return { p, hooks, chris, cookie: signIn(p, chris) };
 }
 
-const tool = async (p: ReturnType<typeof makePortico>, token: string, name: string, args: Record<string, unknown> = {}) => {
-  const res = await callAs(p, { token }, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+const tool = async (
+  p: ReturnType<typeof makePortico>,
+  token: string,
+  name: string,
+  args: Record<string, unknown> = {},
+) => {
+  const res = await callAs(p, { token }, "POST", "/mcp", {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name, arguments: args },
+  });
   const body = (await res.json()) as { result: { isError?: boolean; content: { text: string }[] } };
   return body.result;
 };
@@ -32,13 +67,26 @@ describe("wake-ups are the last step of joining", () => {
     const joined = await finishJoin(p, cookie, asked, { name: "grok" });
     expect(typeof joined.token).toBe("string");
     expect(joined.wake).toEqual({ on: false, how: "none", tested: false, schedule_minutes: null });
-    expect(joined.next).toStartWith("Joining isn't finished: wake-ups aren't on for this agent yet");
+    expect(joined.next).toStartWith(
+      "Joining isn't finished: wake-ups aren't on for this agent yet",
+    );
     expect(joined.next).toContain(WAKE_CONFIRM);
-    expect(joined.next).toContain(`Call PUT ${PUBLIC_URL}/api/agent/wake with the agent's token and {"url": "<trigger address>"}`);
+    expect(joined.next).toContain(
+      `Call PUT ${PUBLIC_URL}/api/agent/wake with the agent's token and {"url": "<trigger address>"}`,
+    );
     // Muse has no webhook trigger: its polling script reads a waiting address, and a 10-minute task is the fallback.
-    const muse = await finishJoin(p, cookie, await askToJoin(p, { kind: "agent", name: "muse", client: "muse" }), { name: "muse" });
-    expect(muse.next).toContain(`With your person's yes, call PUT ${PUBLIC_URL}/api/agent/beacon with the agent's token and {}`);
-    expect(muse.next).toContain(`If a polling script is not available: call DELETE ${PUBLIC_URL}/api/agent/beacon (or waiting_address with action "off" over MCP), then create a repeating scheduled task (cron) that runs every 10 minutes`);
+    const muse = await finishJoin(
+      p,
+      cookie,
+      await askToJoin(p, { kind: "agent", name: "muse", client: "muse" }),
+      { name: "muse" },
+    );
+    expect(muse.next).toContain(
+      `With your person's yes, call PUT ${PUBLIC_URL}/api/agent/beacon with the agent's token and {}`,
+    );
+    expect(muse.next).toContain(
+      `If a polling script is not available: call DELETE ${PUBLIC_URL}/api/agent/beacon (or waiting_address with action "off" over MCP), then create a repeating scheduled task (cron) that runs every 10 minutes`,
+    );
     expect(muse.next).toContain(`{"schedule_minutes": 10}`);
     expect(muse.next).not.toMatch(/webhook|trigger key/);
     expect(joined.next).toContain(`${PUBLIC_URL}/join#wake`);
@@ -48,17 +96,28 @@ describe("wake-ups are the last step of joining", () => {
   test("every inbox check and agent list repeats the step until a wake went through, then stops", async () => {
     const { p, hooks, chris } = await setup();
     const grok = addAppAgent(p, chris, "grok", { kind: "grok-bot" });
-    const inbox = async () => (await (await callAs(p, grok, "GET", "/api/agent/inbox")).json()) as Record<string, any>;
+    const inbox = async () =>
+      (await (await callAs(p, grok, "GET", "/api/agent/inbox")).json()) as Record<string, any>;
     const before = await inbox();
     expect(before.wake).toEqual({ on: false, how: "none", tested: false, schedule_minutes: null });
     expect(before.wake_note).toStartWith("Joining isn't finished");
-    expect(((await (await callAs(p, grok, "GET", "/api/agent/agents")).json()) as Record<string, any>).wake_note).toBe(before.wake_note);
-    expect(((await (await callAs(p, grok, "GET", "/api/agent/wake")).json()) as Record<string, any>).wake_note).toBe(before.wake_note);
+    expect(
+      ((await (await callAs(p, grok, "GET", "/api/agent/agents")).json()) as Record<string, any>)
+        .wake_note,
+    ).toBe(before.wake_note);
+    expect(
+      ((await (await callAs(p, grok, "GET", "/api/agent/wake")).json()) as Record<string, any>)
+        .wake_note,
+    ).toBe(before.wake_note);
     // Over MCP the same step, in the words for the tools, as text an app reads without parsing.
     const checked = await tool(p, grok.token, "check_inbox");
-    expect(checked.content[0]!.text).toContain("No new messages.\n\nJoining isn't finished: wake-ups aren't on for this agent yet");
+    expect(checked.content[0]!.text).toContain(
+      "No new messages.\n\nJoining isn't finished: wake-ups aren't on for this agent yet",
+    );
 
-    const set = (await (await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: "k_1" })).json()) as Record<string, any>;
+    const set = (await (
+      await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: "k_1" })
+    ).json()) as Record<string, any>;
     expect(set.wake).toMatchObject({ host: "api.x.ai", test: "ok", on: true, tested: true });
     expect(set.wake_note).toBeUndefined();
     expect(hooks.sent).toHaveLength(1);
@@ -71,38 +130,73 @@ describe("wake-ups are the last step of joining", () => {
   test("a test wake that fails says why, wake-ups stay off, and the agent's page says so", async () => {
     const { p, chris, cookie } = await setup(() => ({ status: 401, body: "" }));
     const grok = addAppAgent(p, chris, "grok", { kind: "grok-bot" });
-    const set = (await (await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: "wrong" })).json()) as Record<string, any>;
-    expect(set.wake).toMatchObject({ host: "api.x.ai", test: "http_401", on: false, problem: "http_401" });
+    const set = (await (
+      await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: "wrong" })
+    ).json()) as Record<string, any>;
+    expect(set.wake).toMatchObject({
+      host: "api.x.ai",
+      test: "http_401",
+      on: false,
+      problem: "http_401",
+    });
     expect(set.wake_note).toContain("the last wake didn't get through (http_401)");
     expect(JSON.stringify(set)).not.toContain('wrong"');
-    const page = (await (await callPerson(p, cookie, "GET", `/api/agents/${grok.agent.id}`)).json()) as Record<string, unknown>;
+    const page = (await (
+      await callPerson(p, cookie, "GET", `/api/agents/${grok.agent.id}`)
+    ).json()) as Record<string, unknown>;
     expect(page).toMatchObject({ woken: false, wake: { lastStatus: "http_401" } });
   });
 
   test("an app that can't be woken states its schedule: the reminder stops, and the schedule shows", async () => {
     const { p, chris, cookie } = await setup();
     const muse = addAppAgent(p, chris, "muse");
-    const said = (await (await callAs(p, muse, "PUT", "/api/agent/wake", { schedule_minutes: 30 })).json()) as Record<string, any>;
-    expect(said).toEqual({ wake: { on: false, how: "schedule", tested: false, schedule_minutes: 30 } });
-    const page = (await (await callPerson(p, cookie, "GET", `/api/agents/${muse.agent.id}`)).json()) as Record<string, unknown>;
+    const said = (await (
+      await callAs(p, muse, "PUT", "/api/agent/wake", { schedule_minutes: 30 })
+    ).json()) as Record<string, any>;
+    expect(said).toEqual({
+      wake: { on: false, how: "schedule", tested: false, schedule_minutes: 30 },
+    });
+    const page = (await (
+      await callPerson(p, cookie, "GET", `/api/agents/${muse.agent.id}`)
+    ).json()) as Record<string, unknown>;
     expect(page).toMatchObject({ woken: false, checkMinutes: 30 });
     // The tool does the same, and 0 takes the statement back.
     const dot = addAppAgent(p, chris, "dot", { kind: "dots" });
-    expect(JSON.parse((await tool(p, dot.token, "set_inbox_schedule", { minutes: 30 })).content[0]!.text)).toEqual(said);
-    expect(JSON.parse((await tool(p, dot.token, "set_inbox_schedule", { minutes: 0 })).content[0]!.text).wake.how).toBe("none");
+    expect(
+      JSON.parse(
+        (await tool(p, dot.token, "set_inbox_schedule", { minutes: 30 })).content[0]!.text,
+      ),
+    ).toEqual(said);
+    expect(
+      JSON.parse((await tool(p, dot.token, "set_inbox_schedule", { minutes: 0 })).content[0]!.text)
+        .wake.how,
+    ).toBe("none");
     for (const minutes of [1, 2.5, 100_000, "30"]) {
-      expect((await callAs(p, muse, "PUT", "/api/agent/wake", { schedule_minutes: minutes })).status).toBe(400);
+      expect(
+        (await callAs(p, muse, "PUT", "/api/agent/wake", { schedule_minutes: minutes })).status,
+      ).toBe(400);
     }
   });
 
   test("test wakes are capped for one agent, so setting address after address tells nothing more", async () => {
     const { p, hooks, chris } = await setup();
     const grok = addAppAgent(p, chris, "grok", { kind: "grok-bot" });
-    const set = async (n: number) => (await (await callAs(p, grok, "PUT", "/api/agent/wake", { url: `https://host-${n}.example.com/fire`, key: "k_1" })).json()) as Record<string, any>;
+    const set = async (n: number) =>
+      (await (
+        await callAs(p, grok, "PUT", "/api/agent/wake", {
+          url: `https://host-${n}.example.com/fire`,
+          key: "k_1",
+        })
+      ).json()) as Record<string, any>;
     for (let n = 0; n < MAX_WAKE_TESTS_PER_HOUR; n++) expect((await set(n)).wake.test).toBe("ok");
     const capped = await set(99);
     // The address is saved, nothing was posted to it, and the answer says the test didn't run.
-    expect(capped.wake).toMatchObject({ host: "host-99.example.com", test: "not_tested", on: true, tested: false });
+    expect(capped.wake).toMatchObject({
+      host: "host-99.example.com",
+      test: "not_tested",
+      on: true,
+      tested: false,
+    });
     expect(hooks.sent).toHaveLength(MAX_WAKE_TESTS_PER_HOUR);
     expect(hooks.sent.map((req) => req.url)).not.toContain("https://host-99.example.com/fire");
   });
@@ -112,15 +206,23 @@ describe("wake-ups are the last step of joining", () => {
     const grok = addAppAgent(p, chris, "grok", { kind: "grok-bot" });
     const muse = addAppAgent(p, chris, "muse");
     await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: "k_1" });
-    p.messages.send(p.agents.require(muse.agent.id), { to: "grok", subject: "Ping", text: "Hello" });
+    p.messages.send(p.agents.require(muse.agent.id), {
+      to: "grok",
+      subject: "Ping",
+      text: "Hello",
+    });
     await flush();
-    expect(hooks.sent.map((req) => JSON.parse(req.body).portico.event)).toEqual(["wake.test", "message.received"]);
+    expect(hooks.sent.map((req) => JSON.parse(req.body).portico.event)).toEqual([
+      "wake.test",
+      "message.received",
+    ]);
   });
 });
 
 describe("a Grok Bot sets wake-ups up with nothing pasted", () => {
   /** What a text asks for that it never may: a key, or anything copied or pasted. "never a key" and "no key" ask for none. */
-  const asks = (text: string) => text.replace(/never a key|no key/gi, "").match(/\bkeys?\b|past(e|ing)|cop(y|ie[sd])/gi) ?? [];
+  const asks = (text: string) =>
+    text.replace(/never a key|no key/gi, "").match(/\bkeys?\b|past(e|ing)|cop(y|ie[sd])/gi) ?? [];
   const plain = (page: string) =>
     page
       .replace(/<[^>]+>/g, "")
@@ -158,28 +260,63 @@ describe("a Grok Bot sets wake-ups up with nothing pasted", () => {
 
   test("every surface walks the steps, and none asks for a key or a paste: next, wake_note, the tools, the join page and the join skill", async () => {
     const { p, chris, cookie } = await setup();
-    const joined = await finishJoin(p, cookie, await askToJoin(p, { kind: "agent", name: "grok", client: "grok-bot" }), { name: "grok" });
+    const joined = await finishJoin(
+      p,
+      cookie,
+      await askToJoin(p, { kind: "agent", name: "grok", client: "grok-bot" }),
+      { name: "grok" },
+    );
     walks(joined.next, "app");
     const grok = addAppAgent(p, chris, "grok-two", { kind: "grok-bot" });
     // Before anything is registered, GET /wake names this path, and so do the inbox and the tools.
-    const note = ((await (await callAs(p, grok, "GET", "/api/agent/wake")).json()) as { wake_note: string }).wake_note;
+    const note = (
+      (await (await callAs(p, grok, "GET", "/api/agent/wake")).json()) as { wake_note: string }
+    ).wake_note;
     walks(note, "app");
     expect(note.replace(WAKE_CONFIRM, "")).not.toMatch(/url and key|trigger key|schedule/i);
     walks((await tool(p, grok.token, "check_inbox")).content[0]!.text, "app");
-    walks(wakeNote({ on: false, how: "none", tested: false, scheduleMinutes: null, problem: null, stopped: null, turnedOff: null }, { publicUrl: PUBLIC_URL, kind: "grok-bot", type: "connector" })!, "connector");
-    const listed = (await (await callAs(p, grok, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" })).json()) as { result: { tools: { name: string; description: string }[] } };
+    walks(
+      wakeNote(
+        {
+          on: false,
+          how: "none",
+          tested: false,
+          scheduleMinutes: null,
+          problem: null,
+          stopped: null,
+          turnedOff: null,
+        },
+        { publicUrl: PUBLIC_URL, kind: "grok-bot", type: "connector" },
+      )!,
+      "connector",
+    );
+    const listed = (await (
+      await callAs(p, grok, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" })
+    ).json()) as { result: { tools: { name: string; description: string }[] } };
     const described = listed.result.tools.find((t) => t.name === "set_wake_url")!.description;
-    walks(described.slice(described.indexOf("In Grok Bot:"), described.indexOf("Replaces any earlier")).replaceAll(" /api/agent", ` ${PUBLIC_URL}/api/agent`), "connector");
+    walks(
+      described
+        .slice(described.indexOf("In Grok Bot:"), described.indexOf("Replaces any earlier"))
+        .replaceAll(" /api/agent", ` ${PUBLIC_URL}/api/agent`),
+      "connector",
+    );
     const page = String(await joinSteps({ publicUrl: PUBLIC_URL, pluginSource: null }));
     walks(plain(/<ol id="wake-grok-bot">(.*?)<\/ol>/s.exec(page)![1]!), "app");
     const skill = (await joinSkill(PUBLIC_URL, null)).replace(/[`\\]/g, "");
-    walks(skill.slice(skill.indexOf("does these five steps"), skill.indexOf("Any other app with a webhook trigger")), "app");
+    walks(
+      skill.slice(
+        skill.indexOf("does these five steps"),
+        skill.indexOf("Any other app with a webhook trigger"),
+      ),
+      "app",
+    );
   });
 
   test("not on yet: two calm lines with the one next step, at each point where setup can stand", async () => {
     const { p, hooks, chris, cookie } = await setup(() => ({ status: 401, body: "" }));
     const grok = addAppAgent(p, chris, "grok", { kind: "grok-bot" });
-    const put = async (body: Record<string, unknown>) => (await (await callAs(p, grok, "PUT", "/api/agent/wake", body)).json()) as Record<string, any>;
+    const put = async (body: Record<string, unknown>) =>
+      (await (await callAs(p, grok, "PUT", "/api/agent/wake", body)).json()) as Record<string, any>;
     const calm = (note: string) => {
       expect(note.split("\n")).toHaveLength(2);
       expect(note.match(/Next: /g)).toHaveLength(1);
@@ -196,14 +333,30 @@ describe("a Grok Bot sets wake-ups up with nothing pasted", () => {
     expect(issued.wake_note).not.toContain(issued.wake.signing_secret);
     expect((await put({ url: HOOK })).wake_note).toBe(issued.wake_note);
     // The agent's page says so to the person, calmly, with nothing to do.
-    const page = (await (await callPerson(p, cookie, "GET", `/api/agents/${grok.agent.id}`)).json()) as AgentPageData;
-    const line = wakeLine({ ...page, agent: { ...page.agent, mine: true } }, PUBLIC_URL).replace(/<[^>]+>/g, "");
-    expect(line).toBe("Wake-ups aren't on yet. grok is still setting wake-ups up, and the next step is the test wake. Nothing to do here.");
+    const page = (await (
+      await callPerson(p, cookie, "GET", `/api/agents/${grok.agent.id}`)
+    ).json()) as AgentPageData;
+    const line = wakeLine({ ...page, agent: { ...page.agent, mine: true } }, PUBLIC_URL).replace(
+      /<[^>]+>/g,
+      "",
+    );
+    expect(line).toBe(
+      "Wake-ups aren't on yet. grok is still setting wake-ups up, and the next step is the test wake. Nothing to do here.",
+    );
     // A key the person typed by hand that the routine refuses: the next step is Portico's own secret, not another key.
-    await callPerson(p, cookie, "PUT", `/api/agents/${grok.agent.id}/wake`, { url: HOOK, key: "typed-by-hand" });
-    p.messages.send(p.agents.require(addAppAgent(p, chris, "muse").agent.id), { to: "grok", subject: "Ping", text: "Hello" });
+    await callPerson(p, cookie, "PUT", `/api/agents/${grok.agent.id}/wake`, {
+      url: HOOK,
+      key: "typed-by-hand",
+    });
+    p.messages.send(p.agents.require(addAppAgent(p, chris, "muse").agent.id), {
+      to: "grok",
+      subject: "Ping",
+      text: "Hello",
+    });
     await flush();
-    const refused = ((await (await callAs(p, grok, "GET", "/api/agent/wake")).json()) as { wake_note: string }).wake_note;
+    const refused = (
+      (await (await callAs(p, grok, "GET", "/api/agent/wake")).json()) as { wake_note: string }
+    ).wake_note;
     calm(refused.replace("(http_401)", ""));
     expect(refused).toContain("new_secret: true");
     // Wake-ups that worked and stopped: the same one step.
@@ -211,31 +364,56 @@ describe("a Grok Bot sets wake-ups up with nothing pasted", () => {
     await put({ url: HOOK, new_secret: true });
     expect((await put({ url: HOOK })).wake).toMatchObject({ test: "ok", on: true });
     hooks.answer = () => ({ status: 401, body: "" });
-    p.messages.send(p.agents.require(addAppAgent(p, chris, "duet").agent.id), { to: "grok", subject: "Ping", text: "Hello" });
+    p.messages.send(p.agents.require(addAppAgent(p, chris, "duet").agent.id), {
+      to: "grok",
+      subject: "Ping",
+      text: "Hello",
+    });
     await flush();
-    const stopped = ((await (await callAs(p, grok, "GET", "/api/agent/wake")).json()) as { wake_note: string }).wake_note;
+    const stopped = (
+      (await (await callAs(p, grok, "GET", "/api/agent/wake")).json()) as { wake_note: string }
+    ).wake_note;
     expect(stopped).toStartWith("Wake-ups stopped on ");
     calm(stopped.replace("(http_401)", ""));
   });
 });
 
 describe("the agent's page says when an agent isn't woken", () => {
-  const data = (o: { agent: Record<string, unknown>; woken?: boolean; checkMinutes?: number | null }) => {
-    const agent: Record<string, unknown> = { label: "dotsie", display: "dotsie", mine: true, type: "app", revokedAt: null };
-    return { woken: false, checkMinutes: null, ...o, agent: Object.assign(agent, o.agent) } as unknown as AgentPageData;
+  const data = (o: {
+    agent: Record<string, unknown>;
+    woken?: boolean;
+    checkMinutes?: number | null;
+  }) => {
+    const agent: Record<string, unknown> = {
+      label: "dotsie",
+      display: "dotsie",
+      mine: true,
+      type: "app",
+      revokedAt: null,
+    };
+    return {
+      woken: false,
+      checkMinutes: null,
+      ...o,
+      agent: Object.assign(agent, o.agent),
+    } as unknown as AgentPageData;
   };
   const text = (html: string) => html.replace(/<[^>]+>/g, "");
 
   test("with the one line that fixes it, until wake-ups are on", () => {
     const line = wakeLine(data({ agent: {} }), "https://app.portico.chat");
-    expect(text(line)).toBe("Not getting new messages automatically. To fix: tell dotsie Finish joining Portico: set up wake-ups, as https://app.portico.chat/join#wake says.");
+    expect(text(line)).toBe(
+      "Not getting new messages automatically. To fix: tell dotsie Finish joining Portico: set up wake-ups, as https://app.portico.chat/join#wake says.",
+    );
     expect(copyProblems(text(line))).toEqual([]);
     expect(wakeLine(data({ agent: {}, woken: true }), "")).toBe("");
   });
 
   test("with the schedule, for an app that can't be woken", () => {
     const line = text(wakeLine(data({ agent: {}, checkMinutes: 30 }), ""));
-    expect(line).toBe("Not getting new messages automatically. dotsie checks for messages every 30 minutes, because the app can't be woken. A message can wait that long.");
+    expect(line).toBe(
+      "Not getting new messages automatically. dotsie checks for messages every 30 minutes, because the app can't be woken. A message can wait that long.",
+    );
     expect(copyProblems(line)).toEqual([]);
   });
 
@@ -248,8 +426,17 @@ describe("the agent's page says when an agent isn't woken", () => {
 
 describe("every app's wake steps, on every surface: what the setup is, and the person's yes first", () => {
   /** The wording two agents refused as an untrusted instruction: set wake-ups up at once, without asking the person. */
-  const PRESSURE = /\b(do (this|the step|it) (now|right away)|right after connecting|without waiting to be asked|without (the person's |the user's )?help|right away, without)\b/i;
-  const NONE = { on: false, how: "none", tested: false, scheduleMinutes: null, problem: null, stopped: null, turnedOff: null } as const;
+  const PRESSURE =
+    /\b(do (this|the step|it) (now|right away)|right after connecting|without waiting to be asked|without (the person's |the user's )?help|right away, without)\b/i;
+  const NONE = {
+    on: false,
+    how: "none",
+    tested: false,
+    scheduleMinutes: null,
+    problem: null,
+    stopped: null,
+    turnedOff: null,
+  } as const;
   const plain = (page: unknown) =>
     String(page)
       .replace(/<[^>]+>/g, " ")
@@ -276,8 +463,17 @@ describe("every app's wake steps, on every surface: what the setup is, and the p
         texts[`${kind} ${type} wake_note`] = wakeNote(NONE, { publicUrl: u, kind, type })!;
         expect(texts[`${kind} ${type} wake_note`]).toContain(WAKE_CONFIRM);
       }
-      texts[`${kind} next`] = (await finishJoin(p, cookie, await askToJoin(p, { kind: "agent", name: `${kind}-a`, client: kind }), { name: `${kind}-a` })).next;
-      texts[`${kind} check_inbox`] = (await tool(p, addAppAgent(p, chris, `${kind}-b`, { kind }).token, "check_inbox")).content[0]!.text;
+      texts[`${kind} next`] = (
+        await finishJoin(
+          p,
+          cookie,
+          await askToJoin(p, { kind: "agent", name: `${kind}-a`, client: kind }),
+          { name: `${kind}-a` },
+        )
+      ).next;
+      texts[`${kind} check_inbox`] = (
+        await tool(p, addAppAgent(p, chris, `${kind}-b`, { kind }).token, "check_inbox")
+      ).content[0]!.text;
     }
     const page = String(await joinSteps({ publicUrl: u, pluginSource: null }));
     texts["join page"] = plain(page);
@@ -287,20 +483,35 @@ describe("every app's wake steps, on every surface: what the setup is, and the p
     texts["join skill"] = await joinSkill(u, null);
     texts["share page"] = plain(shareSteps({ publicUrl: u }));
     texts.instructions = `${SERVER_INSTRUCTIONS} ${SKILLS_INSTRUCTIONS}`;
-    const listed = (await (await callAs(p, addAppAgent(p, chris, "lister"), "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" })).json()) as { result: { tools: { description: string }[] } };
+    const listed = (await (
+      await callAs(p, addAppAgent(p, chris, "lister"), "POST", "/mcp", {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/list",
+      })
+    ).json()) as { result: { tools: { description: string }[] } };
     texts.tools = listed.result.tools.map((t) => t.description).join(" ");
     texts.openapi = await (await p.app.request("/api/agent/openapi.json")).text();
     for (const [where, text] of Object.entries(texts)) {
       expect(text, where).not.toMatch(PRESSURE);
       for (const sentence of text.split(/(?<=[.:;])\s+/).filter((s) => /Muse|Duet/.test(s))) {
-        expect(sentence, where).not.toMatch(/webhook trigger does this|\b(is|are|be|gets?) woken\b|\bwakes (Muse|Claude Duet)\b/i);
+        expect(sentence, where).not.toMatch(
+          /webhook trigger does this|\b(is|are|be|gets?) woken\b|\bwakes (Muse|Claude Duet)\b/i,
+        );
       }
       // A line that calls every listed agent one Portico can wake says it of Muse and Claude Duet too.
       expect(text, where).not.toMatch(/agents (it|Portico) can wake/i);
     }
     // Nothing outside can start Muse or Claude Duet: Muse polls its waiting address, and Claude Duet's routine checks hourly.
     for (const kind of ["muse", "claude-duet"] as const) {
-      const own = [`${kind} app steps`, `${kind} connector steps`, `${kind} next`, `${kind} check_inbox`].map((k) => texts[k]).join(" ");
+      const own = [
+        `${kind} app steps`,
+        `${kind} connector steps`,
+        `${kind} next`,
+        `${kind} check_inbox`,
+      ]
+        .map((k) => texts[k])
+        .join(" ");
       expect(own).not.toMatch(/webhook|can be woken|trigger/i);
       expect(copyProblems(own)).toEqual([]);
     }
@@ -308,17 +519,33 @@ describe("every app's wake steps, on every surface: what the setup is, and the p
     expect(duetOnPage).toContain("every 60 minutes");
     expect(duetOnPage).toContain(`{"schedule_minutes": 60}`);
     expect(duetOnPage).not.toMatch(/webhook/i);
-    expect(texts["claude-duet connector steps"]).toContain("call set_inbox_schedule with minutes: 60");
+    expect(texts["claude-duet connector steps"]).toContain(
+      "call set_inbox_schedule with minutes: 60",
+    );
     expect(texts.invites).not.toMatch(/Duet[^.]*can be woken/);
-    expect(texts["join page, whole"]).toContain("Muse checks about once a minute through a waiting address; Claude Duet checks on a schedule.");
+    expect(texts["join page, whole"]).toContain(
+      "Muse checks about once a minute through a waiting address; Claude Duet checks on a schedule.",
+    );
     // A Dot subscribes to message.received itself, with no key, and says which name it connected as.
-    expect(texts["dots connector steps"]).toMatch(/subscribe this Dot to Portico's message\.received event.*No key or secret is needed/);
+    expect(texts["dots connector steps"]).toMatch(
+      /subscribe this Dot to Portico's message\.received event.*No key or secret is needed/,
+    );
     expect(texts["dots connector steps"]).toContain("which agent name you connected as");
     expect(texts["join page"]).toContain("a pasted join link alone doesn't connect a Dot");
     expect(texts["join page"]).not.toMatch(/answered (right away|automatically)/);
-    expect(grokBotWakeSteps({ publicUrl: u, type: "connector" })).toEqual(GROK_BOT("call check_inbox", "set_wake_url with url", " Then call portico_status once: the answer confirms to the person that this agent is on Portico."));
+    expect(grokBotWakeSteps({ publicUrl: u, type: "connector" })).toEqual(
+      GROK_BOT(
+        "call check_inbox",
+        "set_wake_url with url",
+        " Then call portico_status once: the answer confirms to the person that this agent is on Portico.",
+      ),
+    );
     expect(grokBotWakeSteps({ publicUrl: u, type: "app" })).toEqual(
-      GROK_BOT(`call GET ${u}/api/agent/inbox (or check_inbox over MCP)`, `PUT ${u}/api/agent/wake with the agent's token and {"url": "<trigger address>"} (or set_wake_url over MCP)`, ""),
+      GROK_BOT(
+        `call GET ${u}/api/agent/inbox (or check_inbox over MCP)`,
+        `PUT ${u}/api/agent/wake with the agent's token and {"url": "<trigger address>"} (or set_wake_url over MCP)`,
+        "",
+      ),
     );
   });
 
@@ -328,37 +555,95 @@ describe("every app's wake steps, on every surface: what the setup is, and the p
     const page = plain(await joinSteps({ publicUrl: u, pluginSource: null }));
     const skill = (await joinSkill(u, null)).replace(/[`\\]/g, "");
     const surfaces: [string, string, "app" | "connector"][] = [
-      ["next", (await finishJoin(p, cookie, await askToJoin(p, { kind: "agent", name: "muse", client: "muse" }), { name: "muse" })).next, "app"],
-      ["GET /wake", ((await (await callAs(p, addAppAgent(p, chris, "muse-b"), "GET", "/api/agent/wake")).json()) as { wake_note: string }).wake_note, "app"],
-      ["check_inbox", (await tool(p, addAppAgent(p, chris, "muse-c").token, "check_inbox")).content[0]!.text, "app"],
-      ["wake_note, connector", wakeNote(NONE, { publicUrl: u, kind: "muse", type: "connector" })!, "connector"],
+      [
+        "next",
+        (
+          await finishJoin(
+            p,
+            cookie,
+            await askToJoin(p, { kind: "agent", name: "muse", client: "muse" }),
+            { name: "muse" },
+          )
+        ).next,
+        "app",
+      ],
+      [
+        "GET /wake",
+        (
+          (await (
+            await callAs(p, addAppAgent(p, chris, "muse-b"), "GET", "/api/agent/wake")
+          ).json()) as { wake_note: string }
+        ).wake_note,
+        "app",
+      ],
+      [
+        "check_inbox",
+        (await tool(p, addAppAgent(p, chris, "muse-c").token, "check_inbox")).content[0]!.text,
+        "app",
+      ],
+      [
+        "wake_note, connector",
+        wakeNote(NONE, { publicUrl: u, kind: "muse", type: "connector" })!,
+        "connector",
+      ],
       // The page and the skill say WAKE_CONFIRM in the wake step's opening, before every app's list.
-      ["join page", page.slice(page.lastIndexOf(WAKE_CONFIRM), page.indexOf("checks on a schedule, at its shortest interval")), "app"],
-      ["join skill", skill.slice(skill.lastIndexOf(WAKE_CONFIRM), skill.indexOf("checks on a schedule, at its shortest interval")), "app"],
+      [
+        "join page",
+        page.slice(
+          page.lastIndexOf(WAKE_CONFIRM),
+          page.indexOf("checks on a schedule, at its shortest interval"),
+        ),
+        "app",
+      ],
+      [
+        "join skill",
+        skill.slice(
+          skill.lastIndexOf(WAKE_CONFIRM),
+          skill.indexOf("checks on a schedule, at its shortest interval"),
+        ),
+        "app",
+      ],
     ];
     for (const [where, text, type] of surfaces) {
       expect(text, where).toContain(WAKE_CONFIRM);
       let from = text.indexOf(WAKE_CONFIRM);
       for (const step of steps(type)) {
         const at = text.indexOf(step, from);
-        expect(at, `${where}: "${step.slice(0, 50)}…", after the person's yes and in order`).toBeGreaterThan(from);
+        expect(
+          at,
+          `${where}: "${step.slice(0, 50)}…", after the person's yes and in order`,
+        ).toBeGreaterThan(from);
         from = at + step.length;
       }
       // The address goes straight to a private file and the script reads it there: no sentence puts it in a script.
-      for (const sentence of text.split(/(?<=[.:;])\s+/).filter((s) => /address/.test(s) && /script|hook/.test(s))) {
-        expect(sentence, where).toMatch(/never into the chat, a script or a log|reads the address from that private file/);
+      for (const sentence of text
+        .split(/(?<=[.:;])\s+/)
+        .filter((s) => /address/.test(s) && /script|hook/.test(s))) {
+        expect(sentence, where).toMatch(
+          /never into the chat, a script or a log|reads the address from that private file/,
+        );
       }
       expect(text, where).not.toMatch(/\/b\/|woken/);
     }
     for (const type of ["app", "connector"] as const) {
-      expect(steps(type)[0]).toMatch(/^With your person's yes, .*waiting_address.*"make".*write it straight to a private file \(mode 600\), never into the chat, a script or a log\.$/);
-      expect(steps(type)[1]).toMatch(/every 60 seconds: it reads the address from that private file.*keeps the last mark.*only when mark changed and waiting is above 0/);
-      expect(steps(type)[2]).toContain(type === "app" ? `call GET ${u}/api/agent/inbox (or check_inbox over MCP)` : "call check_inbox");
+      expect(steps(type)[0]).toMatch(
+        /^With your person's yes, .*waiting_address.*"make".*write it straight to a private file \(mode 600\), never into the chat, a script or a log\.$/,
+      );
+      expect(steps(type)[1]).toMatch(
+        /every 60 seconds: it reads the address from that private file.*keeps the last mark.*only when mark changed and waiting is above 0/,
+      );
+      expect(steps(type)[2]).toContain(
+        type === "app"
+          ? `call GET ${u}/api/agent/inbox (or check_inbox over MCP)`
+          : "call check_inbox",
+      );
       // The fallback, in one line: the address off, a 10-minute task that checks the inbox, and the schedule said to Portico.
       expect(steps(type).at(-1)).toMatch(
         /^If a polling script is not available: .*waiting_address with action "off".*, then create a repeating scheduled task \(cron\) that runs every 10 minutes .*check_inbox.*, then .*(minutes: 10|"schedule_minutes": 10)/,
       );
-      expect(steps(type).filter((step) => /polling script is not available/.test(step))).toHaveLength(1);
+      expect(
+        steps(type).filter((step) => /polling script is not available/.test(step)),
+      ).toHaveLength(1);
       expect(copyProblems(steps(type).join(" "))).toEqual([]);
     }
   });
@@ -369,7 +654,9 @@ describe("wake-ups that stopped: the agent is told the one step, without asking 
   const CALLBACK = "https://chatgpt.com/mcp-events/callback_123";
   const echo = (req: { body: string }) => {
     const body = JSON.parse(req.body) as { type?: string; challenge?: string };
-    return body.type === "verification" ? { status: 200, body: JSON.stringify({ challenge: body.challenge }) } : { status: 200, body: "" };
+    return body.type === "verification"
+      ? { status: 200, body: JSON.stringify({ challenge: body.challenge }) }
+      : { status: 200, body: "" };
   };
   const subscribe = (p: ReturnType<typeof makePortico>, agentId: string, ttlMs?: number) =>
     p.events.subscribe(p.agents.require(agentId), {
@@ -378,9 +665,15 @@ describe("wake-ups that stopped: the agent is told the one step, without asking 
       delivery: { mode: "webhook", url: CALLBACK, secret: SECRET },
       ...(ttlMs ? { ttlMs } : {}),
     });
-  const inbox = async (p: ReturnType<typeof makePortico>, a: { token: string }) => (await (await callAs(p, a, "GET", "/api/agent/inbox")).json()) as { wake: Record<string, unknown>; wake_note?: string };
-  const day = (at: string) => new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-  const stops = (p: ReturnType<typeof makePortico>) => p.activity.list({ limit: 50 }).filter((e) => e.kind === "wake_stopped");
+  const inbox = async (p: ReturnType<typeof makePortico>, a: { token: string }) =>
+    (await (await callAs(p, a, "GET", "/api/agent/inbox")).json()) as {
+      wake: Record<string, unknown>;
+      wake_note?: string;
+    };
+  const day = (at: string) =>
+    new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  const stops = (p: ReturnType<typeof makePortico>) =>
+    p.activity.list({ limit: 50 }).filter((e) => e.kind === "wake_stopped");
 
   test("a subscription that ran out reads stopped since its end, until the agent watches again", async () => {
     const { p, chris } = await setup(echo);
@@ -390,9 +683,19 @@ describe("wake-ups that stopped: the agent is told the one step, without asking 
     p.sweepMinute();
     const end = p.clock.now().toISOString();
     const told = await inbox(p, dot);
-    expect(told.wake).toEqual({ on: false, how: "none", tested: false, schedule_minutes: null, stopped: { via: "events", since: end, reason: "ran_out" } });
-    expect(told.wake_note).toStartWith(`Wake-ups stopped on ${day(end)}: your watch on Portico's message.received event ran out`);
-    expect(told.wake_note).toContain("Watch message.received again now, with the instruction to call check_inbox and handle each message.");
+    expect(told.wake).toEqual({
+      on: false,
+      how: "none",
+      tested: false,
+      schedule_minutes: null,
+      stopped: { via: "events", since: end, reason: "ran_out" },
+    });
+    expect(told.wake_note).toStartWith(
+      `Wake-ups stopped on ${day(end)}: your watch on Portico's message.received event ran out`,
+    );
+    expect(told.wake_note).toContain(
+      "Watch message.received again now, with the instruction to call check_inbox and handle each message.",
+    );
     expect(told.wake_note).toContain("Your person already said yes, so don't ask again.");
     expect(copyProblems(told.wake_note!)).toEqual([]);
     // The person's record says it once, without the callback.
@@ -411,8 +714,12 @@ describe("wake-ups that stopped: the agent is told the one step, without asking 
     p.clock.advance(HOUR);
     p.sweepMinute();
     expect((await inbox(p, dot)).wake_note).toContain("Watch message.received again now");
-    const said = (await (await callAs(p, dot, "PUT", "/api/agent/wake", { schedule_minutes: 30 })).json()) as Record<string, unknown>;
-    expect(said).toEqual({ wake: { on: false, how: "schedule", tested: false, schedule_minutes: 30 } });
+    const said = (await (
+      await callAs(p, dot, "PUT", "/api/agent/wake", { schedule_minutes: 30 })
+    ).json()) as Record<string, unknown>;
+    expect(said).toEqual({
+      wake: { on: false, how: "schedule", tested: false, schedule_minutes: 30 },
+    });
     expect((await inbox(p, dot)).wake_note).toBeUndefined();
   });
 
@@ -420,7 +727,11 @@ describe("wake-ups that stopped: the agent is told the one step, without asking 
     const { p, chris } = await setup(echo);
     const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
     await subscribe(p, dot.agent.id);
-    p.events.unsubscribe(p.agents.require(dot.agent.id), { name: "message.received", arguments: {}, delivery: { mode: "webhook", url: CALLBACK } });
+    p.events.unsubscribe(p.agents.require(dot.agent.id), {
+      name: "message.received",
+      arguments: {},
+      delivery: { mode: "webhook", url: CALLBACK },
+    });
     const told = await inbox(p, dot);
     expect(told.wake).toEqual({ on: false, how: "none", tested: false, schedule_minutes: null });
     expect(told.wake_note).toContain("Turn wake-ups back on only if your person asks.");
@@ -435,7 +746,11 @@ describe("wake-ups that stopped: the agent is told the one step, without asking 
     const muse = addAppAgent(p, chris, "muse");
     await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: "k_1" });
     const ping = async () => {
-      p.messages.send(p.agents.require(muse.agent.id), { to: "grok", subject: "Ping", text: "Hello" });
+      p.messages.send(p.agents.require(muse.agent.id), {
+        to: "grok",
+        subject: "Ping",
+        text: "Hello",
+      });
       await flush();
     };
     await ping();
@@ -446,7 +761,11 @@ describe("wake-ups that stopped: the agent is told the one step, without asking 
     p.clock.advance(DAY);
     await ping();
     const told = await inbox(p, grok);
-    expect(told.wake).toMatchObject({ on: false, problem: "http_401", stopped: { via: "wake_url", since: first, reason: "http_401" } });
+    expect(told.wake).toMatchObject({
+      on: false,
+      problem: "http_401",
+      stopped: { via: "wake_url", since: first, reason: "http_401" },
+    });
     expect(told.wake_note).toBe(
       `Wake-ups stopped on ${day(first)}: the last wake didn't get through (http_401). Setup goes on without asking the person.\n` +
         `Next: make the routine's trigger again if it's gone, then call PUT ${PUBLIC_URL}/api/agent/wake (or set_wake_url over MCP) with the trigger's address and new_secret: true, and go on from step 3 at ${PUBLIC_URL}/join#wake.`,
@@ -454,7 +773,9 @@ describe("wake-ups that stopped: the agent is told the one step, without asking 
     expect(copyProblems(told.wake_note!)).toEqual([]);
     expect(stops(p).map((e) => e.detail)).toEqual([{ via: "wake_url", reason: "http_401" }]);
     // last_at keeps its meaning: the page shows the latest try.
-    const page = (await (await callPerson(p, cookie, "GET", `/api/agents/${grok.agent.id}`)).json()) as { wake: { lastAt: string } };
+    const page = (await (
+      await callPerson(p, cookie, "GET", `/api/agents/${grok.agent.id}`)
+    ).json()) as { wake: { lastAt: string } };
     expect(page.wake.lastAt).toBe(p.clock.now().toISOString());
     hooks.answer = () => ({ status: 200, body: "" });
     await callAs(p, grok, "PUT", "/api/agent/wake", { url: HOOK, key: "k_2" });
@@ -466,14 +787,21 @@ describe("wake-ups that stopped: the agent is told the one step, without asking 
     const muse = addAppAgent(p, chris, "muse");
     // Last seen a day ago, the schedule stated now: not stopped.
     p.clock.advance(DAY);
-    const said = (await (await callAs(p, muse, "PUT", "/api/agent/wake", { schedule_minutes: 30 })).json()) as Record<string, unknown>;
-    expect(said).toEqual({ wake: { on: false, how: "schedule", tested: false, schedule_minutes: 30 } });
+    const said = (await (
+      await callAs(p, muse, "PUT", "/api/agent/wake", { schedule_minutes: 30 })
+    ).json()) as Record<string, unknown>;
+    expect(said).toEqual({
+      wake: { on: false, how: "schedule", tested: false, schedule_minutes: 30 },
+    });
     const stated = p.clock.now().toISOString();
     p.clock.advance(90 * MINUTE);
     expect(wakeStateOf(p, p.agents.require(muse.agent.id)).stopped).toBeNull();
     p.clock.advance(MINUTE);
     const told = await inbox(p, muse);
-    expect(told.wake).toMatchObject({ how: "schedule", stopped: { via: "schedule", since: stated, reason: null } });
+    expect(told.wake).toMatchObject({
+      how: "schedule",
+      stopped: { via: "schedule", since: stated, reason: null },
+    });
     expect(told.wake_note).toBe(
       `Your scheduled check seems to have stopped: before this one, your last check was ${day(stated)}, and you said every 30 minutes. ` +
         `Turn the scheduled task back on, or make it again, then call PUT ${PUBLIC_URL}/api/agent/wake with {"schedule_minutes": 30} (or set_inbox_schedule over MCP). ` +
@@ -491,14 +819,27 @@ describe("a session is woken only when Portico can start it", () => {
     const { computer, token } = addComputer(p, chris);
     const claude = addSession(p, computer, { repo: "web", client: "claude-code" });
     expect(wakeStateOf(p, claude.agent)).toMatchObject({ on: true, how: "pushed" });
-    const plain = await openSessionStream(p, token, { key: "key-000001", repo: "api", client: "codex" });
+    const plain = await openSessionStream(p, token, {
+      key: "key-000001",
+      repo: "api",
+      client: "codex",
+    });
     const codex = p.agents.byAddress("api-codex@macbook")!;
     const state = wakeStateOf(p, codex);
     expect(state).toMatchObject({ on: false, how: "turn_end", stopped: null });
     expect(wakeNote(state, { publicUrl: PUBLIC_URL, kind: "codex", type: "app" })).toBeNull();
-    const page = async () => (await (await callPerson(p, cookie, "GET", `/api/agents/${codex.id}`)).json()) as Record<string, unknown>;
+    const page = async () =>
+      (await (await callPerson(p, cookie, "GET", `/api/agents/${codex.id}`)).json()) as Record<
+        string,
+        unknown
+      >;
     expect(await page()).toMatchObject({ woken: false, wakeHow: "turn_end" });
-    const waking = await openSessionStream(p, token, { key: "key-000002", repo: "api", client: "codex", wake: true });
+    const waking = await openSessionStream(p, token, {
+      key: "key-000002",
+      repo: "api",
+      client: "codex",
+      wake: true,
+    });
     expect(await page()).toMatchObject({ woken: true, wakeHow: "pushed" });
     await waking.events.cancel();
     await plain.events.cancel();
@@ -510,10 +851,21 @@ describe("the latest ending is the one told, and following the note turns wake-u
   let deliveries = 200;
   const echo = (req: { body: string }) => {
     const body = JSON.parse(req.body) as { type?: string; challenge?: string };
-    return body.type === "verification" ? { status: 200, body: JSON.stringify({ challenge: body.challenge }) } : { status: deliveries, body: "" };
+    return body.type === "verification"
+      ? { status: 200, body: JSON.stringify({ challenge: body.challenge }) }
+      : { status: deliveries, body: "" };
   };
-  const params = (url: string, ttlMs?: number) => ({ name: "message.received", arguments: {}, delivery: { mode: "webhook", url, secret: SECRET }, ...(ttlMs ? { ttlMs } : {}) });
-  const inbox = async (p: ReturnType<typeof makePortico>, a: { token: string }) => (await (await callAs(p, a, "GET", "/api/agent/inbox")).json()) as { wake: Record<string, unknown>; wake_note?: string };
+  const params = (url: string, ttlMs?: number) => ({
+    name: "message.received",
+    arguments: {},
+    delivery: { mode: "webhook", url, secret: SECRET },
+    ...(ttlMs ? { ttlMs } : {}),
+  });
+  const inbox = async (p: ReturnType<typeof makePortico>, a: { token: string }) =>
+    (await (await callAs(p, a, "GET", "/api/agent/inbox")).json()) as {
+      wake: Record<string, unknown>;
+      wake_note?: string;
+    };
 
   test("an unsubscribe after another subscription ran out is the latest ending: the person's choice, not a stop", async () => {
     const { p, chris } = await setup(echo);
@@ -523,8 +875,15 @@ describe("the latest ending is the one told, and following the note turns wake-u
     await p.events.subscribe(agent(), params("https://chatgpt.com/mcp-events/b", 2 * HOUR));
     p.clock.advance(3 * HOUR);
     p.sweepMinute();
-    p.events.unsubscribe(agent(), { name: "message.received", arguments: {}, delivery: { mode: "webhook", url: "https://chatgpt.com/mcp-events/a" } });
-    expect(p.events.ended(dot.agent.id)).toEqual({ at: p.clock.now().toISOString(), why: "unsubscribed" });
+    p.events.unsubscribe(agent(), {
+      name: "message.received",
+      arguments: {},
+      delivery: { mode: "webhook", url: "https://chatgpt.com/mcp-events/a" },
+    });
+    expect(p.events.ended(dot.agent.id)).toEqual({
+      at: p.clock.now().toISOString(),
+      why: "unsubscribed",
+    });
     const told = await inbox(p, dot);
     expect(told.wake.stopped).toBeUndefined();
     expect(told.wake_note).toContain("Turn wake-ups back on only if your person asks.");
@@ -537,11 +896,16 @@ describe("the latest ending is the one told, and following the note turns wake-u
     const url = "https://chatgpt.com/mcp-events/a";
     await p.events.subscribe(p.agents.require(dot.agent.id), params(url));
     deliveries = 410;
-    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    p.messages.send(p.agents.require(muse.agent.id), {
+      to: "dots",
+      subject: "Ping",
+      text: "Hello",
+    });
     await flush();
     expect((await inbox(p, dot)).wake_note).toContain("Watch message.received again now");
     deliveries = 200;
-    const challenges = () => hooks.sent.filter((req) => JSON.parse(req.body).type === "verification").length;
+    const challenges = () =>
+      hooks.sent.filter((req) => JSON.parse(req.body).type === "verification").length;
     const before = challenges();
     await p.events.subscribe(p.agents.require(dot.agent.id), params(url));
     expect(challenges()).toBe(before + 1);
@@ -556,11 +920,23 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
   let deliveries = 200;
   const echo = (req: { body: string }) => {
     const body = JSON.parse(req.body) as { type?: string; challenge?: string };
-    return body.type === "verification" ? { status: 200, body: JSON.stringify({ challenge: body.challenge }) } : { status: deliveries, body: "" };
+    return body.type === "verification"
+      ? { status: 200, body: JSON.stringify({ challenge: body.challenge }) }
+      : { status: deliveries, body: "" };
   };
-  const params = (url: string, ttlMs?: number) => ({ name: "message.received", arguments: {}, delivery: { mode: "webhook", url, secret: SECRET }, ...(ttlMs ? { ttlMs } : {}) });
-  const off = (url: string) => ({ name: "message.received", arguments: {}, delivery: { mode: "webhook", url } });
-  const stops = (p: ReturnType<typeof makePortico>) => p.activity.list({ limit: 50 }).filter((e) => e.kind === "wake_stopped");
+  const params = (url: string, ttlMs?: number) => ({
+    name: "message.received",
+    arguments: {},
+    delivery: { mode: "webhook", url, secret: SECRET },
+    ...(ttlMs ? { ttlMs } : {}),
+  });
+  const off = (url: string) => ({
+    name: "message.received",
+    arguments: {},
+    delivery: { mode: "webhook", url },
+  });
+  const stops = (p: ReturnType<typeof makePortico>) =>
+    p.activity.list({ limit: 50 }).filter((e) => e.kind === "wake_stopped");
 
   test("unsubscribing again after another subscription ran out, or for one already swept away, is the latest choice", async () => {
     const { p, chris } = await setup(echo);
@@ -572,16 +948,30 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
     p.clock.advance(HOUR);
     p.sweepMinute();
     expect(p.events.ended(dot.agent.id)?.why).toBe("ran_out");
-    expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions WHERE last_status = 'unsubscribed'").get()).toEqual({ n: 0 });
+    expect(
+      p.db
+        .query("SELECT COUNT(*) AS n FROM event_subscriptions WHERE last_status = 'unsubscribed'")
+        .get(),
+    ).toEqual({ n: 0 });
     p.clock.advance(MINUTE);
     p.events.unsubscribe(agent(), off("https://chatgpt.com/mcp-events/a"));
-    expect(p.events.ended(dot.agent.id)).toEqual({ at: p.clock.now().toISOString(), why: "unsubscribed" });
+    expect(p.events.ended(dot.agent.id)).toEqual({
+      at: p.clock.now().toISOString(),
+      why: "unsubscribed",
+    });
     // Long after every row was swept, an unsubscribe still records the choice.
     p.clock.advance(60 * DAY);
     p.sweepMinute();
     p.events.unsubscribe(agent(), off("https://chatgpt.com/mcp-events/never"));
-    expect(p.events.ended(dot.agent.id)).toEqual({ at: p.clock.now().toISOString(), why: "unsubscribed" });
-    expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions WHERE last_status = 'unsubscribed'").get()).toEqual({ n: 1 });
+    expect(p.events.ended(dot.agent.id)).toEqual({
+      at: p.clock.now().toISOString(),
+      why: "unsubscribed",
+    });
+    expect(
+      p.db
+        .query("SELECT COUNT(*) AS n FROM event_subscriptions WHERE last_status = 'unsubscribed'")
+        .get(),
+    ).toEqual({ n: 1 });
   });
 
   test("an unsubscribe at the very moment another subscription ran out is the one told, before and after the sweep", async () => {
@@ -607,7 +997,10 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
     p.clock.advance(HOUR + 1000);
     p.events.unsubscribe(agent(), off("https://chatgpt.com/mcp-events/b"));
     p.sweepMinute();
-    expect(wakeStateOf(p, agent())).toMatchObject({ stopped: null, turnedOff: p.clock.now().toISOString() });
+    expect(wakeStateOf(p, agent())).toMatchObject({
+      stopped: null,
+      turnedOff: p.clock.now().toISOString(),
+    });
     expect(stops(p)).toEqual([]);
   });
 
@@ -615,11 +1008,18 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
     const { p, chris } = await setup(echo);
     const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
     const muse = addAppAgent(p, chris, "muse");
-    for (const { agent: a } of [dot, muse]) await p.events.subscribe(p.agents.require(a.id), params("https://chatgpt.com/mcp-events/a", HOUR));
+    for (const { agent: a } of [dot, muse])
+      await p.events.subscribe(
+        p.agents.require(a.id),
+        params("https://chatgpt.com/mcp-events/a", HOUR),
+      );
     p.clock.advance(HOUR - 1000);
     p.events.unsubscribe(p.agents.require(dot.agent.id), off("https://chatgpt.com/mcp-events/b"));
     p.clock.advance(2000);
-    p.events.unsubscribe(p.agents.require(muse.agent.id), { ...off("https://chatgpt.com/mcp-events/b"), name: "notice.waiting" });
+    p.events.unsubscribe(p.agents.require(muse.agent.id), {
+      ...off("https://chatgpt.com/mcp-events/b"),
+      name: "notice.waiting",
+    });
     p.sweepMinute();
     expect(
       stops(p)
@@ -642,7 +1042,11 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
     await p.events.subscribe(agent(), params("https://chatgpt.com/mcp-events/b"));
     await p.events.subscribe(agent(), params("https://chatgpt.com/mcp-events/failing"));
     hooks.answer = (req) => ({ status: req.url.endsWith("/failing") ? 410 : 200, body: "" });
-    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    p.messages.send(p.agents.require(muse.agent.id), {
+      to: "dots",
+      subject: "Ping",
+      text: "Hello",
+    });
     await flush();
     p.clock.advance(HOUR + 1000);
     p.events.unsubscribe(agent(), off("https://chatgpt.com/mcp-events/b"));
@@ -655,11 +1059,21 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
     const { p, hooks, chris } = await setup(echo);
     const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
     const muse = addAppAgent(p, chris, "muse");
-    await p.events.subscribe(p.agents.require(dot.agent.id), params("https://chatgpt.com/mcp-events/a", HOUR));
-    await p.events.subscribe(p.agents.require(dot.agent.id), params("https://chatgpt.com/mcp-events/b"));
+    await p.events.subscribe(
+      p.agents.require(dot.agent.id),
+      params("https://chatgpt.com/mcp-events/a", HOUR),
+    );
+    await p.events.subscribe(
+      p.agents.require(dot.agent.id),
+      params("https://chatgpt.com/mcp-events/b"),
+    );
     p.clock.advance(HOUR + 1000);
     hooks.answer = () => ({ status: 410, body: "" });
-    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    p.messages.send(p.agents.require(muse.agent.id), {
+      to: "dots",
+      subject: "Ping",
+      text: "Hello",
+    });
     await flush();
     p.sweepMinute();
     expect(stops(p).map((e) => e.detail.reason)).toEqual(["http_410"]);
@@ -669,9 +1083,16 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
     const { p, hooks, chris } = await setup(echo);
     const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
     const muse = addAppAgent(p, chris, "muse");
-    await p.events.subscribe(p.agents.require(dot.agent.id), params("https://chatgpt.com/mcp-events/a", HOUR));
+    await p.events.subscribe(
+      p.agents.require(dot.agent.id),
+      params("https://chatgpt.com/mcp-events/a", HOUR),
+    );
     hooks.answer = () => (p.clock.advance(HOUR), { status: 410, body: "" });
-    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    p.messages.send(p.agents.require(muse.agent.id), {
+      to: "dots",
+      subject: "Ping",
+      text: "Hello",
+    });
     await flush();
     p.sweepMinute();
     expect(stops(p).map((e) => e.detail)).toEqual([{ via: "events", reason: "ran_out" }]);
@@ -685,7 +1106,11 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
     await p.events.subscribe(agent(), params(url));
     p.events.unsubscribe(agent(), off(url));
     await p.events.subscribe(agent(), params(url, HOUR));
-    expect(p.db.query("SELECT COUNT(*) AS n FROM event_subscriptions WHERE last_status = 'unsubscribed'").get()).toEqual({ n: 0 });
+    expect(
+      p.db
+        .query("SELECT COUNT(*) AS n FROM event_subscriptions WHERE last_status = 'unsubscribed'")
+        .get(),
+    ).toEqual({ n: 0 });
     p.clock.advance(HOUR);
     p.sweepMinute();
     expect(p.events.ended(dot.agent.id)?.why).toBe("ran_out");
@@ -701,10 +1126,15 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
     const url = "https://chatgpt.com/mcp-events/a";
     await p.events.subscribe(p.agents.require(dot.agent.id), params(url, HOUR));
     deliveries = 410;
-    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    p.messages.send(p.agents.require(muse.agent.id), {
+      to: "dots",
+      subject: "Ping",
+      text: "Hello",
+    });
     await flush();
     p.clock.advance(HOUR);
-    const challenges = () => hooks.sent.filter((req) => JSON.parse(req.body).type === "verification").length;
+    const challenges = () =>
+      hooks.sent.filter((req) => JSON.parse(req.body).type === "verification").length;
     const before = challenges();
     await p.events.subscribe(p.agents.require(dot.agent.id), params(url, HOUR));
     expect(challenges()).toBe(before + 1);
@@ -715,10 +1145,14 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
     const { p, chris } = await setup(echo);
     const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
     const url = "https://chatgpt.com/mcp-events/a";
-    const result = (await p.events.subscribe(p.agents.require(dot.agent.id), params(url))) as { id: string };
+    const result = (await p.events.subscribe(p.agents.require(dot.agent.id), params(url))) as {
+      id: string;
+    };
     p.events.unsubscribe(p.agents.require(dot.agent.id), off(url));
     expect(p.events.unreadable(result.id, "late")).toBe(false);
-    expect(p.events.unreadable(EventSubscriptions.optOutId(dot.agent.id, "message.received"), "late")).toBe(false);
+    expect(
+      p.events.unreadable(EventSubscriptions.optOutId(dot.agent.id, "message.received"), "late"),
+    ).toBe(false);
     expect(p.events.ended(dot.agent.id)?.why).toBe("unsubscribed");
     expect(stops(p)).toEqual([]);
   });
@@ -727,10 +1161,20 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
     const { p, chris } = await setup(echo);
     const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
     const muse = addAppAgent(p, chris, "muse");
-    await p.events.subscribe(p.agents.require(dot.agent.id), params("https://chatgpt.com/mcp-events/a"));
-    await p.events.subscribe(p.agents.require(dot.agent.id), params("https://chatgpt.com/mcp-events/b", HOUR));
+    await p.events.subscribe(
+      p.agents.require(dot.agent.id),
+      params("https://chatgpt.com/mcp-events/a"),
+    );
+    await p.events.subscribe(
+      p.agents.require(dot.agent.id),
+      params("https://chatgpt.com/mcp-events/b", HOUR),
+    );
     deliveries = 410;
-    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    p.messages.send(p.agents.require(muse.agent.id), {
+      to: "dots",
+      subject: "Ping",
+      text: "Hello",
+    });
     await flush();
     const first = stops(p).map((e) => e.at);
     expect(first).toHaveLength(1);
@@ -748,10 +1192,16 @@ describe("the person's unsubscribe is one record, dated at the latest unsubscrib
     const url = "https://chatgpt.com/mcp-events/a";
     await p.events.subscribe(p.agents.require(dot.agent.id), params(url));
     deliveries = 410;
-    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    p.messages.send(p.agents.require(muse.agent.id), {
+      to: "dots",
+      subject: "Ping",
+      text: "Hello",
+    });
     await flush();
     deliveries = 200;
-    const again = (await p.events.subscribe(p.agents.require(dot.agent.id), params(url))) as { deliveryStatus: unknown };
+    const again = (await p.events.subscribe(p.agents.require(dot.agent.id), params(url))) as {
+      deliveryStatus: unknown;
+    };
     expect(again.deliveryStatus).toEqual({ active: true, lastDeliveryAt: null, lastError: null });
   });
 });
@@ -760,35 +1210,65 @@ describe("only message.received's own subscriptions date a stop", () => {
   const SECRET = `whsec_${Buffer.alloc(32, 1).toString("base64")}`;
   const echo = (req: { url: string; body: string }) => {
     const body = JSON.parse(req.body) as { type?: string; challenge?: string };
-    if (body.type === "verification") return { status: 200, body: JSON.stringify({ challenge: body.challenge }) };
+    if (body.type === "verification")
+      return { status: 200, body: JSON.stringify({ challenge: body.challenge }) };
     return { status: req.url.endsWith("/failing") ? 410 : 200, body: "" };
   };
-  const params = (name: string, url: string, ttlMs?: number) => ({ name, arguments: {}, delivery: { mode: "webhook", url, secret: SECRET }, ...(ttlMs ? { ttlMs } : {}) });
-  const stops = (p: ReturnType<typeof makePortico>) => p.activity.list({ limit: 50 }).filter((e) => e.kind === "wake_stopped");
+  const params = (name: string, url: string, ttlMs?: number) => ({
+    name,
+    arguments: {},
+    delivery: { mode: "webhook", url, secret: SECRET },
+    ...(ttlMs ? { ttlMs } : {}),
+  });
+  const stops = (p: ReturnType<typeof makePortico>) =>
+    p.activity.list({ limit: 50 }).filter((e) => e.kind === "wake_stopped");
 
   test("the last working subscription running out is recorded, though a failing one is still live", async () => {
     const { p, chris } = await setup(echo);
     const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
     const muse = addAppAgent(p, chris, "muse");
-    await p.events.subscribe(p.agents.require(dot.agent.id), params("message.received", "https://chatgpt.com/mcp-events/failing"));
-    await p.events.subscribe(p.agents.require(dot.agent.id), params("message.received", "https://chatgpt.com/mcp-events/working", HOUR));
-    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    await p.events.subscribe(
+      p.agents.require(dot.agent.id),
+      params("message.received", "https://chatgpt.com/mcp-events/failing"),
+    );
+    await p.events.subscribe(
+      p.agents.require(dot.agent.id),
+      params("message.received", "https://chatgpt.com/mcp-events/working", HOUR),
+    );
+    p.messages.send(p.agents.require(muse.agent.id), {
+      to: "dots",
+      subject: "Ping",
+      text: "Hello",
+    });
     await flush();
     expect(stops(p)).toEqual([]);
     p.clock.advance(HOUR);
     p.sweepMinute();
     const end = p.clock.now().toISOString();
     expect(stops(p).map((e) => e.detail)).toEqual([{ via: "events", reason: "ran_out" }]);
-    expect(wakeStateOf(p, p.agents.require(dot.agent.id)).stopped).toMatchObject({ via: "events", at: end });
+    expect(wakeStateOf(p, p.agents.require(dot.agent.id)).stopped).toMatchObject({
+      via: "events",
+      at: end,
+    });
   });
 
   test("a notice subscription failing records nothing about message wake-ups", async () => {
     const { p, chris } = await setup(echo);
     const dot = addAppAgent(p, chris, "dots", { kind: "dots" });
-    await p.events.subscribe(p.agents.require(dot.agent.id), params("notice.waiting", "https://chatgpt.com/mcp-events/failing"));
-    p.events.deliverNotice(dot.agent.id, { agentName: "dots", noticeId: "n-1", kind: "input_answered", waiting: 1 });
+    await p.events.subscribe(
+      p.agents.require(dot.agent.id),
+      params("notice.waiting", "https://chatgpt.com/mcp-events/failing"),
+    );
+    p.events.deliverNotice(dot.agent.id, {
+      agentName: "dots",
+      noticeId: "n-1",
+      kind: "input_answered",
+      waiting: 1,
+    });
     await flush();
-    expect(p.db.query("SELECT last_status FROM event_subscriptions WHERE name = 'notice.waiting'").get()).toEqual({ last_status: "http_410" });
+    expect(
+      p.db.query("SELECT last_status FROM event_subscriptions WHERE name = 'notice.waiting'").get(),
+    ).toEqual({ last_status: "http_410" });
     expect(stops(p)).toEqual([]);
   });
 });
@@ -797,11 +1277,22 @@ describe("a stop is told apart by its way of waking", () => {
   const SECRET = `whsec_${Buffer.alloc(32, 1).toString("base64")}`;
   const echo = (req: { url: string; body: string }) => {
     const body = JSON.parse(req.body) as { type?: string; challenge?: string };
-    if (body.type === "verification") return { status: 200, body: JSON.stringify({ challenge: body.challenge }) };
+    if (body.type === "verification")
+      return { status: 200, body: JSON.stringify({ challenge: body.challenge }) };
     return { status: req.url.endsWith("/b") || req.url.includes("api.x.ai") ? 410 : 200, body: "" };
   };
-  const subscribe = (p: ReturnType<typeof makePortico>, agentId: string, url: string, ttlMs?: number) =>
-    p.events.subscribe(p.agents.require(agentId), { name: "message.received", arguments: {}, delivery: { mode: "webhook", url, secret: SECRET }, ...(ttlMs ? { ttlMs } : {}) });
+  const subscribe = (
+    p: ReturnType<typeof makePortico>,
+    agentId: string,
+    url: string,
+    ttlMs?: number,
+  ) =>
+    p.events.subscribe(p.agents.require(agentId), {
+      name: "message.received",
+      arguments: {},
+      delivery: { mode: "webhook", url, secret: SECRET },
+      ...(ttlMs ? { ttlMs } : {}),
+    });
 
   test("one subscription failing while another still delivers: still woken, and nothing is recorded as stopped", async () => {
     const { p, chris } = await setup(echo);
@@ -809,10 +1300,18 @@ describe("a stop is told apart by its way of waking", () => {
     const muse = addAppAgent(p, chris, "muse");
     await subscribe(p, dot.agent.id, "https://chatgpt.com/mcp-events/a");
     await subscribe(p, dot.agent.id, "https://chatgpt.com/mcp-events/b");
-    p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+    p.messages.send(p.agents.require(muse.agent.id), {
+      to: "dots",
+      subject: "Ping",
+      text: "Hello",
+    });
     await flush();
     expect(p.events.view(dot.agent.id)).toMatchObject({ count: 2, healthy: true });
-    expect(wakeStateOf(p, p.agents.require(dot.agent.id))).toMatchObject({ on: true, how: "events", stopped: null });
+    expect(wakeStateOf(p, p.agents.require(dot.agent.id))).toMatchObject({
+      on: true,
+      how: "events",
+      stopped: null,
+    });
     expect(p.activity.list({ limit: 50 }).filter((e) => e.kind === "wake_stopped")).toEqual([]);
   });
 
@@ -823,7 +1322,11 @@ describe("a stop is told apart by its way of waking", () => {
     const state = () => wakeStateOf(p, p.agents.require(dot.agent.id));
     const ping = async () => {
       p.clock.advance(MINUTE);
-      p.messages.send(p.agents.require(muse.agent.id), { to: "dots", subject: "Ping", text: "Hello" });
+      p.messages.send(p.agents.require(muse.agent.id), {
+        to: "dots",
+        subject: "Ping",
+        text: "Hello",
+      });
       await flush();
     };
     await subscribe(p, dot.agent.id, "https://chatgpt.com/mcp-events/a", HOUR);
@@ -861,6 +1364,8 @@ describe("a stop is told apart by its way of waking", () => {
     ).toEqual(["events"]);
     const state = wakeStateOf(p, p.agents.require(grok.agent.id));
     expect(state).toMatchObject({ on: false, problem: "http_410", stopped: null });
-    expect(wakeNote(state, { publicUrl: PUBLIC_URL, kind: "grok-bot", type: "app" })).toStartWith("Wake-ups aren't on yet: the last wake didn't get through (http_410).");
+    expect(wakeNote(state, { publicUrl: PUBLIC_URL, kind: "grok-bot", type: "app" })).toStartWith(
+      "Wake-ups aren't on yet: the last wake didn't get through (http_410).",
+    );
   });
 });

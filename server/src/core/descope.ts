@@ -11,7 +11,9 @@ export interface AccountCheck {
 
 /** The whole account from any check: one that names only the ID has no email or name to give. */
 export async function accountFrom(check: AccountCheck, token: unknown): Promise<Account> {
-  return check.account ? check.account(token) : { id: await check.accountFor(token), email: null, name: null };
+  return check.account
+    ? check.account(token)
+    : { id: await check.accountFor(token), email: null, name: null };
 }
 
 export interface DescopeOptions {
@@ -30,12 +32,15 @@ const CLOCK_SKEW_S = 30;
 const MAX_TOKEN_CHARS = 8192;
 const MAX_ACCOUNT_CHARS = 200;
 
-const refused = () => new PorticoError("unauthorized", "The sign-in didn't check out. Sign in again.");
+const refused = () =>
+  new PorticoError("unauthorized", "The sign-in didn't check out. Sign in again.");
 
 function decodePart(part: string): Record<string, unknown> | null {
   try {
     const value: unknown = JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
   } catch {
     return null;
   }
@@ -63,9 +68,12 @@ export class Descope implements AccountCheck {
     this.fetchKeys =
       opts.fetchKeys ??
       (async () => {
-        const res = await fetch(`https://api.descope.com/${encodeURIComponent(projectId)}/.well-known/jwks.json`, {
-          signal: AbortSignal.timeout(5000),
-        });
+        const res = await fetch(
+          `https://api.descope.com/${encodeURIComponent(projectId)}/.well-known/jwks.json`,
+          {
+            signal: AbortSignal.timeout(5000),
+          },
+        );
         if (!res.ok) throw new Error(`Descope keys answered ${res.status}`);
         const body = (await res.json()) as { keys?: JsonWebKey[] } | JsonWebKey[];
         return Array.isArray(body) ? body : (body.keys ?? []);
@@ -87,21 +95,29 @@ export class Descope implements AccountCheck {
     const [head, body, signature] = parts as [string, string, string];
     const header = decodePart(head);
     const claims = decodePart(body);
-    if (!header || !claims || header.alg !== "RS256" || typeof header.kid !== "string") throw refused();
+    if (!header || !claims || header.alg !== "RS256" || typeof header.kid !== "string")
+      throw refused();
     const key = await this.key(header.kid);
     if (!key) throw refused();
-    const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, Buffer.from(signature, "base64url"), Buffer.from(`${head}.${body}`));
+    const valid = await crypto.subtle.verify(
+      "RSASSA-PKCS1-v1_5",
+      key,
+      Buffer.from(signature, "base64url"),
+      Buffer.from(`${head}.${body}`),
+    );
     if (!valid) throw refused();
 
     const seconds = this.now().getTime() / 1000;
     const { iss, exp, nbf, sub, drn } = claims;
-    if (iss !== this.projectId && iss !== `https://api.descope.com/${this.projectId}`) throw refused();
+    if (iss !== this.projectId && iss !== `https://api.descope.com/${this.projectId}`)
+      throw refused();
     if (typeof exp !== "number" || exp <= seconds) throw refused();
     if (typeof nbf === "number" && nbf > seconds + CLOCK_SKEW_S) throw refused();
     // "DS" marks a session token. A refresh token ("DSR") lives for weeks and is never sent to Portico.
     if (drn !== "DS") throw refused();
     if (typeof sub !== "string" || sub === "" || sub.length > MAX_ACCOUNT_CHARS) throw refused();
-    const text = (value: unknown) => (typeof value === "string" && value.trim() !== "" && value.length <= 320 ? value.trim() : null);
+    const text = (value: unknown) =>
+      typeof value === "string" && value.trim() !== "" && value.length <= 320 ? value.trim() : null;
     // A token template writes the claim as true or as the text "true", under either name.
     const yes = (value: unknown) => value === true || value === "true";
     const verified = yes(claims.email_verified) || yes(claims.verifiedEmail);
@@ -117,7 +133,8 @@ export class Descope implements AccountCheck {
     const fresh = this.fetchedAt !== 0 && now - this.fetchedAt < KEY_MAX_AGE_MS;
     const known = this.keys.get(kid);
     if (known && fresh) return known;
-    if (this.fetching === null && this.askedAt !== 0 && now - this.askedAt < KEY_REFRESH_MS) return known ?? null;
+    if (this.fetching === null && this.askedAt !== 0 && now - this.askedAt < KEY_REFRESH_MS)
+      return known ?? null;
     this.askedAt = now;
     this.fetching ??= this.load().finally(() => {
       this.fetching = null;
@@ -138,7 +155,13 @@ export class Descope implements AccountCheck {
       if (jwk.kty !== "RSA" || typeof jwk.kid !== "string") continue;
       try {
         // Only what an RSA public key needs: the rest of what Descope sends (use, alg) can't change what the key does.
-        const key = await crypto.subtle.importKey("jwk", { kty: "RSA", n: jwk.n, e: jwk.e }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+        const key = await crypto.subtle.importKey(
+          "jwk",
+          { kty: "RSA", n: jwk.n, e: jwk.e },
+          { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+          false,
+          ["verify"],
+        );
         keys.set(jwk.kid, key);
       } catch {
         // A key Portico can't read is skipped; tokens signed with that key are refused.

@@ -12,8 +12,10 @@ export function addOnCommand(folder: string): string {
   return `bun "${join(folder, "status-line.ts")}"`;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const shows = (command: string | null) => (command ? `runs ${command} again` : "shows no status line again");
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const shows = (command: string | null) =>
+  command ? `runs ${command} again` : "shows no status line again";
 
 /** Whether Claude Code's status line is the add-on, and the command it wraps. */
 export function statusLineState(settingsPath: string, folder: string): string {
@@ -22,7 +24,8 @@ export function statusLineState(settingsPath: string, folder: string): string {
     on = isObject(settings.statusLine) && settings.statusLine.command === addOnCommand(folder);
     return null;
   });
-  if (!on) return "Portico's status line add-on is off. /portico:status-line on turns it on, for the exact percent of the context window used.";
+  if (!on)
+    return "Portico's status line add-on is off. /portico:status-line on turns it on, for the exact percent of the context window used.";
   const command = wrappedCommand(folder);
   return `Portico's status line add-on is on${command ? `, and shows the status line of ${command}` : ""}.`;
 }
@@ -33,20 +36,33 @@ export function statusLineState(settingsPath: string, folder: string): string {
  * copy. Off puts the kept status line back, unless the person has set another since. Returns the line to print, and
  * whether it went through.
  */
-export function switchStatusLine(settingsPath: string, folder: string, on: boolean): { ok: boolean; text: string | null } {
+export function switchStatusLine(
+  settingsPath: string,
+  folder: string,
+  on: boolean,
+): { ok: boolean; text: string | null } {
   const command = addOnCommand(folder);
-  if (on && /["$`]/.test(folder)) return { ok: false, text: `${folder} has a quote, $ or backtick in its path, so the status line add-on can't run from there.` };
+  if (on && /["$`]/.test(folder))
+    return {
+      ok: false,
+      text: `${folder} has a quote, $ or backtick in its path, so the status line add-on can't run from there.`,
+    };
   let wrapped: string | null = null;
   const outcome = updateClaudeSettings(settingsPath, (settings) => {
     const current = settings.statusLine;
     if (current !== undefined && !isObject(current)) return "statusLine is not an object";
     const ours = current?.command === command;
     if (on) {
-      if (current !== undefined && !ours && typeof current.command !== "string") return "statusLine has no command";
+      if (current !== undefined && !ours && typeof current.command !== "string")
+        return "statusLine has no command";
       mkdirSync(folder, { recursive: true, mode: 0o700 });
       copyFileSync(join(import.meta.dir, "status-line.ts"), join(folder, "status-line.ts"));
       if (ours) return null;
-      writeFileAtomically(join(folder, "status-line.json"), `${JSON.stringify({ wrapped: current ?? null }, null, 2)}\n`, 0o600);
+      writeFileAtomically(
+        join(folder, "status-line.json"),
+        `${JSON.stringify({ wrapped: current ?? null }, null, 2)}\n`,
+        0o600,
+      );
       return { ...settings, statusLine: { ...current, type: "command", command } };
     }
     if (!ours) return null;
@@ -57,7 +73,10 @@ export function switchStatusLine(settingsPath: string, folder: string, on: boole
     return rest;
   });
   if (outcome.kind === "manual") {
-    return { ok: false, text: `${settingsPath} was left unchanged (${outcome.why}). Set "statusLine" there by hand to ${on ? command : "the status line wanted"}.` };
+    return {
+      ok: false,
+      text: `${settingsPath} was left unchanged (${outcome.why}). Set "statusLine" there by hand to ${on ? command : "the status line wanted"}.`,
+    };
   }
   if (on) {
     return {

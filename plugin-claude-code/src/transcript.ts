@@ -37,7 +37,8 @@ const stamp = (value: unknown): number | null => {
   const at = typeof value === "string" ? Date.parse(value) : Number.NaN;
   return Number.isFinite(at) ? at : null;
 };
-const count = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0);
+const count = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 
 /**
  * From an assistant entry, typed fields only, never the text: its time; a usage-limit record's reset time; else, for the
@@ -47,22 +48,30 @@ function applyReply(record: Record<string, unknown>, state: TranscriptState): vo
   const at = stamp(record.timestamp);
   if (at !== null) state.activityAt = at;
   if (record.error === "rate_limit") {
-    const resetsAt = count((record.quotaLimits as { resetsAt?: unknown } | null | undefined)?.resetsAt);
+    const resetsAt = count(
+      (record.quotaLimits as { resetsAt?: unknown } | null | undefined)?.resetsAt,
+    );
     state.limit = { at: at ?? 0, resetsAt: resetsAt > 0 ? resetsAt * 1000 : null };
     return;
   }
   if (record.isSidechain === true || record.isApiErrorMessage === true) return;
-  const message = record.message as { model?: unknown; usage?: Record<string, unknown> | null } | undefined;
+  const message = record.message as
+    | { model?: unknown; usage?: Record<string, unknown> | null }
+    | undefined;
   // A synthetic entry's model is "<synthetic>", which is no model ID.
   if (typeof message?.model !== "string" || !MODEL_ID.test(message.model)) return;
   state.model = message.model;
   const usage = message.usage;
   if (usage && typeof usage === "object") {
-    state.tokens = count(usage.input_tokens) + count(usage.cache_creation_input_tokens) + count(usage.cache_read_input_tokens);
+    state.tokens =
+      count(usage.input_tokens) +
+      count(usage.cache_creation_input_tokens) +
+      count(usage.cache_read_input_tokens);
   }
 }
 
-const text = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value : null);
+const text = (value: unknown): string | null =>
+  typeof value === "string" && value.trim() !== "" ? value : null;
 
 /** How many task names, and TaskCreate calls waiting for their IDs, are remembered. */
 const MAX_REMEMBERED = 200;
@@ -100,12 +109,21 @@ export class TaskNames {
   }
 }
 
-function applyToolUse(use: Record<string, unknown>, state: TranscriptState, names: TaskNames): void {
+function applyToolUse(
+  use: Record<string, unknown>,
+  state: TranscriptState,
+  names: TaskNames,
+): void {
   const { name } = use;
   const input = use.input as Record<string, unknown>;
   if (name === "TodoWrite") {
     if (!Array.isArray(input.todos)) return;
-    const current = input.todos.find((item): item is Record<string, unknown> => item !== null && typeof item === "object" && (item as Record<string, unknown>).status === "in_progress");
+    const current = input.todos.find(
+      (item): item is Record<string, unknown> =>
+        item !== null &&
+        typeof item === "object" &&
+        (item as Record<string, unknown>).status === "in_progress",
+    );
     state.task = current ? (text(current.activeForm) ?? text(current.content)) : null;
     state.taskId = null;
     return;
@@ -119,7 +137,12 @@ function applyToolUse(use: Record<string, unknown>, state: TranscriptState, name
   if (input.status === "in_progress") {
     state.task = given ?? (name === "TaskUpdate" && taskId !== null ? names.name(taskId) : null);
     state.taskId = taskId;
-  } else if (name === "TaskUpdate" && input.status === "completed" && taskId !== null && taskId === state.taskId) {
+  } else if (
+    name === "TaskUpdate" &&
+    input.status === "completed" &&
+    taskId !== null &&
+    taskId === state.taskId
+  ) {
     state.task = null;
     state.taskId = null;
   }
@@ -133,7 +156,15 @@ function applyTaskResult(record: Record<string, unknown>, names: TaskNames): voi
   const taskId = text(task.id);
   if (!taskId) return;
   const content = (record.message as { content?: unknown } | undefined)?.content;
-  const toolUseIds = Array.isArray(content) ? content.map((part) => (part !== null && typeof part === "object" ? text((part as Record<string, unknown>).tool_use_id) : null)).filter((id): id is string => id !== null) : [];
+  const toolUseIds = Array.isArray(content)
+    ? content
+        .map((part) =>
+          part !== null && typeof part === "object"
+            ? text((part as Record<string, unknown>).tool_use_id)
+            : null,
+        )
+        .filter((id): id is string => id !== null)
+    : [];
   names.identified(toolUseIds, taskId, text(task.subject));
 }
 
@@ -142,7 +173,11 @@ function applyTaskResult(record: Record<string, unknown>, names: TaskNames): voi
  * usage, the user entry that gives a created task its ID, an entry's time, or a compaction. `names` carries task names from line to line; pass the same one for
  * every line of a transcript.
  */
-export function applyTranscriptLine(line: string, state: TranscriptState, names: TaskNames = new TaskNames()): void {
+export function applyTranscriptLine(
+  line: string,
+  state: TranscriptState,
+  names: TaskNames = new TaskNames(),
+): void {
   let entry: unknown;
   try {
     entry = JSON.parse(line);

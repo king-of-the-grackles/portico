@@ -23,7 +23,9 @@ function savedPublicUrl(path: string): string | null {
   try {
     const db = new Database(path, { readonly: true });
     try {
-      const row = db.query("SELECT value FROM settings WHERE key = 'public_url'").get() as { value: string } | null;
+      const row = db.query("SELECT value FROM settings WHERE key = 'public_url'").get() as {
+        value: string;
+      } | null;
       return row?.value ?? null;
     } finally {
       db.close();
@@ -47,13 +49,23 @@ const CHAINED_CONTENT_VERSION = 4;
 /** One chain's result in a line. Numbers only. */
 function chainLine(name: string, log: LogCheck): string {
   const { chain } = log;
-  const differ = log.checkpoints.filter((c) => c.state === "differs" || c.state === "unsigned").length;
+  const differ = log.checkpoints.filter(
+    (c) => c.state === "differs" || c.state === "unsigned",
+  ).length;
   const found = [
-    chain.broken.length > 0 ? `${chain.broken.length} out of order (first at entry ${chain.broken[0]})` : "",
+    chain.broken.length > 0
+      ? `${chain.broken.length} out of order (first at entry ${chain.broken[0]})`
+      : "",
     chain.unlinked > 0 ? `${chain.unlinked} written since the chain began with no link in it` : "",
-    chain.anchorAhead ? "the note of where the chain starts is ahead of links the chain still has" : "",
-    chain.changed.length > 0 ? `${chain.changed.length} changed after being written (first at entry ${chain.changed[0]})` : "",
-    chain.missing.length > 0 ? `${chain.missing.length} gone that Portico did not remove (first at entry ${chain.missing[0]})` : "",
+    chain.anchorAhead
+      ? "the note of where the chain starts is ahead of links the chain still has"
+      : "",
+    chain.changed.length > 0
+      ? `${chain.changed.length} changed after being written (first at entry ${chain.changed[0]})`
+      : "",
+    chain.missing.length > 0
+      ? `${chain.missing.length} gone that Portico did not remove (first at entry ${chain.missing[0]})`
+      : "",
     differ > 0 ? `${differ} of ${log.checkpoints.length} checkpoints no longer match` : "",
   ].filter(Boolean);
   return found.length === 0
@@ -80,7 +92,9 @@ function recordCheck(io: CliIo): number {
   }
   const dbPath = resolve(io.cwd, config.dbPath);
   if (!existsSync(dbPath)) {
-    io.err(`No Portico database at ${config.dbPath}. Set PORTICO_DATA_DIR to the data folder Portico uses.`);
+    io.err(
+      `No Portico database at ${config.dbPath}. Set PORTICO_DATA_DIR to the data folder Portico uses.`,
+    );
     return 1;
   }
   let db: ReturnType<typeof openReadOnly>;
@@ -93,31 +107,49 @@ function recordCheck(io: CliIo): number {
     io.err(problem);
     return 1;
   }
-  const has = (target: typeof db, table: string) => target.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $table").get({ table }) !== null;
-  const versionOf = (target: typeof db) => (target.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+  const has = (target: typeof db, table: string) =>
+    target
+      .query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $table")
+      .get({ table }) !== null;
+  const versionOf = (target: typeof db) =>
+    (target.query("PRAGMA user_version").get() as { user_version: number }).user_version;
   // From before the chain by its version, never by a table being absent: a chain that was taken out is a finding.
   const chainTables = ["activity_chain", "log_checkpoints", "chain_anchors"];
   // A version from before the chain with the chain's tables in the folder: the version was set back.
   if (versionOf(db) < CHAINED_DIRECTORY_VERSION && chainTables.some((table) => has(db, table))) {
     db.close();
-    io.out("✗ This data folder says it is from before the chained record, and holds the chained record's tables: its version was set back.");
-    io.out("  Next: keep the data folder as it is, and compare it with a copy of the folder from before.");
+    io.out(
+      "✗ This data folder says it is from before the chained record, and holds the chained record's tables: its version was set back.",
+    );
+    io.out(
+      "  Next: keep the data folder as it is, and compare it with a copy of the folder from before.",
+    );
     return 2;
   }
   // With no trace of a chain at all, a folder from before is just that. (A folder put back to before the chain whole,
   // tables and all, is beyond what anything in the folder can show.)
   if (versionOf(db) < CHAINED_DIRECTORY_VERSION) {
     db.close();
-    io.out("This data folder is from before the chained record, so there is nothing to check yet. The record is chained from the first start of a Portico with this version.");
+    io.out(
+      "This data folder is from before the chained record, so there is nothing to check yet. The record is chained from the first start of a Portico with this version.",
+    );
     return 0;
   }
   if (!chainTables.every((table) => has(db, table))) {
     db.close();
-    io.out("✗ The chained record's own tables are gone from this data folder, which no Portico does.");
-    io.out("  Next: keep the data folder as it is, and compare it with a copy of the folder from before.");
+    io.out(
+      "✗ The chained record's own tables are gone from this data folder, which no Portico does.",
+    );
+    io.out(
+      "  Next: keep the data folder as it is, and compare it with a copy of the folder from before.",
+    );
     return 2;
   }
-  const content = new Content({ directory: db, dataDir: resolve(io.cwd, config.dataDir), readOnly: true });
+  const content = new Content({
+    directory: db,
+    dataDir: resolve(io.cwd, config.dataDir),
+    readOnly: true,
+  });
   try {
     // A Portico whose content nothing has opened since the upgrade has no chain of messages yet: told by its version.
     const links = (workspaceId: string) => {
@@ -127,10 +159,24 @@ function recordCheck(io: CliIo): number {
     /** A chain of messages that should be there and isn't: the content is at a chained version, checkpoints of the chain exist, or the directory says it was begun. */
     const chainGone = (workspaceId: string): boolean => {
       const found = content.find(workspaceId)?.db ?? null;
-      const checkpointed = db.query("SELECT 1 FROM log_checkpoints WHERE workspace_id = $workspaceId AND log = 'messages'").get({ workspaceId }) !== null;
+      const checkpointed =
+        db
+          .query(
+            "SELECT 1 FROM log_checkpoints WHERE workspace_id = $workspaceId AND log = 'messages'",
+          )
+          .get({ workspaceId }) !== null;
       // No content database at all: gone if checkpoints of its chain exist, or the directory's line says the chain was begun.
-      if (!found) return checkpointed || (has(db, "content_chain_starts") && db.query("SELECT 1 FROM content_chain_starts WHERE workspace_id = $workspaceId").get({ workspaceId }) !== null);
-      return links(workspaceId) === null && (versionOf(found) >= CHAINED_CONTENT_VERSION || checkpointed);
+      if (!found)
+        return (
+          checkpointed ||
+          (has(db, "content_chain_starts") &&
+            db
+              .query("SELECT 1 FROM content_chain_starts WHERE workspace_id = $workspaceId")
+              .get({ workspaceId }) !== null)
+        );
+      return (
+        links(workspaceId) === null && (versionOf(found) >= CHAINED_CONTENT_VERSION || checkpointed)
+      );
     };
     const checkpoints = new Checkpoints({
       db,
@@ -138,15 +184,27 @@ function recordCheck(io: CliIo): number {
       publicUrl: () => config.publicUrl ?? "",
       messages: {
         chainHead: () => null,
-        chainAt: (workspaceId, seq) => (links(workspaceId)?.query("SELECT hash FROM message_chain WHERE seq = $seq").get({ seq }) as { hash: string } | null)?.hash ?? null,
-        chainAnchor: (workspaceId) => (links(workspaceId)?.query("SELECT seq FROM chain_anchor WHERE one = 1").get() as { seq: number } | null)?.seq ?? 0,
+        chainAt: (workspaceId, seq) =>
+          (
+            links(workspaceId)
+              ?.query("SELECT hash FROM message_chain WHERE seq = $seq")
+              .get({ seq }) as { hash: string } | null
+          )?.hash ?? null,
+        chainAnchor: (workspaceId) =>
+          (
+            links(workspaceId)?.query("SELECT seq FROM chain_anchor WHERE one = 1").get() as {
+              seq: number;
+            } | null
+          )?.seq ?? 0,
         checkChain: (workspaceId) => {
           const found = links(workspaceId);
           return found
             ? checkMessageLinks(
                 found,
-                (id, at, signature) => checkpoints.marks.verify("removed", workspaceId, id, at, signature),
-                (kind, subject, at, signature) => checkpoints.marks.verify(kind, workspaceId, subject, at, signature),
+                (id, at, signature) =>
+                  checkpoints.marks.verify("removed", workspaceId, id, at, signature),
+                (kind, subject, at, signature) =>
+                  checkpoints.marks.verify(kind, workspaceId, subject, at, signature),
               )
             : null;
         },
@@ -160,11 +218,15 @@ function recordCheck(io: CliIo): number {
       }
     };
     say("The server's own record", checkpoints.check(null));
-    const porticos = db.query("SELECT id FROM workspaces ORDER BY created_at, id").all() as { id: string }[];
+    const porticos = db.query("SELECT id FROM workspaces ORDER BY created_at, id").all() as {
+      id: string;
+    }[];
     porticos.forEach(({ id }, i) => {
       say(`Portico ${i + 1} of ${porticos.length}`, checkpoints.check(id));
       if (chainGone(id)) {
-        io.out(`✗ Portico ${i + 1} of ${porticos.length}, message links: the chain of its messages is gone, which no Portico does.`);
+        io.out(
+          `✗ Portico ${i + 1} of ${porticos.length}, message links: the chain of its messages is gone, which no Portico does.`,
+        );
         ok = false;
       }
     });
@@ -185,12 +247,22 @@ function recordCheck(io: CliIo): number {
  * before these fields gives no lines.
  */
 function healthLines(body: unknown): string[] {
-  const { schema, content_schema, warnings } = (body ?? {}) as { schema?: unknown; content_schema?: unknown; warnings?: unknown };
+  const { schema, content_schema, warnings } = (body ?? {}) as {
+    schema?: unknown;
+    content_schema?: unknown;
+    warnings?: unknown;
+  };
   const lines: string[] = [];
-  if (typeof schema === "number" && typeof content_schema === "number") lines.push(`Schema ${schema}, content schema ${content_schema}.`);
+  if (typeof schema === "number" && typeof content_schema === "number")
+    lines.push(`Schema ${schema}, content schema ${content_schema}.`);
   // Only names as Portico writes them reach the terminal, whatever server answered.
-  const names = Array.isArray(warnings) ? warnings.filter((w): w is string => typeof w === "string" && /^[a-z0-9_]{1,64}$/.test(w)) : [];
-  if (names.length > 0) lines.push(`Warnings at start: ${names.join(", ")}. The server's log says what to do about each.`);
+  const names = Array.isArray(warnings)
+    ? warnings.filter((w): w is string => typeof w === "string" && /^[a-z0-9_]{1,64}$/.test(w))
+    : [];
+  if (names.length > 0)
+    lines.push(
+      `Warnings at start: ${names.join(", ")}. The server's log says what to do about each.`,
+    );
   return lines;
 }
 
@@ -198,7 +270,11 @@ function healthLines(body: unknown): string[] {
  * `portico doctor`: checks that Portico answers at its public URL (/healthz) and that setup is done (before setup, a
  * signed-out GET /api/me answers 503 setup_required; after, 401). Each failure ends with the next step.
  */
-export async function doctorCommand(args: string[], io: CliIo, deps: DoctorDeps = {}): Promise<number> {
+export async function doctorCommand(
+  args: string[],
+  io: CliIo,
+  deps: DoctorDeps = {},
+): Promise<number> {
   if (args.length === 1 && args[0] === "--record") return recordCheck(io);
   if (args.length > 0) {
     io.err(`Unknown option: ${args[0]}. Usage: portico doctor [--record]`);
@@ -229,7 +305,9 @@ export async function doctorCommand(args: string[], io: CliIo, deps: DoctorDeps 
     for (const line of healthLines(await res.json().catch(() => null))) io.out(`  ${line}`);
   } catch (err) {
     io.out(`✗ Portico didn't answer at ${base}/healthz (${reason(err)}).`);
-    io.out(`  Next: check that portico serve is running and that ${base} leads to Portico. If Portico runs at another address, set PORTICO_PUBLIC_URL.`);
+    io.out(
+      `  Next: check that portico serve is running and that ${base} leads to Portico. If Portico runs at another address, set PORTICO_PUBLIC_URL.`,
+    );
     return 1;
   }
 

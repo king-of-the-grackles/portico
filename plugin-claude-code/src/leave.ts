@@ -5,7 +5,12 @@ import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { removeLine, removePorticoAllowRule } from "./claude-settings";
 import { type Outcome, setServer, setStopHook } from "./codex-config";
-import { type ComputerFile, ComputerFileError, readComputerFile, removeComputerFile } from "./computer";
+import {
+  type ComputerFile,
+  ComputerFileError,
+  readComputerFile,
+  removeComputerFile,
+} from "./computer";
 import { callPortico, CommandError, KEY_REFUSED, refusal, refusedForKey } from "./computer-api";
 import { proofHeaders, removeKey } from "./keystore";
 import { clearState } from "./session-state";
@@ -35,10 +40,24 @@ export interface LeaveDeps {
 
 /** Takes Portico's MCP server and Stop hook out of Codex's files. Returns the lines to print. */
 export function removeFromCodex(home: string): string[] {
-  const line = (outcome: Outcome, what: string, manual: string) => (outcome.kind === "written" ? `${what} in ${outcome.path}.` : outcome.kind === "manual" ? `${outcome.path} was left unchanged (${outcome.why}). ${manual}` : null);
-  return [line(setServer(home, null), "Removed Portico's MCP server", "Remove the [mcp_servers.portico] table by hand."), line(setStopHook(home, false), "Removed Portico's Stop hook", "Remove the Portico Stop hook by hand.")].filter(
-    (text): text is string => text !== null,
-  );
+  const line = (outcome: Outcome, what: string, manual: string) =>
+    outcome.kind === "written"
+      ? `${what} in ${outcome.path}.`
+      : outcome.kind === "manual"
+        ? `${outcome.path} was left unchanged (${outcome.why}). ${manual}`
+        : null;
+  return [
+    line(
+      setServer(home, null),
+      "Removed Portico's MCP server",
+      "Remove the [mcp_servers.portico] table by hand.",
+    ),
+    line(
+      setStopHook(home, false),
+      "Removed Portico's Stop hook",
+      "Remove the Portico Stop hook by hand.",
+    ),
+  ].filter((text): text is string => text !== null);
 }
 
 /**
@@ -57,15 +76,22 @@ export async function leaveComputer(deps: LeaveDeps): Promise<string[]> {
     lines.push(`${err.message} Portico wasn't told; remove the computer in Settings › Computers.`);
   }
   if (file) {
-    const told = await tellPortico(file, deps.fetch, proofHeaders(deps.configPath, file, "DELETE", "/api/computer", { now: deps.now }));
+    const told = await tellPortico(
+      file,
+      deps.fetch,
+      proofHeaders(deps.configPath, file, "DELETE", "/api/computer", { now: deps.now }),
+    );
     lines.push(told.text);
     // Still on Portico and refused: nothing is removed here either. With the computer file gone, this computer would
     // look as if it had left while Portico went on taking its token, and the person would have nothing left to leave with.
     if (told.outcome === "refused" && file.key) {
-      lines.push(`Nothing was removed on this computer: ${deps.configPath} and the plugin are as they were. Once the computer is removed in Settings, or the keychain is unlocked, run leave again.`);
+      lines.push(
+        `Nothing was removed on this computer: ${deps.configPath} and the plugin are as they were. Once the computer is removed in Settings, or the keychain is unlocked, run leave again.`,
+      );
       return lines;
     }
-  } else if (lines.length === 0) lines.push(`No computer file at ${deps.configPath}, so there was nothing to tell Portico.`);
+  } else if (lines.length === 0)
+    lines.push(`No computer file at ${deps.configPath}, so there was nothing to tell Portico.`);
 
   // The computer file first, the key it names after: should the file not go, it still names a key that is kept, and
   // leave can be run again.
@@ -88,7 +114,11 @@ export async function leaveComputer(deps: LeaveDeps): Promise<string[]> {
     lines.push(`To remove the plugin too, run: ${UNINSTALL_COMMAND}`);
   } else {
     const status = (deps.uninstall ?? runUninstall)(claude);
-    lines.push(status === 0 ? "Uninstalled the Portico plugin (portico@portico)." : `The plugin uninstall didn't finish (claude exited with ${status ?? "a signal"}). To remove the plugin, run: ${UNINSTALL_COMMAND}`);
+    lines.push(
+      status === 0
+        ? "Uninstalled the Portico plugin (portico@portico)."
+        : `The plugin uninstall didn't finish (claude exited with ${status ?? "a signal"}). To remove the plugin, run: ${UNINSTALL_COMMAND}`,
+    );
   }
   lines.push(LEFT);
   return lines;
@@ -97,18 +127,44 @@ export async function leaveComputer(deps: LeaveDeps): Promise<string[]> {
 /** How telling Portico went: the computer was removed, was gone already, is still there (refused), or Portico didn't answer. */
 export type Told = { outcome: "removed" | "gone" | "refused" | "unreachable"; text: string };
 
-export async function tellPortico(file: ComputerFile, doFetch?: typeof fetch, headers?: Record<string, string>): Promise<Told> {
+export async function tellPortico(
+  file: ComputerFile,
+  doFetch?: typeof fetch,
+  headers?: Record<string, string>,
+): Promise<Told> {
   const where = `Remove computer "${file.computer}" in Settings › Computers.`;
   try {
-    const answer = await callPortico(file.url, "DELETE", "/api/computer", { token: file.token, fetch: doFetch, headers });
-    if (answer.ok) return { outcome: "removed", text: `Portico removed computer "${file.computer}" along with every session there.` };
+    const answer = await callPortico(file.url, "DELETE", "/api/computer", {
+      token: file.token,
+      fetch: doFetch,
+      headers,
+    });
+    if (answer.ok)
+      return {
+        outcome: "removed",
+        text: `Portico removed computer "${file.computer}" along with every session there.`,
+      };
     // Refused for the key: the computer is still on Portico, with every session there still allowed in.
-    if (refusedForKey(answer)) return { outcome: "refused", text: `${KEY_REFUSED} Computer "${file.computer}" is still on Portico. ${where}` };
-    if (answer.status === 401) return { outcome: "gone", text: `Computer "${file.computer}" was already gone from Portico.` };
-    return { outcome: "refused", text: `Portico refused to remove computer "${file.computer}": ${refusal(file.url, answer)} ${where}` };
+    if (refusedForKey(answer))
+      return {
+        outcome: "refused",
+        text: `${KEY_REFUSED} Computer "${file.computer}" is still on Portico. ${where}`,
+      };
+    if (answer.status === 401)
+      return {
+        outcome: "gone",
+        text: `Computer "${file.computer}" was already gone from Portico.`,
+      };
+    return {
+      outcome: "refused",
+      text: `Portico refused to remove computer "${file.computer}": ${refusal(file.url, answer)} ${where}`,
+    };
   } catch (err) {
     if (!(err instanceof CommandError)) throw err;
-    return { outcome: "unreachable", text: `Portico at ${file.url} could not be reached, so computer "${file.computer}" stays listed there. ${where}` };
+    return {
+      outcome: "unreachable",
+      text: `Portico at ${file.url} could not be reached, so computer "${file.computer}" stays listed there. ${where}`,
+    };
   }
 }
 

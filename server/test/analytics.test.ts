@@ -9,7 +9,27 @@ import { LIMITS } from "../src/core/limits";
 import { firstMessageKey, signupAttributionKey } from "../src/core/settings";
 import type { WebhookRequest, WebhookResult } from "../src/core/webhooks";
 import { captureLogs } from "../src/log";
-import { addAppAgent, addMember, addOwner, answerConsent, askToJoin, callAs, callPerson, fakeAccounts, fakeWebhooks, finishJoin, flush, joinCodeOn, makePortico, PASSWORD, PUBLIC_URL, signIn, submitJoinCode, T0, together } from "./helpers";
+import {
+  addAppAgent,
+  addMember,
+  addOwner,
+  answerConsent,
+  askToJoin,
+  callAs,
+  callPerson,
+  fakeAccounts,
+  fakeWebhooks,
+  finishJoin,
+  flush,
+  joinCodeOn,
+  makePortico,
+  PASSWORD,
+  PUBLIC_URL,
+  signIn,
+  submitJoinCode,
+  T0,
+  together,
+} from "./helpers";
 
 const CONFIG = { key: "phc_test_key", host: "https://ph.example.com", environment: "dev" as const };
 /** On every event, whatever it is about. */
@@ -25,7 +45,11 @@ interface Sent {
 /** A Portico with analytics on, and what it posted to PostHog so far. */
 function start(opts: Parameters<typeof makePortico>[0] = {}) {
   const posts = fakeWebhooks();
-  const p = makePortico({ ...opts, config: { analytics: CONFIG, ...opts.config }, analyticsPost: posts.post });
+  const p = makePortico({
+    ...opts,
+    config: { analytics: CONFIG, ...opts.config },
+    analyticsPost: posts.post,
+  });
   /** Every event posted so far, oldest first, after what is still on its way has left. */
   const events = async (): Promise<Sent[]> => {
     await flush();
@@ -41,27 +65,59 @@ function start(opts: Parameters<typeof makePortico>[0] = {}) {
   return { p, posts, events, named, keys };
 }
 
-const rpc = (method: string, params: unknown = {}, id = 1) => ({ jsonrpc: "2.0", id, method, params });
-const tool = (name: string, args: Record<string, unknown> = {}) => rpc("tools/call", { name, arguments: args });
-const toolAnswer = async <T>(res: Response | Promise<Response>) => JSON.parse(((await (await res).json()) as { result: { content: { text: string }[] } }).result.content[0]!.text) as T;
+const rpc = (method: string, params: unknown = {}, id = 1) => ({
+  jsonrpc: "2.0",
+  id,
+  method,
+  params,
+});
+const tool = (name: string, args: Record<string, unknown> = {}) =>
+  rpc("tools/call", { name, arguments: args });
+const toolAnswer = async <T>(res: Response | Promise<Response>) =>
+  JSON.parse(
+    ((await (await res).json()) as { result: { content: { text: string }[] } }).result.content[0]!
+      .text,
+  ) as T;
 
 /** What the browser module posts. */
-function report(p: ReturnType<typeof makePortico>, body: unknown, headers: Record<string, string> = {}) {
+function report(
+  p: ReturnType<typeof makePortico>,
+  body: unknown,
+  headers: Record<string, string> = {},
+) {
   return p.app.request(`${PUBLIC_URL}/api/analytics`, {
     method: "POST",
-    headers: { host: "portico.example.com", origin: PUBLIC_URL, "content-type": "application/json", ...headers },
+    headers: {
+      host: "portico.example.com",
+      origin: PUBLIC_URL,
+      "content-type": "application/json",
+      ...headers,
+    },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 }
 
-const page = async (p: ReturnType<typeof makePortico>, path: string, cookie: string | null = null, headers: Record<string, string> = {}) => {
-  const res = await p.app.request(`${PUBLIC_URL}${path}`, { headers: { host: "portico.example.com", ...(cookie ? { cookie } : {}), ...headers } });
+const page = async (
+  p: ReturnType<typeof makePortico>,
+  path: string,
+  cookie: string | null = null,
+  headers: Record<string, string> = {},
+) => {
+  const res = await p.app.request(`${PUBLIC_URL}${path}`, {
+    headers: { host: "portico.example.com", ...(cookie ? { cookie } : {}), ...headers },
+  });
   return { status: res.status, html: await res.text() };
 };
 const TAG = '<script type="module" src="/assets/analytics.js"';
 /** The same Portico as a browser that sends these headers with every request, as Do Not Track and Global Privacy Control are sent. */
 const browserWith = (p: ReturnType<typeof makePortico>, headers: Record<string, string>) => ({
-  app: { request: (path: string, init: RequestInit = {}) => p.app.request(path, { ...init, headers: { ...(init.headers as Record<string, string>), ...headers } }) },
+  app: {
+    request: (path: string, init: RequestInit = {}) =>
+      p.app.request(path, {
+        ...init,
+        headers: { ...(init.headers as Record<string, string>), ...headers },
+      }),
+  },
 });
 
 afterEach(() => captureLogs(null));
@@ -73,7 +129,9 @@ describe("analytics is off without a key", () => {
     const chris = await addOwner(p);
     expect(p.config.analytics).toBeNull();
     expect(p.analytics.on).toBe(false);
-    expect((await report(p, { event: "pageview", anon_id: "anon-12345678", path: "/" })).status).toBe(404);
+    expect(
+      (await report(p, { event: "pageview", anon_id: "anon-12345678", path: "/" })).status,
+    ).toBe(404);
     const signInPage = await page(p, "/sign-in");
     expect(signInPage.status).toBe(200);
     expect(signInPage.html).not.toContain("analytics.js");
@@ -83,7 +141,17 @@ describe("analytics is off without a key", () => {
 
     const grok = addAppAgent(p, chris, "grok-bot");
     addAppAgent(p, chris, "muse");
-    expect((await callAs(p, { token: grok.token }, "POST", "/mcp", tool("send_message", { to: "muse", subject: "s", text: "t" }))).status).toBe(200);
+    expect(
+      (
+        await callAs(
+          p,
+          { token: grok.token },
+          "POST",
+          "/mcp",
+          tool("send_message", { to: "muse", subject: "s", text: "t" }),
+        )
+      ).status,
+    ).toBe(200);
     expect((await callAs(p, { token: grok.token }, "GET", "/api/agent/agents")).status).toBe(200);
     p.analytics.capture("anything", chris.id, { a: 1 });
     p.analytics.identify(chris.id, "anon-12345678");
@@ -105,7 +173,9 @@ describe("which pages load the module", () => {
     // The script comes after the page's first data, which other code reads as the first JSON script.
     expect(signInPage.html.indexOf('id="first-data"')).toBeLessThan(signInPage.html.indexOf(TAG));
 
-    const session = await callPerson(p, null, "POST", "/api/session", { token: "account:acct-ada:ada@example.com:Ada" });
+    const session = await callPerson(p, null, "POST", "/api/session", {
+      token: "account:acct-ada:ada@example.com:Ada",
+    });
     const cookie = (session.headers.get("set-cookie") ?? "").split(";")[0]!;
     expect((await page(p, "/welcome", cookie)).html).toContain(`${TAG} data-view="page"></script>`);
 
@@ -114,14 +184,24 @@ describe("which pages load the module", () => {
     const consent = await page(p, `/c/${asked.id}`, cookie);
     expect(consent.status).toBe(200);
     expect(consent.html).not.toContain("analytics.js");
-    expect((await answerConsent(p, cookie, asked.id, { decision: "approve", person: "Ada", handle: "ada" })).status).toBe(200);
+    expect(
+      (
+        await answerConsent(p, cookie, asked.id, {
+          decision: "approve",
+          person: "Ada",
+          handle: "ada",
+        })
+      ).status,
+    ).toBe(200);
     const code = await page(p, `/c/${asked.id}`, cookie);
     expect(code.html).toContain('class="join-code"');
     expect(code.html).not.toContain("analytics.js");
 
     for (const path of ["/", "/activity", "/settings"]) {
       const res = await page(p, path, cookie);
-      expect(`${path} ${res.status} ${res.html.includes(`${TAG} data-view="page"></script>`)}`).toBe(`${path} 200 true`);
+      expect(
+        `${path} ${res.status} ${res.html.includes(`${TAG} data-view="page"></script>`)}`,
+      ).toBe(`${path} 200 true`);
     }
     const join = await page(p, "/join");
     expect(join.status).toBe(200);
@@ -149,14 +229,21 @@ describe("which pages load the module", () => {
     const cookie = signIn(p, chris);
     expect((await page(p, "/sign-in")).html).toContain(TAG);
     expect((await page(p, "/sign-in", null, { DNT: "1" })).html).not.toContain("analytics.js");
-    expect((await page(p, "/sign-in", null, { "Sec-GPC": "1" })).html).not.toContain("analytics.js");
+    expect((await page(p, "/sign-in", null, { "Sec-GPC": "1" })).html).not.toContain(
+      "analytics.js",
+    );
     expect((await page(p, "/", cookie)).html).toContain(TAG);
     expect((await page(p, "/", cookie, { DNT: "1" })).html).not.toContain("analytics.js");
-    expect((await page(p, "/settings", cookie, { "Sec-GPC": "1" })).html).not.toContain("analytics.js");
+    expect((await page(p, "/settings", cookie, { "Sec-GPC": "1" })).html).not.toContain(
+      "analytics.js",
+    );
   });
 
   test("the sign-in page as Markdown reads the same with analytics on", async () => {
-    const markdown = async (p: ReturnType<typeof makePortico>) => (await p.app.request(`${PUBLIC_URL}/sign-in`, { headers: { accept: "text/markdown" } })).text();
+    const markdown = async (p: ReturnType<typeof makePortico>) =>
+      (
+        await p.app.request(`${PUBLIC_URL}/sign-in`, { headers: { accept: "text/markdown" } })
+      ).text();
     const on = await markdown(start({ accountCheck: fakeAccounts, setup: false }).p);
     expect(on).toContain("# Sign in to Portico");
     expect(on).not.toContain("analytics");
@@ -194,10 +281,13 @@ describe("POST /api/analytics", () => {
     expect(sent.map((e) => e.properties.$pathname)).toEqual(paths.map(([, shape]) => shape));
     expect(sent[5]!.properties.$current_url).toBe(`${PUBLIC_URL}/a/:id`);
     expect(sent[7]!.properties.$current_url).toBe(PUBLIC_URL);
-    expect(sent.every((e) => e.distinct_id === "anon-12345678" && e.properties.signed_in === false)).toBe(true);
+    expect(
+      sent.every((e) => e.distinct_id === "anon-12345678" && e.properties.signed_in === false),
+    ).toBe(true);
     expect(keys(sent[0]!)).toEqual(["$current_url", "$pathname", "signed_in"]);
     const all = JSON.stringify(sent);
-    for (const never of [grok.agent.id, "secret", "consent-id", "message-id", "next="]) expect(all).not.toContain(never);
+    for (const never of [grok.agent.id, "secret", "consent-id", "message-id", "next="])
+      expect(all).not.toContain(never);
   });
 
   test("signed in, the event is the person's; the sign-in page's own event goes on by name", async () => {
@@ -208,7 +298,9 @@ describe("POST /api/analytics", () => {
     await report(p, { event: "pageview", path: "/activity" }, { cookie });
     await report(p, { event: "sign_in_viewed", anon_id: "anon-12345678", path: "/sign-in" });
     const sent = await events();
-    expect(sent.map((e) => [e.event, e.distinct_id, e.properties.signed_in, e.properties.$pathname])).toEqual([
+    expect(
+      sent.map((e) => [e.event, e.distinct_id, e.properties.signed_in, e.properties.$pathname]),
+    ).toEqual([
       ["$pageview", chris.id, true, "/settings"],
       ["$pageview", chris.id, true, "/activity"],
       ["sign_in_viewed", "anon-12345678", false, "/sign-in"],
@@ -222,22 +314,59 @@ describe("POST /api/analytics", () => {
       anon_id: "anon-12345678",
       path: "/sign-in",
       referrer: "https://news.example.org/item?id=123#comment",
-      utm: { source: "newsletter", medium: "email", campaign: "launch week", term: "<script>", content: "x".repeat(101), extra: "no" },
+      utm: {
+        source: "newsletter",
+        medium: "email",
+        campaign: "launch week",
+        term: "<script>",
+        content: "x".repeat(101),
+        extra: "no",
+      },
     });
-    await report(p, { event: "pageview", anon_id: "anon-12345678", path: "/", referrer: `${PUBLIC_URL}/c/secret-request`, utm: "source=x" });
-    await report(p, { event: "pageview", anon_id: "anon-12345678", path: "/", referrer: "javascript:alert(1)" });
-    await report(p, { event: "pageview", anon_id: "anon-12345678", path: "/", referrer: "not an address" });
+    await report(p, {
+      event: "pageview",
+      anon_id: "anon-12345678",
+      path: "/",
+      referrer: `${PUBLIC_URL}/c/secret-request`,
+      utm: "source=x",
+    });
+    await report(p, {
+      event: "pageview",
+      anon_id: "anon-12345678",
+      path: "/",
+      referrer: "javascript:alert(1)",
+    });
+    await report(p, {
+      event: "pageview",
+      anon_id: "anon-12345678",
+      path: "/",
+      referrer: "not an address",
+    });
     const sent = await events();
-    expect(keys(sent[0]!)).toEqual(["$current_url", "$pathname", "$referring_domain", "$set_once", "signed_in", "utm_campaign", "utm_medium", "utm_source"]);
+    expect(keys(sent[0]!)).toEqual([
+      "$current_url",
+      "$pathname",
+      "$referring_domain",
+      "$set_once",
+      "signed_in",
+      "utm_campaign",
+      "utm_medium",
+      "utm_source",
+    ]);
     expect(sent[0]!.properties).toMatchObject({
       $referring_domain: "news.example.org",
       utm_source: "newsletter",
       utm_medium: "email",
       utm_campaign: "launch week",
-      $set_once: { initial_utm_source: "newsletter", initial_utm_medium: "email", initial_utm_campaign: "launch week" },
+      $set_once: {
+        initial_utm_source: "newsletter",
+        initial_utm_medium: "email",
+        initial_utm_campaign: "launch week",
+      },
     });
     // Portico's own pages are no referrer, and nothing else that isn't a web address is.
-    for (const e of sent.slice(1)) expect(keys(e)).toEqual(["$current_url", "$pathname", "signed_in"]);
+    for (const e of sent.slice(1))
+      expect(keys(e)).toEqual(["$current_url", "$pathname", "signed_in"]);
     expect(JSON.stringify(sent)).not.toContain("secret-request");
     expect(JSON.stringify(sent)).not.toContain("comment");
   });
@@ -285,7 +414,14 @@ describe("POST /api/analytics", () => {
 describe("what goes to PostHog", () => {
   test("a batch to <host>/batch/ with the key, and each event's ID, time and environment", async () => {
     const { p, posts } = start();
-    p.analytics.capture("thing_happened", "person-1", { kind: "agent", count: 3, ok: true, none: null, missing: undefined, long: "x".repeat(500) });
+    p.analytics.capture("thing_happened", "person-1", {
+      kind: "agent",
+      count: 3,
+      ok: true,
+      none: null,
+      missing: undefined,
+      long: "x".repeat(500),
+    });
     p.analytics.identify("person-1", "anon-12345678");
     // Not an anonymous ID, or the person's own: nothing to tie together.
     p.analytics.identify("person-1", "bad id");
@@ -302,13 +438,27 @@ describe("what goes to PostHog", () => {
         event: "thing_happened",
         distinct_id: "person-1",
         timestamp: T0.toISOString(),
-        properties: { kind: "agent", count: 3, ok: true, none: null, long: "x".repeat(200), environment: "dev", $lib: "portico-server", $geoip_disable: true },
+        properties: {
+          kind: "agent",
+          count: 3,
+          ok: true,
+          none: null,
+          long: "x".repeat(200),
+          environment: "dev",
+          $lib: "portico-server",
+          $geoip_disable: true,
+        },
       },
       {
         event: "$identify",
         distinct_id: "person-1",
         timestamp: T0.toISOString(),
-        properties: { $anon_distinct_id: "anon-12345678", environment: "dev", $lib: "portico-server", $geoip_disable: true },
+        properties: {
+          $anon_distinct_id: "anon-12345678",
+          environment: "dev",
+          $lib: "portico-server",
+          $geoip_disable: true,
+        },
       },
     ]);
     // Nothing waits: a second flush posts nothing.
@@ -328,7 +478,9 @@ describe("what goes to PostHog", () => {
       log: (level, msg, fields) => lines.push(JSON.stringify({ level, msg, ...fields })),
       post: (req) => {
         sent.push(req);
-        return slow ? new Promise<WebhookResult>((resolve) => (release = resolve)) : Promise.resolve({ status: 200, body: "" });
+        return slow
+          ? new Promise<WebhookResult>((resolve) => (release = resolve))
+          : Promise.resolve({ status: 200, body: "" });
       },
     });
     for (let n = 0; n < 49; n++) analytics.capture("e", "p", { n });
@@ -341,13 +493,21 @@ describe("what goes to PostHog", () => {
     slow = false;
     release({ status: 503, body: "" });
     await analytics.flush();
-    const numbers = sent.slice(1).flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch.map((e) => e.properties.n as number));
+    const numbers = sent
+      .slice(1)
+      .flatMap((req) =>
+        (JSON.parse(req.body) as { batch: Sent[] }).batch.map((e) => e.properties.n as number),
+      );
     expect(numbers).toHaveLength(1000);
     expect(numbers[0]).toBe(150);
     expect(numbers.at(-1)).toBe(1149);
-    expect(sent.every((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch.length <= 50)).toBe(true);
+    expect(
+      sent.every((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch.length <= 50),
+    ).toBe(true);
     // The failed post: one line, with the status and a count, and nothing of what the events said.
-    expect(lines).toEqual([JSON.stringify({ level: "warn", msg: "analytics_flush_failed", status: 503, events: 50 })]);
+    expect(lines).toEqual([
+      JSON.stringify({ level: "warn", msg: "analytics_flush_failed", status: 503, events: 50 }),
+    ]);
   });
 
   test("a post that rejects or answers nothing never reaches the caller", async () => {
@@ -357,14 +517,20 @@ describe("what goes to PostHog", () => {
       config: CONFIG,
       now: () => T0,
       log: (_level, msg, fields) => lines.push(`${msg} ${JSON.stringify(fields)}`),
-      post: () => (mode === "reject" ? Promise.reject(new TypeError("network down phc_test_key")) : Promise.resolve({ status: null, error: "timeout" })),
+      post: () =>
+        mode === "reject"
+          ? Promise.reject(new TypeError("network down phc_test_key"))
+          : Promise.resolve({ status: null, error: "timeout" }),
     });
     analytics.capture("e", "p");
     await analytics.flush();
     mode = "none";
     analytics.capture("e", "p");
     await analytics.flush();
-    expect(lines).toEqual(['analytics_flush_failed {"error":"TypeError","events":1}', 'analytics_flush_failed {"error":"timeout","events":1}']);
+    expect(lines).toEqual([
+      'analytics_flush_failed {"error":"TypeError","events":1}',
+      'analytics_flush_failed {"error":"timeout","events":1}',
+    ]);
   });
 });
 
@@ -377,20 +543,50 @@ describe("a capture can't break a request", () => {
       analyticsPost: () => Promise.reject(new Error("down")),
     });
     const run = async () => {
-      const session = await callPerson(p, null, "POST", "/api/session", { token: `account:acct-${p.people.list().length}:x${p.people.list().length}@example.com:Ada`, anon_id: "anon-12345678" });
+      const session = await callPerson(p, null, "POST", "/api/session", {
+        token: `account:acct-${p.people.list().length}:x${p.people.list().length}@example.com:Ada`,
+        anon_id: "anon-12345678",
+      });
       expect(session.status).toBe(200);
       const cookie = (session.headers.get("set-cookie") ?? "").split(";")[0]!;
       const handle = `ada${p.people.list().length}`;
-      expect((await callPerson(p, cookie, "POST", "/api/welcome", { name: "Ada", handle })).status).toBe(200);
-      const joined = await finishJoin(p, cookie, await askToJoin(p, { kind: "agent", name: "helper" }), { mine: true });
+      expect(
+        (await callPerson(p, cookie, "POST", "/api/welcome", { name: "Ada", handle })).status,
+      ).toBe(200);
+      const joined = await finishJoin(
+        p,
+        cookie,
+        await askToJoin(p, { kind: "agent", name: "helper" }),
+        { mine: true },
+      );
       const ada = p.people.list().at(-1)!;
       addAppAgent(p, ada, "second");
-      const send = await callAs(p, { token: joined.token }, "POST", "/mcp", tool("send_message", { to: "second", subject: "s", text: "t" }));
+      const send = await callAs(
+        p,
+        { token: joined.token },
+        "POST",
+        "/mcp",
+        tool("send_message", { to: "second", subject: "s", text: "t" }),
+      );
       expect(((await send.json()) as { result: { isError: boolean } }).result.isError).toBe(false);
-      expect((await callAs(p, { token: joined.token }, "POST", "/mcp", tool("no_such_tool"))).status).toBe(200);
-      expect((await callAs(p, { token: joined.token }, "GET", "/api/agent/agents")).status).toBe(200);
-      expect((await callAs(p, { token: joined.token }, "POST", "/api/agent/messages", { to: "second", subject: "s", text: "t" })).status).toBe(201);
-      expect((await report(p, { event: "pageview", anon_id: "anon-12345678", path: "/" })).status).toBe(204);
+      expect(
+        (await callAs(p, { token: joined.token }, "POST", "/mcp", tool("no_such_tool"))).status,
+      ).toBe(200);
+      expect((await callAs(p, { token: joined.token }, "GET", "/api/agent/agents")).status).toBe(
+        200,
+      );
+      expect(
+        (
+          await callAs(p, { token: joined.token }, "POST", "/api/agent/messages", {
+            to: "second",
+            subject: "s",
+            text: "t",
+          })
+        ).status,
+      ).toBe(201);
+      expect(
+        (await report(p, { event: "pageview", anon_id: "anon-12345678", path: "/" })).status,
+      ).toBe(204);
       await flush();
       await p.analytics.flush();
     };
@@ -409,10 +605,20 @@ describe("a capture can't break a request", () => {
 
 describe("server events", () => {
   /** Hosted sign-in: an account signs in, and the cookie comes back. */
-  const signInWith = async (p: ReturnType<typeof makePortico>, token: string, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) => {
+  const signInWith = async (
+    p: ReturnType<typeof makePortico>,
+    token: string,
+    extra: Record<string, unknown> = {},
+    headers: Record<string, string> = {},
+  ) => {
     const res = await p.app.request(`${PUBLIC_URL}/api/session`, {
       method: "POST",
-      headers: { host: "portico.example.com", origin: PUBLIC_URL, "content-type": "application/json", ...headers },
+      headers: {
+        host: "portico.example.com",
+        origin: PUBLIC_URL,
+        "content-type": "application/json",
+        ...headers,
+      },
       body: JSON.stringify({ token, ...extra }),
     });
     expect(res.status).toBe(200);
@@ -420,7 +626,15 @@ describe("server events", () => {
   };
 
   /** Where a visit came from: on the sign-in page's events, the sign-up and the person's first message, when known. */
-  const FROM = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "$referring_domain", "anon_distinct_id"];
+  const FROM = [
+    "utm_source",
+    "utm_medium",
+    "utm_campaign",
+    "utm_term",
+    "utm_content",
+    "$referring_domain",
+    "anon_distinct_id",
+  ];
 
   /** Each event's keys besides the three every event has: the ones always there, and the ones there only sometimes. */
   const SHAPES: Record<string, { always: string[]; sometimes?: string[] }> = {
@@ -429,13 +643,64 @@ describe("server events", () => {
     welcome_completed: { always: ["via"] },
     portico_created: { always: ["kind", "portico_id", "via"] },
     join_code_created: { always: ["agent_kind", "kind"] },
-    agent_joined: { always: ["agent_kind", "kind", "vouched"], sometimes: ["agent_id", "computer_id"] },
+    agent_joined: {
+      always: ["agent_kind", "kind", "vouched"],
+      sometimes: ["agent_id", "computer_id"],
+    },
     approval_decided: { always: ["decision", "kind"], sometimes: ["held_for"] },
-    message_sent: { always: ["agent_id", "cross_owner", "delivery", "has_files", "is_reply", "no_reply_needed", "portico_id", "to_agent_id"], sometimes: ["held_for"] },
-    first_agent_message: { always: ["agent_id", "cross_owner", "delivery", "has_files", "is_reply", "no_reply_needed", "portico_id", "to_agent_id"], sometimes: ["held_for", ...FROM] },
+    message_sent: {
+      always: [
+        "agent_id",
+        "cross_owner",
+        "delivery",
+        "has_files",
+        "is_reply",
+        "no_reply_needed",
+        "portico_id",
+        "to_agent_id",
+      ],
+      sometimes: ["held_for"],
+    },
+    first_agent_message: {
+      always: [
+        "agent_id",
+        "cross_owner",
+        "delivery",
+        "has_files",
+        "is_reply",
+        "no_reply_needed",
+        "portico_id",
+        "to_agent_id",
+      ],
+      sometimes: ["held_for", ...FROM],
+    },
     task_completed: { always: ["by_agent_id", "cross_owner", "minutes", "task_id"] },
-    mcp_tool_called: { always: ["agent_id", "agent_kind", "agent_type", "client_name", "client_version", "duration_ms", "outcome", "tool_name"], sometimes: ["error_code"] },
-    agent_api_called: { always: ["agent_id", "agent_kind", "agent_type", "duration_ms", "method", "outcome", "route", "status"], sometimes: ["tool_name"] },
+    mcp_tool_called: {
+      always: [
+        "agent_id",
+        "agent_kind",
+        "agent_type",
+        "client_name",
+        "client_version",
+        "duration_ms",
+        "outcome",
+        "tool_name",
+      ],
+      sometimes: ["error_code"],
+    },
+    agent_api_called: {
+      always: [
+        "agent_id",
+        "agent_kind",
+        "agent_type",
+        "duration_ms",
+        "method",
+        "outcome",
+        "route",
+        "status",
+      ],
+      sometimes: ["tool_name"],
+    },
     $pageview: { always: ["$current_url", "$pathname", "signed_in"], sometimes: FROM },
     sign_in_viewed: { always: ["$current_url", "$pathname", "signed_in"], sometimes: FROM },
   };
@@ -464,17 +729,32 @@ describe("server events", () => {
     // The sign-in page is seen, then the account signs in with the page's anonymous ID.
     await report(p, { event: "sign_in_viewed", anon_id: "anon-visit-0001", path: "/sign-in" });
     await report(p, { event: "pageview", anon_id: "anon-visit-0001", path: "/sign-in" });
-    const cookie = await signInWith(p, `account:acct-ada:${wrote.email}:${wrote.name}`, { anon_id: "anon-visit-0001" });
+    const cookie = await signInWith(p, `account:acct-ada:${wrote.email}:${wrote.name}`, {
+      anon_id: "anon-visit-0001",
+    });
     const ada = p.people.byExternalId("acct-ada")!;
-    expect((await callPerson(p, cookie, "POST", "/api/welcome", { name: wrote.name, handle: wrote.handle })).status).toBe(200);
+    expect(
+      (
+        await callPerson(p, cookie, "POST", "/api/welcome", {
+          name: wrote.name,
+          handle: wrote.handle,
+        })
+      ).status,
+    ).toBe(200);
     // Signing in again is no second sign-up, and ties the browser's new ID to the same person.
-    await signInWith(p, `account:acct-ada:${wrote.email}:${wrote.name}`, { anon_id: "anon-visit-0002" });
+    await signInWith(p, `account:acct-ada:${wrote.email}:${wrote.name}`, {
+      anon_id: "anon-visit-0002",
+    });
 
     // An agent joins with the code.
     const asked = await askToJoin(p, { kind: "agent", name: wrote.agent, client: "grok-bot" });
-    expect((await answerConsent(p, cookie, asked.id, { decision: "approve", mine: true })).status).toBe(200);
+    expect(
+      (await answerConsent(p, cookie, asked.id, { decision: "approve", mine: true })).status,
+    ).toBe(200);
     // Allow pressed again shows the same code, and counts nothing.
-    expect((await answerConsent(p, cookie, asked.id, { decision: "approve", mine: true })).status).toBe(200);
+    expect(
+      (await answerConsent(p, cookie, asked.id, { decision: "approve", mine: true })).status,
+    ).toBe(200);
     const code = (await joinCodeOn(p, cookie, asked.id))!;
     const joinedRes = await submitJoinCode(p, asked, code);
     expect(joinedRes.status).toBe(200);
@@ -485,13 +765,43 @@ describe("server events", () => {
     // The agent says what it does, uploads a file and sends it; the other agent answers through the REST API.
     const mcp = (body: unknown) => callAs(p, { token }, "POST", "/mcp", body);
     await mcp(tool("update_profile", { doing: wrote.doing }));
-    const upload = await toolAnswer<{ file: { id: string } }>(mcp(tool("create_upload", { name: wrote.file, text: wrote.fileText })));
-    const sent = await toolAnswer<{ message: { id: string } }>(mcp(tool("send_message", { to: wrote.second, subject: wrote.subject, text: wrote.text, attachments: [upload.file.id] })));
+    const upload = await toolAnswer<{ file: { id: string } }>(
+      mcp(tool("create_upload", { name: wrote.file, text: wrote.fileText })),
+    );
+    const sent = await toolAnswer<{ message: { id: string } }>(
+      mcp(
+        tool("send_message", {
+          to: wrote.second,
+          subject: wrote.subject,
+          text: wrote.text,
+          attachments: [upload.file.id],
+        }),
+      ),
+    );
     await flush();
     expect((await callAs(p, { token: second.token }, "GET", "/api/agent/inbox")).status).toBe(200);
     p.clock.advance(7.5 * 60_000);
-    expect((await callAs(p, { token: second.token }, "POST", "/api/agent/messages", { reply_to: sent.message.id, subject: `Re: ${wrote.subject}`, text: wrote.text, summary: wrote.summary })).status).toBe(201);
-    expect((await callAs(p, { token: second.token }, "POST", "/api/agent/portico-tools/list_porticos", {})).status).toBe(200);
+    expect(
+      (
+        await callAs(p, { token: second.token }, "POST", "/api/agent/messages", {
+          reply_to: sent.message.id,
+          subject: `Re: ${wrote.subject}`,
+          text: wrote.text,
+          summary: wrote.summary,
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await callAs(
+          p,
+          { token: second.token },
+          "POST",
+          "/api/agent/portico-tools/list_porticos",
+          {},
+        )
+      ).status,
+    ).toBe(200);
 
     // A Portico made on the page, and another person's agent whose first message is held for Ada.
     const made = await callPerson(p, cookie, "POST", "/api/porticos", { name: wrote.portico });
@@ -503,11 +813,25 @@ describe("server events", () => {
     p.workspaces.admit(shared.id, bob.id);
     p.workspaces.addAgent(ada.id, shared.id, helper.id);
     p.workspaces.addAgent(bob.id, shared.id, scout.agent.id);
-    const held = p.messages.send(scout.agent, { to: `${wrote.handle}/${wrote.agent}`, subject: wrote.bobSubject, text: wrote.bobText }).message;
+    const held = p.messages.send(scout.agent, {
+      to: `${wrote.handle}/${wrote.agent}`,
+      subject: wrote.bobSubject,
+      text: wrote.bobText,
+    }).message;
     expect(held).toMatchObject({ status: "held", heldFor: "first_contact" });
     await flush();
-    expect((await callPerson(p, cookie, "POST", `/api/approvals/held/${held.id}`, { decision: "allow_once" })).status).toBe(200);
-    await report(p, { event: "pageview", anon_id: "anon-visit-0002", path: `/a/${helper.id}` }, { cookie });
+    expect(
+      (
+        await callPerson(p, cookie, "POST", `/api/approvals/held/${held.id}`, {
+          decision: "allow_once",
+        })
+      ).status,
+    ).toBe(200);
+    await report(
+      p,
+      { event: "pageview", anon_id: "anon-visit-0002", path: `/a/${helper.id}` },
+      { cookie },
+    );
 
     const all = await events();
     const count = (name: string) => all.filter((e) => e.event === name).length;
@@ -519,10 +843,22 @@ describe("server events", () => {
 
     // The visit before sign-in becomes Ada's, before the sign-up itself.
     const order = all.map((e) => e.event);
-    expect(order.slice(0, 4)).toEqual(["sign_in_viewed", "$pageview", "$identify", "account_created"]);
-    expect(all[2]).toMatchObject({ distinct_id: ada.id, properties: { $anon_distinct_id: "anon-visit-0001" } });
+    expect(order.slice(0, 4)).toEqual([
+      "sign_in_viewed",
+      "$pageview",
+      "$identify",
+      "account_created",
+    ]);
+    expect(all[2]).toMatchObject({
+      distinct_id: ada.id,
+      properties: { $anon_distinct_id: "anon-visit-0001" },
+    });
     expect(count("$identify")).toBe(2);
-    expect(one("account_created", (e) => e.distinct_id === ada.id).properties).toMatchObject({ environment: "dev", $lib: "portico-server", $geoip_disable: true });
+    expect(one("account_created", (e) => e.distinct_id === ada.id).properties).toMatchObject({
+      environment: "dev",
+      $lib: "portico-server",
+      $geoip_disable: true,
+    });
     expect(one("welcome_completed").properties.via).toBe("welcome");
     // Ada's own Portico and the shared one she starts with, made for her; then the one she made on the page.
     const porticos = all.filter((e) => e.event === "portico_created" && e.distinct_id === ada.id);
@@ -531,35 +867,88 @@ describe("server events", () => {
       ["shared", "auto"],
       ["shared", "page"],
     ]);
-    expect(porticos.find((e) => e.properties.via === "page")!.properties.portico_id).toBe(shared.id);
-    expect(one("join_code_created").properties).toMatchObject({ kind: "agent", agent_kind: "grok-bot" });
-    expect(one("agent_joined")).toMatchObject({ distinct_id: ada.id, properties: { agent_id: helper.id, kind: "agent", agent_kind: "grok-bot", vouched: true } });
+    expect(porticos.find((e) => e.properties.via === "page")!.properties.portico_id).toBe(
+      shared.id,
+    );
+    expect(one("join_code_created").properties).toMatchObject({
+      kind: "agent",
+      agent_kind: "grok-bot",
+    });
+    expect(one("agent_joined")).toMatchObject({
+      distinct_id: ada.id,
+      properties: { agent_id: helper.id, kind: "agent", agent_kind: "grok-bot", vouched: true },
+    });
 
     const first = one("message_sent", (e) => e.properties.agent_id === helper.id);
     expect(first).toMatchObject({
       distinct_id: ada.id,
-      properties: { to_agent_id: second.agent.id, portico_id: p.workspaces.personal(ada.id).id, delivery: "queued", is_reply: false, cross_owner: false, has_files: true, no_reply_needed: false },
+      properties: {
+        to_agent_id: second.agent.id,
+        portico_id: p.workspaces.personal(ada.id).id,
+        delivery: "queued",
+        is_reply: false,
+        cross_owner: false,
+        has_files: true,
+        no_reply_needed: false,
+      },
     });
     // The same, with the visit her sign-up came from.
-    expect(one("first_agent_message", (e) => e.distinct_id === ada.id).properties).toEqual({ ...first.properties, anon_distinct_id: "anon-visit-0001" });
-    expect(one("message_sent", (e) => e.properties.agent_id === second.agent.id).properties).toMatchObject({ is_reply: true, has_files: false });
+    expect(one("first_agent_message", (e) => e.distinct_id === ada.id).properties).toEqual({
+      ...first.properties,
+      anon_distinct_id: "anon-visit-0001",
+    });
+    expect(
+      one("message_sent", (e) => e.properties.agent_id === second.agent.id).properties,
+    ).toMatchObject({ is_reply: true, has_files: false });
     // The reply came from the same person: no second first message for her. Bob's is his first.
     expect(count("first_agent_message")).toBe(2);
-    expect(one("message_sent", (e) => e.distinct_id === bob.id).properties).toMatchObject({ delivery: "held", held_for: "first_contact", cross_owner: true });
-    expect(one("task_completed")).toMatchObject({ distinct_id: ada.id, properties: { task_id: sent.message.id, by_agent_id: second.agent.id, cross_owner: false, minutes: 7 } });
-    expect(one("approval_decided")).toMatchObject({ distinct_id: ada.id, properties: { kind: "held_message", decision: "allow_once", held_for: "first_contact" } });
+    expect(one("message_sent", (e) => e.distinct_id === bob.id).properties).toMatchObject({
+      delivery: "held",
+      held_for: "first_contact",
+      cross_owner: true,
+    });
+    expect(one("task_completed")).toMatchObject({
+      distinct_id: ada.id,
+      properties: {
+        task_id: sent.message.id,
+        by_agent_id: second.agent.id,
+        cross_owner: false,
+        minutes: 7,
+      },
+    });
+    expect(one("approval_decided")).toMatchObject({
+      distinct_id: ada.id,
+      properties: { kind: "held_message", decision: "allow_once", held_for: "first_contact" },
+    });
 
-    expect(all.filter((e) => e.event === "mcp_tool_called").map((e) => [e.properties.tool_name, e.properties.outcome])).toEqual([
+    expect(
+      all
+        .filter((e) => e.event === "mcp_tool_called")
+        .map((e) => [e.properties.tool_name, e.properties.outcome]),
+    ).toEqual([
       ["update_profile", "success"],
       ["create_upload", "success"],
       ["send_message", "success"],
     ]);
-    expect(all.filter((e) => e.event === "agent_api_called").map((e) => [e.properties.method, e.properties.route, e.properties.status, e.properties.outcome, e.properties.tool_name])).toEqual([
+    expect(
+      all
+        .filter((e) => e.event === "agent_api_called")
+        .map((e) => [
+          e.properties.method,
+          e.properties.route,
+          e.properties.status,
+          e.properties.outcome,
+          e.properties.tool_name,
+        ]),
+    ).toEqual([
       ["GET", "/inbox", 200, "success", undefined],
       ["POST", "/messages", 201, "success", undefined],
       ["POST", "/portico-tools/:name", 200, "success", "list_porticos"],
     ]);
-    expect(one("$pageview", (e) => e.properties.signed_in === true)).toMatchObject({ distinct_id: ada.id, properties: { $pathname: "/a/:id" } });
+    expect(one("$pageview", (e) => e.properties.signed_in === true)).toMatchObject({
+      distinct_id: ada.id,
+      properties: { $pathname: "/a/:id" },
+    });
 
     // Every event is one of the documented ones, with its documented keys and nothing more.
     for (const e of all) {
@@ -567,29 +956,52 @@ describe("server events", () => {
       expect(`${e.event} ${shape !== undefined}`).toBe(`${e.event} true`);
       const allowed = [...shape!.always, ...(shape!.sometimes ?? [])];
       expect(`${e.event}: ${keys(e).filter((key) => !allowed.includes(key))}`).toBe(`${e.event}: `);
-      expect(`${e.event}: ${shape!.always.filter((key) => !(key in e.properties))}`).toBe(`${e.event}: `);
-      expect(e.properties).toMatchObject({ environment: "dev", $lib: "portico-server", $geoip_disable: true });
+      expect(`${e.event}: ${shape!.always.filter((key) => !(key in e.properties))}`).toBe(
+        `${e.event}: `,
+      );
+      expect(e.properties).toMatchObject({
+        environment: "dev",
+        $lib: "portico-server",
+        $geoip_disable: true,
+      });
       // An ID is a person's, or the browser's own anonymous one.
       expect([ada.id, bob.id, "anon-visit-0001"]).toContain(e.distinct_id);
     }
 
     // Nothing anyone wrote left this server: not whole, and not a word of it.
     const everything = JSON.stringify(all).toLowerCase();
-    const words = [...Object.values(wrote), code, "bobhandle", "scout", "bob@example.com"].flatMap((value) => [value, ...value.split(/[\s,]+/).filter((word) => word.length >= 6)]);
-    for (const word of words) expect(`${word}: ${everything.includes(word.toLowerCase())}`).toBe(`${word}: false`);
+    const words = [...Object.values(wrote), code, "bobhandle", "scout", "bob@example.com"].flatMap(
+      (value) => [value, ...value.split(/[\s,]+/).filter((word) => word.length >= 6)],
+    );
+    for (const word of words)
+      expect(`${word}: ${everything.includes(word.toLowerCase())}`).toBe(`${word}: false`);
   });
 
   test("a site visit, the sign-in page, the new account and its first message say the same campaign and visit", async () => {
     const { p, events } = start({ accountCheck: fakeAccounts, setup: false });
     // The marketing site's link carried its visitor's ID and the campaign; the sign-in page reports both.
-    const from = { anon_id: "site-visitor-0001", utm: { source: "newsletter", medium: "email", campaign: "launch-week" }, referrer: "portico.chat" };
+    const from = {
+      anon_id: "site-visitor-0001",
+      utm: { source: "newsletter", medium: "email", campaign: "launch-week" },
+      referrer: "portico.chat",
+    };
     await report(p, { event: "sign_in_viewed", path: "/sign-in", ...from });
     await signInWith(p, "account:acct-eve:eve@example.com:Eve", from);
     const eve = p.people.byExternalId("acct-eve")!;
-    const want = { utm_source: "newsletter", utm_medium: "email", utm_campaign: "launch-week", $referring_domain: "portico.chat", anon_distinct_id: "site-visitor-0001" };
+    const want = {
+      utm_source: "newsletter",
+      utm_medium: "email",
+      utm_campaign: "launch-week",
+      $referring_domain: "portico.chat",
+      anon_distinct_id: "site-visitor-0001",
+    };
     expect(JSON.parse(p.settings.get(signupAttributionKey(eve.id))!)).toEqual(want);
     // A later sign-in from somewhere else changes nothing: the sign-up's source is kept once.
-    await signInWith(p, "account:acct-eve:eve@example.com:Eve", { anon_id: "another-visit-01", utm: { source: "other" }, referrer: "https://elsewhere.example/page?x=1" });
+    await signInWith(p, "account:acct-eve:eve@example.com:Eve", {
+      anon_id: "another-visit-01",
+      utm: { source: "other" },
+      referrer: "https://elsewhere.example/page?x=1",
+    });
     expect(JSON.parse(p.settings.get(signupAttributionKey(eve.id))!)).toEqual(want);
     // Days later, an agent of hers sends the account's first message: no browser, the same source.
     p.clock.advance(3 * 24 * 60 * 60_000);
@@ -598,10 +1010,20 @@ describe("server events", () => {
     p.messages.send(one.agent, { to: "two", subject: "s", text: "t" });
     const all = await events();
     const of = (name: string) => all.filter((e) => e.event === name);
-    expect(of("sign_in_viewed")[0]).toMatchObject({ distinct_id: "site-visitor-0001", properties: want });
+    expect(of("sign_in_viewed")[0]).toMatchObject({
+      distinct_id: "site-visitor-0001",
+      properties: want,
+    });
     // The site's visitor and the account are one person, said before the sign-up itself.
-    expect(all.map((e) => e.event).slice(0, 3)).toEqual(["sign_in_viewed", "$identify", "account_created"]);
-    expect(of("$identify")[0]).toMatchObject({ distinct_id: eve.id, properties: { $anon_distinct_id: "site-visitor-0001" } });
+    expect(all.map((e) => e.event).slice(0, 3)).toEqual([
+      "sign_in_viewed",
+      "$identify",
+      "account_created",
+    ]);
+    expect(of("$identify")[0]).toMatchObject({
+      distinct_id: eve.id,
+      properties: { $anon_distinct_id: "site-visitor-0001" },
+    });
     expect(of("account_created")).toHaveLength(1);
     expect(of("account_created")[0]).toMatchObject({ distinct_id: eve.id, properties: want });
     expect(of("first_agent_message")).toHaveLength(1);
@@ -614,24 +1036,43 @@ describe("server events", () => {
     const { p, events, keys } = start({ accountCheck: fakeAccounts, setup: false });
     await signInWith(p, "account:acct-mal:mal@example.com:Mal", {
       anon_id: "not an id",
-      utm: { source: "ok-source", medium: "<script>alert(1)</script>", campaign: "x".repeat(101), secret: "token-abc" },
+      utm: {
+        source: "ok-source",
+        medium: "<script>alert(1)</script>",
+        campaign: "x".repeat(101),
+        secret: "token-abc",
+      },
       referrer: "https://news.example/story?token=secret-in-the-address#frag",
     });
     const signedUp = (await events()).find((e) => e.event === "account_created")!;
     expect(keys(signedUp).sort()).toEqual(["$referring_domain", "utm_source"]);
-    expect(signedUp.properties).toMatchObject({ utm_source: "ok-source", $referring_domain: "news.example" });
+    expect(signedUp.properties).toMatchObject({
+      utm_source: "ok-source",
+      $referring_domain: "news.example",
+    });
     expect(JSON.stringify(signedUp)).not.toContain("secret");
     // Portico's own host is no referrer, and neither is anything that isn't an address or a host name.
-    await signInWith(p, "account:acct-own:own@example.com:Own", { referrer: `${PUBLIC_URL}/sign-in` });
-    await signInWith(p, "account:acct-odd:odd@example.com:Odd", { referrer: "javascript:alert(1)", utm: "newsletter" });
+    await signInWith(p, "account:acct-own:own@example.com:Own", {
+      referrer: `${PUBLIC_URL}/sign-in`,
+    });
+    await signInWith(p, "account:acct-odd:odd@example.com:Odd", {
+      referrer: "javascript:alert(1)",
+      utm: "newsletter",
+    });
     const later = (await events()).filter((e) => e.event === "account_created").slice(1);
     expect(later.map((e) => keys(e))).toEqual([[], []]);
-    for (const id of ["acct-own", "acct-odd"]) expect(p.settings.get(signupAttributionKey(p.people.byExternalId(id)!.id))).toBeNull();
+    for (const id of ["acct-own", "acct-odd"])
+      expect(p.settings.get(signupAttributionKey(p.people.byExternalId(id)!.id))).toBeNull();
   });
 
   test("a sign-up with Do Not Track keeps nothing about where it came from", async () => {
     const { p, events } = start({ accountCheck: fakeAccounts, setup: false });
-    await signInWith(p, "account:acct-dnt:dnt@example.com:Dee", { anon_id: "site-visitor-0002", utm: { source: "newsletter" } }, { dnt: "1" });
+    await signInWith(
+      p,
+      "account:acct-dnt:dnt@example.com:Dee",
+      { anon_id: "site-visitor-0002", utm: { source: "newsletter" } },
+      { dnt: "1" },
+    );
     expect(await events()).toEqual([]);
     expect(p.settings.get(signupAttributionKey(p.people.byExternalId("acct-dnt")!.id))).toBeNull();
   });
@@ -641,21 +1082,43 @@ describe("server events", () => {
     await signInWith(p, "account:acct-3:three@example.com:Three", { anon_id: "not an id" });
     await signInWith(p, "account:acct-4:four@example.com:Four");
     await signInWith(p, "account:acct-5:five@example.com:Five", { anon_id: "anon-12345678" });
-    expect((await events()).map((e) => e.event)).toEqual(["account_created", "account_created", "$identify", "account_created"]);
+    expect((await events()).map((e) => e.event)).toEqual([
+      "account_created",
+      "account_created",
+      "$identify",
+      "account_created",
+    ]);
   });
 
   test("Do Not Track or Global Privacy Control at sign-in leaves the person out of everything, across a restart, until a visit without either", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "portico-analytics-"));
     const posts = fakeWebhooks();
-    const open = () => makePortico({ dataDir, config: { analytics: CONFIG }, analyticsPost: posts.post, accountCheck: fakeAccounts, setup: false });
+    const open = () =>
+      makePortico({
+        dataDir,
+        config: { analytics: CONFIG },
+        analyticsPost: posts.post,
+        accountCheck: fakeAccounts,
+        setup: false,
+      });
     const sent = async (p: ReturnType<typeof makePortico>) => {
       await flush();
       await p.analytics.flush();
       return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch);
     };
     let p = open();
-    const ada = await signInWith(p, "account:acct-ada:ada@example.com:Ada", { anon_id: "anon-12345678" }, { DNT: "1" });
-    const bob = await signInWith(p, "account:acct-bob:bob@example.com:Bob", { anon_id: "anon-87654321" }, { "Sec-GPC": "1" });
+    const ada = await signInWith(
+      p,
+      "account:acct-ada:ada@example.com:Ada",
+      { anon_id: "anon-12345678" },
+      { DNT: "1" },
+    );
+    const bob = await signInWith(
+      p,
+      "account:acct-bob:bob@example.com:Bob",
+      { anon_id: "anon-87654321" },
+      { "Sec-GPC": "1" },
+    );
     const adaId = p.people.byExternalId("acct-ada")!.id;
     const bobId = p.people.byExternalId("acct-bob")!.id;
     expect(p.settings.get("analytics_opt_out")).toBe(JSON.stringify([adaId, bobId]));
@@ -665,20 +1128,45 @@ describe("server events", () => {
       [adaBrowser, ada, "ada"],
       [browserWith(p, { "Sec-GPC": "1" }), bob, "bob"],
     ] as const) {
-      expect((await callPerson(browser, cookie, "POST", "/api/welcome", { name: "A Person", handle })).status).toBe(200);
+      expect(
+        (await callPerson(browser, cookie, "POST", "/api/welcome", { name: "A Person", handle }))
+          .status,
+      ).toBe(200);
     }
-    const joined = await finishJoin(adaBrowser as never, ada, await askToJoin(p, { kind: "agent", name: "helper" }), { mine: true });
+    const joined = await finishJoin(
+      adaBrowser as never,
+      ada,
+      await askToJoin(p, { kind: "agent", name: "helper" }),
+      { mine: true },
+    );
     const second = addAppAgent(p, p.people.require(adaId), "second");
-    const mcp = (q: ReturnType<typeof makePortico>, body: unknown) => callAs(q, { token: joined.token }, "POST", "/mcp", body);
-    const message = await toolAnswer<{ message: { id: string } }>(mcp(p, tool("send_message", { to: "second", subject: "s", text: "t" })));
-    expect((await callAs(p, { token: second.token }, "POST", "/api/agent/messages", { reply_to: message.message.id, subject: "s", text: "t" })).status).toBe(201);
+    const mcp = (q: ReturnType<typeof makePortico>, body: unknown) =>
+      callAs(q, { token: joined.token }, "POST", "/mcp", body);
+    const message = await toolAnswer<{ message: { id: string } }>(
+      mcp(p, tool("send_message", { to: "second", subject: "s", text: "t" })),
+    );
+    expect(
+      (
+        await callAs(p, { token: second.token }, "POST", "/api/agent/messages", {
+          reply_to: message.message.id,
+          subject: "s",
+          text: "t",
+        })
+      ).status,
+    ).toBe(201);
     // The browser module isn't on the page, and a report sent anyway is dropped.
     expect((await page(p, "/", ada, { DNT: "1" })).html).not.toContain("analytics.js");
-    await report(p, { event: "pageview", anon_id: "anon-12345678", path: "/" }, { cookie: ada, DNT: "1" });
+    await report(
+      p,
+      { event: "pageview", anon_id: "anon-12345678", path: "/" },
+      { cookie: ada, DNT: "1" },
+    );
     // Someone else, with neither header, is counted as ever.
     await signInWith(p, "account:acct-cy:cy@example.com:Cy");
     const cyId = p.people.byExternalId("acct-cy")!.id;
-    expect((await sent(p)).map((e) => [e.event, e.distinct_id])).toEqual([["account_created", cyId]]);
+    expect((await sent(p)).map((e) => [e.event, e.distinct_id])).toEqual([
+      ["account_created", cyId],
+    ]);
 
     // A restart: the same data folder, a new process's memory.
     p.close();
@@ -716,7 +1204,10 @@ describe("server events", () => {
     const p = makePortico();
     const chris = await addOwner(p);
     expect((await page(p, "/", signIn(p, chris), { DNT: "1" })).status).toBe(200);
-    expect((await callPerson(p, null, "POST", "/api/session", { name: "Chris", password: "wrong" })).status).not.toBe(200);
+    expect(
+      (await callPerson(p, null, "POST", "/api/session", { name: "Chris", password: "wrong" }))
+        .status,
+    ).not.toBe(200);
     p.analytics.setOptOut(chris.id, true);
     expect(p.settings.get("analytics_opt_out")).toBeNull();
   });
@@ -728,13 +1219,20 @@ describe("server events", () => {
     p.analytics.capture("waiting", "someone-else");
     const res = await p.app.request(`${PUBLIC_URL}/api/session`, {
       method: "POST",
-      headers: { host: "portico.example.com", origin: PUBLIC_URL, "content-type": "application/json", DNT: "1" },
+      headers: {
+        host: "portico.example.com",
+        origin: PUBLIC_URL,
+        "content-type": "application/json",
+        DNT: "1",
+      },
       body: JSON.stringify({ name: "Chris", password: PASSWORD }),
     });
     expect(res.status).toBe(200);
     p.analytics.capture("later", chris.id);
     p.analytics.identify(chris.id, "anon-12345678");
-    expect((await events()).map((e) => [e.event, e.distinct_id])).toEqual([["waiting", "someone-else"]]);
+    expect((await events()).map((e) => [e.event, e.distinct_id])).toEqual([
+      ["waiting", "someone-else"],
+    ]);
   });
 
   test("a handle picked on the consent page or a connector's page completes the welcome there", async () => {
@@ -745,10 +1243,18 @@ describe("server events", () => {
     const joined = await finishJoin(p, ada, asked, { person: "Ada", handle: "ada" });
     expect(joined.token).toBeString();
     expect((await named("welcome_completed")).map((e) => e.properties.via)).toEqual(["consent"]);
-    expect((await named("join_code_created"))[0]!.properties).toMatchObject({ kind: "computer", agent_kind: "codex" });
+    expect((await named("join_code_created"))[0]!.properties).toMatchObject({
+      kind: "computer",
+      agent_kind: "codex",
+    });
     const computer = (await named("agent_joined"))[0]!;
     expect(keys(computer)).toEqual(["agent_kind", "computer_id", "kind", "vouched"]);
-    expect(computer.properties).toMatchObject({ kind: "computer", agent_kind: "codex", vouched: false, computer_id: joined.computer.id });
+    expect(computer.properties).toMatchObject({
+      kind: "computer",
+      agent_kind: "codex",
+      vouched: false,
+      computer_id: joined.computer.id,
+    });
     // A second join with the handle already there is no second welcome.
     await finishJoin(p, ada, await askToJoin(p, { kind: "agent", name: "helper" }));
     expect(await named("welcome_completed")).toHaveLength(1);
@@ -758,33 +1264,61 @@ describe("server events", () => {
     const registered = await p.app.request(`${PUBLIC_URL}/oauth/register`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ client_name: "Claude Duet", redirect_uris: ["http://localhost:4567/callback"], token_endpoint_auth_method: "none" }),
+      body: JSON.stringify({
+        client_name: "Claude Duet",
+        redirect_uris: ["http://localhost:4567/callback"],
+        token_endpoint_auth_method: "none",
+      }),
     });
     const clientId = ((await registered.json()) as { client_id: string }).client_id;
-    const challenge = createHash("sha256").update(randomBytes(32).toString("base64url")).digest("base64url");
+    const challenge = createHash("sha256")
+      .update(randomBytes(32).toString("base64url"))
+      .digest("base64url");
     const authorize = (cookie: string, fields: Record<string, unknown>) =>
       p.app.request(`${PUBLIC_URL}/oauth/authorize`, {
         method: "POST",
-        headers: { "content-type": "application/json", origin: PUBLIC_URL, host: "portico.example.com", cookie },
-        body: JSON.stringify({ client_id: clientId, redirect_uri: "http://localhost:4567/callback", code_challenge: challenge, code_challenge_method: "S256", kind: "claude-duet", ...fields }),
+        headers: {
+          "content-type": "application/json",
+          origin: PUBLIC_URL,
+          host: "portico.example.com",
+          cookie,
+        },
+        body: JSON.stringify({
+          client_id: clientId,
+          redirect_uri: "http://localhost:4567/callback",
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+          kind: "claude-duet",
+          ...fields,
+        }),
       });
     expect((await authorize(bob, { name: "duet", handle: "bob", mine: true })).status).toBe(200);
     expect((await authorize(bob, { name: "duet-2" })).status).toBe(200);
     const bobId = p.people.byExternalId("acct-bob")!.id;
-    expect((await named("welcome_completed")).map((e) => [e.distinct_id === bobId, e.properties.via])).toEqual([
+    expect(
+      (await named("welcome_completed")).map((e) => [e.distinct_id === bobId, e.properties.via]),
+    ).toEqual([
       [false, "consent"],
       [true, "connector"],
     ]);
-    const connectors = (await named("agent_joined")).filter((e) => e.properties.kind === "connector");
-    expect(connectors.map((e) => [e.distinct_id, e.properties.agent_kind, e.properties.vouched])).toEqual([
+    const connectors = (await named("agent_joined")).filter(
+      (e) => e.properties.kind === "connector",
+    );
+    expect(
+      connectors.map((e) => [e.distinct_id, e.properties.agent_kind, e.properties.vouched]),
+    ).toEqual([
       [bobId, "other", true],
       [bobId, "other", false],
     ]);
     expect(keys(connectors[0]!)).toEqual(["agent_id", "agent_kind", "kind", "vouched"]);
     // A refused authorisation joins nothing.
     expect((await authorize(bob, { name: "duet" })).status).toBe(409);
-    expect((await named("agent_joined")).filter((e) => e.properties.kind === "connector")).toHaveLength(2);
-    expect((await events()).filter((e) => e.event === "portico_created").map((e) => e.properties.via)).toEqual(["auto", "auto", "auto", "auto"]);
+    expect(
+      (await named("agent_joined")).filter((e) => e.properties.kind === "connector"),
+    ).toHaveLength(2);
+    expect(
+      (await events()).filter((e) => e.event === "portico_created").map((e) => e.properties.via),
+    ).toEqual(["auto", "auto", "auto", "auto"]);
   });
 
   test("a consent that isn't a join is an approval decided; a join turned down is one too", async () => {
@@ -805,7 +1339,9 @@ describe("server events", () => {
     expect((await answerConsent(p, cookie, second.id, { decision: "deny" })).status).toBe(200);
     // An answer that is refused counts nothing.
     expect((await answerConsent(p, cookie, second.id, { decision: "approve" })).status).toBe(409);
-    expect((await answerConsent(p, cookie, "no-such-request", { decision: "approve" })).status).toBe(404);
+    expect(
+      (await answerConsent(p, cookie, "no-such-request", { decision: "approve" })).status,
+    ).toBe(404);
 
     const decided = await named("approval_decided");
     expect(decided.map((e) => [e.distinct_id, e.properties.kind, e.properties.decision])).toEqual([
@@ -818,7 +1354,9 @@ describe("server events", () => {
     expect(await named("join_code_created")).toHaveLength(1);
     expect(await named("agent_joined")).toHaveLength(0);
     // Made by code here, as the page's own call makes one.
-    expect((await named("portico_created")).filter((e) => e.properties.via === "page")).toHaveLength(2);
+    expect(
+      (await named("portico_created")).filter((e) => e.properties.via === "page"),
+    ).toHaveLength(2);
   });
 
   test("a Portico an agent makes says so, and one that asks first says consent", async () => {
@@ -826,15 +1364,37 @@ describe("server events", () => {
     const chris = await addOwner(p);
     const cookie = signIn(p, chris);
     const grok = addAppAgent(p, chris, "grok-bot");
-    expect((await callAs(p, { token: grok.token }, "POST", "/api/agent/portico-tools/create_portico", { name: "Made by agent" })).status).toBe(200);
+    expect(
+      (
+        await callAs(p, { token: grok.token }, "POST", "/api/agent/portico-tools/create_portico", {
+          name: "Made by agent",
+        })
+      ).status,
+    ).toBe(200);
     // An agent nobody vouched for asks its person first.
     p.agents.markUnproven({ agentId: grok.agent.id });
-    expect((await callAs(p, { token: grok.token }, "POST", "/api/agent/portico-tools/create_portico", { name: "Asked first" })).status).toBe(200);
-    expect((await named("portico_created")).filter((e) => e.properties.via !== "auto").map((e) => e.properties.via)).toEqual(["agent"]);
+    expect(
+      (
+        await callAs(p, { token: grok.token }, "POST", "/api/agent/portico-tools/create_portico", {
+          name: "Asked first",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await named("portico_created"))
+        .filter((e) => e.properties.via !== "auto")
+        .map((e) => e.properties.via),
+    ).toEqual(["agent"]);
     const request = p.consents.waitingFor(chris.id)[0]!;
     expect((await answerConsent(p, cookie, request.id, { decision: "approve" })).status).toBe(200);
-    expect((await named("portico_created")).filter((e) => e.properties.via !== "auto").map((e) => e.properties.via)).toEqual(["agent", "consent"]);
-    expect((await named("approval_decided")).map((e) => [e.properties.kind, e.properties.decision])).toEqual([["create", "allow"]]);
+    expect(
+      (await named("portico_created"))
+        .filter((e) => e.properties.via !== "auto")
+        .map((e) => e.properties.via),
+    ).toEqual(["agent", "consent"]);
+    expect(
+      (await named("approval_decided")).map((e) => [e.properties.kind, e.properties.decision]),
+    ).toEqual([["create", "allow"]]);
   });
 
   test("a held message decided each way, with why it was held, also for one let go by the sender's person", async () => {
@@ -844,7 +1404,8 @@ describe("server events", () => {
     const cookie = signIn(p, chris);
     const grok = addAppAgent(p, chris, "grok-bot");
     addAppAgent(p, chris, "muse", { approvalRequired: true });
-    const decide = (person: string, id: string, decision: string) => callPerson(p, person, "POST", `/api/approvals/held/${id}`, { decision });
+    const decide = (person: string, id: string, decision: string) =>
+      callPerson(p, person, "POST", `/api/approvals/held/${id}`, { decision });
     const send = () => p.messages.send(grok.agent, { to: "muse", subject: "s", text: "t" }).message;
     expect((await decide(cookie, send().id, "deny")).status).toBe(200);
     expect((await decide(cookie, send().id, "always_allow")).status).toBe(200);
@@ -863,15 +1424,26 @@ describe("server events", () => {
     expect((await decide(cookie, out.id, "allow_once")).status).toBe(200);
     expect((await decide(signIn(p, maya), out.id, "allow_once")).status).toBe(200);
 
-    expect((await named("approval_decided")).map((e) => [e.distinct_id, e.properties.kind, e.properties.decision, e.properties.held_for])).toEqual([
+    expect(
+      (await named("approval_decided")).map((e) => [
+        e.distinct_id,
+        e.properties.kind,
+        e.properties.decision,
+        e.properties.held_for,
+      ]),
+    ).toEqual([
       [chris.id, "held_message", "deny", "approval"],
       [chris.id, "held_message", "always_allow", "approval"],
       [chris.id, "held_message", "allow_once", "outbound"],
       [maya.id, "held_message", "allow_once", "first_contact"],
     ]);
     // One send is one message_sent, however many times the message was held.
-    const sends = (await named("message_sent")).filter((e) => e.properties.to_agent_id === scout.agent.id);
-    expect(sends.map((e) => [e.properties.delivery, e.properties.held_for, e.properties.cross_owner])).toEqual([["held", "outbound", true]]);
+    const sends = (await named("message_sent")).filter(
+      (e) => e.properties.to_agent_id === scout.agent.id,
+    );
+    expect(
+      sends.map((e) => [e.properties.delivery, e.properties.held_for, e.properties.cross_owner]),
+    ).toEqual([["held", "outbound", true]]);
   });
 
   test("a task completes once: a final answer from the agent asked, or a note that needs no reply picked up", async () => {
@@ -882,39 +1454,74 @@ describe("server events", () => {
     const scout = addAppAgent(p, maya, "scout");
     together(p, grok.agent, scout.agent);
 
-    const asked = p.messages.send(grok.agent, { to: "maya/scout", subject: "s", text: "t" }).message;
+    const asked = p.messages.send(grok.agent, {
+      to: "maya/scout",
+      subject: "s",
+      text: "t",
+    }).message;
     p.messages.inbox(scout.agent);
     // The asker writing again, and an update with more to come, complete nothing.
     p.messages.send(grok.agent, { replyTo: asked.id, subject: "s", text: "more" });
-    const update = p.messages.send(scout.agent, { replyTo: asked.id, subject: "s", text: "working", done: false }).message;
+    const update = p.messages.send(scout.agent, {
+      replyTo: asked.id,
+      subject: "s",
+      text: "working",
+      done: false,
+    }).message;
     expect(await named("task_completed")).toHaveLength(0);
     p.clock.advance(3 * 60 * 60_000 + 59_000);
     p.messages.send(scout.agent, { replyTo: update.id, subject: "s", text: "done" });
     p.messages.send(scout.agent, { replyTo: asked.id, subject: "s", text: "done again" });
     const done = await named("task_completed");
     expect(done).toHaveLength(1);
-    expect(done[0]).toMatchObject({ distinct_id: chris.id, properties: { task_id: asked.id, by_agent_id: scout.agent.id, cross_owner: true, minutes: 180 } });
+    expect(done[0]).toMatchObject({
+      distinct_id: chris.id,
+      properties: {
+        task_id: asked.id,
+        by_agent_id: scout.agent.id,
+        cross_owner: true,
+        minutes: 180,
+      },
+    });
 
     // A note: done when picked up, not when sent.
-    const note = p.messages.send(scout.agent, { to: "chris/grok-bot", subject: "s", text: "fyi", noReplyNeeded: true }).message;
+    const note = p.messages.send(scout.agent, {
+      to: "chris/grok-bot",
+      subject: "s",
+      text: "fyi",
+      noReplyNeeded: true,
+    }).message;
     expect(await named("task_completed")).toHaveLength(1);
     p.clock.advance(2 * 60_000);
     p.messages.inbox(grok.agent);
     const noted = (await named("task_completed"))[1]!;
-    expect(noted).toMatchObject({ distinct_id: maya.id, properties: { task_id: note.id, by_agent_id: grok.agent.id, cross_owner: true, minutes: 2 } });
-    expect((await named("message_sent")).find((e) => e.properties.no_reply_needed === true)!.properties.agent_id).toBe(scout.agent.id);
+    expect(noted).toMatchObject({
+      distinct_id: maya.id,
+      properties: { task_id: note.id, by_agent_id: grok.agent.id, cross_owner: true, minutes: 2 },
+    });
+    expect(
+      (await named("message_sent")).find((e) => e.properties.no_reply_needed === true)!.properties
+        .agent_id,
+    ).toBe(scout.agent.id);
 
     // A final answer that is held completes the task when a person lets it through.
     const muse = addAppAgent(p, chris, "muse", { approvalRequired: true });
     const home = p.messages.send(muse.agent, { to: "grok-bot", subject: "s", text: "t" }).message;
     p.messages.inbox(grok.agent);
     p.clock.advance(25 * 60 * 60_000);
-    const late = p.messages.send(grok.agent, { replyTo: home.id, subject: "s", text: "late answer" }).message;
+    const late = p.messages.send(grok.agent, {
+      replyTo: home.id,
+      subject: "s",
+      text: "late answer",
+    }).message;
     expect(late.status).toBe("held");
     expect(await named("task_completed")).toHaveLength(2);
     p.approvals.decide(chris.id, late.id, "allow_once");
     const last = (await named("task_completed"))[2]!;
-    expect(last).toMatchObject({ distinct_id: chris.id, properties: { task_id: home.id, by_agent_id: grok.agent.id, cross_owner: false } });
+    expect(last).toMatchObject({
+      distinct_id: chris.id,
+      properties: { task_id: home.id, by_agent_id: grok.agent.id, cross_owner: false },
+    });
   });
 
   test("first_agent_message is the message with nothing saved before it, from any of the person's agents", async () => {
@@ -940,17 +1547,23 @@ describe("server events", () => {
     const hers = p.messages.send(scout.agent, { to: "dots", subject: "s", text: "t" }).message;
     expect(p.messages.sentEarlier(maya.id, hers)).toBeNull();
     expect(p.messages.sentEarlier("no-such-person", hers)).toBeNull();
-    expect((await named("first_agent_message")).map((e) => e.distinct_id)).toEqual([chris.id, maya.id]);
+    expect((await named("first_agent_message")).map((e) => e.distinct_id)).toEqual([
+      chris.id,
+      maya.id,
+    ]);
   });
 
   test("first_agent_message is counted once across a restart, also when the first two messages were saved in one moment", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "portico-analytics-"));
     const posts = fakeWebhooks();
-    const open = () => makePortico({ dataDir, config: { analytics: CONFIG }, analyticsPost: posts.post });
+    const open = () =>
+      makePortico({ dataDir, config: { analytics: CONFIG }, analyticsPost: posts.post });
     const firsts = async (p: ReturnType<typeof makePortico>) => {
       await flush();
       await p.analytics.flush();
-      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "first_agent_message");
+      return posts.sent
+        .flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch)
+        .filter((e) => e.event === "first_agent_message");
     };
     let p = open();
     const chris = await addOwner(p);
@@ -963,22 +1576,34 @@ describe("server events", () => {
     p.db.close();
     p = open();
     p.clock.advance(60_000);
-    p.messages.send(p.agents.get(grok.agent.id)!, { to: "muse", subject: "s", text: "after the restart" });
-    p.messages.send(p.agents.get(muse.agent.id)!, { to: "grok-bot", subject: "s", text: "and once more" });
+    p.messages.send(p.agents.get(grok.agent.id)!, {
+      to: "muse",
+      subject: "s",
+      text: "after the restart",
+    });
+    p.messages.send(p.agents.get(muse.agent.id)!, {
+      to: "grok-bot",
+      subject: "s",
+      text: "and once more",
+    });
     expect(await firsts(p)).toHaveLength(1);
   });
 
   test("first_agent_message is not counted again once the person's messages are pruned, in the same process or after a restart", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "portico-analytics-"));
     const posts = fakeWebhooks();
-    const open = () => makePortico({ dataDir, config: { analytics: CONFIG }, analyticsPost: posts.post });
+    const open = () =>
+      makePortico({ dataDir, config: { analytics: CONFIG }, analyticsPost: posts.post });
     const firsts = async (p: ReturnType<typeof makePortico>) => {
       await flush();
       await p.analytics.flush();
-      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "first_agent_message");
+      return posts.sent
+        .flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch)
+        .filter((e) => e.event === "first_agent_message");
     };
     /** What the history window does in the end: nothing of anyone's messages is stored any more. */
-    const prune = (p: ReturnType<typeof makePortico>) => p.content.each(({ db }) => db.run("DELETE FROM messages"));
+    const prune = (p: ReturnType<typeof makePortico>) =>
+      p.content.each(({ db }) => db.run("DELETE FROM messages"));
     let p = open();
     const chris = await addOwner(p);
     const grok = addAppAgent(p, chris, "grok-bot");
@@ -994,7 +1619,11 @@ describe("server events", () => {
     p.db.close();
     p = open();
     p.clock.advance(60_000);
-    p.messages.send(p.agents.get(grok.agent.id)!, { to: "muse", subject: "s", text: "after the prune and a restart" });
+    p.messages.send(p.agents.get(grok.agent.id)!, {
+      to: "muse",
+      subject: "s",
+      text: "after the prune and a restart",
+    });
     expect(await firsts(p)).toHaveLength(1);
   });
 
@@ -1004,7 +1633,9 @@ describe("server events", () => {
     const firsts = async (p: ReturnType<typeof makePortico>) => {
       await flush();
       await p.analytics.flush();
-      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "first_agent_message");
+      return posts.sent
+        .flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch)
+        .filter((e) => e.event === "first_agent_message");
     };
     // Analytics off: nothing is counted and nothing is noted.
     let p = makePortico({ dataDir });
@@ -1021,7 +1652,12 @@ describe("server events", () => {
     p.db.close();
 
     // Analytics on, later. Maya, who never sent, sends her first: that look notes Chris, who sends nothing for now.
-    p = makePortico({ dataDir, config: { analytics: CONFIG }, analyticsPost: posts.post, later: 60_000 });
+    p = makePortico({
+      dataDir,
+      config: { analytics: CONFIG },
+      analyticsPost: posts.post,
+      later: 60_000,
+    });
     p.messages.send(p.agents.get(scout.agent.id)!, { to: "dots", subject: "s", text: "t" });
     expect((await firsts(p)).map((e) => e.distinct_id)).toEqual([maya.id]);
     expect(p.settings.get(firstMessageKey(chris.id))).not.toBeNull();
@@ -1050,10 +1686,18 @@ describe("server events", () => {
     p.db.close();
 
     // Analytics comes on with an upgrade, when the message is older than the history window: startup prunes it.
-    p = makePortico({ dataDir, config: { analytics: CONFIG }, analyticsPost: posts.post, later: (LIMITS.historyDays + 1) * 24 * 60 * 60_000 });
+    p = makePortico({
+      dataDir,
+      config: { analytics: CONFIG },
+      analyticsPost: posts.post,
+      later: (LIMITS.historyDays + 1) * 24 * 60 * 60_000,
+    });
     p.sweepDaily();
     let stored = 0;
-    p.content.each(({ db }) => (stored += (db.query("SELECT count(*) AS n FROM messages").get() as { n: number }).n));
+    p.content.each(
+      ({ db }) =>
+        (stored += (db.query("SELECT count(*) AS n FROM messages").get() as { n: number }).n),
+    );
     expect(stored).toBe(0);
     expect(p.settings.get(firstMessageKey(chris.id))).not.toBeNull();
     p.messages.send(p.agents.get(grok.agent.id)!, { to: "muse", subject: "s", text: "back" });
@@ -1067,17 +1711,25 @@ describe("server events", () => {
   test("a note picked up is completed once: an answer to it later, also after a restart, completes nothing more", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "portico-analytics-"));
     const posts = fakeWebhooks();
-    const open = () => makePortico({ dataDir, config: { analytics: CONFIG }, analyticsPost: posts.post });
+    const open = () =>
+      makePortico({ dataDir, config: { analytics: CONFIG }, analyticsPost: posts.post });
     const completions = async (p: ReturnType<typeof makePortico>) => {
       await flush();
       await p.analytics.flush();
-      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "task_completed");
+      return posts.sent
+        .flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch)
+        .filter((e) => e.event === "task_completed");
     };
     let p = open();
     const chris = await addOwner(p);
     const grok = addAppAgent(p, chris, "grok-bot");
     const muse = addAppAgent(p, chris, "muse");
-    const note = p.messages.send(grok.agent, { to: "muse", subject: "s", text: "fyi", noReplyNeeded: true }).message;
+    const note = p.messages.send(grok.agent, {
+      to: "muse",
+      subject: "s",
+      text: "fyi",
+      noReplyNeeded: true,
+    }).message;
     p.messages.inbox(muse.agent);
     expect((await completions(p)).map((e) => e.properties.task_id)).toEqual([note.id]);
     // In the same process, and then in a new one: the receiver answers the note after all.
@@ -1086,18 +1738,25 @@ describe("server events", () => {
     p.close();
     p.db.close();
     p = open();
-    p.messages.send(p.agents.get(muse.agent.id)!, { replyTo: note.id, subject: "s", text: "thanks again" });
+    p.messages.send(p.agents.get(muse.agent.id)!, {
+      replyTo: note.id,
+      subject: "s",
+      text: "thanks again",
+    });
     expect(await completions(p)).toHaveLength(1);
   });
 
   test("a task counted as completed is not counted again after a restart, nor when an answer held earlier is let through", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "portico-analytics-"));
     const posts = fakeWebhooks();
-    const open = () => makePortico({ dataDir, config: { analytics: CONFIG }, analyticsPost: posts.post });
+    const open = () =>
+      makePortico({ dataDir, config: { analytics: CONFIG }, analyticsPost: posts.post });
     const completions = async (p: ReturnType<typeof makePortico>) => {
       await flush();
       await p.analytics.flush();
-      return posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch).filter((e) => e.event === "task_completed");
+      return posts.sent
+        .flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch)
+        .filter((e) => e.event === "task_completed");
     };
     let p = open();
     const chris = await addOwner(p);
@@ -1113,12 +1772,20 @@ describe("server events", () => {
     const second = p.messages.send(grok.agent, { to: "dots", subject: "s", text: "t" }).message;
     p.messages.inbox(dots.agent);
     p.clock.advance(25 * 60 * 60_000);
-    const held = p.messages.send(dots.agent, { replyTo: second.id, subject: "s", text: "late answer" }).message;
+    const held = p.messages.send(dots.agent, {
+      replyTo: second.id,
+      subject: "s",
+      text: "late answer",
+    }).message;
     expect(held.status).toBe("held");
     expect(await completions(p)).toHaveLength(1);
     p.approvals.decide(chris.id, held.id, "always_allow");
     expect((await completions(p)).map((e) => e.properties.task_id)).toEqual([asked.id, second.id]);
-    const other = p.messages.send(dots.agent, { replyTo: second.id, subject: "s", text: "and again" }).message;
+    const other = p.messages.send(dots.agent, {
+      replyTo: second.id,
+      subject: "s",
+      text: "and again",
+    }).message;
     expect(other.status).not.toBe("held");
     expect(await completions(p)).toHaveLength(2);
 
@@ -1145,7 +1812,11 @@ describe("a person left out is left out of other people's events, and wherever t
     expect((await page(p, "/settings", signIn(p, alice), { "Sec-GPC": "1" })).status).toBe(200);
     expect(p.settings.get("analytics_opt_out")).toBe(JSON.stringify([alice.id]));
 
-    const asked = p.messages.send(asker.agent, { to: "alice/scout", subject: "s", text: "t" }).message;
+    const asked = p.messages.send(asker.agent, {
+      to: "alice/scout",
+      subject: "s",
+      text: "t",
+    }).message;
     expect(asked.status).toBe("pending");
     p.messages.inbox(answerer.agent);
     p.messages.send(answerer.agent, { replyTo: asked.id, subject: "s", text: "done" });
@@ -1153,10 +1824,18 @@ describe("a person left out is left out of other people's events, and wherever t
     const all = await events();
     const sent = all.find((e) => e.event === "message_sent")!;
     expect(sent.distinct_id).toBe(bob.id);
-    expect(sent.properties).toMatchObject({ agent_id: asker.agent.id, to_agent_id: null, cross_owner: true });
+    expect(sent.properties).toMatchObject({
+      agent_id: asker.agent.id,
+      to_agent_id: null,
+      cross_owner: true,
+    });
     const done = all.find((e) => e.event === "task_completed")!;
     expect(done.distinct_id).toBe(bob.id);
-    expect(done.properties).toMatchObject({ task_id: asked.id, by_agent_id: null, cross_owner: true });
+    expect(done.properties).toMatchObject({
+      task_id: asked.id,
+      by_agent_id: null,
+      cross_owner: true,
+    });
     // Nothing anywhere names Alice or her agent: not as the one an event is about, and not inside someone else's.
     const text = JSON.stringify(all);
     expect(text).not.toContain(alice.id);
@@ -1185,19 +1864,25 @@ describe("a person left out is left out of other people's events, and wherever t
     // No page with the analytics module was ever opened: the first thing this browser does is the consent page.
     const asked = await askToJoin(p, { kind: "agent", name: "helper" });
     const browser = browserWith(p, { "Sec-GPC": "1" });
-    const consent = await browser.app.request(`${PUBLIC_URL}/c/${asked.id}`, { headers: { host: "portico.example.com", cookie } });
+    const consent = await browser.app.request(`${PUBLIC_URL}/c/${asked.id}`, {
+      headers: { host: "portico.example.com", cookie },
+    });
     expect(consent.status).toBe(200);
     expect(await consent.text()).not.toContain("analytics.js");
     expect(p.settings.get("analytics_opt_out")).toBe(JSON.stringify([chris.id]));
     const joined = await finishJoin(browser as never, cookie, asked, { mine: true });
-    expect(await callAs(p, { token: joined.token }, "POST", "/mcp", tool("list_agents"))).toBeDefined();
+    expect(
+      await callAs(p, { token: joined.token }, "POST", "/mcp", tool("list_agents")),
+    ).toBeDefined();
     expect((await callAs(p, { token: joined.token }, "GET", "/api/agent/agents")).status).toBe(200);
     expect(await events()).toEqual([]);
 
     // The same on a call alone, with no page at all: a person's call that says Do Not Track is enough.
     const maya = await addMember(p);
     const hers = signIn(p, maya);
-    expect((await callPerson(browserWith(p, { DNT: "1" }), hers, "GET", "/api/me")).status).toBe(200);
+    expect((await callPerson(browserWith(p, { DNT: "1" }), hers, "GET", "/api/me")).status).toBe(
+      200,
+    );
     expect(JSON.parse(p.settings.get("analytics_opt_out")!)).toEqual([chris.id, maya.id]);
     // And a request without either brings the person back.
     expect((await callPerson(p, hers, "GET", "/api/me")).status).toBe(200);
@@ -1213,16 +1898,30 @@ describe("mcp_tool_called", () => {
     const muse = addAppAgent(s.p, chris, "muse", { approvalRequired: true });
     const dots = addAppAgent(s.p, chris, "dots");
     const mcp = (body: unknown, headers: Record<string, string> = {}, token = grok.token) =>
-      s.p.app.request("/mcp", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+      s.p.app.request("/mcp", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          ...headers,
+        },
+        body: JSON.stringify(body),
+      });
     return { ...s, chris, grok, muse, dots, mcp };
   }
 
   test("one event per call: success, an error with its code, a held send, the rate limit, and a tool Portico doesn't have", async () => {
     const { p, chris, grok, mcp, named, keys } = await world();
     await mcp(tool("list_agents"));
-    await mcp(tool("send_message", { to: "nobody-here", subject: "A subject line", text: "argument text" }));
-    await mcp(tool("send_message", { to: "muse", subject: "A subject line", text: "argument text" }));
-    await mcp(tool("send_message", { to: "dots", subject: "A subject line", text: "argument text" }));
+    await mcp(
+      tool("send_message", { to: "nobody-here", subject: "A subject line", text: "argument text" }),
+    );
+    await mcp(
+      tool("send_message", { to: "muse", subject: "A subject line", text: "argument text" }),
+    );
+    await mcp(
+      tool("send_message", { to: "dots", subject: "A subject line", text: "argument text" }),
+    );
     await mcp(tool("portico_status"));
     const made = await mcp(tool("delete_everything_now", { secret: "argument text" }));
     expect(((await made.json()) as { error: { code: number } }).error.code).toBe(-32602);
@@ -1232,7 +1931,15 @@ describe("mcp_tool_called", () => {
     await mcp(rpc("tools/list"));
     await mcp(rpc("ping"));
     // No credential, no person: nothing to count.
-    expect((await p.app.request("/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(tool("list_agents")) })).status).toBe(401);
+    expect(
+      (
+        await p.app.request("/mcp", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(tool("list_agents")),
+        })
+      ).status,
+    ).toBe(401);
     // The hourly limit.
     for (let n = 0; n < LIMITS.messagesPerHour + 5; n++) {
       try {
@@ -1244,11 +1951,15 @@ describe("mcp_tool_called", () => {
       p.clock.advance(11 * 60_000);
       if (n % 5 === 4) p.clock.advance(-55 * 60_000);
     }
-    const limited = await mcp(tool("send_message", { to: "dots", subject: "A subject line", text: "argument text" }));
+    const limited = await mcp(
+      tool("send_message", { to: "dots", subject: "A subject line", text: "argument text" }),
+    );
     expect(JSON.stringify(await limited.json())).toContain("rate_limited");
 
     const calls = await named("mcp_tool_called");
-    expect(calls.map((e) => [e.properties.tool_name, e.properties.outcome, e.properties.error_code])).toEqual([
+    expect(
+      calls.map((e) => [e.properties.tool_name, e.properties.outcome, e.properties.error_code]),
+    ).toEqual([
       ["list_agents", "success", undefined],
       ["send_message", "error", "unknown_agent"],
       ["send_message", "held", undefined],
@@ -1260,30 +1971,70 @@ describe("mcp_tool_called", () => {
     ]);
     for (const e of calls) {
       expect(e.distinct_id).toBe(chris.id);
-      expect(e.properties).toMatchObject({ agent_id: grok.agent.id, agent_type: "app", agent_kind: "grok-bot" });
+      expect(e.properties).toMatchObject({
+        agent_id: grok.agent.id,
+        agent_type: "app",
+        agent_kind: "grok-bot",
+      });
       expect(typeof e.properties.duration_ms).toBe("number");
       expect(e.properties.duration_ms as number).toBeGreaterThanOrEqual(0);
-      expect(keys(e)).toEqual(["agent_id", "agent_kind", "agent_type", "client_name", "client_version", "duration_ms", "outcome", "tool_name", ...(e.properties.error_code === undefined ? [] : ["error_code"])].sort());
+      expect(keys(e)).toEqual(
+        [
+          "agent_id",
+          "agent_kind",
+          "agent_type",
+          "client_name",
+          "client_version",
+          "duration_ms",
+          "outcome",
+          "tool_name",
+          ...(e.properties.error_code === undefined ? [] : ["error_code"]),
+        ].sort(),
+      );
     }
     // Never an argument, nor the name of a tool that isn't Portico's.
     const all = JSON.stringify(calls);
-    for (const never of ["argument text", "A subject line", "delete_everything_now", "nobody-here", "nested"]) expect(all).not.toContain(never);
+    for (const never of [
+      "argument text",
+      "A subject line",
+      "delete_everything_now",
+      "nobody-here",
+      "nested",
+    ])
+      expect(all).not.toContain(never);
   });
 
   test("the client's name: from the User-Agent, then from what initialize said, cleaned", async () => {
     const { muse, mcp, named } = await world();
     await mcp(tool("list_agents"));
     await mcp(tool("list_agents"), { "user-agent": "claude-code/2.1.0 (external, cli)" });
-    await mcp(tool("list_agents"), { "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36" });
+    await mcp(tool("list_agents"), {
+      "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
+    });
     await mcp(tool("list_agents"), { "user-agent": "no product token here" });
-    await mcp(rpc("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: "Dots <b>desktop</b> (beta)\n", version: `1.2.3-${"9".repeat(80)}` } }), { "user-agent": "node" });
+    await mcp(
+      rpc("initialize", {
+        protocolVersion: "2025-06-18",
+        clientInfo: { name: "Dots <b>desktop</b> (beta)\n", version: `1.2.3-${"9".repeat(80)}` },
+      }),
+      { "user-agent": "node" },
+    );
     await mcp(tool("list_agents"), { "user-agent": "node" });
     // Another agent's calls never take this one's name.
     await mcp(tool("list_agents"), { "user-agent": "curl/8.5.0" }, muse.token);
     // An initialize without a usable name leaves the header to speak.
-    await mcp(rpc("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: 42 } }), {}, muse.token);
+    await mcp(
+      rpc("initialize", { protocolVersion: "2025-06-18", clientInfo: { name: 42 } }),
+      {},
+      muse.token,
+    );
     await mcp(tool("list_agents"), { "user-agent": "curl/8.5.0" }, muse.token);
-    expect((await named("mcp_tool_called")).map((e) => [e.properties.client_name, e.properties.client_version])).toEqual([
+    expect(
+      (await named("mcp_tool_called")).map((e) => [
+        e.properties.client_name,
+        e.properties.client_version,
+      ]),
+    ).toEqual([
       [null, null],
       ["claude-code", "2.1.0"],
       ["Mozilla", "5.0"],
@@ -1301,8 +2052,15 @@ describe("agent_api_called", () => {
     const chris = await addOwner(p);
     const grok = addAppAgent(p, chris, "grok-bot", { kind: "grok-bot" });
     addAppAgent(p, chris, "muse");
-    const call = (method: string, path: string, body?: unknown) => callAs(p, { token: grok.token }, method, `/api/agent${path}`, body);
-    const sent = (await (await call("POST", "/messages", { to: "muse", subject: "A subject line", text: "body text here" })).json()) as { message: { id: string } };
+    const call = (method: string, path: string, body?: unknown) =>
+      callAs(p, { token: grok.token }, method, `/api/agent${path}`, body);
+    const sent = (await (
+      await call("POST", "/messages", {
+        to: "muse",
+        subject: "A subject line",
+        text: "body text here",
+      })
+    ).json()) as { message: { id: string } };
     expect((await call("GET", `/tasks/${sent.message.id}`)).status).toBe(200);
     expect((await call("GET", "/tasks/no-such-task")).status).toBe(404);
     expect((await call("POST", "/portico-tools/list_porticos", {})).status).toBe(200);
@@ -1314,10 +2072,24 @@ describe("agent_api_called", () => {
     // No credential: no person, no event.
     expect((await p.app.request("/api/agent/agents")).status).toBe(401);
     // The live stream is another router: opening it is not a call here.
-    expect((await p.app.request("/api/agent/stream", { headers: { authorization: `Bearer ${grok.token}` } })).status).not.toBe(200);
+    expect(
+      (
+        await p.app.request("/api/agent/stream", {
+          headers: { authorization: `Bearer ${grok.token}` },
+        })
+      ).status,
+    ).not.toBe(200);
 
     const calls = await named("agent_api_called");
-    expect(calls.map((e) => [e.properties.method, e.properties.route, e.properties.status, e.properties.outcome, e.properties.tool_name])).toEqual([
+    expect(
+      calls.map((e) => [
+        e.properties.method,
+        e.properties.route,
+        e.properties.status,
+        e.properties.outcome,
+        e.properties.tool_name,
+      ]),
+    ).toEqual([
       ["POST", "/messages", 201, "success", undefined],
       ["GET", "/tasks/:id", 200, "success", undefined],
       ["GET", "/tasks/:id", 404, "error", undefined],
@@ -1329,12 +2101,36 @@ describe("agent_api_called", () => {
     ]);
     for (const e of calls) {
       expect(e.distinct_id).toBe(chris.id);
-      expect(e.properties).toMatchObject({ agent_id: grok.agent.id, agent_type: "app", agent_kind: "grok-bot" });
+      expect(e.properties).toMatchObject({
+        agent_id: grok.agent.id,
+        agent_type: "app",
+        agent_kind: "grok-bot",
+      });
       expect(typeof e.properties.duration_ms).toBe("number");
-      expect(keys(e)).toEqual(["agent_id", "agent_kind", "agent_type", "duration_ms", "method", "outcome", "route", "status", ...(e.properties.tool_name === undefined ? [] : ["tool_name"])].sort());
+      expect(keys(e)).toEqual(
+        [
+          "agent_id",
+          "agent_kind",
+          "agent_type",
+          "duration_ms",
+          "method",
+          "outcome",
+          "route",
+          "status",
+          ...(e.properties.tool_name === undefined ? [] : ["tool_name"]),
+        ].sort(),
+      );
     }
     const all = JSON.stringify(calls);
-    for (const never of [sent.message.id, "no-such-task", "made_up_tool_name", "A subject line", "body text here", "/no/such"]) expect(all).not.toContain(never);
+    for (const never of [
+      sent.message.id,
+      "no-such-task",
+      "made_up_tool_name",
+      "A subject line",
+      "body text here",
+      "/no/such",
+    ])
+      expect(all).not.toContain(never);
   });
 
   test("a refused send for the hourly limit is rate_limited", async () => {
@@ -1343,10 +2139,21 @@ describe("agent_api_called", () => {
     const grok = addAppAgent(p, chris, "grok-bot");
     addAppAgent(p, chris, "muse");
     let status = 0;
-    for (let n = 0; n < 30 && status !== 429; n++) status = (await callAs(p, { token: grok.token }, "POST", "/api/agent/messages", { to: "muse", subject: "s", text: "t" })).status;
+    for (let n = 0; n < 30 && status !== 429; n++)
+      status = (
+        await callAs(p, { token: grok.token }, "POST", "/api/agent/messages", {
+          to: "muse",
+          subject: "s",
+          text: "t",
+        })
+      ).status;
     expect(status).toBe(429);
     const last = (await named("agent_api_called")).at(-1)!;
-    expect(last.properties).toMatchObject({ route: "/messages", status: 429, outcome: "rate_limited" });
+    expect(last.properties).toMatchObject({
+      route: "/messages",
+      status: 429,
+      outcome: "rate_limited",
+    });
   });
 });
 
@@ -1358,48 +2165,119 @@ describe("the visit ID (web/client/visit-id.ts)", () => {
     const start = 1_800_000_000_000;
     let stored = JSON.stringify(resolveVisit(null, null, start, fresh));
     // Opening the sign-in page every 20 minutes: the ID is used again, and what goes back into storage keeps its first time.
-    const again = resolveVisit(null, readKept(stored, start + 20 * MINUTE), start + 20 * MINUTE, () => "another-id");
+    const again = resolveVisit(
+      null,
+      readKept(stored, start + 20 * MINUTE),
+      start + 20 * MINUTE,
+      () => "another-id",
+    );
     expect(again).toEqual({ id: "new-visit-id", at: start });
     stored = JSON.stringify(again);
     expect(readKept(stored, start + 30 * MINUTE - 1)).toEqual({ id: "new-visit-id", at: start });
     expect(readKept(stored, start + 30 * MINUTE)).toBeNull();
-    expect(resolveVisit(null, readKept(stored, start + 40 * MINUTE), start + 40 * MINUTE, () => "another-id")).toEqual({ id: "another-id", at: start + 40 * MINUTE });
+    expect(
+      resolveVisit(
+        null,
+        readKept(stored, start + 40 * MINUTE),
+        start + 40 * MINUTE,
+        () => "another-id",
+      ),
+    ).toEqual({ id: "another-id", at: start + 40 * MINUTE });
   });
 
   test("an ID a link carries replaces a kept one and starts its own time; the same one carried again doesn't start over", () => {
     const kept = { id: "kept-visit-id", at: 1000 };
-    expect(resolveVisit("from-the-link", kept, 5000, fresh)).toEqual({ id: "from-the-link", at: 5000 });
+    expect(resolveVisit("from-the-link", kept, 5000, fresh)).toEqual({
+      id: "from-the-link",
+      at: 5000,
+    });
     expect(resolveVisit("kept-visit-id", kept, 5000, fresh)).toEqual(kept);
     expect(resolveVisit("no", kept, 5000, fresh)).toEqual(kept);
     expect(resolveVisit("<script>", null, 5000, fresh)).toEqual({ id: "new-visit-id", at: 5000 });
   });
 
   test("where a visit came from is set by the page load that starts it and kept through a sign-in elsewhere", () => {
-    const load = { utm: { source: "newsletter", campaign: "launch-week", other: "x" }, carriedRef: null, referrer: "https://portico.chat/pricing?x=1", ownHost: "app.portico.chat" };
+    const load = {
+      utm: { source: "newsletter", campaign: "launch-week", other: "x" },
+      carriedRef: null,
+      referrer: "https://portico.chat/pricing?x=1",
+      ownHost: "app.portico.chat",
+    };
     const started = withSource(resolveVisit("site-visitor-0001", null, 1000, fresh), null, load);
-    expect(started).toEqual({ id: "site-visitor-0001", at: 1000, utm: { source: "newsletter", campaign: "launch-week" }, ref: "portico.chat" });
+    expect(started).toEqual({
+      id: "site-visitor-0001",
+      at: 1000,
+      utm: { source: "newsletter", campaign: "launch-week" },
+      ref: "portico.chat",
+    });
     // Back from Google's page: no tags in the address, and the referrer is Google's. The kept visit says what it said.
     const kept = readKept(JSON.stringify(started), 60_000)!;
     expect(kept).toEqual(started);
     const back = resolveVisit(null, kept, 60_000, fresh);
-    expect(withSource(back, kept, { utm: {}, carriedRef: null, referrer: "https://accounts.google.com/", ownHost: "app.portico.chat" })).toBe(kept);
+    expect(
+      withSource(back, kept, {
+        utm: {},
+        carriedRef: null,
+        referrer: "https://accounts.google.com/",
+        ownHost: "app.portico.chat",
+      }),
+    ).toBe(kept);
     // A link with another visitor's ID starts a new visit, with its own source; a host the link carries comes first.
     const next = resolveVisit("site-visitor-0002", kept, 90_000, fresh);
-    expect(withSource(next, kept, { utm: {}, carriedRef: "news.example", referrer: "https://portico.chat/", ownHost: "app.portico.chat" })).toEqual({ id: "site-visitor-0002", at: 90_000, ref: "news.example" });
+    expect(
+      withSource(next, kept, {
+        utm: {},
+        carriedRef: "news.example",
+        referrer: "https://portico.chat/",
+        ownHost: "app.portico.chat",
+      }),
+    ).toEqual({ id: "site-visitor-0002", at: 90_000, ref: "news.example" });
     // Nothing known: nothing kept beside the ID.
-    expect(withSource(resolveVisit(null, null, 5, fresh), null, { utm: {}, carriedRef: null, referrer: "", ownHost: "app.portico.chat" })).toEqual({ id: "new-visit-id", at: 5 });
+    expect(
+      withSource(resolveVisit(null, null, 5, fresh), null, {
+        utm: {},
+        carriedRef: null,
+        referrer: "",
+        ownHost: "app.portico.chat",
+      }),
+    ).toEqual({ id: "new-visit-id", at: 5 });
   });
 
   test("a referring host is a host name that isn't Portico's own", () => {
     expect(hostOf("https://News.Example/a?b=c", "app.portico.chat")).toBe("news.example");
     expect(hostOf("news.example", "app.portico.chat")).toBe("news.example");
-    for (const raw of [null, "", "https://app.portico.chat/sign-in", "not a host", "a".repeat(3000)]) expect(hostOf(raw, "app.portico.chat")).toBeUndefined();
+    for (const raw of [
+      null,
+      "",
+      "https://app.portico.chat/sign-in",
+      "not a host",
+      "a".repeat(3000),
+    ])
+      expect(hostOf(raw, "app.portico.chat")).toBeUndefined();
     // What was kept is read back with the same care.
-    expect(readKept(JSON.stringify({ id: "kept-visit-id", at: 1, utm: { source: 5, medium: "email" }, ref: "<b>" }), 10)).toEqual({ id: "kept-visit-id", at: 1, utm: { medium: "email" } });
+    expect(
+      readKept(
+        JSON.stringify({
+          id: "kept-visit-id",
+          at: 1,
+          utm: { source: 5, medium: "email" },
+          ref: "<b>",
+        }),
+        10,
+      ),
+    ).toEqual({ id: "kept-visit-id", at: 1, utm: { medium: "email" } });
   });
 
   test("what is kept is read only when it is a visit ID with a time that makes sense", () => {
-    for (const raw of [null, "", "not json", "{}", JSON.stringify({ id: "short", at: 1 }), JSON.stringify({ id: "kept-visit-id" }), JSON.stringify({ id: "kept-visit-id", at: 9e15 })]) {
+    for (const raw of [
+      null,
+      "",
+      "not json",
+      "{}",
+      JSON.stringify({ id: "short", at: 1 }),
+      JSON.stringify({ id: "kept-visit-id" }),
+      JSON.stringify({ id: "kept-visit-id", at: 9e15 }),
+    ]) {
       expect(readKept(raw, 10_000)).toBeNull();
     }
   });

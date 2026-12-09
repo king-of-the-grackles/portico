@@ -39,12 +39,22 @@ import {
   visibleCopy,
 } from "./helpers";
 
-const json = async <T = Record<string, unknown>>(res: Response | Promise<Response>) => (await (await res).json()) as T;
+const json = async <T = Record<string, unknown>>(res: Response | Promise<Response>) =>
+  (await (await res).json()) as T;
 
-async function postSetup(p: ReturnType<typeof makePortico>, body: unknown, headers: Record<string, string> = {}) {
+async function postSetup(
+  p: ReturnType<typeof makePortico>,
+  body: unknown,
+  headers: Record<string, string> = {},
+) {
   return await p.app.request(`${PUBLIC_URL}/api/setup`, {
     method: "POST",
-    headers: { host: "portico.example.com", origin: PUBLIC_URL, "content-type": "application/json", ...headers },
+    headers: {
+      host: "portico.example.com",
+      origin: PUBLIC_URL,
+      "content-type": "application/json",
+      ...headers,
+    },
     body: JSON.stringify(body),
   });
 }
@@ -59,15 +69,27 @@ describe("POST /api/setup", () => {
   test("creates the owner, signs in and opens Home; then Portico is open and the link is spent", async () => {
     const p = makePortico({ setup: false });
     const { token } = p.accounts.createSetupLink();
-    const res = await postSetup(p, { token, name: "Chris", password: PASSWORD, publicUrl: PUBLIC_URL });
+    const res = await postSetup(p, {
+      token,
+      name: "Chris",
+      password: PASSWORD,
+      publicUrl: PUBLIC_URL,
+    });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ next: "/" });
     const cookie = cookieFrom(res);
-    expect(await json(p.app.request(`${PUBLIC_URL}/api/me`, { headers: { cookie } }))).toMatchObject({
+    expect(
+      await json(p.app.request(`${PUBLIC_URL}/api/me`, { headers: { cookie } })),
+    ).toMatchObject({
       person: { name: "Chris", role: "owner", status: "active" },
       publicUrl: PUBLIC_URL,
     });
-    const again = await postSetup(p, { token, name: "Someone", password: PASSWORD, publicUrl: PUBLIC_URL });
+    const again = await postSetup(p, {
+      token,
+      name: "Someone",
+      password: PASSWORD,
+      publicUrl: PUBLIC_URL,
+    });
     expect(again.status).toBe(409);
     expect(await again.json()).toMatchObject({ error: "wrong_status" });
   });
@@ -87,7 +109,12 @@ describe("POST /api/setup", () => {
       expect(copyProblems(String((await json(res)).message))).toEqual([]);
     }
     p.clock.advance(HOUR);
-    const expired = await postSetup(p, { token, name: "Chris", password: PASSWORD, publicUrl: PUBLIC_URL });
+    const expired = await postSetup(p, {
+      token,
+      name: "Chris",
+      password: PASSWORD,
+      publicUrl: PUBLIC_URL,
+    });
     expect(expired.status).toBe(409);
     expect(String((await json(expired)).message)).toContain("expired");
     expect(p.settings.setupDone()).toBe(false);
@@ -96,7 +123,11 @@ describe("POST /api/setup", () => {
   test("a changed request from another site is refused", async () => {
     const p = makePortico({ setup: false });
     const { token } = p.accounts.createSetupLink();
-    const res = await postSetup(p, { token, name: "Chris", password: PASSWORD, publicUrl: PUBLIC_URL }, { origin: "https://evil.example" });
+    const res = await postSetup(
+      p,
+      { token, name: "Chris", password: PASSWORD, publicUrl: PUBLIC_URL },
+      { origin: "https://evil.example" },
+    );
     expect(res.status).toBe(403);
   });
 
@@ -104,15 +135,27 @@ describe("POST /api/setup", () => {
     const p = makePortico();
     const chris = await addOwner(p);
     const old = signIn(p, chris);
-    p.db.query("INSERT INTO passkeys VALUES ('pk1', $personId, 'cred', 'key', 0, '[]', 'Laptop', 't', NULL)").run({ personId: chris.id });
+    p.db
+      .query(
+        "INSERT INTO passkeys VALUES ('pk1', $personId, 'cred', 'key', 0, '[]', 'Laptop', 't', NULL)",
+      )
+      .run({ personId: chris.id });
     const { token } = p.accounts.createSetupLink({ reset: true });
     const res = await postSetup(p, { token, password: "a-new-owner-password" });
     expect(res.status).toBe(200);
     // A passkey someone added before the recovery doesn't survive it.
     expect((p.db.query("SELECT COUNT(*) AS n FROM passkeys").get() as { n: number }).n).toBe(0);
-    expect((await p.app.request(`${PUBLIC_URL}/api/me`, { headers: { cookie: old } })).status).toBe(401);
-    expect((await p.app.request(`${PUBLIC_URL}/api/me`, { headers: { cookie: cookieFrom(res) } })).status).toBe(200);
-    expect((await p.accounts.signIn({ name: "Chris", password: "a-new-owner-password", ip: "local" })).id).toBe(chris.id);
+    expect((await p.app.request(`${PUBLIC_URL}/api/me`, { headers: { cookie: old } })).status).toBe(
+      401,
+    );
+    expect(
+      (await p.app.request(`${PUBLIC_URL}/api/me`, { headers: { cookie: cookieFrom(res) } }))
+        .status,
+    ).toBe(200);
+    expect(
+      (await p.accounts.signIn({ name: "Chris", password: "a-new-owner-password", ip: "local" }))
+        .id,
+    ).toBe(chris.id);
   });
 });
 
@@ -130,7 +173,8 @@ describe("owner recovery", () => {
   }
 
   const askAgent = (p: P, name: string) => askToJoin(p, { kind: "agent", name });
-  const allow = async (p: P, cookie: string, asked: { id: string }) => expect((await answerConsent(p, cookie, asked.id, { decision: "approve" })).status).toBe(200);
+  const allow = async (p: P, cookie: string, asked: { id: string }) =>
+    expect((await answerConsent(p, cookie, asked.id, { decision: "approve" })).status).toBe(200);
   const poll = (p: P, asked: { id: string; poll_secret: string }) => pollJoin(p, asked);
 
   /** A connector's consent, given with the cookie: a new connector agent and a code for it, not yet exchanged. */
@@ -147,7 +191,10 @@ describe("owner recovery", () => {
     };
     const headers = { cookie, origin: PUBLIC_URL, host: "portico.example.com" };
     const { next } = await json<{ next: string }>(post(p, "/oauth/authorize", fields, headers));
-    return { code: new URL(await backFromAllowed(p, cookie, next)).searchParams.get("code")!, verifier };
+    return {
+      code: new URL(await backFromAllowed(p, cookie, next)).searchParams.get("code")!,
+      verifier,
+    };
   }
 
   function oauthToken(p: P, fields: Record<string, string>) {
@@ -190,24 +237,53 @@ describe("owner recovery", () => {
     // What an agent of the owner's asked, still waiting on the consent page.
     const shared = p.workspaces.create(chris.id, "Launch");
     const waiting = p.consents.ask(p.agents.byAddress("helper")!, "share", shared.id);
-    const { client_id: clientId } = await json<{ client_id: string }>(post(p, "/oauth/register", { client_name: "Claude Duet", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none" }));
+    const { client_id: clientId } = await json<{ client_id: string }>(
+      post(p, "/oauth/register", {
+        client_name: "Claude Duet",
+        redirect_uris: [REDIRECT],
+        token_endpoint_auth_method: "none",
+      }),
+    );
     const exchanged = await consent(p, stolen, clientId, "duet");
-    const exchange = ({ code, verifier }: { code: string; verifier: string }) => oauthToken(p, { grant_type: "authorization_code", client_id: clientId, code, code_verifier: verifier, redirect_uri: REDIRECT });
+    const exchange = ({ code, verifier }: { code: string; verifier: string }) =>
+      oauthToken(p, {
+        grant_type: "authorization_code",
+        client_id: clientId,
+        code,
+        code_verifier: verifier,
+        redirect_uri: REDIRECT,
+      });
     const oauth = await json<{ access_token: string; refresh_token: string }>(exchange(exchanged));
     const unexchanged = await consent(p, stolen, clientId, "duet-two");
     // A member's own computer and agent, which the owner's recovery leaves alone.
     const mayaComputer = addComputer(p, maya, "maya-linux");
     const mayaBot = addAppAgent(p, maya, "maya-bot");
-    expect((await callAs(p, { token: joined.token }, "PUT", FOLDER, { joins: true })).status).toBe(200);
+    expect((await callAs(p, { token: joined.token }, "PUT", FOLDER, { joins: true })).status).toBe(
+      200,
+    );
     expect((await callAs(p, { token: appToken }, "GET", "/api/agent/agents")).status).toBe(200);
-    expect((await callAs(p, { token: oauth.access_token }, "GET", "/api/agent/agents")).status).toBe(200);
+    expect(
+      (await callAs(p, { token: oauth.access_token }, "GET", "/api/agent/agents")).status,
+    ).toBe(200);
 
     await recover(p);
 
-    expect((await callAs(p, { token: joined.token }, "PUT", FOLDER, { joins: true })).status).toBe(401);
+    expect((await callAs(p, { token: joined.token }, "PUT", FOLDER, { joins: true })).status).toBe(
+      401,
+    );
     expect((await callAs(p, { token: appToken }, "GET", "/api/agent/agents")).status).toBe(401);
-    expect((await callAs(p, { token: oauth.access_token }, "GET", "/api/agent/agents")).status).toBe(401);
-    expect(await json(oauthToken(p, { grant_type: "refresh_token", client_id: clientId, refresh_token: oauth.refresh_token }))).toMatchObject({
+    expect(
+      (await callAs(p, { token: oauth.access_token }, "GET", "/api/agent/agents")).status,
+    ).toBe(401);
+    expect(
+      await json(
+        oauthToken(p, {
+          grant_type: "refresh_token",
+          client_id: clientId,
+          refresh_token: oauth.refresh_token,
+        }),
+      ),
+    ).toMatchObject({
       error: "invalid_grant",
     });
     expect(await json(exchange(unexchanged))).toMatchObject({ error: "invalid_grant" });
@@ -221,8 +297,12 @@ describe("owner recovery", () => {
     expect(p.consents.get(waiting.id)?.status).toBe("expired");
     expect(p.consents.waitingFor(chris.id)).toEqual([]);
     // The member's credentials still work.
-    expect((await callAs(p, { token: mayaComputer.token }, "PUT", FOLDER, { joins: true })).status).toBe(200);
-    expect((await callAs(p, { token: mayaBot.token }, "GET", "/api/agent/agents")).status).toBe(200);
+    expect(
+      (await callAs(p, { token: mayaComputer.token }, "PUT", FOLDER, { joins: true })).status,
+    ).toBe(200);
+    expect((await callAs(p, { token: mayaBot.token }, "GET", "/api/agent/agents")).status).toBe(
+      200,
+    );
   });
 
   test("the owner's open streams, waiting check_inbox calls and pages close, and the owner's computer token stops working", async () => {
@@ -236,10 +316,19 @@ describe("owner recovery", () => {
     const mayaComputer = addComputer(p, maya, "maya-linux");
     const stream = await openSessionStream(p, pc, { key: "attacker-run-0001", repo: "api" });
     together(p, mayaBot.agent, notes.agent);
-    const mayaSession = await openSessionStream(p, mayaComputer.token, { key: "maya-run-0001", repo: "web" });
+    const mayaSession = await openSessionStream(p, mayaComputer.token, {
+      key: "maya-run-0001",
+      repo: "web",
+    });
     const page = sseReader(await callPerson(p, stolen, "GET", "/api/events"));
     expect((await page.next()).event).toBe("hello");
-    const sent = await json<{ message: { id: string } }>(callAs(p, { token: mayaBot.token }, "POST", "/api/agent/messages", { to: "chris/notes", subject: "Held subject", text: "Held text." }));
+    const sent = await json<{ message: { id: string } }>(
+      callAs(p, { token: mayaBot.token }, "POST", "/api/agent/messages", {
+        to: "chris/notes",
+        subject: "Held subject",
+        text: "Held text.",
+      }),
+    );
     const waiting = callAs(p, { token: notes.token }, "GET", "/api/agent/inbox?wait=5");
     await flush();
     const topics: Topic[][] = [];
@@ -251,7 +340,9 @@ describe("owner recovery", () => {
     await expect(besidesChanges(page)).rejects.toThrow("stream ended");
     const woken = await Promise.race([waiting, Bun.sleep(1000).then(() => null)]);
     expect(woken?.status).toBe(401);
-    expect((await callAs(p, { token: pc, key: "attacker-run-0001" }, "GET", "/api/agent/inbox")).status).toBe(401);
+    expect(
+      (await callAs(p, { token: pc, key: "attacker-run-0001" }, "GET", "/api/agent/inbox")).status,
+    ).toBe(401);
     expect(p.messages.get({ person: chris.id }, sent.message.id)?.status).toBe("held");
     expect(p.approvals.allowListFor(chris.id, notes.agent.id)).toEqual([]);
     const reopened = await p.app.request("/api/agent/stream?repo=api", {
@@ -265,7 +356,11 @@ describe("owner recovery", () => {
     await flush();
     expect(topics.flat()).toEqual(expect.arrayContaining(["agents", "computers", "approvals"]));
     // The member's session stays open.
-    await callAs(p, { token: mayaBot.token }, "POST", "/api/agent/messages", { to: "web-claude", subject: "s", text: "t" });
+    await callAs(p, { token: mayaBot.token }, "POST", "/api/agent/messages", {
+      to: "web-claude",
+      subject: "s",
+      text: "t",
+    });
     expect((await mayaSession.events.next()).event).toBe("nudge");
     await mayaSession.events.cancel();
   });
@@ -293,7 +388,9 @@ describe("the setup gate", () => {
 describe("/setup", () => {
   test("before setup the page matches A1, with the public URL from the request's address", async () => {
     const p = makePortico({ setup: false, config: { publicUrl: null } });
-    const res = await p.app.request("https://portico.example.com/setup", { headers: { host: "portico.example.com" } });
+    const res = await p.app.request("https://portico.example.com/setup", {
+      headers: { host: "portico.example.com" },
+    });
     expect(res.status).toBe(200);
     const page = await res.text();
     for (const copy of [
@@ -319,12 +416,18 @@ describe("/setup", () => {
     const p = makePortico({ setup: false, config: { publicUrl: null } });
     const page = await (
       await p.app.request("http://10.0.0.5:8790/setup", {
-        headers: { host: "10.0.0.5:8790", "x-forwarded-host": "portico.example.org", "x-forwarded-proto": "https" },
+        headers: {
+          host: "10.0.0.5:8790",
+          "x-forwarded-host": "portico.example.org",
+          "x-forwarded-proto": "https",
+        },
       })
     ).text();
     expect(page).toContain('value="https://portico.example.org"');
     const configured = makePortico({ setup: false });
-    expect(await (await configured.app.request("http://10.0.0.5:8790/setup")).text()).toContain(`value="${PUBLIC_URL}"`);
+    expect(await (await configured.app.request("http://10.0.0.5:8790/setup")).text()).toContain(
+      `value="${PUBLIC_URL}"`,
+    );
   });
 
   test("after setup the page sets a new owner password", async () => {
@@ -356,10 +459,16 @@ describe("portico setup", () => {
     const dir = dataDir();
     const dbPath = join(dir, "portico.db");
     openDb(dbPath).close();
-    const { io, out, err } = testIo({ PORTICO_DATA_DIR: dir, PORTICO_PUBLIC_URL: PUBLIC_URL, PORT: "8802" });
+    const { io, out, err } = testIo({
+      PORTICO_DATA_DIR: dir,
+      PORTICO_PUBLIC_URL: PUBLIC_URL,
+      PORT: "8802",
+    });
     expect(await setupCommand([], io)).toBe(0);
     expect(err).toEqual([]);
-    expect(out[0]).toBe("Open this link in a browser to set up Portico. The link works once and expires in 1 hour.");
+    expect(out[0]).toBe(
+      "Open this link in a browser to set up Portico. The link works once and expires in 1 hour.",
+    );
     const link = out.find((line) => line.includes("/setup#"))!.trim();
     expect(link).toMatch(/^https:\/\/portico\.example\.com\/setup#[A-Za-z0-9_-]{22}$/);
     expect(copyProblems(out.join("\n").replace(link, ""))).toEqual([]);
@@ -368,14 +477,21 @@ describe("portico setup", () => {
     const res = await p.app.request(`${PUBLIC_URL}/api/setup`, {
       method: "POST",
       headers: { origin: PUBLIC_URL, "content-type": "application/json" },
-      body: JSON.stringify({ token: link.split("#")[1], name: "Chris", password: PASSWORD, publicUrl: PUBLIC_URL }),
+      body: JSON.stringify({
+        token: link.split("#")[1],
+        name: "Chris",
+        password: PASSWORD,
+        publicUrl: PUBLIC_URL,
+      }),
     });
     expect(res.status).toBe(200);
     p.db.close();
 
     const after = testIo({ PORTICO_DATA_DIR: dir, PORTICO_PUBLIC_URL: PUBLIC_URL });
     expect(await setupCommand([], after.io)).toBe(1);
-    expect(after.err.join("\n")).toBe("Portico is already set up. To set a new owner password, run portico setup --reset.");
+    expect(after.err.join("\n")).toBe(
+      "Portico is already set up. To set a new owner password, run portico setup --reset.",
+    );
     expect(after.out).toEqual([]);
   });
 
@@ -401,15 +517,35 @@ describe("portico setup", () => {
         headers: { origin: PUBLIC_URL, "content-type": "application/json" },
         body: JSON.stringify(body),
       });
-    expect((await post({ token: token(first.out), name: "Chris", password: PASSWORD, publicUrl: PUBLIC_URL })).status).toBe(404);
-    expect((await post({ token: token(second.out), name: "Chris", password: PASSWORD, publicUrl: PUBLIC_URL })).status).toBe(200);
+    expect(
+      (
+        await post({
+          token: token(first.out),
+          name: "Chris",
+          password: PASSWORD,
+          publicUrl: PUBLIC_URL,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await post({
+          token: token(second.out),
+          name: "Chris",
+          password: PASSWORD,
+          publicUrl: PUBLIC_URL,
+        })
+      ).status,
+    ).toBe(200);
 
     const reset = testIo(env);
     expect(await setupCommand(["--reset"], reset.io)).toBe(0);
     expect(reset.out[0]).toBe(
       "Open this link in a browser to set a new owner password. Every browser signed in as the owner is signed out, and the owner's computers and agents have to join again. The link works once and expires in 1 hour.",
     );
-    expect((await post({ token: token(reset.out), password: "a-new-owner-password" })).status).toBe(200);
+    expect((await post({ token: token(reset.out), password: "a-new-owner-password" })).status).toBe(
+      200,
+    );
     p.db.close();
   });
 
@@ -418,7 +554,9 @@ describe("portico setup", () => {
     const dbPath = join(dir, "portico.db");
     const missing = testIo({ PORTICO_DATA_DIR: dir });
     expect(await setupCommand([], missing.io)).toBe(1);
-    expect(missing.err.join("\n")).toBe(`No Portico database at ${dbPath}. Start Portico with portico serve first, or set PORTICO_DATA_DIR to the data folder Portico uses.`);
+    expect(missing.err.join("\n")).toBe(
+      `No Portico database at ${dbPath}. Start Portico with portico serve first, or set PORTICO_DATA_DIR to the data folder Portico uses.`,
+    );
     expect(existsSync(dbPath)).toBe(false);
     const unknown = testIo({ PORTICO_DATA_DIR: dir });
     expect(await setupCommand(["--force"], unknown.io)).toBe(1);
@@ -432,26 +570,43 @@ describe("portico setup", () => {
     openDb(dbPath).close();
     const local = testIo({ PORTICO_DATA_DIR: dir, PORT: "8802" });
     expect(await setupCommand([], local.io)).toBe(0);
-    expect(local.out.find((l) => l.includes("/setup#"))).toMatch(/^ {2}http:\/\/localhost:8802\/setup#/);
-    expect(local.out.at(-1)).toBe("If a browser reaches Portico at another address, use that address in place of http://localhost:8802.");
+    expect(local.out.find((l) => l.includes("/setup#"))).toMatch(
+      /^ {2}http:\/\/localhost:8802\/setup#/,
+    );
+    expect(local.out.at(-1)).toBe(
+      "If a browser reaches Portico at another address, use that address in place of http://localhost:8802.",
+    );
     expect(copyProblems(local.out.filter((l) => !l.includes("/setup#")).join("\n"))).toEqual([]);
 
-    const render = testIo({ PORTICO_DATA_DIR: dir, RENDER_EXTERNAL_URL: "https://portico-x1.onrender.com" });
+    const render = testIo({
+      PORTICO_DATA_DIR: dir,
+      RENDER_EXTERNAL_URL: "https://portico-x1.onrender.com",
+    });
     await setupCommand([], render.io);
-    expect(render.out.find((l) => l.includes("/setup#"))).toContain("https://portico-x1.onrender.com/setup#");
+    expect(render.out.find((l) => l.includes("/setup#"))).toContain(
+      "https://portico-x1.onrender.com/setup#",
+    );
     expect(render.out.join("\n")).not.toContain("in place of");
   });
 
   test("hostUrl and platformUrl", () => {
     const config = testConfig({ publicUrl: null, port: 8802 });
     expect(platformUrl({})).toBeNull();
-    expect(platformUrl({ RENDER_EXTERNAL_URL: "https://a.onrender.com/" })).toBe("https://a.onrender.com");
+    expect(platformUrl({ RENDER_EXTERNAL_URL: "https://a.onrender.com/" })).toBe(
+      "https://a.onrender.com",
+    );
     expect(platformUrl({ FLY_APP_NAME: "portico-chris" })).toBe("https://portico-chris.fly.dev");
     expect(platformUrl({ FLY_APP_NAME: "bad name!" })).toBeNull();
     expect(hostUrl(config, {}, null)).toBe("http://localhost:8802");
-    expect(hostUrl(config, { FLY_APP_NAME: "portico-chris" }, null)).toBe("https://portico-chris.fly.dev");
-    expect(hostUrl(config, { FLY_APP_NAME: "portico-chris" }, "https://portico.example.org")).toBe("https://portico.example.org");
-    expect(hostUrl(testConfig(), { FLY_APP_NAME: "portico-chris" }, "https://portico.example.org")).toBe(PUBLIC_URL);
+    expect(hostUrl(config, { FLY_APP_NAME: "portico-chris" }, null)).toBe(
+      "https://portico-chris.fly.dev",
+    );
+    expect(hostUrl(config, { FLY_APP_NAME: "portico-chris" }, "https://portico.example.org")).toBe(
+      "https://portico.example.org",
+    );
+    expect(
+      hostUrl(testConfig(), { FLY_APP_NAME: "portico-chris" }, "https://portico.example.org"),
+    ).toBe(PUBLIC_URL);
   });
 });
 
@@ -463,7 +618,12 @@ describe("portico serve", () => {
     const res = await p.app.request("http://localhost:8802/api/setup", {
       method: "POST",
       headers: { origin: "http://localhost:8802", "content-type": "application/json" },
-      body: JSON.stringify({ token: link!.split("#")[1], name: "Chris", password: PASSWORD, publicUrl: "http://localhost:8802" }),
+      body: JSON.stringify({
+        token: link!.split("#")[1],
+        name: "Chris",
+        password: PASSWORD,
+        publicUrl: "http://localhost:8802",
+      }),
     });
     expect(res.status).toBe(200);
     expect(localSetupLink(p, {}, true)).toBeNull();
@@ -481,8 +641,17 @@ describe("portico serve", () => {
     const setUp = (link: string) =>
       p.app.request("http://localhost:8802/api/setup", {
         method: "POST",
-        headers: { origin: "http://localhost:8802", host: "localhost:8802", "content-type": "application/json" },
-        body: JSON.stringify({ token: link.split("#")[1], name: "Chris", password: PASSWORD, publicUrl: "http://localhost:8802" }),
+        headers: {
+          origin: "http://localhost:8802",
+          host: "localhost:8802",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          token: link.split("#")[1],
+          name: "Chris",
+          password: PASSWORD,
+          publicUrl: "http://localhost:8802",
+        }),
       });
     expect((await setUp(first)).status).toBe(404);
     expect((await setUp(second)).status).toBe(200);
@@ -490,7 +659,19 @@ describe("portico serve", () => {
 
   test("a public URL elsewhere, or a cloud platform, prints no link", () => {
     expect(localSetupLink(makePortico({ setup: false }), {}, true)).toBeNull();
-    expect(localSetupLink(makePortico({ setup: false, config: { publicUrl: null } }), { RENDER_EXTERNAL_URL: "https://a.onrender.com" }, true)).toBeNull();
-    expect(localSetupLink(makePortico({ setup: false, config: { publicUrl: "http://127.0.0.1:8802" } }), {}, true)).toContain("http://127.0.0.1:8802/setup#");
+    expect(
+      localSetupLink(
+        makePortico({ setup: false, config: { publicUrl: null } }),
+        { RENDER_EXTERNAL_URL: "https://a.onrender.com" },
+        true,
+      ),
+    ).toBeNull();
+    expect(
+      localSetupLink(
+        makePortico({ setup: false, config: { publicUrl: "http://127.0.0.1:8802" } }),
+        {},
+        true,
+      ),
+    ).toContain("http://127.0.0.1:8802/setup#");
   });
 });

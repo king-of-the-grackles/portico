@@ -1,6 +1,30 @@
 // Settings: People, Computers and Account. Pure: state in, HTML out.
-import { ago, clock, date, dayLabel, esc, ICON, kindInfo, logo, monogram, personColor, plural, renderAddSheet, renderHeader, rowApp, when } from "./common.js";
-import type { AgentView, ClaimView, ComputerView, InviteView, PasskeyView, PersonRow, SettingsState } from "./types.js";
+import {
+  ago,
+  clock,
+  date,
+  dayLabel,
+  esc,
+  ICON,
+  kindInfo,
+  logo,
+  monogram,
+  personColor,
+  plural,
+  renderAddSheet,
+  renderHeader,
+  rowApp,
+  when,
+} from "./common.js";
+import type {
+  AgentView,
+  ClaimView,
+  ComputerView,
+  InviteView,
+  PasskeyView,
+  PersonRow,
+  SettingsState,
+} from "./types.js";
 
 function notice(text: string, key: string): string {
   if (!text) return "";
@@ -15,7 +39,15 @@ function avatar(person: { id: string; name: string; role?: string }): string {
   return `<span class="av av-round" style="background: ${personColor(person)}">${monogram(person.name)}</span>`;
 }
 
-function confirmPair(confirming: boolean, name: string, start: string, cancel: string, confirm: string, id: string, busy: boolean): string {
+function confirmPair(
+  confirming: boolean,
+  name: string,
+  start: string,
+  cancel: string,
+  confirm: string,
+  id: string,
+  busy: boolean,
+): string {
   return confirming
     ? `<span class="actions"><button type="button" class="btn btn-link" data-action="${cancel}">Cancel</button><button type="button" class="btn btn-danger" data-action="${confirm}" data-id="${esc(id)}" data-autofocus${when(busy, " disabled")}>Confirm: remove ${esc(name)}</button></span>`
     : `<span class="actions"><button type="button" class="btn btn-text" data-action="${start}" data-id="${esc(id)}">Remove</button></span>`;
@@ -31,7 +63,15 @@ function personRow(s: SettingsState, p: PersonRow): string {
   const canRemove = s.me.role === "owner" && !p.isMe;
   return `<li class="srow enter" data-key="p-${esc(p.id)}">${avatar(p)}<span class="row-text"><strong>${esc(p.name)}</strong><span class="row-help tnum">${joined}${agentsLine(p.agentCount)}</span></span>${when(
     canRemove,
-    confirmPair(s.confirmMember === p.id, p.name, "member-remove", "member-cancel", "member-confirm", p.id, s.busy === `member:${p.id}`),
+    confirmPair(
+      s.confirmMember === p.id,
+      p.name,
+      "member-remove",
+      "member-cancel",
+      "member-confirm",
+      p.id,
+      s.busy === `member:${p.id}`,
+    ),
   )}</li>`;
 }
 
@@ -86,7 +126,10 @@ function renderPeople(s: SettingsState): string {
   if (!s.canInvite) return renderSharedPeople(s);
   const owner = s.me.role === "owner";
   const people = s.people ?? [];
-  const sorted = [...people.filter((p) => p.role === "owner"), ...people.filter((p) => p.role !== "owner")];
+  const sorted = [
+    ...people.filter((p) => p.role === "owner"),
+    ...people.filter((p) => p.role !== "owner"),
+  ];
   const openInvites = s.invites.filter((i) => i.status === "open");
   return `<section id="people" aria-labelledby="people-h" class="ssection">
     <div class="sec-head"><h2 id="people-h" class="h-settings">People</h2>${when(
@@ -96,7 +139,9 @@ function renderPeople(s: SettingsState): string {
     <p class="sec-help">Each invited person can add agents to Portico.</p>
     ${notice(s.peopleNotice, "people-notice")}
     ${when(owner && s.invite, s.invite ? renderInviteForm(s) : "")}
-    <ul class="rows card-list">${sorted.map((p) => personRow(s, p)).join("")}${s.claims.map((c) => claimRow(s, c)).join("")}${openInvites.map((i) => inviteRow(s, i)).join("")}</ul>
+    <ul class="rows card-list">${sorted.map((p) => personRow(s, p)).join("")}${s.claims.map((c) => claimRow(s, c)).join("")}${openInvites
+      .map((i) => inviteRow(s, i))
+      .join("")}</ul>
   </section>`;
 }
 
@@ -104,9 +149,16 @@ function renderPeople(s: SettingsState): string {
 
 function computerSub(c: ComputerView, now: number): string {
   const offline = c.sessions.filter((a: AgentView) => a.status === "offline").length;
-  const sessions = c.sessions.length === 0 ? "No sessions" : `${plural(c.sessions.length, "session")}${offline ? `, ${offline} offline` : ""}`;
+  const sessions =
+    c.sessions.length === 0
+      ? "No sessions"
+      : `${plural(c.sessions.length, "session")}${offline ? `, ${offline} offline` : ""}`;
   const created = (c as ComputerView & { createdAt?: string }).createdAt;
-  const when2 = created ? ` Added ${date(created, now)}.` : c.lastSeen ? ` Seen ${ago(c.lastSeen, now)}.` : "";
+  const when2 = created
+    ? ` Added ${date(created, now)}.`
+    : c.lastSeen
+      ? ` Seen ${ago(c.lastSeen, now)}.`
+      : "";
   return `${sessions}.${when2}`;
 }
 
@@ -114,10 +166,20 @@ function computerSub(c: ComputerView, now: number): string {
 function agentLine(s: SettingsState, a: AgentView): string {
   const href = `/a/${encodeURIComponent(a.id)}`;
   const where = a.type === "session" ? `Folder ${a.repo ?? a.folder ?? "unknown"}. ` : "";
-  const seen = a.status && a.status !== "offline" ? "Online." : a.lastSeen ? `Last seen ${ago(a.lastSeen, s.now)}.` : "Not seen yet.";
+  const seen =
+    a.status && a.status !== "offline"
+      ? "Online."
+      : a.lastSeen
+        ? `Last seen ${ago(a.lastSeen, s.now)}.`
+        : "Not seen yet.";
   // An app agent's own key: its token works only with it. A session signs with its computer's key, shown above.
-  const key = a.signingKey ? ` Signing key since ${date(a.signingKey.since, s.now)}, kept ${keyPlace(a.signingKey.storage, "where the agent runs")}.` : "";
-  const removeKey = when(a.signingKey, `<button type="button" class="btn btn-text" data-action="sagent-key-remove" data-id="${esc(a.id)}"${when(s.busy === `key:${a.id}`, " disabled")}>Remove key</button>`);
+  const key = a.signingKey
+    ? ` Signing key since ${date(a.signingKey.since, s.now)}, kept ${keyPlace(a.signingKey.storage, "where the agent runs")}.`
+    : "";
+  const removeKey = when(
+    a.signingKey,
+    `<button type="button" class="btn btn-text" data-action="sagent-key-remove" data-id="${esc(a.id)}"${when(s.busy === `key:${a.id}`, " disabled")}>Remove key</button>`,
+  );
   return `<li class="sagent" data-key="sa-${esc(a.id)}">${logo(a.kind, "logo-sm", kindInfo(a.kind).label)}<span class="row-text"><a class="row-link" href="${href}"><strong>${esc(a.display)}</strong></a>${rowApp(a)}<span class="row-help tnum">${esc(where)}${esc(seen)}${esc(key)}</span></span>${removeKey}${confirmPair(
     s.confirmAgent === a.id,
     a.display,
@@ -139,7 +201,9 @@ function computerRow(s: SettingsState, c: ComputerView): string {
   return `<li class="srow srow-stack" data-key="m-${esc(c.id)}">
     <div class="srow-line"><span class="av av-device">${ICON.laptop()}</span><span class="row-text"><span class="comp-name"><strong>${esc(c.name)}</strong>${when(owner, `<span class="owner-chip">${esc(owner)}</span>`)}</span><span class="row-help tnum">${computerSub(c, s.now)}</span></span>${remove}</div>
     <div class="srow-line comp-allow"><span class="row-text"><span class="row-title">Always allow</span><span class="row-help">${
-      c.alwaysAllowed ? "On. Messages from new sessions here go through without asking." : "Off. The first message from each new session here waits for a decision."
+      c.alwaysAllowed
+        ? "On. Messages from new sessions here go through without asking."
+        : "Off. The first message from each new session here waits for a decision."
     }</span></span><span class="actions">${
       c.alwaysAllowed
         ? `<button type="button" class="btn btn-secondary" data-action="computer-unallow" data-id="${esc(c.id)}"${when(busy, " disabled")}>Stop</button>`
@@ -159,7 +223,11 @@ function computerRow(s: SettingsState, c: ComputerView): string {
 
 /** Where a key's holder says the private half is kept. Its own word: Portico can't look. */
 function keyPlace(storage: "keychain" | "file" | "unknown", where: string): string {
-  return storage === "keychain" ? `in the keychain ${where}` : storage === "file" ? `in a private file ${where}` : where;
+  return storage === "keychain"
+    ? `in the keychain ${where}`
+    : storage === "file"
+      ? `in a private file ${where}`
+      : where;
 }
 
 function renderComputers(s: SettingsState): string {
@@ -171,7 +239,10 @@ function renderComputers(s: SettingsState): string {
     <h2 id="computers-h" class="h-settings">Computers</h2>
     <p class="sec-help">Each computer, the agents on it, and what the computer is allowed. Removing a computer signs out every session on it.</p>
     ${notice(s.compNotice, "comp-notice")}
-    <ul class="rows card-list">${list.map((c) => computerRow(s, c)).join("")}${when(s.computers !== null && list.length === 0, `<li class="srow"><span class="row-help">No computers yet.</span></li>`)}</ul>
+    <ul class="rows card-list">${list.map((c) => computerRow(s, c)).join("")}${when(
+      s.computers !== null && list.length === 0,
+      `<li class="srow"><span class="row-help">No computers yet.</span></li>`,
+    )}</ul>
     ${when(
       others.length > 0,
       `<h3 id="other-agents-h" class="h-sub other-agents-h">Other agents</h3>
@@ -184,7 +255,9 @@ function renderComputers(s: SettingsState): string {
 // ---- Account ----
 
 function passkeyRow(s: SettingsState, k: PasskeyView): string {
-  const used = k.lastUsedAt ? ` Used ${ago(k.lastUsedAt, s.now).replace(/^today at \d{1,2}:\d\d [AP]M$/, "today")}.` : "";
+  const used = k.lastUsedAt
+    ? ` Used ${ago(k.lastUsedAt, s.now).replace(/^today at \d{1,2}:\d\d [AP]M$/, "today")}.`
+    : "";
   return `<div class="inner-row" data-key="k-${esc(k.id)}"><span class="row-text"><span class="strong">${esc(k.name)}</span><span class="row-help tnum">Added ${date(k.createdAt, s.now)}.${used}</span></span><span class="actions"><button type="button" class="btn btn-text" data-action="passkey-remove" data-id="${esc(k.id)}"${when(s.busy === `passkey:${k.id}`, " disabled")}>Remove</button></span></div>`;
 }
 
@@ -206,7 +279,9 @@ function renderAccount(s: SettingsState): string {
         <span class="actions actions-narrow"><button type="button" class="btn btn-link" data-action="handle-cancel">Cancel</button><button type="submit" class="btn btn-primary"${when(s.busy === "handle", " disabled")}>Save handle</button></span>
       </form></li>`
     : `<li class="srow" data-key="acct-handle"><span class="row-text"><strong>Handle</strong><span class="row-help"><code>${esc(s.me.handle ?? "")}</code> Other people see your agents as <code>${esc(s.me.handle ?? "")}/muse</code>.</span></span><span class="actions"><button type="button" class="btn btn-link" data-action="handle-open">Change handle</button></span></li>`;
-  const emailRow = s.me.email ? `<li class="srow" data-key="acct-email"><span class="row-text"><strong>Email</strong><span class="row-help">${esc(s.me.email)}</span></span></li>` : "";
+  const emailRow = s.me.email
+    ? `<li class="srow" data-key="acct-email"><span class="row-text"><strong>Email</strong><span class="row-help">${esc(s.me.email)}</span></span></li>`
+    : "";
   const pw = s.passwordForm;
   const passwordRow = pw
     ? `<li class="srow srow-stack" data-key="acct-password"><form class="sform-inline" method="dialog" data-form="password-save" novalidate>
@@ -219,7 +294,9 @@ function renderAccount(s: SettingsState): string {
         <span class="actions actions-narrow"><button type="button" class="btn btn-link" data-action="password-cancel">Cancel</button><button type="submit" class="btn btn-primary"${when(s.busy === "password", " disabled")}>Change password</button></span>
       </form></li>`
     : `<li class="srow" data-key="acct-password"><span class="row-text"><strong>Password</strong><span class="row-help">${
-        s.passwordChanged ? "Changed just now." : "Changing the password removes passkeys and signs out other browsers."
+        s.passwordChanged
+          ? "Changed just now."
+          : "Changing the password removes passkeys and signs out other browsers."
       }</span></span><span class="actions"><button type="button" class="btn btn-link" data-action="password-open">Change password</button></span></li>`;
   const pk = s.passkeyForm;
   const passkeys =

@@ -4,7 +4,11 @@
 import { api, ApiError, firstData } from "./api.js";
 
 type PageData = { view: "claim" } | { view: "waiting" };
-type Check = { status: "open" | "claimed" | "revoked" | "expired"; invitedBy: string; expiresAt: string };
+type Check = {
+  status: "open" | "claimed" | "revoked" | "expired";
+  invitedBy: string;
+  expiresAt: string;
+};
 
 const main = document.querySelector("main");
 
@@ -51,7 +55,10 @@ function showSentAt(): void {
   if (Number.isNaN(at.getTime())) return;
   time.textContent = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
   const today = at.toDateString() === new Date().toDateString();
-  when.replaceChildren(today ? "at " : `on ${at.toLocaleDateString("en-US", { month: "short", day: "numeric" })} at `, time);
+  when.replaceChildren(
+    today ? "at " : `on ${at.toLocaleDateString("en-US", { month: "short", day: "numeric" })} at `,
+    time,
+  );
 }
 
 function waitForApproval(): void {
@@ -90,7 +97,8 @@ function waitForApproval(): void {
   events.addEventListener("changed", (event) => {
     let topics: string[] = [];
     try {
-      topics = (JSON.parse((event as MessageEvent<string>).data) as { topics?: string[] }).topics ?? [];
+      topics =
+        (JSON.parse((event as MessageEvent<string>).data) as { topics?: string[] }).topics ?? [];
     } catch {
       return;
     }

@@ -48,7 +48,8 @@ const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 /** As in e2e/lib/env.ts: the live app. A board's clicks are a person's clicks, so it is never made there. */
 const PRODUCTION_HOSTS = ["portico.chat", "www.portico.chat", "app.portico.chat"];
 /** `app.portico.chat.` (a trailing dot) is the same host. */
-const isProduction = (url: URL) => PRODUCTION_HOSTS.includes(url.hostname.toLowerCase().replace(/\.+$/, ""));
+const isProduction = (url: URL) =>
+  PRODUCTION_HOSTS.includes(url.hostname.toLowerCase().replace(/\.+$/, ""));
 /** Chromium's switch that makes the production hosts unknown to it, so no link, redirect or request gets there. */
 export const BLOCK_PRODUCTION = `--host-resolver-rules=${PRODUCTION_HOSTS.flatMap((h) => [`MAP ${h} ~NOTFOUND`, `MAP ${h}. ~NOTFOUND`]).join(", ")}`;
 
@@ -67,26 +68,34 @@ export function parseTarget(text: string): Target {
       const space = value.indexOf(" ");
       const key = value.slice(0, space);
       const what = value.slice(space + 1).trim();
-      if (space <= 0 || !what) throw new Error(`A ${word} line is "${word} <name> <value>", not "${line}".`);
+      if (space <= 0 || !what)
+        throw new Error(`A ${word} line is "${word} <name> <value>", not "${line}".`);
       if (word === "page") {
         target.values.set(key, what);
       } else {
         const eq = what.indexOf("=");
-        if (eq <= 0) throw new Error(`A cookie line is "cookie <handle> <name>=<value>", not "cookie ${key} …".`);
+        if (eq <= 0)
+          throw new Error(
+            `A cookie line is "cookie <handle> <name>=<value>", not "cookie ${key} …".`,
+          );
         target.cookies.set(key, { name: what.slice(0, eq), value: what.slice(eq + 1) });
       }
     } else {
       target.values.set(word, value);
     }
   }
-  if (!target.url) throw new Error("The target has no url line: give --base-url, or use --preview.");
+  if (!target.url)
+    throw new Error("The target has no url line: give --base-url, or use --preview.");
   let url: URL;
   try {
     url = new URL(target.url);
   } catch {
     throw new Error(`The target's url is not an address: ${target.url}`);
   }
-  if (isProduction(url)) throw new Error(`${url.hostname} is production. A board clicks as a person would: it is never made there.`);
+  if (isProduction(url))
+    throw new Error(
+      `${url.hostname} is production. A board clicks as a person would: it is never made there.`,
+    );
   return target;
 }
 
@@ -105,9 +114,12 @@ export interface ShotStep {
 export function resolveBoard(board: unknown, target: Target): { title: string; steps: ShotStep[] } {
   const b = board as Partial<Board> | undefined;
   if (!b || typeof b.title !== "string" || !b.title.trim() || !Array.isArray(b.steps)) {
-    throw new Error("A board file's default export is { title, steps: [...] } (see e2e/smoke/boards/preview.board.ts).");
+    throw new Error(
+      "A board file's default export is { title, steps: [...] } (see e2e/smoke/boards/preview.board.ts).",
+    );
   }
-  if (b.steps.length === 0 || b.steps.length > MAX_STEPS) throw new Error(`A board has 1 to ${MAX_STEPS} steps, not ${b.steps.length}.`);
+  if (b.steps.length === 0 || b.steps.length > MAX_STEPS)
+    throw new Error(`A board has 1 to ${MAX_STEPS} steps, not ${b.steps.length}.`);
   const seen = new Set<string>();
   const steps = b.steps.map((step, i): ShotStep => {
     const number = i + 1;
@@ -115,22 +127,32 @@ export function resolveBoard(board: unknown, target: Target): { title: string; s
     const words = (text: string) =>
       text.replace(/\{([A-Za-z0-9_-]+)\}/g, (_, word: string) => {
         const value = target.values.get(word);
-        if (value === undefined) throw new Error(`${label}: {${word}} is not one of the target's words (${[...target.values.keys()].join(", ") || "none"}).`);
+        if (value === undefined)
+          throw new Error(
+            `${label}: {${word}} is not one of the target's words (${[...target.values.keys()].join(", ") || "none"}).`,
+          );
         return value;
       });
     const fill = (text: unknown, what: string): string => {
-      if (typeof text !== "string" || !text.trim()) throw new Error(`${label}: ${what} is missing.`);
+      if (typeof text !== "string" || !text.trim())
+        throw new Error(`${label}: ${what} is missing.`);
       return words(text);
     };
-    if (typeof step?.name !== "string" || !NAME.test(step.name)) throw new Error(`${label}: a step's name is lower-case words joined by hyphens.`);
+    if (typeof step?.name !== "string" || !NAME.test(step.name))
+      throw new Error(`${label}: a step's name is lower-case words joined by hyphens.`);
     if (seen.has(step.name)) throw new Error(`${label}: two steps have that name.`);
     seen.add(step.name);
     if (step.as !== null && (typeof step.as !== "string" || !target.cookies.has(step.as))) {
-      throw new Error(`${label}: "as" is a handle the target has a cookie for (${[...target.cookies.keys()].join(", ") || "none"}), or null for a visitor.`);
+      throw new Error(
+        `${label}: "as" is a handle the target has a cookie for (${[...target.cookies.keys()].join(", ") || "none"}), or null for a visitor.`,
+      );
     }
     const path = fill(step.path, "the path");
     // "//host/…" is another site's address: a step only opens pages of the target.
-    if (!path.startsWith("/") || new URL(path, target.url).origin !== new URL(target.url).origin) throw new Error(`${label}: the path is one on the target, starting with a single "/", not "${path}".`);
+    if (!path.startsWith("/") || new URL(path, target.url).origin !== new URL(target.url).origin)
+      throw new Error(
+        `${label}: the path is one on the target, starting with a single "/", not "${path}".`,
+      );
     const actions = (step.do ?? []).map((action, j): Action => {
       const a = action as Record<string, unknown>;
       const what = `action ${j + 1}`;
@@ -139,11 +161,23 @@ export function resolveBoard(board: unknown, target: Target): { title: string; s
         .join(",");
       if (keys === "click") return { click: fill(a.click, what) };
       if (keys === "waitFor") return { waitFor: fill(a.waitFor, what) };
-      if (keys === "fill,with" && typeof a.with === "string") return { fill: fill(a.fill, what), with: words(a.with) };
-      throw new Error(`${label}: ${what} is { click }, { fill, with } or { waitFor }, not { ${keys} }.`);
+      if (keys === "fill,with" && typeof a.with === "string")
+        return { fill: fill(a.fill, what), with: words(a.with) };
+      throw new Error(
+        `${label}: ${what} is { click }, { fill, with } or { waitFor }, not { ${keys} }.`,
+      );
     });
     const base = `${String(number).padStart(2, "0")}-${step.name}`;
-    return { number, name: step.name, as: step.as, path, do: actions, says: fill(step.says, "the caption (says)"), desktop: `${base}-${DESKTOP.width}.png`, phone: `${base}-${PHONE_SIZE.width}.png` };
+    return {
+      number,
+      name: step.name,
+      as: step.as,
+      path,
+      do: actions,
+      says: fill(step.says, "the caption (says)"),
+      desktop: `${base}-${DESKTOP.width}.png`,
+      phone: `${base}-${PHONE_SIZE.width}.png`,
+    };
   });
   return { title: b.title.trim(), steps };
 }
@@ -172,7 +206,11 @@ export function lockFolder(dir: string, pid: number = process.pid): () => void {
   const numbers = () =>
     fs
       .readdirSync(dir)
-      .map((name) => (name.startsWith(`${LOCK_FILE}.`) && /^\d+$/.test(name.slice(LOCK_FILE.length + 1)) ? Number(name.slice(LOCK_FILE.length + 1)) : null))
+      .map((name) =>
+        name.startsWith(`${LOCK_FILE}.`) && /^\d+$/.test(name.slice(LOCK_FILE.length + 1))
+          ? Number(name.slice(LOCK_FILE.length + 1))
+          : null,
+      )
       .filter((n): n is number => n !== null)
       .sort((a, b) => a - b);
   const holder = (n: number) => {
@@ -195,7 +233,10 @@ export function lockFolder(dir: string, pid: number = process.pid): () => void {
       if (top !== undefined) {
         const other = holder(top);
         if (other === pid) return release(top);
-        if (other !== null && running(other)) throw new Error(`another shots run (PID ${other}) is making a board in ${dir}. Wait for it to finish, or give this run another --out.`);
+        if (other !== null && running(other))
+          throw new Error(
+            `another shots run (PID ${other}) is making a board in ${dir}. Wait for it to finish, or give this run another --out.`,
+          );
       }
       const next = (top ?? 0) + 1;
       try {
@@ -212,7 +253,9 @@ export function lockFolder(dir: string, pid: number = process.pid): () => void {
       for (const n of seen) fs.rmSync(file(n), { force: true });
       return release(next);
     }
-    throw new Error(`could not take ${dir} for this run: remove its ${LOCK_FILE}.* files if no shots run is making a board there.`);
+    throw new Error(
+      `could not take ${dir} for this run: remove its ${LOCK_FILE}.* files if no shots run is making a board there.`,
+    );
   } finally {
     fs.rmSync(mine, { force: true });
   }
@@ -229,7 +272,8 @@ function running(pid: number): boolean {
 }
 
 /** What the shots' run leaves in its folder: an earlier run's files are cleared first, so none passes for this run's. */
-export const OUTPUT_FILE = /^(\d{2}-[a-z0-9-]+-(1280|390)\.png|captions\.md|board\.pdf|failed-\d{2}-[a-z0-9-]+\.png)$/;
+export const OUTPUT_FILE =
+  /^(\d{2}-[a-z0-9-]+-(1280|390)\.png|captions\.md|board\.pdf|failed-\d{2}-[a-z0-9-]+\.png)$/;
 
 /** The shots' height on the page: desktop and phone side by side fill the 277 mm between A4 landscape's margins. */
 const IMAGE_MM = 130;
@@ -285,7 +329,10 @@ export function captionsMarkdown(title: string, made: string, steps: ShotStep[])
     "",
     "| Step | Who | Page | Desktop | Phone | What the viewer should see |",
     "| --- | --- | --- | --- | --- | --- |",
-    ...steps.map((s) => `| ${s.number} ${s.name} | ${s.as ?? "not signed in"} | ${cell(s.path)} | ${s.desktop} | ${s.phone} | ${cell(s.says)} |`),
+    ...steps.map(
+      (s) =>
+        `| ${s.number} ${s.name} | ${s.as ?? "not signed in"} | ${cell(s.path)} | ${s.desktop} | ${s.phone} | ${cell(s.says)} |`,
+    ),
     "",
   ].join("\n");
 }

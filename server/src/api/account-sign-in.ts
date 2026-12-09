@@ -58,7 +58,13 @@ export function accountSignInRoutes(core: Core, signIn: AccountSignIn): Hono<Per
     let person = people.byExternalId(account.id);
     const signedUp = !person;
     if (!person) {
-      person = people.create({ name: firstName(account), role: "member", status: "active", passwordHash: NO_PASSWORD, externalId: account.id });
+      person = people.create({
+        name: firstName(account),
+        role: "member",
+        status: "active",
+        passwordHash: NO_PASSWORD,
+        externalId: account.id,
+      });
       log("info", "account_person_created", { person_id: person.id });
     }
     // The stored address is what the sign-in service vouches for now: a change is taken up, and an address no longer
@@ -86,8 +92,12 @@ export function accountSignInRoutes(core: Core, signIn: AccountSignIn): Hono<Per
       if (signedUp) {
         // Where the sign-up came from, as the sign-in page kept it through the sign-in: on this event, and kept for
         // the person's first message. A person left out has nothing captured and nothing kept.
-        const from = attributionOf({ utm: body.utm, referrer: body.referrer, anonId }, new URL(core.settings.publicUrl()).hostname);
-        if (!optedOut((name) => c.req.header(name)) && Object.keys(from).length > 0) core.settings.setOnce(signupAttributionKey(personId), JSON.stringify(from));
+        const from = attributionOf(
+          { utm: body.utm, referrer: body.referrer, anonId },
+          new URL(core.settings.publicUrl()).hostname,
+        );
+        if (!optedOut((name) => c.req.header(name)) && Object.keys(from).length > 0)
+          core.settings.setOnce(signupAttributionKey(personId), JSON.stringify(from));
         a.capture("account_created", personId, from);
       }
     });
@@ -99,7 +109,12 @@ export function accountSignInRoutes(core: Core, signIn: AccountSignIn): Hono<Per
     const me = currentPerson(c);
     try {
       const handle = checkHandle(typeof raw === "string" ? raw.trim().toLowerCase() : raw);
-      if (!people.handleFree(handle, me.id)) return { handle, free: false, message: `The handle ${handle} is taken or too close to one in use.` };
+      if (!people.handleFree(handle, me.id))
+        return {
+          handle,
+          free: false,
+          message: `The handle ${handle} is taken or too close to one in use.`,
+        };
       return { handle, free: true, message: `${handle} is free.` };
     } catch (err) {
       if (!(err instanceof PorticoError)) throw err;
@@ -132,7 +147,8 @@ export function accountSignInRoutes(core: Core, signIn: AccountSignIn): Hono<Per
       return named;
     })();
     log("info", "handle_set", { person_id: person.id });
-    if (me.handle === null) core.analytics.track((a) => a.capture("welcome_completed", person.id, { via: "welcome" }));
+    if (me.handle === null)
+      core.analytics.track((a) => a.capture("welcome_completed", person.id, { via: "welcome" }));
     return c.json({ next: afterAccountSignIn(person, body.next) });
   });
 

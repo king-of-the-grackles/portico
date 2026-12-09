@@ -26,7 +26,12 @@ export function webhookKey(secret: unknown): Buffer | null {
  * The `webhook-signature` header: one `v1,<base64 HMAC-SHA256>` per secret over `id.timestamp.body`, space-separated.
  * Two secrets sign during a rotation.
  */
-export function signWebhook(secrets: readonly string[], id: string, timestamp: number, body: string): string {
+export function signWebhook(
+  secrets: readonly string[],
+  id: string,
+  timestamp: number,
+  body: string,
+): string {
   return secrets
     .map((secret) => {
       const key = webhookKey(secret);
@@ -37,7 +42,13 @@ export function signWebhook(secrets: readonly string[], id: string, timestamp: n
 }
 
 /** Whether a `webhook-signature` header holds a valid signature for the secret. For tests and the verification echo. */
-export function verifyWebhook(secret: string, id: string, timestamp: number, body: string, header: string): boolean {
+export function verifyWebhook(
+  secret: string,
+  id: string,
+  timestamp: number,
+  body: string,
+  header: string,
+): boolean {
   const expected = Buffer.from(signWebhook([secret], id, timestamp, body).slice(3), "base64");
   return header.split(" ").some((part) => {
     if (!part.startsWith("v1,")) return false;
@@ -68,7 +79,10 @@ export function signWake(secret: string, timestamp: number, body: string): strin
 export function verifyWake(secret: string, body: string, header: string): boolean {
   const timestamp = /^t=(\d+),v1=[0-9a-f]{64}$/.exec(header)?.[1];
   if (!timestamp) return false;
-  return timingSafeEqual(Buffer.from(header), Buffer.from(signWake(secret, Number(timestamp), body)));
+  return timingSafeEqual(
+    Buffer.from(header),
+    Buffer.from(signWake(secret, Number(timestamp), body)),
+  );
 }
 
 function ipv4Bytes(address: string): number[] | null {
@@ -103,7 +117,8 @@ function ipv6Groups(address: string): number[] | null {
   }
   const halves = text.split("::");
   if (halves.length > 2) return null;
-  const parse = (s: string) => (s === "" ? [] : s.split(":").map((g) => (/^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : NaN)));
+  const parse = (s: string) =>
+    s === "" ? [] : s.split(":").map((g) => (/^[0-9a-f]{1,4}$/.test(g) ? parseInt(g, 16) : NaN));
   const head = parse(halves[0]!);
   const rest = halves.length === 2 ? parse(halves[1]!) : [];
   const fill = 8 - head.length - rest.length;
@@ -126,7 +141,8 @@ export function isPublicAddress(address: string): boolean {
   // IPv4-mapped (::ffff:a.b.c.d) and NAT64 (64:ff9b::a.b.c.d): judged by the IPv4 address.
   const embedded = [g[6]! >> 8, g[6]! & 255, g[7]! >> 8, g[7]! & 255];
   if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return publicIpv4(embedded);
-  if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) return publicIpv4(embedded);
+  if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0))
+    return publicIpv4(embedded);
   // Global unicast is 2000::/3, less documentation (2001:db8::/32), Teredo (2001::/32) and 6to4 (2002::/16).
   if ((g[0]! & 0xe000) !== 0x2000) return false;
   if (g[0] === 0x2001 && (g[1] === 0x0db8 || g[1] === 0)) return false;
@@ -168,7 +184,14 @@ export function cleanWebhookUrl(value: unknown, allowPrivate = false): string | 
  * MAX_ANSWER_BYTES of the answer are read, so a slow or endless answer can't hold a post open. With allowPrivate (local
  * development and tests), any address and http:// are allowed.
  */
-export function safePost(opts: { allowPrivate?: boolean; timeoutMs?: number; method?: "POST" | "GET"; maxAnswerBytes?: number } = {}): WebhookPost {
+export function safePost(
+  opts: {
+    allowPrivate?: boolean;
+    timeoutMs?: number;
+    method?: "POST" | "GET";
+    maxAnswerBytes?: number;
+  } = {},
+): WebhookPost {
   const allowPrivate = opts.allowPrivate ?? false;
   const timeoutMs = opts.timeoutMs ?? TIMEOUT_MS;
   const method = opts.method ?? "POST";
@@ -179,10 +202,16 @@ export function safePost(opts: { allowPrivate?: boolean; timeoutMs?: number; met
       if (!url) return resolve({ status: null, error: "bad_url" });
       const target = new URL(url);
       const host = target.hostname.replace(/^\[|\]$/g, "");
-      if (!allowPrivate && isIP(host) && !isPublicAddress(host)) return resolve({ status: null, error: "blocked_address" });
-      if (Buffer.byteLength(req.body, "utf8") > MAX_WEBHOOK_BYTES) return resolve({ status: null, error: "too_large" });
+      if (!allowPrivate && isIP(host) && !isPublicAddress(host))
+        return resolve({ status: null, error: "blocked_address" });
+      if (Buffer.byteLength(req.body, "utf8") > MAX_WEBHOOK_BYTES)
+        return resolve({ status: null, error: "too_large" });
 
-      const lookup = (hostname: string, options: { all?: boolean }, cb: (...args: unknown[]) => void) => {
+      const lookup = (
+        hostname: string,
+        options: { all?: boolean },
+        cb: (...args: unknown[]) => void,
+      ) => {
         dnsLookup(hostname, { ...options, all: true }, (err, addresses: LookupAddress[]) => {
           if (err) return cb(err);
           if (!allowPrivate && addresses.some((a) => !isPublicAddress(a.address))) {
@@ -205,13 +234,23 @@ export function safePost(opts: { allowPrivate?: boolean; timeoutMs?: number; met
         target,
         {
           method,
-          headers: method === "GET" ? req.headers : { ...req.headers, "content-type": "application/json", "content-length": String(Buffer.byteLength(req.body)) },
+          headers:
+            method === "GET"
+              ? req.headers
+              : {
+                  ...req.headers,
+                  "content-type": "application/json",
+                  "content-length": String(Buffer.byteLength(req.body)),
+                },
           lookup: lookup as never,
         },
         (res) => {
           const chunks: Buffer[] = [];
           let size = 0;
-          const answer = () => ({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).subarray(0, MAX_ANSWER_BYTES).toString("utf8") });
+          const answer = () => ({
+            status: res.statusCode ?? 0,
+            body: Buffer.concat(chunks).subarray(0, MAX_ANSWER_BYTES).toString("utf8"),
+          });
           res.on("data", (chunk: Buffer) => {
             chunks.push(chunk);
             size += chunk.length;
@@ -229,7 +268,15 @@ export function safePost(opts: { allowPrivate?: boolean; timeoutMs?: number; met
         done({ status: null, error: "timeout" });
         request.destroy();
       }, timeoutMs);
-      request.on("error", (err: NodeJS.ErrnoException) => done({ status: null, error: err.code === "EBLOCKED" || err.message === "blocked_address" ? "blocked_address" : "unreachable" }));
+      request.on("error", (err: NodeJS.ErrnoException) =>
+        done({
+          status: null,
+          error:
+            err.code === "EBLOCKED" || err.message === "blocked_address"
+              ? "blocked_address"
+              : "unreachable",
+        }),
+      );
       if (method === "GET") request.end();
       else request.end(req.body);
     });
@@ -242,8 +289,15 @@ export type SafeGet = (url: string) => Promise<WebhookResult>;
  * Reads a small JSON document from an address someone else chose, with every guard a webhook post has: https only,
  * public addresses only (checked as the connection is made), no redirects followed, one deadline, a size limit.
  */
-export function safeGet(opts: { allowPrivate?: boolean; timeoutMs?: number; maxAnswerBytes?: number } = {}): SafeGet {
-  const get = safePost({ allowPrivate: opts.allowPrivate, timeoutMs: opts.timeoutMs ?? 5000, maxAnswerBytes: opts.maxAnswerBytes ?? 64 * 1024, method: "GET" });
+export function safeGet(
+  opts: { allowPrivate?: boolean; timeoutMs?: number; maxAnswerBytes?: number } = {},
+): SafeGet {
+  const get = safePost({
+    allowPrivate: opts.allowPrivate,
+    timeoutMs: opts.timeoutMs ?? 5000,
+    maxAnswerBytes: opts.maxAnswerBytes ?? 64 * 1024,
+    method: "GET",
+  });
   return (url) => get({ url, headers: { accept: "application/json" }, body: "" });
 }
 

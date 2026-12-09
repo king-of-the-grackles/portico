@@ -10,16 +10,56 @@ interface Node {
 
 const VOID = new Set(["meta", "link", "br", "input", "img", "hr"]);
 /** Elements with nothing to read. */
-const SKIPPED = new Set(["head", "script", "style", "svg", "template", "button", "input", "label", "select", "textarea"]);
-const BLOCKS = new Set(["h1", "h2", "h3", "h4", "p", "pre", "ol", "ul", "li", "div", "main", "section", "header", "form", "body", "html", "details", "summary"]);
+const SKIPPED = new Set([
+  "head",
+  "script",
+  "style",
+  "svg",
+  "template",
+  "button",
+  "input",
+  "label",
+  "select",
+  "textarea",
+]);
+const BLOCKS = new Set([
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "p",
+  "pre",
+  "ol",
+  "ul",
+  "li",
+  "div",
+  "main",
+  "section",
+  "header",
+  "form",
+  "body",
+  "html",
+  "details",
+  "summary",
+]);
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
-const decode = (text: string) => text.replace(/&(#?\w+);/g, (all, name: string) => ENTITIES[name] ?? all);
+const ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  "#39": "'",
+  apos: "'",
+  nbsp: " ",
+};
+const decode = (text: string) =>
+  text.replace(/&(#?\w+);/g, (all, name: string) => ENTITIES[name] ?? all);
 
 function parse(html: string): Node {
   const root: Node = { tag: "root", attrs: "", children: [] };
   const open = [root];
-  const pattern = /<!--[\s\S]*?-->|<!doctype[^>]*>|<\/([a-z][a-z0-9-]*)\s*>|<([a-z][a-z0-9-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>|([^<]+)/gi;
+  const pattern =
+    /<!--[\s\S]*?-->|<!doctype[^>]*>|<\/([a-z][a-z0-9-]*)\s*>|<([a-z][a-z0-9-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>|([^<]+)/gi;
   for (const m of html.matchAll(pattern)) {
     const top = open[open.length - 1]!;
     if (m[4] !== undefined) top.children.push(m[4]);
@@ -35,7 +75,8 @@ function parse(html: string): Node {
   return root;
 }
 
-const textOf = (node: Node | string): string => (typeof node === "string" ? node : node.children.map(textOf).join(""));
+const textOf = (node: Node | string): string =>
+  typeof node === "string" ? node : node.children.map(textOf).join("");
 
 function find(node: Node, tag: string): Node | null {
   for (const child of node.children) {
@@ -55,7 +96,9 @@ function inline(node: Node | string, base: string): string {
   if (node.tag === "em" || node.tag === "i") return `*${inner.trim()}*`;
   if (node.tag === "a") {
     const href = decode(/\shref="([^"]*)"/.exec(node.attrs)?.[1] ?? "");
-    return href && inner.trim() ? `[${inner.trim()}](${href.startsWith("/") ? base + href : href})` : inner;
+    return href && inner.trim()
+      ? `[${inner.trim()}](${href.startsWith("/") ? base + href : href})`
+      : inner;
   }
   return inner;
 }
@@ -76,12 +119,19 @@ function blocks(node: Node, base: string): string[] {
     flush();
     if (/\shidden(\s|=|$)/.test(child.attrs)) continue;
     const heading = /^h([1-4])$/.exec(child.tag);
-    if (heading) out.push(`${"#".repeat(Number(heading[1]))} ${inline({ ...child, tag: "span" }, base).trim()}`);
-    else if (child.tag === "p" || child.tag === "summary") out.push(inline({ ...child, tag: "span" }, base).trim());
-    else if (child.tag === "pre") out.push(`\`\`\`\n${decode(textOf(child)).replace(/\n+$/, "")}\n\`\`\``);
+    if (heading)
+      out.push(
+        `${"#".repeat(Number(heading[1]))} ${inline({ ...child, tag: "span" }, base).trim()}`,
+      );
+    else if (child.tag === "p" || child.tag === "summary")
+      out.push(inline({ ...child, tag: "span" }, base).trim());
+    else if (child.tag === "pre")
+      out.push(`\`\`\`\n${decode(textOf(child)).replace(/\n+$/, "")}\n\`\`\``);
     else if (child.tag === "ol" || child.tag === "ul") {
       let n = 0;
-      const items = child.children.filter((item): item is Node => typeof item !== "string" && item.tag === "li");
+      const items = child.children.filter(
+        (item): item is Node => typeof item !== "string" && item.tag === "li",
+      );
       out.push(
         items
           .map((item) => {

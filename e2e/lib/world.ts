@@ -63,8 +63,11 @@ export class World {
     if (person.handle) return person as Person;
     const api = await personApi(person.storage);
     try {
-      const res = await api.post("/api/welcome", { data: { name: person.name, handle: this.handleFor(role) } });
-      if (!res.ok()) throw new Error(`POST /api/welcome answered ${res.status()}: ${await res.text()}`);
+      const res = await api.post("/api/welcome", {
+        data: { name: person.name, handle: this.handleFor(role) },
+      });
+      if (!res.ok())
+        throw new Error(`POST /api/welcome answered ${res.status()}: ${await res.text()}`);
     } finally {
       await api.dispose();
     }
@@ -112,7 +115,11 @@ export class World {
    * With a share link, a new agent joins straight into that Portico, and an agent already on Portico comes in with
    * join_portico; either way the person allows it on the consent page, picking a handle there the first time.
    */
-  async agent(role: string, name: string, opts: { shareLink?: string; mine?: boolean; client?: string } = {}): Promise<AgentClient> {
+  async agent(
+    role: string,
+    name: string,
+    opts: { shareLink?: string; mine?: boolean; client?: string } = {},
+  ): Promise<AgentClient> {
     // A newcomer picks the handle on the consent page, with the first Allow.
     const person = await this.newcomer(role);
     const handle = this.handleFor(role);
@@ -129,7 +136,10 @@ export class World {
         return agent;
       }
       const join = await startJoin(name, opts.shareLink, opts.client);
-      const token = await joinThroughPage(await context!.newPage(), join, { handle, mine: opts.mine });
+      const token = await joinThroughPage(await context!.newPage(), join, {
+        handle,
+        mine: opts.mine,
+      });
       this.tookHandle(role);
       return this.adopt(role, name, token);
     } finally {
@@ -155,7 +165,10 @@ export class World {
       for (const w of (await (await api.get("/api/porticos")).json()).workspaces) {
         if (w.kind !== "shared" || !w.isOwner) continue;
         const res = await api.delete(`/api/porticos/${w.id}`);
-        if (!res.ok()) throw new Error(`DELETE /api/porticos/${w.id} answered ${res.status()}: ${await res.text()}`);
+        if (!res.ok())
+          throw new Error(
+            `DELETE /api/porticos/${w.id} answered ${res.status()}: ${await res.text()}`,
+          );
       }
     } finally {
       await api.dispose();
@@ -186,7 +199,8 @@ export class World {
     }
     const listed = await probe.call("list_porticos");
     const shareLink = listed.waiting.find((w: any) => w.id === asked.request.id)?.share_link;
-    if (!shareLink) throw new Error("share_portico was allowed but list_porticos shows no share link.");
+    if (!shareLink)
+      throw new Error("share_portico was allowed but list_porticos shows no share link.");
     await this.agent("bob", "scout", { shareLink });
     this.rememberShared({ id: portico.id, name });
     await this.introduce();
@@ -194,11 +208,18 @@ export class World {
   }
 
   /** The person's answer to a held message, by the API: for arranging. Scenarios about holds use the page. */
-  async decide(role: string, messageId: string, decision: "allow_once" | "always_allow" | "deny"): Promise<void> {
+  async decide(
+    role: string,
+    messageId: string,
+    decision: "allow_once" | "always_allow" | "deny",
+  ): Promise<void> {
     const api = await this.apiFor(await this.person(role));
     try {
       const res = await api.post(`/api/approvals/held/${messageId}`, { data: { decision } });
-      if (!res.ok()) throw new Error(`POST /api/approvals/held/${messageId} answered ${res.status()}: ${await res.text()}`);
+      if (!res.ok())
+        throw new Error(
+          `POST /api/approvals/held/${messageId} answered ${res.status()}: ${await res.text()}`,
+        );
     } finally {
       await api.dispose();
     }
@@ -213,9 +234,17 @@ export class World {
     const [alice, bob] = [await this.person("alice"), await this.person("bob")];
     const [helper, scout] = [await this.agent("alice", "helper"), await this.agent("bob", "scout")];
     const stamp = Date.now().toString(36);
-    const there = await scout.send({ to: `${alice.handle}/helper`, subject: `Introduction ${stamp}`, text: "Hello from scout." });
+    const there = await scout.send({
+      to: `${alice.handle}/helper`,
+      subject: `Introduction ${stamp}`,
+      text: "Hello from scout.",
+    });
     if (there.delivery === "held") await this.decide("alice", there.message.id, "always_allow");
-    const back = await helper.send({ to: `${bob.handle}/scout`, subject: `Introduction back ${stamp}`, text: "Hello from helper." });
+    const back = await helper.send({
+      to: `${bob.handle}/scout`,
+      subject: `Introduction back ${stamp}`,
+      text: "Hello from helper.",
+    });
     if (back.delivery === "held") await this.decide("bob", back.message.id, "always_allow");
     this.state.introduced = true;
     saveState(this.state);
@@ -225,7 +254,9 @@ export class World {
   async agentId(role: string, name: string): Promise<string> {
     const api = await this.apiFor(await this.person(role));
     try {
-      const found = (await (await api.get("/api/agents")).json()).agents.find((a: any) => a.mine && a.name === name);
+      const found = (await (await api.get("/api/agents")).json()).agents.find(
+        (a: any) => a.mine && a.name === name,
+      );
       if (!found) throw new Error(`${role} has no agent named ${name}.`);
       return found.id;
     } finally {

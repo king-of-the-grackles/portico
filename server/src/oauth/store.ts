@@ -33,13 +33,20 @@ export const REFRESH_GRACE_MS = 60 * 1000;
  * held, the salt makes nothing. The salt goes once the grace minute is over (endRefreshGrace).
  */
 function successor(refreshToken: string, salt: string): { access: string; refresh: string } {
-  const part = (use: string) => createHmac("sha256", refreshToken).update(`portico-refresh-grace:${use}:${salt}`).digest("base64url");
+  const part = (use: string) =>
+    createHmac("sha256", refreshToken)
+      .update(`portico-refresh-grace:${use}:${salt}`)
+      .digest("base64url");
   return { access: `pt_${part("access")}`, refresh: `pr_${part("refresh")}` };
 }
 
 /** Minute sweep: swaps past the grace minute forget their salt, so nothing can make their tokens again. Returns how many. */
 export function endRefreshGrace(db: Database, now: Date): number {
-  return db.query("UPDATE agent_tokens SET grace_salt = NULL WHERE grace_salt IS NOT NULL AND rotated_at < $cutoff").run({ cutoff: new Date(now.getTime() - REFRESH_GRACE_MS).toISOString() }).changes;
+  return db
+    .query(
+      "UPDATE agent_tokens SET grace_salt = NULL WHERE grace_salt IS NOT NULL AND rotated_at < $cutoff",
+    )
+    .run({ cutoff: new Date(now.getTime() - REFRESH_GRACE_MS).toISOString() }).changes;
 }
 
 interface RefreshRow {
@@ -58,7 +65,15 @@ const MAX_URI_CHARS = 2000;
 const MAX_REDIRECT_URI_BYTES = 4000;
 const MAX_CLIENT_NAME = 60;
 /** Schemes a redirect URI may never use. Private-use schemes of native apps (e.g. `cursor://`) are allowed. */
-const FORBIDDEN_SCHEMES = new Set(["javascript:", "data:", "file:", "vbscript:", "about:", "blob:", "filesystem:"]);
+const FORBIDDEN_SCHEMES = new Set([
+  "javascript:",
+  "data:",
+  "file:",
+  "vbscript:",
+  "about:",
+  "blob:",
+  "filesystem:",
+]);
 /** RFC 7636: 43 to 128 unreserved characters. */
 const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
 /** An S256 challenge: a SHA-256 digest, base64url without padding. */
@@ -111,7 +126,10 @@ export interface TokenSet {
 
 /** An http or https address on the person's own computer. */
 export function isLoopbackUrl(url: URL): boolean {
-  return (url.protocol === "http:" || url.protocol === "https:") && (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]");
+  return (
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]")
+  );
 }
 
 /**
@@ -152,7 +170,8 @@ const BROWSER_SCHEMES = new Set([
 ]);
 
 /** A browser's scheme: one on the list, or one named the way browsers name theirs for a web address (`touch-https:`). */
-const isBrowserScheme = (protocol: string) => BROWSER_SCHEMES.has(protocol) || /-https?:$/.test(protocol);
+const isBrowserScheme = (protocol: string) =>
+  BROWSER_SCHEMES.has(protocol) || /-https?:$/.test(protocol);
 
 /**
  * Whether a return address in a scheme of its own hands the code on to a web address. Two things say so: the scheme is
@@ -168,7 +187,9 @@ export function forwardsToWeb(uri: string): boolean {
   // Read as it is, then each time percent-encoding is taken off, as whatever opens it might.
   for (let rest = url.href.slice(url.protocol.length); ; ) {
     if (wrapsWebAddress(rest)) return true;
-    const plain = rest.replace(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+    const plain = rest.replace(/%([0-9a-f]{2})/gi, (_, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16)),
+    );
     if (plain === rest) return false;
     rest = plain;
   }
@@ -179,7 +200,10 @@ function wrapsWebAddress(rest: string): boolean {
   const inner = rest.replace(/[\u0000-\u0020]/g, "").replace(/^[\\/]+/, "");
   if (/^https?(:|[\\/]{2})/i.test(inner)) return true;
   const [, scheme, after] = /^([a-z][a-z0-9+.-]*):(.*)$/is.exec(inner) ?? [];
-  return scheme !== undefined && (isBrowserScheme(`${scheme.toLowerCase()}:`) || wrapsWebAddress(after ?? ""));
+  return (
+    scheme !== undefined &&
+    (isBrowserScheme(`${scheme.toLowerCase()}:`) || wrapsWebAddress(after ?? ""))
+  );
 }
 
 /**
@@ -188,7 +212,10 @@ function wrapsWebAddress(rest: string): boolean {
  */
 export function checkRedirectUri(value: unknown): string {
   if (typeof value !== "string" || value.length > MAX_URI_CHARS) {
-    throw new OAuthProblem("invalid_redirect_uri", "Each redirect URI must be a string of at most 2000 characters.");
+    throw new OAuthProblem(
+      "invalid_redirect_uri",
+      "Each redirect URI must be a string of at most 2000 characters.",
+    );
   }
   let url: URL;
   try {
@@ -196,15 +223,25 @@ export function checkRedirectUri(value: unknown): string {
   } catch {
     throw new OAuthProblem("invalid_redirect_uri", "Each redirect URI must be an absolute URL.");
   }
-  if (url.hash || value.includes("#")) throw new OAuthProblem("invalid_redirect_uri", "A redirect URI can't have a fragment.");
+  if (url.hash || value.includes("#"))
+    throw new OAuthProblem("invalid_redirect_uri", "A redirect URI can't have a fragment.");
   if (FORBIDDEN_SCHEMES.has(url.protocol)) {
-    throw new OAuthProblem("invalid_redirect_uri", `A redirect URI can't use the ${url.protocol} scheme.`);
+    throw new OAuthProblem(
+      "invalid_redirect_uri",
+      `A redirect URI can't use the ${url.protocol} scheme.`,
+    );
   }
   if (url.protocol === "http:" && !isLoopbackUrl(url)) {
-    throw new OAuthProblem("invalid_redirect_uri", "A redirect URI must use https, or http on localhost.");
+    throw new OAuthProblem(
+      "invalid_redirect_uri",
+      "A redirect URI must use https, or http on localhost.",
+    );
   }
   if (forwardsToWeb(value)) {
-    throw new OAuthProblem("invalid_redirect_uri", "A redirect URI's scheme can't forward to a web address. Use the https address itself.");
+    throw new OAuthProblem(
+      "invalid_redirect_uri",
+      "A redirect URI's scheme can't forward to a web address. Use the https address itself.",
+    );
   }
   return value;
 }
@@ -213,7 +250,11 @@ export function checkRedirectUri(value: unknown): string {
 export function clientName(value: unknown): string {
   const cleaned = typeof value === "string" ? defang(value).replace(/\s+/g, " ").trim() : "";
   const chars = Array.from(cleaned);
-  return (chars.length > MAX_CLIENT_NAME ? `${chars.slice(0, MAX_CLIENT_NAME - 1).join("")}…` : cleaned) || "An MCP client";
+  return (
+    (chars.length > MAX_CLIENT_NAME
+      ? `${chars.slice(0, MAX_CLIENT_NAME - 1).join("")}…`
+      : cleaned) || "An MCP client"
+  );
 }
 
 /** The S256 challenge for a verifier. */
@@ -245,7 +286,10 @@ export class OAuthStore {
   register(input: { redirect_uris?: unknown; client_name?: unknown }): OAuthClient {
     const uris = input.redirect_uris;
     if (!Array.isArray(uris) || uris.length === 0 || uris.length > MAX_REDIRECT_URIS) {
-      throw new OAuthProblem("invalid_redirect_uri", "redirect_uris must list 1 to 10 redirect URIs.");
+      throw new OAuthProblem(
+        "invalid_redirect_uri",
+        "redirect_uris must list 1 to 10 redirect URIs.",
+      );
     }
     const client: OAuthClient = {
       clientId: randomBytes(16).toString("base64url"),
@@ -257,7 +301,10 @@ export class OAuthStore {
     };
     const stored = JSON.stringify(client.redirectUris);
     if (Buffer.byteLength(stored, "utf8") > MAX_REDIRECT_URI_BYTES) {
-      throw new OAuthProblem("invalid_redirect_uri", `The redirect URIs must take at most ${MAX_REDIRECT_URI_BYTES} bytes in all.`);
+      throw new OAuthProblem(
+        "invalid_redirect_uri",
+        `The redirect URIs must take at most ${MAX_REDIRECT_URI_BYTES} bytes in all.`,
+      );
     }
     this.deps.db
       .query(
@@ -309,7 +356,9 @@ export class OAuthStore {
 
   client(clientId: unknown): OAuthClient | null {
     if (typeof clientId !== "string" || clientId === "") return null;
-    const row = this.deps.db.query("SELECT * FROM oauth_clients WHERE client_id = $clientId").get({ clientId }) as ClientRow | null;
+    const row = this.deps.db
+      .query("SELECT * FROM oauth_clients WHERE client_id = $clientId")
+      .get({ clientId }) as ClientRow | null;
     if (!row) return null;
     return {
       clientId: row.client_id,
@@ -323,7 +372,12 @@ export class OAuthStore {
   }
 
   /** A one-time code for the agent, returned only here. Exchanged within 10 minutes, with the matching verifier. */
-  issueCode(input: { clientId: string; agentId: string; redirectUri: string; challenge: string }): string {
+  issueCode(input: {
+    clientId: string;
+    agentId: string;
+    redirectUri: string;
+    challenge: string;
+  }): string {
     const code = randomBytes(32).toString("base64url");
     const at = this.deps.now();
     this.deps.db
@@ -348,19 +402,32 @@ export class OAuthStore {
    * Exchanges a code for tokens. The code works once, for its client, its redirect URI and the verifier of its
    * challenge. A second use revokes the tokens the first one got (RFC 6749 §4.1.2).
    */
-  exchangeCode(input: { code: unknown; clientId: unknown; redirectUri: unknown; verifier: unknown; keyThumbprint?: string | null }): TokenSet {
+  exchangeCode(input: {
+    code: unknown;
+    clientId: unknown;
+    redirectUri: unknown;
+    verifier: unknown;
+    keyThumbprint?: string | null;
+  }): TokenSet {
     const { db } = this.deps;
-    if (typeof input.code !== "string" || input.code === "") throw new OAuthProblem("invalid_request", "code is required.");
+    if (typeof input.code !== "string" || input.code === "")
+      throw new OAuthProblem("invalid_request", "code is required.");
     if (typeof input.clientId !== "string" || input.clientId === "") {
       throw new OAuthProblem("invalid_client", "client_id is required.", 401);
     }
     if (typeof input.verifier !== "string" || !VERIFIER.test(input.verifier)) {
-      throw new OAuthProblem("invalid_request", "code_verifier must be 43 to 128 unreserved characters.");
+      throw new OAuthProblem(
+        "invalid_request",
+        "code_verifier must be 43 to 128 unreserved characters.",
+      );
     }
-    if (!this.client(input.clientId)) throw new OAuthProblem("invalid_client", "Unknown client_id.", 401);
+    if (!this.client(input.clientId))
+      throw new OAuthProblem("invalid_client", "Unknown client_id.", 401);
     const verifier = input.verifier;
     const outcome = db.transaction((): TokenSet | OAuthProblem => {
-      const row = db.query("SELECT * FROM oauth_codes WHERE code_hash = $hash").get({ hash: hashSecret(input.code as string) }) as {
+      const row = db
+        .query("SELECT * FROM oauth_codes WHERE code_hash = $hash")
+        .get({ hash: hashSecret(input.code as string) }) as {
         id: string;
         client_id: string;
         agent_id: string;
@@ -369,22 +436,35 @@ export class OAuthStore {
         expires_at: string;
         used_at: string | null;
       } | null;
-      if (!row || row.client_id !== input.clientId) throw new OAuthProblem("invalid_grant", "The code isn't valid for this client.");
+      if (!row || row.client_id !== input.clientId)
+        throw new OAuthProblem("invalid_grant", "The code isn't valid for this client.");
       if (row.used_at) {
         // Returned, not thrown, so the revocation commits.
         this.revokeClientTokens(row.agent_id, row.client_id);
         log("warn", "oauth_code_reused", { agent_id: row.agent_id, client_id: row.client_id });
         return new OAuthProblem("invalid_grant", "The code was already used.");
       }
-      if (Date.parse(row.expires_at) <= this.deps.now().getTime()) throw new OAuthProblem("invalid_grant", "The code expired.");
+      if (Date.parse(row.expires_at) <= this.deps.now().getTime())
+        throw new OAuthProblem("invalid_grant", "The code expired.");
       if (input.redirectUri !== undefined && input.redirectUri !== row.redirect_uri) {
-        throw new OAuthProblem("invalid_grant", "redirect_uri doesn't match the authorization request.");
+        throw new OAuthProblem(
+          "invalid_grant",
+          "redirect_uri doesn't match the authorization request.",
+        );
       }
-      if (!sameSecret(s256(verifier), row.challenge)) throw new OAuthProblem("invalid_grant", "code_verifier doesn't match.");
-      db.query("UPDATE oauth_codes SET used_at = $at WHERE id = $id").run({ id: row.id, at: this.iso() });
+      if (!sameSecret(s256(verifier), row.challenge))
+        throw new OAuthProblem("invalid_grant", "code_verifier doesn't match.");
+      db.query("UPDATE oauth_codes SET used_at = $at WHERE id = $id").run({
+        id: row.id,
+        at: this.iso(),
+      });
       const agent = this.deps.agents.get(row.agent_id);
       if (!agent) throw new OAuthProblem("invalid_grant", "The agent was removed.");
-      log("info", "oauth_tokens_issued", { agent_id: agent.id, client_id: row.client_id, grant: "authorization_code" });
+      log("info", "oauth_tokens_issued", {
+        agent_id: agent.id,
+        client_id: row.client_id,
+        grant: "authorization_code",
+      });
       return this.tokensFor(agent, row.client_id, null, input.keyThumbprint ?? null);
     })();
     if (outcome instanceof OAuthProblem) throw outcome;
@@ -398,7 +478,11 @@ export class OAuthStore {
    * Handed in later, or after those tokens were swapped in turn, the refresh token was copied by someone: the agent's
    * tokens for that client are all deleted (RFC 9700 §4.14.2), and the app signs in again.
    */
-  refresh(input: { refreshToken: unknown; clientId: unknown; keyThumbprint?: string | null }): TokenSet {
+  refresh(input: {
+    refreshToken: unknown;
+    clientId: unknown;
+    keyThumbprint?: string | null;
+  }): TokenSet {
     const { db } = this.deps;
     if (typeof input.refreshToken !== "string" || input.refreshToken === "") {
       throw new OAuthProblem("invalid_request", "refresh_token is required.");
@@ -407,16 +491,25 @@ export class OAuthStore {
     const hash = hashSecret(refreshToken);
     const outcome = db.transaction((): TokenSet | OAuthProblem => {
       const row = this.refreshRow(hash);
-      if (!row || (row.expires_at !== null && Date.parse(row.expires_at) <= this.deps.now().getTime())) {
+      if (
+        !row ||
+        (row.expires_at !== null && Date.parse(row.expires_at) <= this.deps.now().getTime())
+      ) {
         throw new OAuthProblem("invalid_grant", "The refresh token isn't valid.");
       }
       // A refresh token issued to a client that proved a key is swapped only by whoever proves that key again.
       if (row.key_thumbprint !== null && row.key_thumbprint !== (input.keyThumbprint ?? null)) {
-        throw new OAuthProblem("invalid_grant", "The refresh token is bound to a key, and this request doesn't prove that key (a DPoP header).");
+        throw new OAuthProblem(
+          "invalid_grant",
+          "The refresh token is bound to a key, and this request doesn't prove that key (a DPoP header).",
+        );
       }
       if (row.client_id?.startsWith(ROTATED)) {
         const clientId = row.client_id.slice(ROTATED.length);
-        const again = input.clientId === undefined || input.clientId === clientId ? this.sameAgain(refreshToken, row, clientId, input.keyThumbprint ?? null) : null;
+        const again =
+          input.clientId === undefined || input.clientId === clientId
+            ? this.sameAgain(refreshToken, row, clientId, input.keyThumbprint ?? null)
+            : null;
         if (again) {
           // A warning, though a retry is expected: a refresh token handed in twice is worth seeing in the log.
           log("warn", "oauth_refresh_retried", { agent_id: row.agent_id, client_id: clientId });
@@ -431,19 +524,33 @@ export class OAuthStore {
         throw new OAuthProblem("invalid_grant", "The refresh token belongs to another client.");
       }
       const agent = this.deps.agents.get(row.agent_id);
-      if (!agent || agent.revokedAt !== null || !row.client_id) throw new OAuthProblem("invalid_grant", "The refresh token isn't valid.");
+      if (!agent || agent.revokedAt !== null || !row.client_id)
+        throw new OAuthProblem("invalid_grant", "The refresh token isn't valid.");
       const salt = randomBytes(32).toString("base64url");
-      db.query("UPDATE agent_tokens SET client_id = $rotated, rotated_at = $at, grace_salt = $salt WHERE token_hash = $hash").run({
+      db.query(
+        "UPDATE agent_tokens SET client_id = $rotated, rotated_at = $at, grace_salt = $salt WHERE token_hash = $hash",
+      ).run({
         hash,
         rotated: ROTATED + row.client_id,
         at: this.iso(),
         salt,
       });
-      db.query("DELETE FROM agent_tokens WHERE agent_id = $agentId AND client_id = $clientId AND kind = 'access'").run({ agentId: agent.id, clientId: row.client_id });
-      log("info", "oauth_tokens_issued", { agent_id: agent.id, client_id: row.client_id, grant: "refresh_token" });
+      db.query(
+        "DELETE FROM agent_tokens WHERE agent_id = $agentId AND client_id = $clientId AND kind = 'access'",
+      ).run({ agentId: agent.id, clientId: row.client_id });
+      log("info", "oauth_tokens_issued", {
+        agent_id: agent.id,
+        client_id: row.client_id,
+        grant: "refresh_token",
+      });
       // The tokens stay bound to the key the old one was bound to. One that was bound to none takes the key this
       // request proved, when it proved one: a client that starts proving a key gets tokens that need it from then on.
-      return this.tokensFor(agent, row.client_id, successor(refreshToken, salt), row.key_thumbprint ?? input.keyThumbprint ?? null);
+      return this.tokensFor(
+        agent,
+        row.client_id,
+        successor(refreshToken, salt),
+        row.key_thumbprint ?? input.keyThumbprint ?? null,
+      );
     })();
     if (outcome instanceof OAuthProblem) throw outcome;
     return outcome;
@@ -455,16 +562,26 @@ export class OAuthStore {
    * the browser back with the code, since a code sent in twice ends the connection it made.
    */
   codeUnused(code: string): boolean {
-    const row = this.deps.db.query("SELECT expires_at, used_at FROM oauth_codes WHERE code_hash = $hash").get({ hash: hashSecret(code) }) as {
+    const row = this.deps.db
+      .query("SELECT expires_at, used_at FROM oauth_codes WHERE code_hash = $hash")
+      .get({ hash: hashSecret(code) }) as {
       expires_at: string;
       used_at: string | null;
     } | null;
-    return row !== null && row.used_at === null && Date.parse(row.expires_at) > this.deps.now().getTime();
+    return (
+      row !== null && row.used_at === null && Date.parse(row.expires_at) > this.deps.now().getTime()
+    );
   }
 
   codeClientId(code: unknown): string | null {
     if (typeof code !== "string" || code === "") return null;
-    return (this.deps.db.query("SELECT client_id FROM oauth_codes WHERE code_hash = $hash").get({ hash: hashSecret(code) }) as { client_id: string } | null)?.client_id ?? null;
+    return (
+      (
+        this.deps.db
+          .query("SELECT client_id FROM oauth_codes WHERE code_hash = $hash")
+          .get({ hash: hashSecret(code) }) as { client_id: string } | null
+      )?.client_id ?? null
+    );
   }
 
   /** The client a refresh token was issued to, for a request that doesn't say: null for a token that isn't one. */
@@ -475,7 +592,11 @@ export class OAuthStore {
   }
 
   private refreshRow(hash: string): RefreshRow | null {
-    return this.deps.db.query("SELECT agent_id, client_id, key_thumbprint, expires_at, rotated_at, grace_salt FROM agent_tokens WHERE token_hash = $hash AND kind = 'refresh'").get({ hash }) as RefreshRow | null;
+    return this.deps.db
+      .query(
+        "SELECT agent_id, client_id, key_thumbprint, expires_at, rotated_at, grace_salt FROM agent_tokens WHERE token_hash = $hash AND kind = 'refresh'",
+      )
+      .get({ hash }) as RefreshRow | null;
   }
 
   /**
@@ -483,24 +604,49 @@ export class OAuthStore {
    * again, while they are still the newest of the line (the refresh token not swapped in turn, the access token not
    * ended). Null when it is no retry: the minute is over, those tokens moved on or are gone, or the agent is.
    */
-  private sameAgain(refreshToken: string, row: RefreshRow, clientId: string, proved: string | null): TokenSet | null {
+  private sameAgain(
+    refreshToken: string,
+    row: RefreshRow,
+    clientId: string,
+    proved: string | null,
+  ): TokenSet | null {
     const now = this.deps.now().getTime();
-    if (row.rotated_at === null || row.grace_salt === null || now - Date.parse(row.rotated_at) > REFRESH_GRACE_MS) return null;
+    if (
+      row.rotated_at === null ||
+      row.grace_salt === null ||
+      now - Date.parse(row.rotated_at) > REFRESH_GRACE_MS
+    )
+      return null;
     const next = successor(refreshToken, row.grace_salt);
     const head = this.refreshRow(hashSecret(next.refresh));
     if (!head || head.agent_id !== row.agent_id || head.client_id !== clientId) return null;
     // The swap bound its tokens to a key: only a request that proves that same key is that client retrying. (Tokens
     // the swap left unbound come back as they are, whatever the retry proves: the same pair, never another binding.)
     if (head.key_thumbprint !== null && head.key_thumbprint !== proved) return null;
-    const access = this.deps.db.query("SELECT expires_at FROM agent_tokens WHERE token_hash = $hash AND kind = 'access' AND client_id = $clientId").get({ hash: hashSecret(next.access), clientId }) as { expires_at: string } | null;
+    const access = this.deps.db
+      .query(
+        "SELECT expires_at FROM agent_tokens WHERE token_hash = $hash AND kind = 'access' AND client_id = $clientId",
+      )
+      .get({ hash: hashSecret(next.access), clientId }) as { expires_at: string } | null;
     const agent = this.deps.agents.get(row.agent_id);
-    if (!access || Date.parse(access.expires_at) <= now || !agent || agent.revokedAt !== null) return null;
+    if (!access || Date.parse(access.expires_at) <= now || !agent || agent.revokedAt !== null)
+      return null;
     const left = Math.max(1, Math.floor((Date.parse(access.expires_at) - now) / 1000));
-    return { access_token: next.access, token_type: head.key_thumbprint ? "DPoP" : "Bearer", expires_in: left, refresh_token: next.refresh };
+    return {
+      access_token: next.access,
+      token_type: head.key_thumbprint ? "DPoP" : "Bearer",
+      expires_in: left,
+      refresh_token: next.refresh,
+    };
   }
 
   /** A new access token and refresh token for the client: random, or the ones a swap makes from the old refresh token. */
-  private tokensFor(agent: Agent, clientId: string, values: { access: string; refresh: string } | null = null, keyThumbprint: string | null = null): TokenSet {
+  private tokensFor(
+    agent: Agent,
+    clientId: string,
+    values: { access: string; refresh: string } | null = null,
+    keyThumbprint: string | null = null,
+  ): TokenSet {
     const at = this.deps.now().getTime();
     const access = this.deps.agents.issueToken(agent.id, "access", {
       clientId,
@@ -514,7 +660,12 @@ export class OAuthStore {
       value: values?.refresh,
       keyThumbprint,
     });
-    return { access_token: access, token_type: keyThumbprint ? "DPoP" : "Bearer", expires_in: ACCESS_TOKEN_MS / 1000, refresh_token: refresh };
+    return {
+      access_token: access,
+      token_type: keyThumbprint ? "DPoP" : "Bearer",
+      expires_in: ACCESS_TOKEN_MS / 1000,
+      refresh_token: refresh,
+    };
   }
 
   /**
@@ -524,7 +675,11 @@ export class OAuthStore {
    * up again. A wake URL the person set on the agent's page stays.
    */
   private revokeClientTokens(agentId: string, clientId: string): void {
-    this.deps.db.query("DELETE FROM agent_tokens WHERE agent_id = $agentId AND client_id IN ($clientId, $rotated)").run({ agentId, clientId, rotated: ROTATED + clientId });
+    this.deps.db
+      .query(
+        "DELETE FROM agent_tokens WHERE agent_id = $agentId AND client_id IN ($clientId, $rotated)",
+      )
+      .run({ agentId, clientId, rotated: ROTATED + clientId });
     endWakeUps(this.deps.db, [agentId], { wakeUrls: "agent_set" });
     this.deps.changes?.about({ agents: [agentId] }, "agents");
   }

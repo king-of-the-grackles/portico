@@ -68,7 +68,8 @@ export function workspaceViews(core: Core, me: Person) {
   /** The workspaces where something waits for the person. */
   const needing = (): Set<string> => {
     const found = new Set<string>();
-    for (const request of core.consents.waitingFor(me.id)) if (request.workspaceId) found.add(request.workspaceId);
+    for (const request of core.consents.waitingFor(me.id))
+      if (request.workspaceId) found.add(request.workspaceId);
     // Each held message says which workspace it is in: the one whose content database holds the message.
     for (const message of core.approvals.heldFor(me.id)) found.add(message.workspaceId);
     return found;
@@ -83,11 +84,13 @@ export function workspaceViews(core: Core, me: Person) {
     owner: ref(w.ownerId),
     isOwner: w.ownerId === me.id,
     linksByEmail: core.shares.bindsEmail,
-    people: [w.ownerId, ...workspaces.peopleIn(w.id).filter((id) => id !== w.ownerId)].map((id) => ({
-      ...ref(id),
-      agents: workspaces.policyOf(w.id, id),
-      allowed: core.contacts.has(me.id, id),
-    })),
+    people: [w.ownerId, ...workspaces.peopleIn(w.id).filter((id) => id !== w.ownerId)].map(
+      (id) => ({
+        ...ref(id),
+        agents: workspaces.policyOf(w.id, id),
+        allowed: core.contacts.has(me.id, id),
+      }),
+    ),
     pausedAt: w.pausedAt,
     agentIds: workspaces.agentsIn(w.id),
     needs: needs.has(w.id),
@@ -150,7 +153,8 @@ function recordFor(core: Core, me: Person, workspace: Workspace): RecordView[] {
       const agent = id ? core.agents.get(id) : null;
       return agent ? core.agents.addressFor(agent, me.id) : null;
     },
-    email: (id: string | null) => (id && workspace.ownerId === me.id ? (core.people.get(id)?.email ?? null) : null),
+    email: (id: string | null) =>
+      id && workspace.ownerId === me.id ? (core.people.get(id)?.email ?? null) : null,
   };
   return core.activity.recordOf(workspace.id, { forPerson: me.id }).flatMap((entry) => {
     const text = recordWords(entry, names);
@@ -213,7 +217,9 @@ export function workspaceRoutes(core: Core): Hono<PersonEnv> {
   route.post("/porticos", async (c) => {
     const me = currentPerson(c);
     const body = await jsonObject(c);
-    const ids = Array.isArray(body.agentIds) ? body.agentIds.filter((id): id is string => typeof id === "string") : [];
+    const ids = Array.isArray(body.agentIds)
+      ? body.agentIds.filter((id): id is string => typeof id === "string")
+      : [];
     const workspace = core.db.transaction(() => {
       const made = workspaces.create(me.id, body.name);
       for (const id of ids) workspaces.addAgent(me.id, made.id, id);
@@ -222,13 +228,19 @@ export function workspaceRoutes(core: Core): Hono<PersonEnv> {
     return c.json({ workspace: workspaceViews(core, me).workspace(workspace) }, 201);
   });
 
-  route.get("/porticos/:id", (c) => c.json(workspacePageData(core, currentPerson(c), c.req.param("id"))));
+  route.get("/porticos/:id", (c) =>
+    c.json(workspacePageData(core, currentPerson(c), c.req.param("id"))),
+  );
 
   route.patch("/porticos/:id", async (c) => {
     const me = currentPerson(c);
     const body = await jsonObject(c);
     workspaces.requireFor(me.id, c.req.param("id"));
-    return c.json({ workspace: workspaceViews(core, me).workspace(workspaces.rename(me.id, c.req.param("id"), body.name)) });
+    return c.json({
+      workspace: workspaceViews(core, me).workspace(
+        workspaces.rename(me.id, c.req.param("id"), body.name),
+      ),
+    });
   });
 
   route.delete("/porticos/:id", (c) => {
@@ -244,7 +256,11 @@ export function workspaceRoutes(core: Core): Hono<PersonEnv> {
     // The owner chose to be asked for each agent this person adds: the request goes to the owner.
     if (workspaces.asksOwner(workspace.id, me.id)) {
       const agent = core.agents.get(c.req.param("agentId"));
-      if (!agent || agent.ownerId !== me.id) throw new PorticoError("not_allowed", "Only the person who manages an agent can add the agent to a Portico.");
+      if (!agent || agent.ownerId !== me.id)
+        throw new PorticoError(
+          "not_allowed",
+          "Only the person who manages an agent can add the agent to a Portico.",
+        );
       const request = core.consents.askOwner(me.id, workspace.id, agent);
       return c.json({ waiting: true, expiresAt: request.expiresAt }, 202);
     }
@@ -254,12 +270,16 @@ export function workspaceRoutes(core: Core): Hono<PersonEnv> {
 
   route.put("/porticos/:id/pause", (c) => {
     const me = currentPerson(c);
-    return c.json({ workspace: workspaceViews(core, me).workspace(workspaces.pause(me.id, c.req.param("id"))) });
+    return c.json({
+      workspace: workspaceViews(core, me).workspace(workspaces.pause(me.id, c.req.param("id"))),
+    });
   });
 
   route.delete("/porticos/:id/pause", (c) => {
     const me = currentPerson(c);
-    return c.json({ workspace: workspaceViews(core, me).workspace(workspaces.resume(me.id, c.req.param("id"))) });
+    return c.json({
+      workspace: workspaceViews(core, me).workspace(workspaces.resume(me.id, c.req.param("id"))),
+    });
   });
 
   route.patch("/porticos/:id/people/:personId", async (c) => {
@@ -296,7 +316,10 @@ export function workspaceRoutes(core: Core): Hono<PersonEnv> {
     const workspace = workspaces.get(share.workspaceId)!;
     const by = core.people.get(share.createdBy);
     const me = c.get("person");
-    const mine = me && me.status === "active" ? core.agents.ownedBy(me.id).filter((a) => a.revokedAt === null) : [];
+    const mine =
+      me && me.status === "active"
+        ? core.agents.ownedBy(me.id).filter((a) => a.revokedAt === null)
+        : [];
     return c.json({
       portico: workspace.name,
       by: by?.name ?? "",
@@ -320,23 +343,40 @@ export function workspaceRoutes(core: Core): Hono<PersonEnv> {
   route.post("/share-links/enter", async (c) => {
     const me = currentPerson(c);
     // The same gates as the consent page: an account the owner hasn't approved yet, or one with no handle, joins nothing.
-    if (me.status !== "active") throw new PorticoError("not_allowed", "Waiting for the owner to approve this account.");
+    if (me.status !== "active")
+      throw new PorticoError("not_allowed", "Waiting for the owner to approve this account.");
     if (me.handle === null) throw new PorticoError("bad_request", "Pick a handle first.");
     const body = await jsonObject(c);
     const share = shares.usable(body.link);
     if (!shares.mayClaim(share, me)) throw new PorticoError("not_found", DEAD_LINK);
-    const ids = Array.isArray(body.agents) ? body.agents.filter((id): id is string => typeof id === "string") : [];
-    const picked = core.agents.ownedBy(me.id).filter((a) => a.revokedAt === null && ids.includes(a.id));
-    const workspace = core.db.transaction(() => shares.enter(share, me, picked, { allowInviter: body.allow === true }))();
+    const ids = Array.isArray(body.agents)
+      ? body.agents.filter((id): id is string => typeof id === "string")
+      : [];
+    const picked = core.agents
+      .ownedBy(me.id)
+      .filter((a) => a.revokedAt === null && ids.includes(a.id));
+    const workspace = core.db.transaction(() =>
+      shares.enter(share, me, picked, { allowInviter: body.allow === true }),
+    )();
     return c.json({ workspace: { id: workspace.id, name: workspace.name } });
   });
 
   route.post("/porticos/:id/shares", async (c) => {
     const me = currentPerson(c);
     const body = await jsonObject(c);
-    const { share, secret } = shares.create(me.id, c.req.param("id"), { email: body.email, agents: body.agents, allow: body.allow });
+    const { share, secret } = shares.create(me.id, c.req.param("id"), {
+      email: body.email,
+      agents: body.agents,
+      allow: body.allow,
+    });
     let mail: string | null = null;
-    if (share.email !== null) mail = await core.mail.send(share, `${core.settings.publicUrl()}/share#${secret}`, me, workspaces.get(share.workspaceId)?.name ?? "a Portico");
+    if (share.email !== null)
+      mail = await core.mail.send(
+        share,
+        `${core.settings.publicUrl()}/share#${secret}`,
+        me,
+        workspaces.get(share.workspaceId)?.name ?? "a Portico",
+      );
     return c.json({ share: workspaceViews(core, me).share(share, mail) }, 201);
   });
 
@@ -345,8 +385,14 @@ export function workspaceRoutes(core: Core): Hono<PersonEnv> {
     const me = currentPerson(c);
     const share = shares.get(c.req.param("id"));
     const secret = share && share.createdBy === me.id ? shares.secretFor(me.id, share.id) : null;
-    if (!share || !secret || share.email === null) throw new PorticoError("not_found", "No such share link.");
-    const mail = await core.mail.send(share, `${core.settings.publicUrl()}/share#${secret}`, me, workspaces.get(share.workspaceId)?.name ?? "a Portico");
+    if (!share || !secret || share.email === null)
+      throw new PorticoError("not_found", "No such share link.");
+    const mail = await core.mail.send(
+      share,
+      `${core.settings.publicUrl()}/share#${secret}`,
+      me,
+      workspaces.get(share.workspaceId)?.name ?? "a Portico",
+    );
     return c.json({ share: workspaceViews(core, me).share(share, mail) });
   });
 

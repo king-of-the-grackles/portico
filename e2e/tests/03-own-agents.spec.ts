@@ -1,7 +1,10 @@
 // Two agents of one person message each other, and the person's pages show the conversation.
 import { expect, test, unique } from "../lib/fixtures";
 
-test("two agents of one person exchange messages and the dashboard shows the conversation", async ({ world, browserAs }) => {
+test("two agents of one person exchange messages and the dashboard shows the conversation", async ({
+  world,
+  browserAs,
+}) => {
   const alice = await world.person("alice");
   const probe = await world.agent("alice", "probe");
   const helper = await world.agent("alice", "helper");
@@ -11,7 +14,11 @@ test("two agents of one person exchange messages and the dashboard shows the con
   expect(seen).toContain("helper");
 
   const subject = unique("Count the rows");
-  const sent = await probe.send({ to: "helper", subject, text: "How many rows does the table have?" });
+  const sent = await probe.send({
+    to: "helper",
+    subject,
+    text: "How many rows does the table have?",
+  });
   expect(sent.delivery).not.toBe("held");
 
   const asked = await helper.receive(subject);

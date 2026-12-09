@@ -1,5 +1,11 @@
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { ErrorCode, ListResourcesRequestSchema, ListResourceTemplatesRequestSchema, McpError, ReadResourceRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  ErrorCode,
+  ListResourcesRequestSchema,
+  ListResourceTemplatesRequestSchema,
+  McpError,
+  ReadResourceRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { errorName, type Logger } from "./log";
 
@@ -31,7 +37,8 @@ interface Loaded {
   text: string;
 }
 
-const sha256 = (text: string) => `sha256:${new Bun.CryptoHasher("sha256").update(text).digest("hex")}`;
+const sha256 = (text: string) =>
+  `sha256:${new Bun.CryptoHasher("sha256").update(text).digest("hex")}`;
 
 /** The frontmatter at the top of a SKILL.md, every field as written, or null when there is none to read. */
 function frontmatter(text: string): Record<string, unknown> | null {
@@ -39,7 +46,9 @@ function frontmatter(text: string): Record<string, unknown> | null {
   if (!match) return null;
   try {
     const fields = Bun.YAML.parse(match[1]!);
-    return fields && typeof fields === "object" && !Array.isArray(fields) ? (fields as Record<string, unknown>) : null;
+    return fields && typeof fields === "object" && !Array.isArray(fields)
+      ? (fields as Record<string, unknown>)
+      : null;
   } catch {
     return null;
   }
@@ -79,7 +88,10 @@ export class PorticoSkills {
     } catch (err) {
       this.log("warn", "skills_read_failed", { error: errorName(err) });
       if (this.last) return this.last.skills;
-      throw new McpError(ErrorCode.InternalError, `Portico's skills couldn't be read from ${this.base}. Try again later.`);
+      throw new McpError(
+        ErrorCode.InternalError,
+        `Portico's skills couldn't be read from ${this.base}. Try again later.`,
+      );
     }
   }
 
@@ -93,7 +105,10 @@ export class PorticoSkills {
   }
 
   private async get(path: string): Promise<Response> {
-    const res = await this.doFetch(`${this.base}${path}`, { redirect: "error", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const res = await this.doFetch(`${this.base}${path}`, {
+      redirect: "error",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return res;
   }
@@ -103,31 +118,59 @@ export class PorticoSkills {
    * whose digest or frontmatter doesn't match the index, say from a deploy in between, is left out until the next reading.
    */
   private async load(): Promise<Loaded[]> {
-    const index = (await (await this.get("/.well-known/agent-skills/index.json")).json()) as { skills?: unknown };
+    const index = (await (await this.get("/.well-known/agent-skills/index.json")).json()) as {
+      skills?: unknown;
+    };
     const listed = Array.isArray(index.skills) ? (index.skills as Record<string, unknown>[]) : [];
     const skills: Loaded[] = [];
     for (const item of listed) {
       const name = item?.name;
-      if (item?.type !== "skill-md" || typeof name !== "string" || name.length > 64 || !SKILL_NAME.test(name)) continue;
+      if (
+        item?.type !== "skill-md" ||
+        typeof name !== "string" ||
+        name.length > 64 ||
+        !SKILL_NAME.test(name)
+      )
+        continue;
       const text = await (await this.get(`/.well-known/agent-skills/${name}/SKILL.md`)).text();
       const fields = frontmatter(text);
       const digest = sha256(text);
-      if (digest !== item.digest || fields?.name !== name || typeof fields.description !== "string") {
+      if (
+        digest !== item.digest ||
+        fields?.name !== name ||
+        typeof fields.description !== "string"
+      ) {
         this.log("warn", "skill_mismatch", { skill: name });
         continue;
       }
       const uri = `skill://${name}/SKILL.md`;
-      skills.push({ entry: { uri, frontmatter: fields, resources: [{ uri, digest, size: Buffer.byteLength(text, "utf8") }] }, text });
+      skills.push({
+        entry: {
+          uri,
+          frontmatter: fields,
+          resources: [{ uri, digest, size: Buffer.byteLength(text, "utf8") }],
+        },
+        text,
+      });
     }
     return skills;
   }
 }
 
-const ListSkillsRequest = z.object({ method: z.literal("skills/list"), params: z.object({ cursor: z.string().optional() }).passthrough().optional() });
-const GetSkillRequest = z.object({ method: z.literal("skills/get"), params: z.object({ uri: z.string().optional() }).passthrough().optional() });
+const ListSkillsRequest = z.object({
+  method: z.literal("skills/list"),
+  params: z.object({ cursor: z.string().optional() }).passthrough().optional(),
+});
+const GetSkillRequest = z.object({
+  method: z.literal("skills/get"),
+  params: z.object({ uri: z.string().optional() }).passthrough().optional(),
+});
 
 const fresh = { ttlMs: SKILLS_TTL_MS, cacheScope: "public" } as const;
-const unknownSkill = (uri: unknown) => new McpError(ErrorCode.InvalidParams, "Unknown skill", { uri: typeof uri === "string" ? uri.slice(0, 300) : null });
+const unknownSkill = (uri: unknown) =>
+  new McpError(ErrorCode.InvalidParams, "Unknown skill", {
+    uri: typeof uri === "string" ? uri.slice(0, 300) : null,
+  });
 
 /**
  * skills/list, skills/get and resources/read of a skill's file. Without skills (a computer that hasn't joined, so no
@@ -149,6 +192,9 @@ export function serveSkills(server: Server, skills: PorticoSkills | null): void 
   server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     const found = await skills?.find(request.params.uri);
     if (!found) throw unknownSkill(request.params.uri);
-    return { contents: [{ uri: found.entry.uri, mimeType: "text/markdown", text: found.text }], ...fresh };
+    return {
+      contents: [{ uri: found.entry.uri, mimeType: "text/markdown", text: found.text }],
+      ...fresh,
+    };
   });
 }

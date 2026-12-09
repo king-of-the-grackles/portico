@@ -35,7 +35,8 @@ export interface CliDeps extends Pick<LeaveDeps, "findClaude" | "uninstall"> {
   command?: string;
 }
 
-export const JOIN_USAGE = "join <address> [--name <computer>] [--replace] [--no-allow] [--wait <seconds>] | join --code <4 digits> [--no-allow]";
+export const JOIN_USAGE =
+  "join <address> [--name <computer>] [--replace] [--no-allow] [--wait <seconds>] | join --code <4 digits> [--no-allow]";
 const JOIN_OPTIONS = ["--name", "--replace", "--no-allow", "--wait", "--code"];
 
 const QUESTION_USAGE = "question <id> [--folder <folder>] [--client claude-code|codex]";
@@ -158,7 +159,8 @@ export function parseJoinArgs(args: string[]): JoinArgs | string {
     }
   }
   parsed.address = words.join(" ").trim();
-  if (!parsed.address && parsed.code === undefined) return "The Portico server's address is required.";
+  if (!parsed.address && parsed.code === undefined)
+    return "The Portico server's address is required.";
   return parsed;
 }
 
@@ -170,8 +172,24 @@ async function join(args: string[], io: CliIo, deps: CliDeps): Promise<number> {
   let joined: Awaited<ReturnType<typeof joinComputer>>;
   try {
     joined = await joinComputer(
-      { address: parsed.address || undefined, name, replace, client: "claude-code", waitSeconds, code },
-      { configPath: computerConfigPath(io.env), fetch: deps.fetch, hostname: deps.hostname, out: io.out, now: deps.now, sleep: deps.sleep, pollMs: deps.pollMs, readCode: deps.readCode },
+      {
+        address: parsed.address || undefined,
+        name,
+        replace,
+        client: "claude-code",
+        waitSeconds,
+        code,
+      },
+      {
+        configPath: computerConfigPath(io.env),
+        fetch: deps.fetch,
+        hostname: deps.hostname,
+        out: io.out,
+        now: deps.now,
+        sleep: deps.sleep,
+        pollMs: deps.pollMs,
+        readCode: deps.readCode,
+      },
     );
   } catch (err) {
     if (!(err instanceof JoinWaiting)) throw err;
@@ -179,9 +197,13 @@ async function join(args: string[], io: CliIo, deps: CliDeps): Promise<number> {
     return 0;
   }
   if (joined.already) {
-    io.out(`This computer is already on Portico at ${joined.url} as computer "${joined.computer}". Nothing to allow.`);
+    io.out(
+      `This computer is already on Portico at ${joined.url} as computer "${joined.computer}". Nothing to allow.`,
+    );
   } else if (joined.rekeyed) {
-    io.out(`Computer "${joined.computer}" on Portico at ${joined.url} has a new signing key. Its name, its agents and its token stay unchanged.`);
+    io.out(
+      `Computer "${joined.computer}" on Portico at ${joined.url} has a new signing key. Its name, its agents and its token stay unchanged.`,
+    );
   } else {
     io.out(`Joined Portico at ${joined.url} as computer "${joined.computer}".`);
     io.out(`Wrote ${joined.path} (mode 600).`);
@@ -192,10 +214,14 @@ async function join(args: string[], io: CliIo, deps: CliDeps): Promise<number> {
         "Sessions already open pick the key up after a restart.",
     );
   }
-  io.out("New Claude Code sessions on this computer join Portico automatically. Sessions already open join within a few seconds, or after a restart when the plugin was installed after the session started.");
+  io.out(
+    "New Claude Code sessions on this computer join Portico automatically. Sessions already open join within a few seconds, or after a restart when the plugin was installed after the session started.",
+  );
   io.out("To keep a folder off Portico, run /portico:off in a Claude Code session in that folder.");
   for (const folder of joined.unsynced) {
-    io.out(`${folder} was off before, but Portico couldn't be told to keep the folder off. Run /portico:off there again.`);
+    io.out(
+      `${folder} was off before, but Portico couldn't be told to keep the folder off. Run /portico:off there again.`,
+    );
   }
   if (!noAllow) {
     const allowed = allowLine(allowPorticoTools(claudeSettingsPath(io.env)));
@@ -204,7 +230,12 @@ async function join(args: string[], io: CliIo, deps: CliDeps): Promise<number> {
   return 0;
 }
 
-async function folderSwitch(args: string[], io: CliIo, deps: CliDeps, joins: boolean): Promise<number> {
+async function folderSwitch(
+  args: string[],
+  io: CliIo,
+  deps: CliDeps,
+  joins: boolean,
+): Promise<number> {
   const usage = joins ? "on [folder]" : "off [folder]";
   const option = args.find((arg) => arg.startsWith("--"));
   if (option !== undefined) return usageError(io, `Unknown option: ${option}.`, usage);
@@ -217,7 +248,9 @@ async function folderSwitch(args: string[], io: CliIo, deps: CliDeps, joins: boo
     now: deps.now,
   });
   io.out(
-    joins ? `${folder} is on Portico again: new sessions there join, and sessions already open there join after a restart.` : `${folder} is off Portico now: new sessions there stay off, and sessions already open there stay until closed.`,
+    joins
+      ? `${folder} is on Portico again: new sessions there join, and sessions already open there join after a restart.`
+      : `${folder} is off Portico now: new sessions there stay off, and sessions already open there stay until closed.`,
   );
   return 0;
 }
@@ -240,7 +273,8 @@ async function leave(args: string[], io: CliIo, deps: CliDeps): Promise<number> 
 
 function statusLine(args: string[], io: CliIo): number {
   const [word, ...rest] = args;
-  if (rest.length > 0 || (word !== undefined && word !== "on" && word !== "off")) return usageError(io, "status-line takes on, off or nothing.", "status-line [on|off]");
+  if (rest.length > 0 || (word !== undefined && word !== "on" && word !== "off"))
+    return usageError(io, "status-line takes on, off or nothing.", "status-line [on|off]");
   const path = computerConfigPath(io.env);
   const settings = claudeSettingsPath(io.env);
   if (word === undefined) {
@@ -288,7 +322,8 @@ async function question(args: string[], io: CliIo, deps: CliDeps): Promise<numbe
     const arg = args[i]!;
     if (arg === "--folder" || arg === "--client") {
       const value = args[++i];
-      if (value === undefined || value.startsWith("--")) return usageError(io, `${arg} needs a value.`, QUESTION_USAGE);
+      if (value === undefined || value.startsWith("--"))
+        return usageError(io, `${arg} needs a value.`, QUESTION_USAGE);
       if (arg === "--folder") folder = value;
       else client = value;
     } else if (arg.startsWith("--")) {
@@ -297,11 +332,26 @@ async function question(args: string[], io: CliIo, deps: CliDeps): Promise<numbe
       words.push(arg);
     }
   }
-  if (words.length !== 1 || !QUESTION_ID.test(words[0]!)) return usageError(io, "Give the question's ID, as request_input and the answer's notice show it.", QUESTION_USAGE);
-  if (!QUESTION_CLIENTS.includes(client)) return usageError(io, `--client is one of: ${QUESTION_CLIENTS.join(", ")}.`, QUESTION_USAGE);
-  const read = await readQuestion({ configPath: computerConfigPath(io.env), id: words[0]!, folder: resolve(io.cwd, folder), client, fetch: deps.fetch, now: deps.now });
+  if (words.length !== 1 || !QUESTION_ID.test(words[0]!))
+    return usageError(
+      io,
+      "Give the question's ID, as request_input and the answer's notice show it.",
+      QUESTION_USAGE,
+    );
+  if (!QUESTION_CLIENTS.includes(client))
+    return usageError(io, `--client is one of: ${QUESTION_CLIENTS.join(", ")}.`, QUESTION_USAGE);
+  const read = await readQuestion({
+    configPath: computerConfigPath(io.env),
+    id: words[0]!,
+    folder: resolve(io.cwd, folder),
+    client,
+    fetch: deps.fetch,
+    now: deps.now,
+  });
   if (!read.body) {
-    io.err(`Portico at ${read.url} has no such question asked by the ${client} agent of ${read.folder}. Nothing was read: this is not an answer.`);
+    io.err(
+      `Portico at ${read.url} has no such question asked by the ${client} agent of ${read.folder}. Nothing was read: this is not an answer.`,
+    );
     return 1;
   }
   io.out(JSON.stringify(read.body));

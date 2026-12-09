@@ -5,7 +5,14 @@ import { folderId } from "../src/computer";
 import { ApiError, type StatusReport } from "../src/portico-client";
 import type { OwnSession } from "../src/registry";
 import { recordHookEvent, sessionFacts } from "../src/session-state";
-import { composeDoing, factsReport, gitInfo, mapStatus, SessionWatcher, type SessionWatcherDeps } from "../src/status";
+import {
+  composeDoing,
+  factsReport,
+  gitInfo,
+  mapStatus,
+  SessionWatcher,
+  type SessionWatcherDeps,
+} from "../src/status";
 import { captureLog, tempDir, waitFor } from "./helpers";
 
 describe("status values", () => {
@@ -49,10 +56,23 @@ describe("status values", () => {
       return args.includes("--show-toplevel") ? "/w/dialog\nmain\n" : null;
     };
     expect(await gitInfo("/w/dialog/src", inside)).toEqual({ repo: "dialog", branch: "main" });
-    expect(calls[0]).toEqual(["-C", "/w/dialog/src", "rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"]);
-    expect(await gitInfo("/w/scratch", async () => null)).toEqual({ repo: "scratch", branch: null });
+    expect(calls[0]).toEqual([
+      "-C",
+      "/w/dialog/src",
+      "rev-parse",
+      "--show-toplevel",
+      "--abbrev-ref",
+      "HEAD",
+    ]);
+    expect(await gitInfo("/w/scratch", async () => null)).toEqual({
+      repo: "scratch",
+      branch: null,
+    });
     // A detached HEAD has no branch.
-    expect(await gitInfo("/w/dialog", async () => "/w/dialog\nHEAD\n")).toEqual({ repo: "dialog", branch: null });
+    expect(await gitInfo("/w/dialog", async () => "/w/dialog\nHEAD\n")).toEqual({
+      repo: "dialog",
+      branch: null,
+    });
     // The real git, outside any repo.
     const dir = tempDir();
     expect(await gitInfo(dir)).toEqual({ repo: basename(dir), branch: null });
@@ -60,7 +80,14 @@ describe("status values", () => {
 });
 
 function fakeSession(status = "idle"): OwnSession {
-  return { pid: 4242, sessionId: "s-1", cwd: "/w/dialog", status, name: null, messagingSocketPath: null };
+  return {
+    pid: 4242,
+    sessionId: "s-1",
+    cwd: "/w/dialog",
+    status,
+    name: null,
+    messagingSocketPath: null,
+  };
 }
 
 function watcherDeps(overrides: Partial<SessionWatcherDeps> = {}) {
@@ -88,13 +115,25 @@ describe("SessionWatcher", () => {
     watcher.start();
     try {
       await waitFor(() => reports.length === 1);
-      expect(reports[0]).toMatchObject({ status: "idle", doing: null, repo: "dialog", branch: "main", state: "available" });
+      expect(reports[0]).toMatchObject({
+        status: "idle",
+        doing: null,
+        repo: "dialog",
+        branch: "main",
+        state: "available",
+      });
       await Bun.sleep(100);
       expect(reports).toHaveLength(1); // ten polls, nothing changed
 
       session.status = "busy";
       await waitFor(() => reports.length === 2);
-      expect(reports[1]).toMatchObject({ status: "busy", doing: null, repo: "dialog", branch: "main", state: "working" });
+      expect(reports[1]).toMatchObject({
+        status: "busy",
+        doing: null,
+        repo: "dialog",
+        branch: "main",
+        state: "working",
+      });
       const changedAt = Date.now();
 
       await waitFor(() => reports.length === 3, 2000);
@@ -159,8 +198,23 @@ describe("SessionWatcher", () => {
   });
 
   test("a value outside Portico's bounds goes as null, so one odd value never costs the whole report", () => {
-    const base = sessionFacts({ registry: null, hooks: null, line: null, transcript: null, now: 0 });
-    const odd = { ...base, state: "paused" as const, until: Date.parse("2026-12-03T14:00:00Z"), model: "claude fable", contextTokens: 20_000_000, contextWindow: 999, contextPercent: 101, lastTurnAt: Number.NaN };
+    const base = sessionFacts({
+      registry: null,
+      hooks: null,
+      line: null,
+      transcript: null,
+      now: 0,
+    });
+    const odd = {
+      ...base,
+      state: "paused" as const,
+      until: Date.parse("2026-12-03T14:00:00Z"),
+      model: "claude fable",
+      contextTokens: 20_000_000,
+      contextWindow: 999,
+      contextPercent: 101,
+      lastTurnAt: Number.NaN,
+    };
     expect(factsReport(odd, { plugin: "0.17", claudeCode: "2.1.334" })).toEqual({
       state: "paused",
       until: "2026-12-03T14:00:00.000Z",
@@ -172,14 +226,34 @@ describe("SessionWatcher", () => {
       plugin_version: null,
       claude_code_version: "2.1.334",
     });
-    const fine = { ...base, until: 1, model: "claude-fable-5-2[1m]", contextTokens: 412_000, contextWindow: 1_000_000, contextPercent: 41.2 };
+    const fine = {
+      ...base,
+      until: 1,
+      model: "claude-fable-5-2[1m]",
+      contextTokens: 412_000,
+      contextWindow: 1_000_000,
+      contextPercent: 41.2,
+    };
     // A reset time goes only with paused.
-    expect(factsReport(fine, { plugin: "0.17.0", claudeCode: null })).toMatchObject({ state: "available", until: null, model: "claude-fable-5-2[1m]", context_tokens: 412_000, context_window: 1_000_000, context_percent: 41.2 });
+    expect(factsReport(fine, { plugin: "0.17.0", claudeCode: null })).toMatchObject({
+      state: "available",
+      until: null,
+      model: "claude-fable-5-2[1m]",
+      context_tokens: 412_000,
+      context_window: 1_000_000,
+      context_percent: 41.2,
+    });
   });
 
   test("the status line add-on's saved line is read only while the add-on is on", async () => {
     const dir = tempDir();
-    writeFileSync(join(dir, "s-1.line.json"), JSON.stringify({ session_id: "s-1", context_window: { context_window_size: 200_000, used_percentage: 41 } }));
+    writeFileSync(
+      join(dir, "s-1.line.json"),
+      JSON.stringify({
+        session_id: "s-1",
+        context_window: { context_window_size: 200_000, used_percentage: 41 },
+      }),
+    );
     let on = true;
     const { deps, reports } = watcherDeps({ stateDir: dir, pollMs: 10, lineOn: () => on });
     const watcher = new SessionWatcher(deps);
@@ -198,11 +272,24 @@ describe("SessionWatcher", () => {
   test("a saved line older than the transcript's latest entry by over a minute is not read: another status line runs now", async () => {
     const dir = tempDir();
     const line = join(dir, "s-1.line.json");
-    writeFileSync(line, JSON.stringify({ session_id: "s-1", context_window: { context_window_size: 200_000, used_percentage: 41 } }));
+    writeFileSync(
+      line,
+      JSON.stringify({
+        session_id: "s-1",
+        context_window: { context_window_size: 200_000, used_percentage: 41 },
+      }),
+    );
     const transcript = join(dir, "s-1.jsonl");
-    writeFileSync(transcript, `${JSON.stringify({ type: "user", timestamp: new Date().toISOString(), message: { content: "x" } })}\n`);
+    writeFileSync(
+      transcript,
+      `${JSON.stringify({ type: "user", timestamp: new Date().toISOString(), message: { content: "x" } })}\n`,
+    );
     utimesSync(line, new Date(Date.now() - 120_000), new Date(Date.now() - 120_000));
-    const { deps, reports } = watcherDeps({ stateDir: dir, pollMs: 10, transcriptOf: () => transcript });
+    const { deps, reports } = watcherDeps({
+      stateDir: dir,
+      pollMs: 10,
+      transcriptOf: () => transcript,
+    });
     const watcher = new SessionWatcher(deps);
     watcher.start();
     try {
@@ -227,7 +314,17 @@ describe("SessionWatcher", () => {
         entry({
           type: "assistant",
           message: {
-            content: [{ type: "tool_use", name: "TodoWrite", input: { todos: [{ content: "Add tests", activeForm: "Adding tests", status: "in_progress" }] } }],
+            content: [
+              {
+                type: "tool_use",
+                name: "TodoWrite",
+                input: {
+                  todos: [
+                    { content: "Add tests", activeForm: "Adding tests", status: "in_progress" },
+                  ],
+                },
+              },
+            ],
           },
         }),
     );
@@ -244,7 +341,12 @@ describe("SessionWatcher", () => {
     watcher.start();
     try {
       await waitFor(() => reports.length === 1);
-      expect(reports[0]).toMatchObject({ status: "busy", doing: "Fix login · Adding tests", repo: "dialog", branch: "main" });
+      expect(reports[0]).toMatchObject({
+        status: "busy",
+        doing: "Fix login · Adding tests",
+        repo: "dialog",
+        branch: "main",
+      });
       await Bun.sleep(50);
       expect(lookups).toEqual(["s-1"]); // a found path is cached
     } finally {
@@ -287,7 +389,9 @@ describe("SessionWatcher", () => {
     try {
       await waitFor(() => readFailures().length === 1);
       await Bun.sleep(60);
-      expect(readFailures()).toEqual([{ level: "warn", msg: "status_read_failed", fields: { error: "TypeError" } }]);
+      expect(readFailures()).toEqual([
+        { level: "warn", msg: "status_read_failed", fields: { error: "TypeError" } },
+      ]);
       failing = false;
       await waitFor(() => reports.some((r) => r.status === "busy"));
       // A new run of failures after a good read is logged again, once.
@@ -314,13 +418,18 @@ describe("SessionWatcher", () => {
       },
       pollMs: 10,
     });
-    const watcher = new SessionWatcher({ ...deps, locate: () => ({ ...fakeSession("busy"), sessionId: "s-private-id" }) });
+    const watcher = new SessionWatcher({
+      ...deps,
+      locate: () => ({ ...fakeSession("busy"), sessionId: "s-private-id" }),
+    });
     watcher.start();
     try {
       await waitFor(() => logs.lines.some((l) => l.msg === "status_report_failed"));
       await Bun.sleep(50);
       // Logged once per failure streak, not on every poll.
-      expect(logs.lines.filter((l) => l.msg === "status_report_failed")).toEqual([{ level: "warn", msg: "status_report_failed", fields: { error: "ApiError" } }]);
+      expect(logs.lines.filter((l) => l.msg === "status_report_failed")).toEqual([
+        { level: "warn", msg: "status_report_failed", fields: { error: "ApiError" } },
+      ]);
       fail = false;
       await waitFor(() => sent.length === 1);
       expect(sent[0]).toMatchObject({ status: "busy", branch: "secret-branch" });
@@ -328,6 +437,7 @@ describe("SessionWatcher", () => {
       watcher.stop();
     }
     const logged = JSON.stringify(logs.lines);
-    for (const secret of ["Secret plan", "secret-branch", "s-private-id", "/w/dialog"]) expect(logged).not.toContain(secret);
+    for (const secret of ["Secret plan", "secret-branch", "s-private-id", "/w/dialog"])
+      expect(logged).not.toContain(secret);
   });
 });

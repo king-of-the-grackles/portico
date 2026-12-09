@@ -11,7 +11,12 @@ const chain = (pairs: [number, number][]) => {
 
 test("finds the nearest ancestor that has a session file", () => {
   const dir = tempDir();
-  writeSessionFile(dir, 300, { sessionId: "s-1", cwd: "/work/dialog", status: "busy", messagingSocketPath: "/tmp/x.sock" });
+  writeSessionFile(dir, 300, {
+    sessionId: "s-1",
+    cwd: "/work/dialog",
+    status: "busy",
+    messagingSocketPath: "/tmp/x.sock",
+  });
   const found = findOwnSession({
     sessionsDir: dir,
     startPid: 100,
@@ -21,7 +26,13 @@ test("finds the nearest ancestor that has a session file", () => {
       [300, 1],
     ]),
   });
-  expect(found).toMatchObject({ pid: 300, sessionId: "s-1", cwd: "/work/dialog", status: "busy", messagingSocketPath: "/tmp/x.sock" });
+  expect(found).toMatchObject({
+    pid: 300,
+    sessionId: "s-1",
+    cwd: "/work/dialog",
+    status: "busy",
+    messagingSocketPath: "/tmp/x.sock",
+  });
 });
 
 test("stops at pid 1, at a missing parent, or after maxDepth", () => {
@@ -35,7 +46,9 @@ test("stops at pid 1, at a missing parent, or after maxDepth", () => {
     [400, 900],
   ]);
   expect(findOwnSession({ sessionsDir: dir, startPid: 100, parentOf, maxDepth: 3 })).toBeNull();
-  expect(findOwnSession({ sessionsDir: dir, startPid: 100, parentOf, maxDepth: 6 })?.sessionId).toBe("far");
+  expect(
+    findOwnSession({ sessionsDir: dir, startPid: 100, parentOf, maxDepth: 6 })?.sessionId,
+  ).toBe("far");
   expect(findOwnSession({ sessionsDir: dir, startPid: 1, parentOf })).toBeNull();
 });
 
@@ -59,7 +72,11 @@ test("SessionLocator finds the pid once and re-reads that file on every call", (
   const dir = tempDir();
   writeSessionFile(dir, 300, { sessionId: "s-1", cwd: "/w", status: "idle" });
   let walks = 0;
-  const locator = new SessionLocator({ sessionsDir: dir, startPid: 300, parentOf: () => (walks++, null) });
+  const locator = new SessionLocator({
+    sessionsDir: dir,
+    startPid: 300,
+    parentOf: () => (walks++, null),
+  });
   expect(locator.current()?.status).toBe("idle");
   writeSessionFile(dir, 300, { sessionId: "s-1", cwd: "/w", status: "busy" });
   expect(locator.current()?.status).toBe("busy");
@@ -70,7 +87,12 @@ test("SessionLocator walks every 5 s while nothing is found for the first minute
   const dir = tempDir();
   let now = 1_000_000;
   let walks = 0;
-  const locator = new SessionLocator({ sessionsDir: dir, startPid: 300, parentOf: () => (walks++, null), now: () => now });
+  const locator = new SessionLocator({
+    sessionsDir: dir,
+    startPid: 300,
+    parentOf: () => (walks++, null),
+    now: () => now,
+  });
   const callAt = (ms: number) => {
     now = 1_000_000 + ms;
     return locator.current();

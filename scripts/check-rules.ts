@@ -9,7 +9,14 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, posix } from "node:path";
 import { API } from "typescript/unstable/async";
-import { type Node, type SourceFile as Parsed, isCallExpression, isIdentifier, isNoSubstitutionTemplateLiteral, isStringLiteral } from "typescript/unstable/ast";
+import {
+  type Node,
+  type SourceFile as Parsed,
+  isCallExpression,
+  isIdentifier,
+  isNoSubstitutionTemplateLiteral,
+  isStringLiteral,
+} from "typescript/unstable/ast";
 import { createVirtualFileSystem } from "typescript/unstable/fs";
 
 export type SourceFile = { path: string; text: string };
@@ -25,13 +32,20 @@ const under = (path: string, dirs: string[]) => dirs.some((dir) => path.startsWi
 
 /** One finding per line of the file that any of the patterns matches. */
 function matchLines(file: SourceFile, patterns: RegExp[], message: string): Finding[] {
-  return file.text.split(/\r?\n/).flatMap((text, i) => (patterns.some((p) => p.test(text)) ? [{ path: file.path, line: i + 1, message }] : []));
+  return file.text
+    .split(/\r?\n/)
+    .flatMap((text, i) =>
+      patterns.some((p) => p.test(text)) ? [{ path: file.path, line: i + 1, message }] : [],
+    );
 }
 
 /** Rule 1: no stopping processes by name in scripts/, e2e/ or server/scripts/. */
 export function noKillByName(files: SourceFile[]): Finding[] {
-  const message = "Stop the process by the ID you started (keep it in a PID file), not by name: other workers run scripts with the same names.";
-  return files.filter((f) => under(f.path, ["scripts/", "e2e/", "server/scripts/"])).flatMap((f) => matchLines(f, [/\b(?:pkill|killall)\b/], message));
+  const message =
+    "Stop the process by the ID you started (keep it in a PID file), not by name: other workers run scripts with the same names.";
+  return files
+    .filter((f) => under(f.path, ["scripts/", "e2e/", "server/scripts/"]))
+    .flatMap((f) => matchLines(f, [/\b(?:pkill|killall)\b/], message));
 }
 
 const PORT = "(?:3000|5173|8000)";
@@ -46,8 +60,11 @@ const FIXED_PORTS = [
 
 /** Rule 2: no hard-coded 3000, 5173 or 8000 as a listen port or local address in scripts/ and e2e/. */
 export function noFixedPorts(files: SourceFile[]): Finding[] {
-  const message = "Take the port from e2e/lib/free-port.sh or the environment, not a fixed 3000, 5173 or 8000: other workers use those.";
-  return files.filter((f) => under(f.path, ["scripts/", "e2e/"])).flatMap((f) => matchLines(f, FIXED_PORTS, message));
+  const message =
+    "Take the port from e2e/lib/free-port.sh or the environment, not a fixed 3000, 5173 or 8000: other workers use those.";
+  return files
+    .filter((f) => under(f.path, ["scripts/", "e2e/"]))
+    .flatMap((f) => matchLines(f, FIXED_PORTS, message));
 }
 
 const DEPLOY_ALLOWED = [".github/workflows/", "scripts/deploy/", "README.md", "CONTRIBUTING.md"];
@@ -56,11 +73,19 @@ const DEPLOY_QUOTED = ["server/test/deploy-dev-branch.test.ts"];
 
 /** Rule 3: Fly and Wrangler deploy commands appear only in the workflows, scripts/deploy/, README.md and CONTRIBUTING.md. */
 export function deployOnlyInWorkflows(files: SourceFile[]): Finding[] {
-  const message = "Deploys run only from .github/workflows/ (with scripts/deploy/): start the workflow instead, see CONTRIBUTING.md.";
+  const message =
+    "Deploys run only from .github/workflows/ (with scripts/deploy/): start the workflow instead, see CONTRIBUTING.md.";
   return files
-    .filter((f) => !DEPLOY_ALLOWED.some((allowed) => (allowed.endsWith("/") ? f.path.startsWith(allowed) : f.path === allowed)))
+    .filter(
+      (f) =>
+        !DEPLOY_ALLOWED.some((allowed) =>
+          allowed.endsWith("/") ? f.path.startsWith(allowed) : f.path === allowed,
+        ),
+    )
     .filter((f) => !DEPLOY_QUOTED.includes(f.path))
-    .flatMap((f) => matchLines(f, [/\b(?:fly|flyctl)\s+deploy\b/, /\bwrangler\s+deploy\b/], message));
+    .flatMap((f) =>
+      matchLines(f, [/\b(?:fly|flyctl)\s+deploy\b/, /\bwrangler\s+deploy\b/], message),
+    );
 }
 
 /** A module a source file names: an import, an `export ... from`, a `require()` or a reference, and the line it is on. */
@@ -82,12 +107,17 @@ export async function importsOf(files: SourceFile[]): Promise<Map<string, Import
   const config = `${root}/tsconfig.json`;
   const options = { allowJs: true, noResolve: true, noLib: true, types: [] };
   const fs = createVirtualFileSystem({
-    [config]: JSON.stringify({ compilerOptions: options, files: code.map((f) => `${root}/${f.path}`) }),
+    [config]: JSON.stringify({
+      compilerOptions: options,
+      files: code.map((f) => `${root}/${f.path}`),
+    }),
     ...Object.fromEntries(code.map((f) => [`${root}/${f.path}`, f.text])),
   });
   const api = new API({ cwd: root, fs });
   try {
-    const program = (await api.updateSnapshot({ openProjects: [config] })).getProject(config)?.program;
+    const program = (await api.updateSnapshot({ openProjects: [config] })).getProject(
+      config,
+    )?.program;
     if (!program) throw new Error("TypeScript opened no project for the files to read");
     const read = new Map<string, Import[]>();
     for (const f of code) {
@@ -105,20 +135,42 @@ export async function importsOf(files: SourceFile[]): Promise<Map<string, Import
 function modulesNamed(file: Parsed): Import[] {
   const names = new Map<number, string>(); // start -> module name; a require() in a JavaScript file is listed twice
   const add = (node: Node) => {
-    if (isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) names.set(node.getStart(file), node.text);
+    if (isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node))
+      names.set(node.getStart(file), node.text);
   };
   for (const node of [...file.imports, ...file.moduleAugmentations]) add(node);
   const visit = (node: Node): undefined => {
-    if (isCallExpression(node) && isIdentifier(node.expression) && node.expression.text === "require" && node.arguments.length === 1) add(node.arguments[0]!);
+    if (
+      isCallExpression(node) &&
+      isIdentifier(node.expression) &&
+      node.expression.text === "require" &&
+      node.arguments.length === 1
+    )
+      add(node.arguments[0]!);
     node.forEachChild(visit);
   };
   file.forEachChild(visit);
   for (const ref of file.referencedFiles) names.set(ref.pos, ref.fileName);
-  return [...names].sort(([a], [b]) => a - b).map(([start, specifier]) => ({ line: file.getLineAndCharacterOfPosition(start).line + 1, specifier }));
+  return [...names]
+    .sort(([a], [b]) => a - b)
+    .map(([start, specifier]) => ({
+      line: file.getLineAndCharacterOfPosition(start).line + 1,
+      specifier,
+    }));
 }
 
 /** The folders around server/src/core. They import core; core imports none of them. */
-const OUTER = ["web", "api", "agent-api", "computer-api", "join-api", "file-api", "feedback-api", "oauth", "commands"];
+const OUTER = [
+  "web",
+  "api",
+  "agent-api",
+  "computer-api",
+  "join-api",
+  "file-api",
+  "feedback-api",
+  "oauth",
+  "commands",
+];
 
 /** Which folders a folder never imports from, and the rule in words. Shown with the table in CLAUDE.md, "Boundaries". */
 export const BOUNDARIES: { from: string; to: string[]; rule: string }[] = [
@@ -144,14 +196,20 @@ export const BOUNDARIES: { from: string; to: string[]; rule: string }[] = [
  * here once its import, or its file, is gone. Both are type only: the Core object carries the live streams, whose classes live in
  * agent-api and api.
  */
-export const KNOWN_CROSSINGS = ["server/src/core/core.ts -> server/src/agent-api/stream", "server/src/core/core.ts -> server/src/api/events"];
+export const KNOWN_CROSSINGS = [
+  "server/src/core/core.ts -> server/src/agent-api/stream",
+  "server/src/core/core.ts -> server/src/api/events",
+];
 
 /**
  * Rule 5: no folder imports from one its boundary forbids. Relative imports are resolved, so any spelling of a path
  * counts. A known crossing passes while its import is there; once it is gone, from a changed file or a deleted one,
  * the entry fails until it is removed.
  */
-export async function importBoundaries(files: SourceFile[], known = KNOWN_CROSSINGS): Promise<Finding[]> {
+export async function importBoundaries(
+  files: SourceFile[],
+  known = KNOWN_CROSSINGS,
+): Promise<Finding[]> {
   const inside = (path: string, dir: string) => path.startsWith(dir) || path === dir.slice(0, -1);
   const seen = new Set<string>();
   const findings = [...(await importsOf(files))].flatMap(([path, imports]) =>
@@ -160,7 +218,9 @@ export async function importBoundaries(files: SourceFile[], known = KNOWN_CROSSI
       const target = posix.normalize(posix.join(posix.dirname(path), specifier));
       const crossing = `${path} -> ${target.replace(CODE, "")}`;
       if (known.includes(crossing)) return (seen.add(crossing), []);
-      return BOUNDARIES.filter((b) => path.startsWith(b.from) && b.to.some((dir) => inside(target, dir))).map((b) => ({
+      return BOUNDARIES.filter(
+        (b) => path.startsWith(b.from) && b.to.some((dir) => inside(target, dir)),
+      ).map((b) => ({
         path,
         line,
         message: `imports ${target} ("${specifier}"), but ${b.rule}.`,
@@ -180,7 +240,12 @@ export async function importBoundaries(files: SourceFile[], known = KNOWN_CROSSI
 
 /** Rules 1 to 3 and 5 on the repository's files. */
 export async function checkFiles(files: SourceFile[], known = KNOWN_CROSSINGS): Promise<Finding[]> {
-  return [...noKillByName(files), ...noFixedPorts(files), ...deployOnlyInWorkflows(files), ...(await importBoundaries(files, known))];
+  return [
+    ...noKillByName(files),
+    ...noFixedPorts(files),
+    ...deployOnlyInWorkflows(files),
+    ...(await importBoundaries(files, known)),
+  ];
 }
 
 /** The line and the names scripts/deploy/visible.sh reads, to pick the flows it records after the merge. */
@@ -193,7 +258,9 @@ export function visibleNamesFlows(pr: PullRequest, flows: string[]): Finding[] {
   const path = `pull request #${pr.number} text`;
   // Each line is read as visible.sh reads it. A line that starts inside an HTML comment, such as the template's
   // example, isn't shown and so doesn't count here, though visible.sh would read it too.
-  const comments = [...pr.body.matchAll(/<!--[\s\S]*?(?:-->|$)/g)].map((m) => [m.index, m.index + m[0].length] as const);
+  const comments = [...pr.body.matchAll(/<!--[\s\S]*?(?:-->|$)/g)].map(
+    (m) => [m.index, m.index + m[0].length] as const,
+  );
   const findings: Finding[] = [];
   let named = false;
   let start = 0;
@@ -204,26 +271,46 @@ export function visibleNamesFlows(pr: PullRequest, flows: string[]): Finding[] {
     if (!match || comments.some(([from, to]) => lineStart >= from && lineStart < to)) return;
     named = true;
     const names = match[1]!.replace(/[A-Z]/g, (c) => c.toLowerCase()).match(FLOW_NAME) ?? [];
-    if (names.length === 0) findings.push({ path, line: i + 1, message: `Name at least one flow after "Smoke flows:", from e2e/smoke/flows/: ${flows.join(", ")}.` });
+    if (names.length === 0)
+      findings.push({
+        path,
+        line: i + 1,
+        message: `Name at least one flow after "Smoke flows:", from e2e/smoke/flows/: ${flows.join(", ")}.`,
+      });
     for (const name of new Set(names)) {
       if (!flows.includes(name)) {
-        findings.push({ path, line: i + 1, message: `"${name}" is not a flow in e2e/smoke/flows/: name one that is (${flows.join(", ")}), or add e2e/smoke/flows/${name}.flow.ts in this pull request.` });
+        findings.push({
+          path,
+          line: i + 1,
+          message: `"${name}" is not a flow in e2e/smoke/flows/: name one that is (${flows.join(", ")}), or add e2e/smoke/flows/${name}.flow.ts in this pull request.`,
+        });
       }
     }
   });
   if (!named) {
-    findings.push({ path, line: 0, message: 'The label `visible` asks for a line "Smoke flows: <flow>" outside any HTML comment, naming flows from e2e/smoke/flows/ that show the change; remove the label if no user sees it.' });
+    findings.push({
+      path,
+      line: 0,
+      message:
+        'The label `visible` asks for a line "Smoke flows: <flow>" outside any HTML comment, naming flows from e2e/smoke/flows/ that show the change; remove the label if no user sees it.',
+    });
   }
   return findings;
 }
 
 /** The pull request in a GitHub pull_request event payload, or null for another event. */
 export function pullRequestFromEvent(event: unknown): PullRequest | null {
-  const pr = (event as { pull_request?: { number?: unknown; labels?: { name?: unknown }[]; body?: unknown } } | null)?.pull_request;
+  const pr = (
+    event as {
+      pull_request?: { number?: unknown; labels?: { name?: unknown }[]; body?: unknown };
+    } | null
+  )?.pull_request;
   if (!pr) return null;
   return {
     number: typeof pr.number === "number" ? pr.number : 0,
-    labels: (pr.labels ?? []).flatMap((label) => (typeof label.name === "string" ? [label.name] : [])),
+    labels: (pr.labels ?? []).flatMap((label) =>
+      typeof label.name === "string" ? [label.name] : [],
+    ),
     body: typeof pr.body === "string" ? pr.body : "",
   };
 }
@@ -238,8 +325,12 @@ export function smokeFlows(root = ROOT): string[] {
 
 /** The repository's text files, tracked or new but not ignored, without this script and its tests. */
 export function repoFiles(root = ROOT): SourceFile[] {
-  const listed = Bun.spawnSync(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root });
-  if (listed.exitCode !== 0) throw new Error(`git ls-files failed in ${root}: ${listed.stderr.toString()}`);
+  const listed = Bun.spawnSync(
+    ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    { cwd: root },
+  );
+  if (listed.exitCode !== 0)
+    throw new Error(`git ls-files failed in ${root}: ${listed.stderr.toString()}`);
   const paths = [...new Set(listed.stdout.toString().split("\0").filter(Boolean))];
   return paths
     .filter((path) => !SELF.includes(path))
@@ -259,7 +350,9 @@ function report(findings: Finding[]) {
   for (const f of findings) {
     console.error(f.line > 0 ? `${f.path}:${f.line}: ${f.message}` : `${f.path}: ${f.message}`);
     if (process.env.GITHUB_ACTIONS === "true") {
-      const where = f.path.startsWith("pull request") ? "title=Visible change" : `file=${encode(f.path).replace(/,/g, "%2C").replace(/:/g, "%3A")},line=${f.line}`;
+      const where = f.path.startsWith("pull request")
+        ? "title=Visible change"
+        : `file=${encode(f.path).replace(/,/g, "%2C").replace(/:/g, "%3A")},line=${f.line}`;
       console.log(`::error ${where}::${encode(f.message)}`);
     }
   }
@@ -278,8 +371,13 @@ if (import.meta.main) {
   }
   report(findings);
   if (findings.length > 0) {
-    if (args[0] === "--pull-request") console.error("Edit the pull request's text or labels to run this check again: running the job again reads the old text.");
+    if (args[0] === "--pull-request")
+      console.error(
+        "Edit the pull request's text or labels to run this check again: running the job again reads the old text.",
+      );
     process.exit(1);
   }
-  console.log(args[0] === "--pull-request" ? "rules: the pull request passes" : "rules: no findings");
+  console.log(
+    args[0] === "--pull-request" ? "rules: the pull request passes" : "rules: no findings",
+  );
 }

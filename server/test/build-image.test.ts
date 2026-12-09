@@ -17,10 +17,19 @@ function run(behaviour: string, env: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "portico-build-image-"));
   const calls = join(dir, "calls");
   const output = join(dir, "output");
-  writeFileSync(join(dir, "flyctl"), `#!/usr/bin/env bash\necho "$*" >>"${calls}"\nn="$(wc -l <"${calls}")"\n${behaviour}\n`);
+  writeFileSync(
+    join(dir, "flyctl"),
+    `#!/usr/bin/env bash\necho "$*" >>"${calls}"\nn="$(wc -l <"${calls}")"\n${behaviour}\n`,
+  );
   chmodSync(join(dir, "flyctl"), 0o755);
   const result = Bun.spawnSync(["bash", script, "fly.hosted.toml", "portico-chat", COMMIT], {
-    env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_OUTPUT: output, GITHUB_RUN_ID: "77", GITHUB_RUN_ATTEMPT: "2", ...env },
+    env: {
+      PATH: `${dir}:${process.env.PATH}`,
+      GITHUB_OUTPUT: output,
+      GITHUB_RUN_ID: "77",
+      GITHUB_RUN_ATTEMPT: "2",
+      ...env,
+    },
   });
   return {
     code: result.exitCode,
@@ -35,22 +44,32 @@ describe("scripts/deploy/build-image.sh", () => {
   test("a build that works is one call: build only, pushed, labelled for this commit, run and try", () => {
     const { code, calls, output, out } = run("exit 0");
     expect(code).toBe(0);
-    expect(calls).toEqual([`deploy -c fly.hosted.toml -a portico-chat --build-only --push --image-label commit-0123456789ab-77-2-1 --build-arg PORTICO_COMMIT=${COMMIT}`]);
+    expect(calls).toEqual([
+      `deploy -c fly.hosted.toml -a portico-chat --build-only --push --image-label commit-0123456789ab-77-2-1 --build-arg PORTICO_COMMIT=${COMMIT}`,
+    ]);
     expect(output).toBe("image=registry.fly.io/portico-chat:commit-0123456789ab-77-2-1\n");
-    expect(out.trim().split("\n").at(-1)).toBe("image=registry.fly.io/portico-chat:commit-0123456789ab-77-2-1");
+    expect(out.trim().split("\n").at(-1)).toBe(
+      "image=registry.fly.io/portico-chat:commit-0123456789ab-77-2-1",
+    );
   });
 
   test("a build that fails is tried once more, on Fly's own builder, under a label of its own", () => {
     const { code, calls, output, out } = run('[ "$n" = 1 ] && exit 1; exit 0');
     expect(code).toBe(0);
     expect(calls).toHaveLength(2);
-    expect(calls[1]).toBe(`deploy -c fly.hosted.toml -a portico-chat --build-only --push --image-label commit-0123456789ab-77-2-2 --build-arg PORTICO_COMMIT=${COMMIT} --depot=false`);
+    expect(calls[1]).toBe(
+      `deploy -c fly.hosted.toml -a portico-chat --build-only --push --image-label commit-0123456789ab-77-2-2 --build-arg PORTICO_COMMIT=${COMMIT} --depot=false`,
+    );
     expect(output).toBe("image=registry.fly.io/portico-chat:commit-0123456789ab-77-2-2\n");
-    expect(out).toContain("::warning title=Image build tried again::The first build of portico-chat failed (exit 1).");
+    expect(out).toContain(
+      "::warning title=Image build tried again::The first build of portico-chat failed (exit 1).",
+    );
   });
 
   test("a build that hangs is cut off and tried once more", () => {
-    const { code, calls, output, out } = run('[ "$n" = 1 ] && sleep 30; exit 0', { BUILD_TIMEOUT: "1" });
+    const { code, calls, output, out } = run('[ "$n" = 1 ] && sleep 30; exit 0', {
+      BUILD_TIMEOUT: "1",
+    });
     expect(code).toBe(0);
     expect(calls).toHaveLength(2);
     expect(calls[1]).toContain("--depot=false");
@@ -67,6 +86,7 @@ describe("scripts/deploy/build-image.sh", () => {
   });
 
   test("no call the script makes is a release: every one is --build-only", () => {
-    for (const behaviour of ["exit 0", "exit 1"]) for (const call of run(behaviour).calls) expect(call).toContain("--build-only");
+    for (const behaviour of ["exit 0", "exit 1"])
+      for (const call of run(behaviour).calls) expect(call).toContain("--build-only");
   });
 });

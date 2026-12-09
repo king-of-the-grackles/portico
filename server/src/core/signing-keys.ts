@@ -1,5 +1,12 @@
 import type { Database } from "bun:sqlite";
-import { checkProof, PROOF_WINDOW_SECONDS, PUBLIC_KEY, type ProofProblem, publicKeyOf, thumbprint } from "../../../plugin-claude-code/src/signing";
+import {
+  checkProof,
+  PROOF_WINDOW_SECONDS,
+  PUBLIC_KEY,
+  type ProofProblem,
+  publicKeyOf,
+  thumbprint,
+} from "../../../plugin-claude-code/src/signing";
 import type { Activity } from "./activity";
 import type { Changes } from "./changes";
 import { PorticoError } from "./errors";
@@ -61,7 +68,10 @@ function toKey(row: Row): SigningKey {
 /** A public key as a join sends it, or a bad_request. */
 export function checkPublicKey(value: unknown): string {
   if (typeof value !== "string" || !PUBLIC_KEY.test(value) || !publicKeyOf(value)) {
-    throw new PorticoError("bad_request", "public_key must be an Ed25519 public key: its 32 bytes in base64url.");
+    throw new PorticoError(
+      "bad_request",
+      "public_key must be an Ed25519 public key: its 32 bytes in base64url.",
+    );
   }
   return value;
 }
@@ -78,10 +88,12 @@ const PROOF_WORDS: Record<ProofProblem | "missing" | "wrong_key" | "replayed", s
     "A plugin older than 0.16 can't make a proof at all: update it. Or remove the key on Portico's Settings page to go back to the token alone.",
   malformed: "The DPoP proof can't be read.",
   bad_signature: "The DPoP proof's signature doesn't match the key the proof names.",
-  wrong_request: "The DPoP proof is for another request: its method or address differs from this one.",
+  wrong_request:
+    "The DPoP proof is for another request: its method or address differs from this one.",
   wrong_token: "The DPoP proof is for another token.",
   clock: `The DPoP proof's time is more than ${PROOF_WINDOW_SECONDS / 60} minutes from Portico's clock. Check this computer's clock.`,
-  wrong_key: "The DPoP proof is signed with a key other than the one registered. If the key was lost, join again to register a new one.",
+  wrong_key:
+    "The DPoP proof is signed with a key other than the one registered. If the key was lost, join again to register a new one.",
   replayed: "The DPoP proof was used already. Each request needs a new one.",
 };
 
@@ -138,8 +150,12 @@ export class SigningKeys {
   active(owner: KeyOwner): SigningKey | null {
     const row =
       "computerId" in owner
-        ? this.db.query("SELECT * FROM signing_keys WHERE computer_id = $id AND retired_at IS NULL").get({ id: owner.computerId })
-        : this.db.query("SELECT * FROM signing_keys WHERE agent_id = $id AND retired_at IS NULL").get({ id: owner.agentId });
+        ? this.db
+            .query("SELECT * FROM signing_keys WHERE computer_id = $id AND retired_at IS NULL")
+            .get({ id: owner.computerId })
+        : this.db
+            .query("SELECT * FROM signing_keys WHERE agent_id = $id AND retired_at IS NULL")
+            .get({ id: owner.agentId });
     return row ? toKey(row as Row) : null;
   }
 
@@ -150,26 +166,44 @@ export class SigningKeys {
 
   /** Any key by its thumbprint, a retired one too: what it signed before still checks. */
   byThumbprint(print: string): SigningKey | null {
-    const row = this.db.query("SELECT * FROM signing_keys WHERE thumbprint = $print").get({ print }) as Row | null;
+    const row = this.db
+      .query("SELECT * FROM signing_keys WHERE thumbprint = $print")
+      .get({ print }) as Row | null;
     return row ? toKey(row) : null;
   }
 
   /** Portico took in a message this agent signed under this address (its own, checked then): noted, once. */
   signedAs(agentId: string, address: string): void {
-    this.db.query("INSERT INTO agent_addresses (agent_id, address, first_at) VALUES ($agentId, $address, $at) ON CONFLICT DO NOTHING").run({ agentId, address, at: this.now().toISOString() });
+    this.db
+      .query(
+        "INSERT INTO agent_addresses (agent_id, address, first_at) VALUES ($agentId, $address, $at) ON CONFLICT DO NOTHING",
+      )
+      .run({ agentId, address, at: this.now().toISOString() });
   }
 
   /** Whether the agent ever signed a message as this address, as Portico noted when it took one in. */
   hasSignedAs(agentId: string, address: string): boolean {
-    return this.db.query("SELECT 1 FROM agent_addresses WHERE agent_id = $agentId AND address = $address").get({ agentId, address }) !== null;
+    return (
+      this.db
+        .query("SELECT 1 FROM agent_addresses WHERE agent_id = $agentId AND address = $address")
+        .get({ agentId, address }) !== null
+    );
   }
 
   /** Every key the computer or agent has had, newest first. */
   history(owner: KeyOwner): SigningKey[] {
     const rows =
       "computerId" in owner
-        ? this.db.query("SELECT * FROM signing_keys WHERE computer_id = $id ORDER BY created_at DESC, rowid DESC").all({ id: owner.computerId })
-        : this.db.query("SELECT * FROM signing_keys WHERE agent_id = $id ORDER BY created_at DESC, rowid DESC").all({ id: owner.agentId });
+        ? this.db
+            .query(
+              "SELECT * FROM signing_keys WHERE computer_id = $id ORDER BY created_at DESC, rowid DESC",
+            )
+            .all({ id: owner.computerId })
+        : this.db
+            .query(
+              "SELECT * FROM signing_keys WHERE agent_id = $id ORDER BY created_at DESC, rowid DESC",
+            )
+            .all({ id: owner.agentId });
     return (rows as Row[]).map(toKey);
   }
 
@@ -177,14 +211,26 @@ export class SigningKeys {
    * Registers the key a join brought, for the person who allowed it. A key the computer or agent held before is
    * retired, never deleted. A key that was ever registered, by anyone, is refused: a new join makes a new key.
    */
-  register(owner: KeyOwner, input: { publicKey: string; storage: KeyStorage; allowedBy: string; name: string }): SigningKey {
+  register(
+    owner: KeyOwner,
+    input: { publicKey: string; storage: KeyStorage; allowedBy: string; name: string },
+  ): SigningKey {
     const print = thumbprint(input.publicKey);
-    if (this.byThumbprint(print)) throw new PorticoError("conflict", "That signing key was registered before. Make a new key and join again.");
+    if (this.byThumbprint(print))
+      throw new PorticoError(
+        "conflict",
+        "That signing key was registered before. Make a new key and join again.",
+      );
     const at = this.now().toISOString();
     const id = this.newId();
     const replaced = this.db.transaction(() => {
       const before = this.active(owner);
-      if (before) this.db.query("UPDATE signing_keys SET retired_at = $at, retired_reason = 'replaced' WHERE id = $id").run({ id: before.id, at });
+      if (before)
+        this.db
+          .query(
+            "UPDATE signing_keys SET retired_at = $at, retired_reason = 'replaced' WHERE id = $id",
+          )
+          .run({ id: before.id, at });
       this.db
         .query(
           `INSERT INTO signing_keys (id, computer_id, agent_id, public_key, thumbprint, storage, allowed_by, created_at)
@@ -202,7 +248,11 @@ export class SigningKeys {
         });
       return before !== null;
     })();
-    this.log(replaced ? "signing_key_replaced" : "signing_key_registered", { key_id: id, storage: input.storage, owner: "computerId" in owner ? "computer" : "agent" });
+    this.log(replaced ? "signing_key_replaced" : "signing_key_registered", {
+      key_id: id,
+      storage: input.storage,
+      owner: "computerId" in owner ? "computer" : "agent",
+    });
     this.activity?.record(replaced ? "key_replaced" : "key_registered", {
       agentId: "agentId" in owner ? owner.agentId : null,
       personId: input.allowedBy,
@@ -219,9 +269,18 @@ export class SigningKeys {
   remove(owner: KeyOwner, by: { personId: string; name: string }): boolean {
     const before = this.active(owner);
     if (!before) return false;
-    this.db.query("UPDATE signing_keys SET retired_at = $at, retired_reason = 'removed' WHERE id = $id").run({ id: before.id, at: this.now().toISOString() });
-    this.log("signing_key_removed", { key_id: before.id, owner: "computerId" in owner ? "computer" : "agent" });
-    this.activity?.record("key_removed", { agentId: "agentId" in owner ? owner.agentId : null, personId: by.personId, detail: { name: by.name, computer: "computerId" in owner } });
+    this.db
+      .query("UPDATE signing_keys SET retired_at = $at, retired_reason = 'removed' WHERE id = $id")
+      .run({ id: before.id, at: this.now().toISOString() });
+    this.log("signing_key_removed", {
+      key_id: before.id,
+      owner: "computerId" in owner ? "computer" : "agent",
+    });
+    this.activity?.record("key_removed", {
+      agentId: "agentId" in owner ? owner.agentId : null,
+      personId: by.personId,
+      detail: { name: by.name, computer: "computerId" in owner },
+    });
     this.changes.about({ people: [by.personId] }, "computers", "agents");
     return true;
   }
@@ -239,7 +298,9 @@ export class SigningKeys {
     const at = this.now().getTime();
     if (at - (this.touchedAt.get(key.id) ?? 0) >= TOUCH_INTERVAL_MS) {
       this.touchedAt.set(key.id, at);
-      this.db.query("UPDATE signing_keys SET last_used_at = $at WHERE id = $id").run({ id: key.id, at: new Date(at).toISOString() });
+      this.db
+        .query("UPDATE signing_keys SET last_used_at = $at WHERE id = $id")
+        .run({ id: key.id, at: new Date(at).toISOString() });
     }
     return key;
   }
@@ -248,25 +309,45 @@ export class SigningKeys {
   prove(expected: string, input: ProofInput): void {
     if (!input.proof) throw new PorticoError("key_required", PROOF_WORDS.missing);
     const now = this.now().getTime();
-    const checked = checkProof(input.proof, { method: input.method, urls: input.urls, token: input.token, now });
+    const checked = checkProof(input.proof, {
+      method: input.method,
+      urls: input.urls,
+      token: input.token,
+      now,
+    });
     if (!checked.ok) throw new PorticoError("key_required", PROOF_WORDS[checked.problem]);
-    if (checked.thumbprint !== expected) throw new PorticoError("key_required", PROOF_WORDS.wrong_key);
+    if (checked.thumbprint !== expected)
+      throw new PorticoError("key_required", PROOF_WORDS.wrong_key);
     this.once(`${checked.thumbprint}:${checked.jti}`, now);
   }
 
   /** A proof of a key nothing is bound to yet (a join's, a token request's): who signed it, once. Throws `unauthorized`. */
-  proofOf(input: Omit<ProofInput, "token"> & { token?: string }): { publicKey: string; thumbprint: string } {
-    if (!input.proof) throw new PorticoError("unauthorized", "This request needs a DPoP proof made with the key it names.");
+  proofOf(input: Omit<ProofInput, "token"> & { token?: string }): {
+    publicKey: string;
+    thumbprint: string;
+  } {
+    if (!input.proof)
+      throw new PorticoError(
+        "unauthorized",
+        "This request needs a DPoP proof made with the key it names.",
+      );
     const now = this.now().getTime();
-    const checked = checkProof(input.proof, { method: input.method, urls: input.urls, token: input.token, now });
+    const checked = checkProof(input.proof, {
+      method: input.method,
+      urls: input.urls,
+      token: input.token,
+      now,
+    });
     if (!checked.ok) throw new PorticoError("key_required", PROOF_WORDS[checked.problem]);
     this.once(`${checked.thumbprint}:${checked.jti}`, now);
     return { publicKey: checked.x, thumbprint: checked.thumbprint };
   }
 
   private once(id: string, now: number): void {
-    if (this.seen.size > 10_000) for (const [seenId, until] of this.seen) if (until < now) this.seen.delete(seenId);
-    if ((this.seen.get(id) ?? 0) >= now) throw new PorticoError("key_required", PROOF_WORDS.replayed);
+    if (this.seen.size > 10_000)
+      for (const [seenId, until] of this.seen) if (until < now) this.seen.delete(seenId);
+    if ((this.seen.get(id) ?? 0) >= now)
+      throw new PorticoError("key_required", PROOF_WORDS.replayed);
     // Kept for twice the window: a proof this old is refused for its time anyway.
     this.seen.set(id, now + 2 * PROOF_WINDOW_SECONDS * 1000);
   }

@@ -54,7 +54,10 @@ function hostOf(raw: unknown): string | null {
  * host, and the anonymous ID of the visit (the marketing site's own, when its link carried one). Reduced to what may
  * be sent on: tags of plain words, a host that isn't Portico's own, a well-formed ID. Anything else is left out.
  */
-export function attributionOf(input: { utm?: unknown; referrer?: unknown; anonId?: unknown }, ownHost: string | null): AnalyticsProperties {
+export function attributionOf(
+  input: { utm?: unknown; referrer?: unknown; anonId?: unknown },
+  ownHost: string | null,
+): AnalyticsProperties {
   const out: AnalyticsProperties = {};
   if (typeof input.utm === "object" && input.utm !== null) {
     for (const name of UTM) {
@@ -64,7 +67,8 @@ export function attributionOf(input: { utm?: unknown; referrer?: unknown; anonId
   }
   const host = hostOf(input.referrer);
   if (host !== null && host !== ownHost) out.$referring_domain = host;
-  if (typeof input.anonId === "string" && ANON_ID.test(input.anonId)) out.anon_distinct_id = input.anonId;
+  if (typeof input.anonId === "string" && ANON_ID.test(input.anonId))
+    out.anon_distinct_id = input.anonId;
   return out;
 }
 
@@ -75,7 +79,10 @@ export function keptAttribution(raw: string | null): AnalyticsProperties {
     if (typeof kept !== "object" || kept === null) return {};
     const utm: Record<string, unknown> = {};
     for (const name of UTM) utm[name] = kept[`utm_${name}`];
-    return attributionOf({ utm, referrer: kept.$referring_domain, anonId: kept.anon_distinct_id }, null);
+    return attributionOf(
+      { utm, referrer: kept.$referring_domain, anonId: kept.anon_distinct_id },
+      null,
+    );
   } catch {
     return {};
   }
@@ -130,17 +137,33 @@ export class Analytics {
    * first time it sees them. `others` says which properties name something of another person: a person who is left
    * out is left out of other people's events too.
    */
-  capture(event: string, distinctId: string, properties: AnalyticsProperties = {}, setOnce?: AnalyticsProperties, others: OthersNamed = {}): void {
+  capture(
+    event: string,
+    distinctId: string,
+    properties: AnalyticsProperties = {},
+    setOnce?: AnalyticsProperties,
+    others: OthersNamed = {},
+  ): void {
     if (!this.config) return;
     try {
       const out = this.leftOut();
       if (out.has(distinctId)) return;
       const sent: Record<string, unknown> = clean(properties);
-      for (const [key, personId] of Object.entries(others)) if (key in sent && out.has(personId)) sent[key] = null;
+      for (const [key, personId] of Object.entries(others))
+        if (key in sent && out.has(personId)) sent[key] = null;
       if (setOnce && Object.keys(clean(setOnce)).length > 0) sent.$set_once = clean(setOnce);
       // The request to PostHog comes from this server, so its address says nothing about where the person is.
-      Object.assign(sent, { environment: this.config.environment, $lib: "portico-server", $geoip_disable: true });
-      const queued: Queued = { event, distinct_id: distinctId, timestamp: this.now().toISOString(), properties: sent };
+      Object.assign(sent, {
+        environment: this.config.environment,
+        $lib: "portico-server",
+        $geoip_disable: true,
+      });
+      const queued: Queued = {
+        event,
+        distinct_id: distinctId,
+        timestamp: this.now().toISOString(),
+        properties: sent,
+      };
       if (Object.keys(others).length > 0) this.othersOf.set(queued, others);
       this.queue.push(queued);
       // PostHog is slow or away: the oldest events go first.
@@ -177,7 +200,8 @@ export class Analytics {
         // What already waits about the person doesn't leave either.
         this.queue = this.queue.filter((queued) => queued.distinct_id !== personId);
         for (const queued of this.queue) {
-          for (const [key, owner] of Object.entries(this.othersOf.get(queued) ?? {})) if (owner === personId && key in queued.properties) queued.properties[key] = null;
+          for (const [key, owner] of Object.entries(this.othersOf.get(queued) ?? {}))
+            if (owner === personId && key in queued.properties) queued.properties[key] = null;
         }
       } else out.delete(personId);
       this.optOuts?.save([...out]);
@@ -221,11 +245,23 @@ export class Analytics {
     while (this.queue.length > 0) {
       const batch = this.queue.splice(0, BATCH);
       try {
-        const answer = await this.post({ url: `${config.host}/batch/`, headers: { "content-type": "application/json" }, body: JSON.stringify({ api_key: config.key, batch }) });
-        if (answer.status === null) this.log("warn", "analytics_flush_failed", { error: answer.error, events: batch.length });
-        else if (answer.status >= 300) this.log("warn", "analytics_flush_failed", { status: answer.status, events: batch.length });
+        const answer = await this.post({
+          url: `${config.host}/batch/`,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ api_key: config.key, batch }),
+        });
+        if (answer.status === null)
+          this.log("warn", "analytics_flush_failed", { error: answer.error, events: batch.length });
+        else if (answer.status >= 300)
+          this.log("warn", "analytics_flush_failed", {
+            status: answer.status,
+            events: batch.length,
+          });
       } catch (err) {
-        this.log("warn", "analytics_flush_failed", { error: err instanceof Error ? err.name : typeof err, events: batch.length });
+        this.log("warn", "analytics_flush_failed", {
+          error: err instanceof Error ? err.name : typeof err,
+          events: batch.length,
+        });
       }
     }
   }

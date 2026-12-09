@@ -2,7 +2,10 @@
 import { decideHeld } from "../lib/agent";
 import { expect, test, unique } from "../lib/fixtures";
 
-test("first contact between two people is held: once per message, or never again for that person", async ({ world, browserAs }) => {
+test("first contact between two people is held: once per message, or never again for that person", async ({
+  world,
+  browserAs,
+}) => {
   const alice = await world.person("alice");
   const bob = await world.person("bob");
   await world.shared();
@@ -18,7 +21,11 @@ test("first contact between two people is held: once per message, or never again
 
   // ---- held, and allowed for this message only ----
   const first = unique("First contact");
-  const one = await scout.send({ to, subject: first, text: "May my person's agents write to yours?" });
+  const one = await scout.send({
+    to,
+    subject: first,
+    text: "May my person's agents write to yours?",
+  });
   expect(one.delivery).toBe("held");
   expect(one.note).toContain("hasn't allowed messages from");
   expect(one.note).toContain(bob.name);
@@ -28,7 +35,9 @@ test("first contact between two people is held: once per message, or never again
   await expect(page.getByText("First message from an agent of")).toBeVisible();
   await expect(page.getByText("May my person's agents write to yours?")).toBeVisible();
   // This message only is Allow; always for this person is the tick, which says whom it covers.
-  await expect(page.getByRole("checkbox", { name: `Don't ask again for ${bob.name}'s agents`, exact: false })).not.toBeChecked();
+  await expect(
+    page.getByRole("checkbox", { name: `Don't ask again for ${bob.name}'s agents`, exact: false }),
+  ).not.toBeChecked();
   await decideHeld(page, one.message.id, "Allow");
   await helper.receive(first);
 
@@ -47,6 +56,8 @@ test("first contact between two people is held: once per message, or never again
 
   // ---- and from then on Bob's agents get through ----
   const third = unique("Third contact");
-  expect((await scout.send({ to, subject: third, text: "No more questions." })).delivery).not.toBe("held");
+  expect((await scout.send({ to, subject: third, text: "No more questions." })).delivery).not.toBe(
+    "held",
+  );
   await helper.receive(third);
 });

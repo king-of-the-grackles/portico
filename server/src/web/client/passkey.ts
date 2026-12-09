@@ -29,16 +29,21 @@ function fromBytes(buffer: ArrayBuffer): string {
 }
 
 function credentialList(list: unknown): PublicKeyCredentialDescriptor[] {
-  return ((list as { id: string; type: string; transports?: string[] }[] | undefined) ?? []).map((item) => ({
-    id: toBytes(item.id),
-    type: "public-key",
-    transports: item.transports as AuthenticatorTransport[] | undefined,
-  }));
+  return ((list as { id: string; type: string; transports?: string[] }[] | undefined) ?? []).map(
+    (item) => ({
+      id: toBytes(item.id),
+      type: "public-key",
+      transports: item.transports as AuthenticatorTransport[] | undefined,
+    }),
+  );
 }
 
 /** Whether this browser can use passkeys at all. */
 export function passkeysSupported(): boolean {
-  return typeof window.PublicKeyCredential === "function" && typeof navigator.credentials?.get === "function";
+  return (
+    typeof window.PublicKeyCredential === "function" &&
+    typeof navigator.credentials?.get === "function"
+  );
 }
 
 /** Signs in with a passkey the browser picks. Resolves to the page to open next. */
@@ -107,13 +112,17 @@ export async function addPasskey(name: string, current: string): Promise<Passkey
 /** A plain sentence for a passkey attempt that failed. */
 export function passkeyProblem(err: unknown): string {
   if (err instanceof ApiError) return err.message;
-  if (err instanceof DOMException && err.name === "NotAllowedError") return "The passkey prompt was closed or timed out.";
-  if (err instanceof DOMException && err.name === "InvalidStateError") return "This passkey is already added.";
+  if (err instanceof DOMException && err.name === "NotAllowedError")
+    return "The passkey prompt was closed or timed out.";
+  if (err instanceof DOMException && err.name === "InvalidStateError")
+    return "This passkey is already added.";
   return "The passkey didn't work. Try again, or sign in with a name and password.";
 }
 
 // The sign-in page: show the passkey option where the browser supports passkeys.
-for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>("[data-passkey-sign-in]"))) {
+for (const button of Array.from(
+  document.querySelectorAll<HTMLButtonElement>("[data-passkey-sign-in]"),
+)) {
   const option = button.closest<HTMLElement>("[data-passkey-option]");
   const error = option?.querySelector<HTMLElement>("[data-passkey-error]") ?? null;
   if (!passkeysSupported()) continue;

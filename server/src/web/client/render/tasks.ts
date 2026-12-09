@@ -1,7 +1,30 @@
 // Tasks and decisions, shared by Today, Activity and the agent pages: one row per task (status, task, who, when) whose
 // steps open inside the row, and the cards for what needs a person's decision. Pure: state in, HTML out.
-import { agentState, clock, date, duration, esc, expiresIn, kindInfo, logo, pav, when } from "./common.js";
-import type { AgentRef, AgentView, ConsentCard, FileView, HeldCard, HomeState, MessageView, QuestionCard, TaskDetail, TaskOutcome, TaskView } from "./types.js";
+import {
+  agentState,
+  clock,
+  date,
+  duration,
+  esc,
+  expiresIn,
+  kindInfo,
+  logo,
+  pav,
+  when,
+} from "./common.js";
+import type {
+  AgentRef,
+  AgentView,
+  ConsentCard,
+  FileView,
+  HeldCard,
+  HomeState,
+  MessageView,
+  QuestionCard,
+  TaskDetail,
+  TaskOutcome,
+  TaskView,
+} from "./types.js";
 
 /** The four outcomes, in plain words. */
 export const OUTCOME_LABEL: Record<TaskOutcome, string> = {
@@ -27,8 +50,10 @@ function decider(t: TaskView): string {
 
 /** A task's pill: where it stands, or whom it waits on: the person who decides a held message, or an agent's own person asked a question. */
 function taskPill(t: TaskView): string {
-  if (t.outcome === "needs_approval") return `<span class="pill pill-waiting">Waiting on ${esc(decider(t))}</span>`;
-  if (t.waitingOn) return `<span class="pill pill-waiting">Waiting on ${esc(t.waitingOn.person.name || "a person")}</span>`;
+  if (t.outcome === "needs_approval")
+    return `<span class="pill pill-waiting">Waiting on ${esc(decider(t))}</span>`;
+  if (t.waitingOn)
+    return `<span class="pill pill-waiting">Waiting on ${esc(t.waitingOn.person.name || "a person")}</span>`;
   return statusPill(t.outcome);
 }
 
@@ -39,22 +64,27 @@ export function taskLine(t: TaskView): string {
       return `Held until ${decider(t)} ${t.decides?.you ? "allow" : "allows"} it.`;
     case "in_progress":
       // Who asked whom and when: never what was asked, which is between an agent and its own person.
-      if (t.waitingOn) return `${t.waitingOn.agent.display} asked ${t.waitingOn.person.name || "a person"} a question at ${clock(t.waitingOn.askedAt)}. No answer yet.`;
+      if (t.waitingOn)
+        return `${t.waitingOn.agent.display} asked ${t.waitingOn.person.name || "a person"} a question at ${clock(t.waitingOn.askedAt)}. No answer yet.`;
       if (t.answer) return `Update from ${t.to.display}: ${t.answer.summary ?? t.answer.subject}`;
       if (t.pickedUpAt) return `Picked up at ${clock(t.pickedUpAt)}, no answer yet.`;
       return `${when(t.noReplyNeeded, "No reply needed. ")}Queued until ${t.to.display} checks for messages.`;
     case "done":
       // A message that needed no reply is done at pickup, with no answer to show.
-      if (!t.answer && t.noReplyNeeded && t.pickedUpAt) return `No reply needed. Picked up at ${clock(t.pickedUpAt)}.`;
+      if (!t.answer && t.noReplyNeeded && t.pickedUpAt)
+        return `No reply needed. Picked up at ${clock(t.pickedUpAt)}.`;
       return t.answer?.summary ?? t.answer?.subject ?? "Answered.";
     case "failed":
       if (t.reason === "not_allowed") {
         const by = t.steps.find((s) => s.kind === "denied")?.by;
         return by ? `Not allowed by ${by.name}.` : "Not allowed.";
       }
-      if (t.reason === "withdrawn") return "Withdrawn before delivery: the Portico was paused or deleted, or one of the two agents left the Portico.";
+      if (t.reason === "withdrawn")
+        return "Withdrawn before delivery: the Portico was paused or deleted, or one of the two agents left the Portico.";
       if (t.reason === "expired") {
-        return t.heldAt && !t.steps.some((s) => s.kind === "allowed") ? `Expired: no decision within ${TASK_WINDOW}.` : `Expired before ${t.to.display} checked for messages.`;
+        return t.heldAt && !t.steps.some((s) => s.kind === "allowed")
+          ? `Expired: no decision within ${TASK_WINDOW}.`
+          : `Expired before ${t.to.display} checked for messages.`;
       }
       return `No answer within ${TASK_WINDOW}.`;
   }
@@ -63,7 +93,9 @@ export function taskLine(t: TaskView): string {
 /** The When column: the start time, plus how long the answer took once done. A task done at pickup has no answer to time. */
 function taskWhen(t: TaskView): string {
   const at = clock(t.startedAt);
-  return t.outcome === "done" && t.endedAt && t.answer ? `${at}, ${duration(t.startedAt, t.endedAt)}` : at;
+  return t.outcome === "done" && t.endedAt && t.answer
+    ? `${at}, ${duration(t.startedAt, t.endedAt)}`
+    : at;
 }
 
 /** "helper → grok-bot", or on an agent's own page, "To grok-bot" or "From helper": the agents' own names. */
@@ -73,10 +105,14 @@ function who(t: TaskView, from: AgentRef, to: AgentRef, perspective: string | nu
   return `${esc(from.display)} <span aria-label="to">→</span> ${esc(to.display)}`;
 }
 
-const STEP_LABEL: Record<TaskView["steps"][number]["kind"], (t: TaskView, by: string | null, always: boolean, agent: string | null) => string> = {
+const STEP_LABEL: Record<
+  TaskView["steps"][number]["kind"],
+  (t: TaskView, by: string | null, always: boolean, agent: string | null) => string
+> = {
   // A message that needs no reply asks for nothing.
   asked: (t) => (t.noReplyNeeded ? "Sent" : "Asked"),
-  allowed: (_t, by, always) => `${always ? "Always allowed" : "Allowed once"}${by ? ` by ${by}` : ""}`,
+  allowed: (_t, by, always) =>
+    `${always ? "Always allowed" : "Allowed once"}${by ? ` by ${by}` : ""}`,
   denied: (_t, by) => `Not allowed${by ? ` by ${by}` : ""}`,
   picked_up: (t) => `Picked up by ${t.to.display}`,
   expired: () => "Expired",
@@ -93,7 +129,12 @@ const STEP_LABEL: Record<TaskView["steps"][number]["kind"], (t: TaskView, by: st
 function renderSteps(t: TaskView): string {
   return `<ol class="steps-row" aria-label="Steps">${t.steps
     .map((step) => {
-      const label = STEP_LABEL[step.kind](t, step.by?.name || null, step.decision === "always_allow", step.agent?.display ?? null);
+      const label = STEP_LABEL[step.kind](
+        t,
+        step.by?.name || null,
+        step.decision === "always_allow",
+        step.agent?.display ?? null,
+      );
       return `<li><span class="step-label">${esc(label)}</span><span class="tnum step-at">${clock(step.at)}</span></li>`;
     })
     .join("")}</ol>`;
@@ -115,7 +156,10 @@ function fileSize(bytes: number): string {
 function renderFiles(files: FileView[]): string {
   if (files.length === 0) return "";
   return `<ul class="files" aria-label="Files">${files
-    .map((f) => `<li class="file"><a href="/api/files/${encodeURIComponent(f.id)}" download="${esc(f.name)}">${esc(f.name)}</a><span class="file-size tnum">${fileSize(f.size)}</span></li>`)
+    .map(
+      (f) =>
+        `<li class="file"><a href="/api/files/${encodeURIComponent(f.id)}" download="${esc(f.name)}">${esc(f.name)}</a><span class="file-size tnum">${fileSize(f.size)}</span></li>`,
+    )
     .join("")}</ul>`;
 }
 
@@ -137,7 +181,9 @@ function renderMessage(m: MessageView, s: HomeState): string {
 
 /** A task row opened: its steps, then every message in it, oldest first. */
 function renderOpened(s: HomeState, t: TaskView, detail: TaskDetail | null): string {
-  const messages = detail ? `<ol class="tmsgs" aria-label="Messages">${detail.messages.map((m) => renderMessage(m, s)).join("")}</ol>` : `<p class="help">Loading the messages.</p>`;
+  const messages = detail
+    ? `<ol class="tmsgs" aria-label="Messages">${detail.messages.map((m) => renderMessage(m, s)).join("")}</ol>`
+    : `<p class="help">Loading the messages.</p>`;
   const decision = t.heldMessageId ? s.held.find((m) => m.id === t.heldMessageId) : undefined;
   return `<div class="trow-open enter" data-key="to-${esc(t.id)}">
     ${renderSteps(t)}
@@ -148,7 +194,11 @@ function renderOpened(s: HomeState, t: TaskView, detail: TaskDetail | null): str
 }
 
 /** One task: status, task (subject and where it stands), who, when. Opening it shows the steps and messages. */
-export function renderTaskRow(s: HomeState, t: TaskView, perspective: string | null = null): string {
+export function renderTaskRow(
+  s: HomeState,
+  t: TaskView,
+  perspective: string | null = null,
+): string {
   const open = t.id in s.openTasks;
   return `<li class="trow${when(open, " is-open")}" data-key="t-${esc(t.id)}">
     <button type="button" class="trow-main" data-action="task-toggle" data-id="${esc(t.id)}" aria-expanded="${open}">
@@ -179,16 +229,22 @@ export function taskHead(): string {
 // (a rule down the left, as on the full pages), and a task's name inside a heading is in quotation marks.
 
 /** Under a card's heading, which names the agent, the app it runs in, small: "Muse", "Claude Code on studio". */
-const runsInLine = (runsIn: string | null | undefined) => when(runsIn, () => `<p class="dcard-runs-in">${esc(runsIn!)}</p>`);
+const runsInLine = (runsIn: string | null | undefined) =>
+  when(runsIn, () => `<p class="dcard-runs-in">${esc(runsIn!)}</p>`);
 
 /**
  * The card's one small line: when the decision lapses, and before that, for an agent its person hasn't confirmed
  * yet, that the agent is new and when it was added. The whole sentence about a new agent is on the full page.
  */
-function cardNote(s: HomeState, expiresAt: string, newAgent: { addedAt: string | null } | null): string {
+function cardNote(
+  s: HomeState,
+  expiresAt: string,
+  newAgent: { addedAt: string | null } | null,
+): string {
   const expires = expiresIn(expiresAt, s.now).replace(/\.$/, "");
   // With the warning in front, the day is enough: the line stays one line on a phone.
-  if (newAgent) return `<p class="dcard-note tnum"><strong>${newAgent.addedAt ? `New agent, added ${esc(date(newAgent.addedAt, s.now))}` : "New agent"}</strong> · ${esc(expires.replace(/ at \d.*$/, ""))}</p>`;
+  if (newAgent)
+    return `<p class="dcard-note tnum"><strong>${newAgent.addedAt ? `New agent, added ${esc(date(newAgent.addedAt, s.now))}` : "New agent"}</strong> · ${esc(expires.replace(/ at \d.*$/, ""))}</p>`;
   return `<p class="dcard-note tnum">${esc(expires)}</p>`;
 }
 
@@ -214,8 +270,11 @@ function decideRow(s: HomeState, m: HeldCard): string {
 export function renderHeldCard(s: HomeState, m: HeldCard): string {
   const id = esc(m.id);
   // A sender nobody confirmed is always one of the reader's own agents, so the day it was added is in the page's state.
-  const isNew = m.facts.heldFor === "new_agent" || (m.facts.heldFor === "outbound" && m.facts.newSender);
-  const newAgent = isNew ? { addedAt: s.agents.find((a) => a.id === m.from.id)?.createdAt ?? null } : null;
+  const isNew =
+    m.facts.heldFor === "new_agent" || (m.facts.heldFor === "outbound" && m.facts.newSender);
+  const newAgent = isNew
+    ? { addedAt: s.agents.find((a) => a.id === m.from.id)?.createdAt ?? null }
+    : null;
   return `<article class="dcard dcard-opens" aria-labelledby="dc-${id}" data-key="dc-${id}">
     <div class="dcard-head">${logo(m.from.kind, "", kindInfo(m.from.kind).label)}<div class="grow">
       <h3 id="dc-${id}" class="dcard-title"><a class="dcard-link" href="/held/${encodeURIComponent(m.id)}">${esc(m.from.display)} ${m.noReplyNeeded ? "has a note for" : "wants to message"} ${esc(m.to.display)}</a></h3>
@@ -245,7 +304,9 @@ export function renderConsentCard(s: HomeState, r: ConsentCard): string {
 /** How a question that no longer waits ended, for the person it was asked: the person's own answer included. */
 function questionOutcome(q: QuestionCard): string {
   if (q.status === "answered" && q.answer) {
-    const parts = [q.answer.option, q.answer.text].filter((part): part is string => part !== null && part !== "");
+    const parts = [q.answer.option, q.answer.text].filter(
+      (part): part is string => part !== null && part !== "",
+    );
     return `Answered at ${clock(q.answer.at)}: ${parts.join(". ")}`;
   }
   if (q.status === "skipped") return `Skipped${q.endedAt ? ` at ${clock(q.endedAt)}` : ""}.`;
@@ -265,7 +326,8 @@ function questionAnswers(s: HomeState, q: QuestionCard): string {
   const off = when(s.busy === `question:${q.id}`, " disabled");
   const options = q.options ?? [];
   const page = `/q/${encodeURIComponent(q.id)}`;
-  if (options.length === 0) return `<div class="choices"><a class="btn btn-primary" href="${page}">Answer…</a></div>`;
+  if (options.length === 0)
+    return `<div class="choices"><a class="btn btn-primary" href="${page}">Answer…</a></div>`;
   return `<div class="choices">${options.map((option, i) => `<button type="button" class="btn btn-choice" data-action="q-answer" data-id="${id}" data-option="${i}"${off}>${esc(option)}</button>`).join("")}<a class="btn btn-other" href="${page}">Other answer…</a></div>`;
 }
 
@@ -316,5 +378,7 @@ export function managedBy(owner: { id: string; name: string }): string {
 
 /** The signed-in person's coding agents that are blocked: waiting on the person at a prompt in their terminal. */
 export function waitingAgents(s: HomeState): AgentView[] {
-  return s.agents.filter((a) => a.mine && a.type === "session" && agentState(a, s.now).label === "Blocked");
+  return s.agents.filter(
+    (a) => a.mine && a.type === "session" && agentState(a, s.now).label === "Blocked",
+  );
 }

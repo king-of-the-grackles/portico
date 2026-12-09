@@ -21,7 +21,13 @@ export class Contacts {
   /** Whether the agents of `senderPersonId` get through to the agents of `personId`. */
   has(personId: string, senderPersonId: string): boolean {
     if (personId === senderPersonId) return true;
-    return this.db.query("SELECT 1 FROM allowed_people WHERE person_id = $personId AND sender_person_id = $senderPersonId").get({ personId, senderPersonId }) !== null;
+    return (
+      this.db
+        .query(
+          "SELECT 1 FROM allowed_people WHERE person_id = $personId AND sender_person_id = $senderPersonId",
+        )
+        .get({ personId, senderPersonId }) !== null
+    );
   }
 
   add(personId: string, senderPersonId: string, at: string): void {
@@ -35,12 +41,22 @@ export class Contacts {
   }
 
   remove(personId: string, senderPersonId: string): boolean {
-    return this.db.query("DELETE FROM allowed_people WHERE person_id = $personId AND sender_person_id = $senderPersonId").run({ personId, senderPersonId }).changes === 1;
+    return (
+      this.db
+        .query(
+          "DELETE FROM allowed_people WHERE person_id = $personId AND sender_person_id = $senderPersonId",
+        )
+        .run({ personId, senderPersonId }).changes === 1
+    );
   }
 
   /** The people whose agents get through to this person's agents, oldest first. */
   list(personId: string): { personId: string; addedAt: string }[] {
-    const rows = this.db.query("SELECT sender_person_id, created_at FROM allowed_people WHERE person_id = $personId ORDER BY created_at, sender_person_id").all({ personId }) as { sender_person_id: string; created_at: string }[];
+    const rows = this.db
+      .query(
+        "SELECT sender_person_id, created_at FROM allowed_people WHERE person_id = $personId ORDER BY created_at, sender_person_id",
+      )
+      .all({ personId }) as { sender_person_id: string; created_at: string }[];
     return rows.map((row) => ({ personId: row.sender_person_id, addedAt: row.created_at }));
   }
 }
@@ -50,7 +66,11 @@ export class AllowList {
   constructor(private readonly db: Database) {}
 
   has(agentId: string, senderId: string): boolean {
-    return this.db.query("SELECT 1 FROM always_allow WHERE agent_id = $agentId AND sender_id = $senderId").get({ agentId, senderId }) !== null;
+    return (
+      this.db
+        .query("SELECT 1 FROM always_allow WHERE agent_id = $agentId AND sender_id = $senderId")
+        .get({ agentId, senderId }) !== null
+    );
   }
 
   add(agentId: string, senderId: string, personId: string, at: string): void {
@@ -63,13 +83,25 @@ export class AllowList {
   }
 
   remove(agentId: string, senderId: string): boolean {
-    return this.db.query("DELETE FROM always_allow WHERE agent_id = $agentId AND sender_id = $senderId").run({ agentId, senderId }).changes === 1;
+    return (
+      this.db
+        .query("DELETE FROM always_allow WHERE agent_id = $agentId AND sender_id = $senderId")
+        .run({ agentId, senderId }).changes === 1
+    );
   }
 
   /** Oldest first. */
   list(agentId: string): { senderId: string; addedBy: string; addedAt: string }[] {
-    const rows = this.db.query("SELECT sender_id, added_by, created_at FROM always_allow WHERE agent_id = $agentId ORDER BY created_at").all({ agentId }) as { sender_id: string; added_by: string; created_at: string }[];
-    return rows.map((row) => ({ senderId: row.sender_id, addedBy: row.added_by, addedAt: row.created_at }));
+    const rows = this.db
+      .query(
+        "SELECT sender_id, added_by, created_at FROM always_allow WHERE agent_id = $agentId ORDER BY created_at",
+      )
+      .all({ agentId }) as { sender_id: string; added_by: string; created_at: string }[];
+    return rows.map((row) => ({
+      senderId: row.sender_id,
+      addedBy: row.added_by,
+      addedAt: row.created_at,
+    }));
   }
 }
 
@@ -150,7 +182,8 @@ export class Approvals {
    */
   requireDecidable(personId: string, messageId: string): Message {
     const message = this.messages.get({ person: personId }, messageId);
-    if (!message || message.heldAt === null || this.decider(message) !== personId) throw new PorticoError("not_found", "No such message.");
+    if (!message || message.heldAt === null || this.decider(message) !== personId)
+      throw new PorticoError("not_found", "No such message.");
     return message;
   }
 
@@ -167,7 +200,11 @@ export class Approvals {
     for (const m of waiting) {
       const now = this.messages.heldFor(personId).find((held) => held.id === m.id);
       if (!now || !this.workspaces.joins(now.workspaceId, now.fromId, now.toId)) continue;
-      this.decide(personId, now.id, this.agents.get(now.fromId)?.unproven ? "always_allow" : "allow_once");
+      this.decide(
+        personId,
+        now.id,
+        this.agents.get(now.fromId)?.unproven ? "always_allow" : "allow_once",
+      );
     }
   }
 
@@ -198,11 +235,15 @@ export class Approvals {
     }
     const choice = decision as Decision;
     const held = this.requireDecidable(personId, messageId);
-    if (held.status !== "held") throw new PorticoError("wrong_status", `The message is already ${held.status}.`);
+    if (held.status !== "held")
+      throw new PorticoError("wrong_status", `The message is already ${held.status}.`);
     // The message's workspace stopped joining the two agents while the message waited, or is paused: the conversation
     // there takes nothing new, so the message can be turned down, not let through.
     if (choice !== "deny" && !this.workspaces.joins(held.workspaceId, held.fromId, held.toId)) {
-      throw new PorticoError("wrong_status", "The Portico this message came through no longer joins the sender and this agent, so the message can only be turned down.");
+      throw new PorticoError(
+        "wrong_status",
+        "The Portico this message came through no longer joins the sender and this agent, so the message can only be turned down.",
+      );
     }
     const at = this.now().toISOString();
     const record = (count: number) =>
@@ -212,7 +253,12 @@ export class Approvals {
         personId,
         workspaceId: held.workspaceId,
         subjectId: held.heldFor === "outbound" ? personId : null,
-        detail: { decision: choice, messageId: held.id, count: String(count), for: held.heldFor ?? "approval" },
+        detail: {
+          decision: choice,
+          messageId: held.id,
+          count: String(count),
+          for: held.heldFor ?? "approval",
+        },
       });
 
     if (held.heldFor === "outbound") {
@@ -220,26 +266,54 @@ export class Approvals {
       // Always is for a newly joined agent only: the person vouches for the agent, and nothing more of it is held for
       // being new. An agent with its own switch is asked about one message at a time.
       if (choice === "always_allow" && !from?.unproven) {
-        throw new PorticoError("bad_request", "A message held on the way out is allowed one at a time. To stop being asked, switch the hold off on the agent's page.");
+        throw new PorticoError(
+          "bad_request",
+          "A message held on the way out is allowed one at a time. To stop being asked, switch the hold off on the agent's page.",
+        );
       }
       let more: Message[] = [];
       if (choice === "always_allow" && from) {
         const covered = this.agents.proven(from.id);
-        more = this.messages.heldFor(personId).filter((m) => m.id !== held.id && covered.includes(m.fromId) && m.heldFor === "outbound" && !this.agents.get(m.fromId)?.outboundHold);
+        more = this.messages
+          .heldFor(personId)
+          .filter(
+            (m) =>
+              m.id !== held.id &&
+              covered.includes(m.fromId) &&
+              m.heldFor === "outbound" &&
+              !this.agents.get(m.fromId)?.outboundHold,
+          );
         if (from.outboundHold) more = more.filter((m) => m.fromId !== from.id);
       }
-      const message = choice === "deny" ? this.messages.decideHeld([held], choice, personId, at)[0] : this.messages.releaseOutbound(held, personId, at);
+      const message =
+        choice === "deny"
+          ? this.messages.decideHeld([held], choice, personId, at)[0]
+          : this.messages.releaseOutbound(held, personId, at);
       if (!message) throw new PorticoError("wrong_status", "The message was decided a moment ago.");
-      const released = [message, ...more.map((m) => this.messages.releaseOutbound(m, personId, at)).filter((m): m is Message => m !== null)];
+      const released = [
+        message,
+        ...more
+          .map((m) => this.messages.releaseOutbound(m, personId, at))
+          .filter((m): m is Message => m !== null),
+      ];
       for (const m of released) {
         // One that could no longer go was withdrawn by the release itself, which told its sender.
         if (m.status === "withdrawn") continue;
         this.log("message_decided", { message_id: m.id, decision: choice, outbound: true });
         // Still held: now it waits on the receiver's person, who is told as for any held message.
-        this.notify(m.status === "held" ? { kind: "message_sent", message: m } : { kind: "message_decided", message: m });
+        this.notify(
+          m.status === "held"
+            ? { kind: "message_sent", message: m }
+            : { kind: "message_decided", message: m },
+        );
       }
       record(released.length);
-      this.changes.about({ people: [personId], agents: released.flatMap((m) => [m.fromId, m.toId]) }, "approvals", "threads", "agents");
+      this.changes.about(
+        { people: [personId], agents: released.flatMap((m) => [m.fromId, m.toId]) },
+        "approvals",
+        "threads",
+        "agents",
+      );
       return message;
     }
 
@@ -252,11 +326,17 @@ export class Approvals {
       this.allowList.add(held.toId, held.fromId, personId, at);
       if (choice === "always_allow") {
         const covered = this.agents.proven(held.fromId);
-        others = this.messages.heldFor(personId).filter((m) => m.id !== held.id && covered.includes(m.fromId) && m.heldFor === "new_agent");
+        others = this.messages
+          .heldFor(personId)
+          .filter(
+            (m) => m.id !== held.id && covered.includes(m.fromId) && m.heldFor === "new_agent",
+          );
       } else {
         // The pair is settled, so later messages between the two pass: the ones already held for being new go with
         // this one, or an earlier message would sit behind a later one.
-        others = this.messages.heldBetween(held.fromId, held.toId).filter((m) => m.id !== held.id && m.heldFor === "new_agent");
+        others = this.messages
+          .heldBetween(held.fromId, held.toId)
+          .filter((m) => m.id !== held.id && m.heldFor === "new_agent");
       }
       others = others.filter((m) => this.workspaces.joins(m.workspaceId, m.fromId, m.toId));
     } else if (choice === "always_allow") {
@@ -267,11 +347,23 @@ export class Approvals {
         // Every other first contact held from that person's agents, to agents that don't ask for themselves.
         others = this.messages.heldFromPerson(sender.ownerId, personId).filter((m) => {
           const to = this.agents.get(m.toId);
-          return m.id !== held.id && to !== null && (!to.approvalRequired || this.allowList.has(m.toId, m.fromId));
+          return (
+            m.id !== held.id &&
+            to !== null &&
+            (!to.approvalRequired || this.allowList.has(m.toId, m.fromId))
+          );
         });
       } else {
         this.allowList.add(held.toId, held.fromId, personId, at);
-        others = this.messages.heldBetween(held.fromId, held.toId).filter((m) => m.id !== held.id && m.heldFor !== "outbound" && (m.heldFor !== "first_contact" || (sender !== null && this.contacts.has(personId, sender.ownerId))));
+        others = this.messages
+          .heldBetween(held.fromId, held.toId)
+          .filter(
+            (m) =>
+              m.id !== held.id &&
+              m.heldFor !== "outbound" &&
+              (m.heldFor !== "first_contact" ||
+                (sender !== null && this.contacts.has(personId, sender.ownerId))),
+          );
       }
       others = others.filter((m) => this.workspaces.joins(m.workspaceId, m.fromId, m.toId));
     }
@@ -289,12 +381,21 @@ export class Approvals {
       this.notify({ kind: "message_decided", message: m });
     }
     record(decided.length);
-    this.changes.about({ people: [personId], agents: decided.flatMap((m) => [m.fromId, m.toId]) }, "approvals", "threads", "agents", "people");
+    this.changes.about(
+      { people: [personId], agents: decided.flatMap((m) => [m.fromId, m.toId]) },
+      "approvals",
+      "threads",
+      "agents",
+      "people",
+    );
     return message;
   }
 
   /** The recipient's Always allow list. Only its manager may read it. */
-  allowListFor(personId: string, agentId: string): { senderId: string; addedBy: string; addedAt: string }[] {
+  allowListFor(
+    personId: string,
+    agentId: string,
+  ): { senderId: string; addedBy: string; addedAt: string }[] {
     this.agents.requireManaged(personId, agentId);
     return this.allowList.list(agentId);
   }
@@ -302,7 +403,8 @@ export class Approvals {
   /** Removes a sender from the recipient's Always allow list: later messages from it are held again. */
   removeAllowed(personId: string, agentId: string, senderId: string): void {
     this.agents.requireManaged(personId, agentId);
-    if (!this.allowList.remove(agentId, senderId)) throw new PorticoError("not_found", "That sender isn't on the list.");
+    if (!this.allowList.remove(agentId, senderId))
+      throw new PorticoError("not_found", "That sender isn't on the list.");
     this.activity?.record("allow_removed", { agentId, otherId: senderId, personId });
     this.changes.about({ people: [personId], agents: [agentId, senderId] }, "agents");
   }
@@ -314,8 +416,13 @@ export class Approvals {
 
   /** Takes a person off the list: the next message from one of that person's agents is asked about again. */
   removeAllowedPerson(personId: string, senderPersonId: string): void {
-    if (!this.contacts.remove(personId, senderPersonId)) throw new PorticoError("not_found", "That person isn't on the list.");
-    this.activity?.record("allow_removed", { personId, subjectId: senderPersonId, detail: { person: true } });
+    if (!this.contacts.remove(personId, senderPersonId))
+      throw new PorticoError("not_found", "That person isn't on the list.");
+    this.activity?.record("allow_removed", {
+      personId,
+      subjectId: senderPersonId,
+      detail: { person: true },
+    });
     this.changes.about({ people: [personId, senderPersonId] }, "agents", "people");
   }
 

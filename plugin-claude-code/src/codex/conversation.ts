@@ -24,7 +24,13 @@ const WAKE_RETRY_MS = 30_000;
 const PEEK_MS = 10_000;
 
 type ThreadStatus = { type?: unknown; activeFlags?: unknown };
-type Thread = { id: string; cwd?: unknown; source?: unknown; parentThreadId?: unknown; status?: ThreadStatus };
+type Thread = {
+  id: string;
+  cwd?: unknown;
+  source?: unknown;
+  parentThreadId?: unknown;
+  status?: ThreadStatus;
+};
 
 export interface CodexConversationDeps extends ConversationHooks {
   /** The bridge's folder, as Codex started it. */
@@ -85,17 +91,31 @@ export class CodexConversation implements ConversationLink {
 
   settled(ms: number): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    return Promise.race([this.done, new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)))]).finally(() => clearTimeout(timer));
+    return Promise.race([
+      this.done,
+      new Promise<void>((resolve) => (timer = setTimeout(resolve, ms))),
+    ]).finally(() => clearTimeout(timer));
   }
 
-  called(name: string, args: Record<string, unknown>, meta: Record<string, unknown> | undefined): CallToolResult | null {
+  called(
+    name: string,
+    args: Record<string, unknown>,
+    meta: Record<string, unknown> | undefined,
+  ): CallToolResult | null {
     if (name !== IDENTIFY_TOOL) return null;
     const mine = args.nonce === this.nonce;
     if (mine && this.threadId === null) {
-      const thread = typeof meta?.threadId === "string" ? meta.threadId : typeof args.thread === "string" ? args.thread : null;
+      const thread =
+        typeof meta?.threadId === "string"
+          ? meta.threadId
+          : typeof args.thread === "string"
+            ? args.thread
+            : null;
       if (thread) this.threadId = thread;
     }
-    return { content: [{ type: "text", text: mine ? "This conversation." : "Another conversation." }] };
+    return {
+      content: [{ type: "text", text: mine ? "This conversation." : "Another conversation." }],
+    };
   }
 
   nudge(): void {
@@ -140,13 +160,28 @@ export class CodexConversation implements ConversationLink {
     const server = this.server!;
     const { data } = await server.request<{ data: string[] }>("thread/loaded/list", {});
     for (const id of data) {
-      const { thread } = await server.request<{ thread: Thread }>("thread/read", { threadId: id, includeTurns: false });
+      const { thread } = await server.request<{ thread: Thread }>("thread/read", {
+        threadId: id,
+        includeTurns: false,
+      });
       if (typeof thread.cwd !== "string" || real(thread.cwd) !== this.cwd) continue;
-      await server.request("mcpServer/tool/call", { threadId: id, server: SERVER, tool: IDENTIFY_TOOL, arguments: { nonce: this.nonce, thread: id } }).catch(() => {});
+      await server
+        .request("mcpServer/tool/call", {
+          threadId: id,
+          server: SERVER,
+          tool: IDENTIFY_TOOL,
+          arguments: { nonce: this.nonce, thread: id },
+        })
+        .catch(() => {});
       if (this.threadId === id) return thread;
       if (this.threadId !== null) {
         // The app-server named another conversation than the one asked: take its word, and read that one.
-        return (await server.request<{ thread: Thread }>("thread/read", { threadId: this.threadId, includeTurns: false })).thread;
+        return (
+          await server.request<{ thread: Thread }>("thread/read", {
+            threadId: this.threadId,
+            includeTurns: false,
+          })
+        ).thread;
       }
     }
     return null;
@@ -154,7 +189,11 @@ export class CodexConversation implements ConversationLink {
 
   private adopt(thread: Thread): void {
     // A subagent Codex spawned has its own bridge, but messages are for the conversation the person works in.
-    this.subagent = (typeof thread.source === "object" && thread.source !== null && "subAgent" in thread.source) || typeof thread.parentThreadId === "string";
+    this.subagent =
+      (typeof thread.source === "object" &&
+        thread.source !== null &&
+        "subAgent" in thread.source) ||
+      typeof thread.parentThreadId === "string";
     this.deps.log("info", "conversation_found", { subagent: this.subagent });
     if (this.subagent) return;
     this.apply(thread.status);
@@ -187,7 +226,10 @@ export class CodexConversation implements ConversationLink {
           this.wanted = false;
           const server = this.server!;
           const threadId = this.threadId!;
-          const { thread } = await server.request<{ thread: Thread }>("thread/read", { threadId, includeTurns: false });
+          const { thread } = await server.request<{ thread: Thread }>("thread/read", {
+            threadId,
+            includeTurns: false,
+          });
           if (thread.status?.type !== "idle") {
             this.wanted = true;
             this.apply(thread.status);
@@ -197,11 +239,22 @@ export class CodexConversation implements ConversationLink {
           // A notice about who came or went starts no turn: the conversation hears it with the next message or check.
           // A notice the conversation waits on does: it asked its person a question and stopped, and this is the answer.
           if (!startsTurn(inbox)) continue;
-          await server.request("turn/start", { threadId, input: [{ type: "text", text: this.deps.prompt(inbox), text_elements: [] }] });
+          await server.request("turn/start", {
+            threadId,
+            input: [{ type: "text", text: this.deps.prompt(inbox), text_elements: [] }],
+          });
           this.idle = false;
-          this.deps.log("info", "conversation_woken", { messages: inbox.messages.length, updates: inbox.updates.length, notices: (inbox.notices ?? []).length });
+          this.deps.log("info", "conversation_woken", {
+            messages: inbox.messages.length,
+            updates: inbox.updates.length,
+            notices: (inbox.notices ?? []).length,
+          });
           await this.deps.client
-            .ackDeliveries({ messages: inbox.messages.map((m) => m.id), updates: inbox.updates.map((u) => u.message_id), notices: (inbox.notices ?? []).map((n) => n.id) })
+            .ackDeliveries({
+              messages: inbox.messages.map((m) => m.id),
+              updates: inbox.updates.map((u) => u.message_id),
+              notices: (inbox.notices ?? []).map((n) => n.id),
+            })
             .catch((err) => this.deps.log("warn", "wake_ack_failed", { error: errorName(err) }));
         }
       } catch (err) {

@@ -3,7 +3,13 @@ import { basename, resolve } from "node:path";
 import { errorName, type Logger } from "./log";
 import type { StatusReport } from "./portico-client";
 import type { OwnSession } from "./registry";
-import { lineSavedAt, readHookState, readLine, type SessionFacts, sessionFacts } from "./session-state";
+import {
+  lineSavedAt,
+  readHookState,
+  readLine,
+  type SessionFacts,
+  sessionFacts,
+} from "./session-state";
 import { TranscriptTail } from "./transcript";
 
 /** Claude Code's registry status as Portico's: `busy` and `shell` are busy, `idle` and `waiting` stay, anything else is idle. */
@@ -24,7 +30,9 @@ export function composeDoing(title: string | null, task: string | null): string 
 
 function runGit(args: string[]): Promise<string | null> {
   return new Promise((done) => {
-    execFile("git", args, { timeout: 5_000, windowsHide: true }, (err, stdout) => done(err ? null : stdout));
+    execFile("git", args, { timeout: 5_000, windowsHide: true }, (err, stdout) =>
+      done(err ? null : stdout),
+    );
   });
 }
 
@@ -32,7 +40,10 @@ function runGit(args: string[]): Promise<string | null> {
  * The repo's basename (the git top-level folder's, or the folder's own outside git) and the branch (null outside
  * git or on a detached HEAD). Only basenames leave the computer.
  */
-export async function gitInfo(cwd: string, run: (args: string[]) => Promise<string | null> = runGit): Promise<{ repo: string | null; branch: string | null }> {
+export async function gitInfo(
+  cwd: string,
+  run: (args: string[]) => Promise<string | null> = runGit,
+): Promise<{ repo: string | null; branch: string | null }> {
   const out = await run(["-C", cwd, "rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"]);
   const [top = "", branch = ""] = (out ?? "").split("\n").map((line) => line.trim());
   if (!top) return { repo: basename(resolve(cwd)) || null, branch: null };
@@ -69,12 +80,19 @@ const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,99}$/;
 const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+][0-9A-Za-z.-]{1,40})?$/;
 const MAX_TOKENS = 10_000_000;
 
-const iso = (ms: number | null) => (ms !== null && Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null);
-const within = (n: number | null, min: number, max: number, whole = true) => (n !== null && Number.isFinite(n) && n >= min && n <= max && (!whole || Number.isInteger(n)) ? n : null);
+const iso = (ms: number | null) =>
+  ms !== null && Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null;
+const within = (n: number | null, min: number, max: number, whole = true) =>
+  n !== null && Number.isFinite(n) && n >= min && n <= max && (!whole || Number.isInteger(n))
+    ? n
+    : null;
 const version = (v: string | null | undefined) => (v && VERSION.test(v) ? v : null);
 
 /** The typed fields of a status report: what the plugin knows of the session, in Portico's bounds. Never any text. */
-export function factsReport(f: SessionFacts, versions: { plugin: string | null; claudeCode: string | null }): Omit<StatusReport, "status" | "doing" | "repo" | "branch"> {
+export function factsReport(
+  f: SessionFacts,
+  versions: { plugin: string | null; claudeCode: string | null },
+): Omit<StatusReport, "status" | "doing" | "repo" | "branch"> {
   return {
     state: f.state,
     until: f.state === "paused" ? iso(f.until) : null,
@@ -122,7 +140,13 @@ export class SessionWatcher {
   private lastSentAt = Number.NEGATIVE_INFINITY;
   private failing = false;
   private readFailing = false;
-  private latest: SessionFacts = sessionFacts({ registry: null, hooks: null, line: null, transcript: null, now: 0 });
+  private latest: SessionFacts = sessionFacts({
+    registry: null,
+    hooks: null,
+    line: null,
+    transcript: null,
+    now: 0,
+  });
 
   constructor(private readonly deps: SessionWatcherDeps) {
     this.tail = deps.tail ?? new TranscriptTail();
@@ -160,7 +184,10 @@ export class SessionWatcher {
       doing: composeDoing(this.title, this.task),
       repo: this.repo,
       branch: this.branch,
-      ...factsReport(this.latest, { plugin: this.deps.pluginVersion ?? null, claudeCode: this.claudeCode }),
+      ...factsReport(this.latest, {
+        plugin: this.deps.pluginVersion ?? null,
+        claudeCode: this.claudeCode,
+      }),
     };
   }
 
@@ -177,14 +204,21 @@ export class SessionWatcher {
         this.readFailing = false;
       } catch (err) {
         // Once per run of failures, as for reports.
-        if (!this.readFailing) this.deps.log("warn", "status_read_failed", { error: errorName(err) });
+        if (!this.readFailing)
+          this.deps.log("warn", "status_read_failed", { error: errorName(err) });
         this.readFailing = true;
       }
       if (!this.running) return;
       const report = this.current();
       const json = JSON.stringify(report);
       const heartbeatMs = this.deps.heartbeatMs ?? HEARTBEAT_MS;
-      if (!force && !this.forceNext && json === this.lastSent && Date.now() - this.lastSentAt < heartbeatMs) return;
+      if (
+        !force &&
+        !this.forceNext &&
+        json === this.lastSent &&
+        Date.now() - this.lastSentAt < heartbeatMs
+      )
+        return;
       this.forceNext = false;
       try {
         await this.deps.report(report);
@@ -221,14 +255,18 @@ export class SessionWatcher {
     this.claudeCode = session?.version ?? null;
     const dir = this.deps.stateDir;
     const hooks = dir && session ? readHookState(dir, session.sessionId) : null;
-    const line = dir && session && (this.deps.lineOn?.() ?? true) ? readLine(dir, session.sessionId) : null;
+    const line =
+      dir && session && (this.deps.lineOn?.() ?? true) ? readLine(dir, session.sessionId) : null;
     const lineAt = line && dir && session ? (lineSavedAt(dir, session.sessionId) ?? 0) : 0;
     this.latest = sessionFacts({
       registry: session?.status ?? null,
       hooks,
       // A line saved while the add-on was on says nothing once it is off, or no longer runs: its numbers would stay as
       // they were.
-      line: line && (state?.activityAt == null || lineAt >= state.activityAt - LINE_STALE_MS) ? line : null,
+      line:
+        line && (state?.activityAt == null || lineAt >= state.activityAt - LINE_STALE_MS)
+          ? line
+          : null,
       transcript: state,
       now,
     });
@@ -236,7 +274,12 @@ export class SessionWatcher {
 
   private transcriptPath(sessionId: string, now: number): string | null {
     const last = this.transcript;
-    if (last && last.sessionId === sessionId && (last.path !== null || now - last.at < TRANSCRIPT_RETRY_MS)) return last.path;
+    if (
+      last &&
+      last.sessionId === sessionId &&
+      (last.path !== null || now - last.at < TRANSCRIPT_RETRY_MS)
+    )
+      return last.path;
     const path = this.deps.transcriptOf(sessionId);
     this.transcript = { sessionId, path, at: now };
     return path;

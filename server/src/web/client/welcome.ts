@@ -21,7 +21,10 @@ async function check(): Promise<void> {
   }
   const mine = ++asked;
   try {
-    const answer = await api<{ free: boolean; message: string }>("GET", `/api/handles/check?handle=${encodeURIComponent(value)}`);
+    const answer = await api<{ free: boolean; message: string }>(
+      "GET",
+      `/api/handles/check?handle=${encodeURIComponent(value)}`,
+    );
     // A slower answer to an earlier keystroke never replaces a later one.
     if (mine !== asked || !answer) return;
     note.textContent = answer.message;
@@ -35,7 +38,10 @@ async function offer(): Promise<void> {
   if (!field || !nameField || field.value !== offered) return;
   const typed = nameField.value;
   try {
-    const answer = await api<{ handle: string }>("GET", `/api/handles/suggest?name=${encodeURIComponent(typed)}`);
+    const answer = await api<{ handle: string }>(
+      "GET",
+      `/api/handles/suggest?name=${encodeURIComponent(typed)}`,
+    );
     if (!answer || nameField.value !== typed || field.value !== offered) return;
     field.value = answer.handle;
     offered = answer.handle;

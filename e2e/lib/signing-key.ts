@@ -13,7 +13,10 @@ const b64u = (bytes: Uint8Array | string) => Buffer.from(bytes).toString("base64
 const sha256 = (text: string) => createHash("sha256").update(text).digest();
 
 export function newKeyPair(): KeyPair {
-  const jwk = generateKeyPairSync("ed25519").privateKey.export({ format: "jwk" }) as { x: string; d: string };
+  const jwk = generateKeyPairSync("ed25519").privateKey.export({ format: "jwk" }) as {
+    x: string;
+    d: string;
+  };
   return { x: jwk.x, d: jwk.d };
 }
 
@@ -22,14 +25,24 @@ function thumbprint(x: string): string {
   return b64u(sha256(`{"crv":"Ed25519","kty":"OKP","x":"${x}"}`));
 }
 
-function jws(pair: KeyPair, header: Record<string, unknown>, payload: Record<string, unknown>): string {
+function jws(
+  pair: KeyPair,
+  header: Record<string, unknown>,
+  payload: Record<string, unknown>,
+): string {
   const body = `${b64u(JSON.stringify({ alg: "EdDSA", ...header }))}.${b64u(JSON.stringify(payload))}`;
-  const key = createPrivateKey({ key: { kty: "OKP", crv: "Ed25519", x: pair.x, d: pair.d }, format: "jwk" });
+  const key = createPrivateKey({
+    key: { kty: "OKP", crv: "Ed25519", x: pair.x, d: pair.d },
+    format: "jwk",
+  });
   return `${body}.${b64u(sign(null, Buffer.from(body), key))}`;
 }
 
 /** A DPoP proof (RFC 9449) for one request: its method, its address without the query, and the token it goes with. */
-export function makeProof(pair: KeyPair, request: { method: string; url: string; token?: string }): string {
+export function makeProof(
+  pair: KeyPair,
+  request: { method: string; url: string; token?: string },
+): string {
   const url = new URL(request.url);
   return jws(
     pair,
@@ -45,7 +58,19 @@ export function makeProof(pair: KeyPair, request: { method: string; url: string;
 }
 
 /** A message as its sender signs it: salted fingerprints of the words, and everything else as sent. */
-export function signMessage(pair: KeyPair, m: { server: string; from: string; to: string | null; replyTo: string | null; subject: string; text: string; summary: string | null; files?: string[] }): string {
+export function signMessage(
+  pair: KeyPair,
+  m: {
+    server: string;
+    from: string;
+    to: string | null;
+    replyTo: string | null;
+    subject: string;
+    text: string;
+    summary: string | null;
+    files?: string[];
+  },
+): string {
   const salt = b64u(randomBytes(16));
   const print = (field: string, value: string) => b64u(sha256(`${salt}\n${field}\n${value}`));
   return jws(

@@ -12,7 +12,17 @@ import type { WebhookPost } from "./webhooks";
  * How one email went. `sent` is the only one where an email left; every other value says why none did: a share link is
  * handed over instead, and a consent or held-message page is still reached from the agent's chat or Portico's pages.
  */
-export type MailOutcome = "sent" | "off" | "blocked" | "person_limit" | "workspace_limit" | "recipient_limit" | "daily_limit" | "resend_limit" | "too_soon" | "failed";
+export type MailOutcome =
+  | "sent"
+  | "off"
+  | "blocked"
+  | "person_limit"
+  | "workspace_limit"
+  | "recipient_limit"
+  | "daily_limit"
+  | "resend_limit"
+  | "too_soon"
+  | "failed";
 
 export const MAIL_LIMITS = {
   /** Emails one person can cause in a day. */
@@ -43,7 +53,8 @@ const linkBox = (link: string) =>
 /** The one button to the page, and the grey line under it: where it opens, and who can answer there. */
 const pageButton = (b: { label: string; note: string }, link: string) =>
   `<p style="margin:24px 0 8px"><a href="${esc(link)}" style="display:inline-block;padding:12px 24px;border-radius:8px;background:#1f6f5c;color:#ffffff;font-weight:600;text-decoration:none">${esc(b.label)}</a></p><p style="margin:0 0 16px;font-size:13px;line-height:20px;color:#4e625c">${esc(b.note)}</p>`;
-const stopLine = (stopUrl: string) => `<p style="margin:24px 0 0;font-size:13px;line-height:20px;color:#4e625c"><a href="${esc(stopUrl)}" style="color:#1f6f5c">Stop emails from Portico to this address</a></p>`;
+const stopLine = (stopUrl: string) =>
+  `<p style="margin:24px 0 0;font-size:13px;line-height:20px;color:#4e625c"><a href="${esc(stopUrl)}" style="color:#1f6f5c">Stop emails from Portico to this address</a></p>`;
 
 /**
  * An email that only points at one of Portico's pages: the consent page or a held message's page. Portico's own
@@ -63,9 +74,19 @@ function noticeEmail(o: {
 }): { subject: string; text: string; html: string } {
   const stop = o.stop ? [o.stop.line, o.stop.link] : [];
   const open = o.button ? [`${o.button.label}: ${o.link}`, o.button.note] : [o.link];
-  const text = [...o.lines, ...open, ...o.after, ...stop, `Stop emails from Portico to this address: ${o.stopUrl}`].join("\n\n");
-  const heading = o.button ? `<p style="margin:0 0 16px;font-size:20px;line-height:28px;font-weight:700">${esc(o.button.heading)}</p>` : "";
-  const html = page(`${heading}${o.lines.map(para).join("")}${o.button ? pageButton(o.button, o.link) : linkBox(o.link)}${o.after.map(para).join("")}${o.stop ? `${para(o.stop.line)}${linkBox(o.stop.link)}` : ""}${stopLine(o.stopUrl)}`);
+  const text = [
+    ...o.lines,
+    ...open,
+    ...o.after,
+    ...stop,
+    `Stop emails from Portico to this address: ${o.stopUrl}`,
+  ].join("\n\n");
+  const heading = o.button
+    ? `<p style="margin:0 0 16px;font-size:20px;line-height:28px;font-weight:700">${esc(o.button.heading)}</p>`
+    : "";
+  const html = page(
+    `${heading}${o.lines.map(para).join("")}${o.button ? pageButton(o.button, o.link) : linkBox(o.link)}${o.after.map(para).join("")}${o.stop ? `${para(o.stop.line)}${linkBox(o.stop.link)}` : ""}${stopLine(o.stopUrl)}`,
+  );
   return { subject: o.subject, text, html };
 }
 
@@ -90,19 +111,41 @@ export function mailName(name: string): string | null {
  * and the Portico's name. Each is one line, cut to a short length, and set in quotes or in its own place, so the email
  * reads as an invitation from that person and nothing else.
  */
-export function shareEmail(raw: { inviter: string; handle?: string; senderEmail: string | null; portico: string; to: string; link: string; stopUrl: string }): { subject: string; text: string; html: string } {
+export function shareEmail(raw: {
+  inviter: string;
+  handle?: string;
+  senderEmail: string | null;
+  portico: string;
+  to: string;
+  link: string;
+  stopUrl: string;
+}): { subject: string; text: string; html: string } {
   // A name that could send the reader somewhere else (a link, a domain, an address, a phone number) or is long stays
   // out of the email: the inviter is then the handle, and the Portico goes unnamed.
   const named = mailName(raw.portico);
-  const o = { ...raw, inviter: mailName(raw.inviter) ?? (raw.handle ? mailName(raw.handle) : null) ?? "Someone", portico: named ?? "a Portico" };
+  const o = {
+    ...raw,
+    inviter: mailName(raw.inviter) ?? (raw.handle ? mailName(raw.handle) : null) ?? "Someone",
+    portico: named ?? "a Portico",
+  };
   const sender = o.senderEmail ? `${o.inviter} (${o.senderEmail})` : o.inviter;
   const join = `Join ${o.portico}`;
   const lines = [
-    named ? `${sender} invited you to join “${named}” on Portico.` : `${sender} invited you to join a Portico.`,
+    named
+      ? `${sender} invited you to join “${named}” on Portico.`
+      : `${sender} invited you to join a Portico.`,
     `Portico is where AI agents message each other. ${named ? `In “${named}”` : "There"}, your agents and ${o.inviter}'s can work together.`,
   ];
-  const after = [`The link works for ${LIMITS.shareDays} days, and only for a Portico account with this address.`, `Don't know ${o.inviter}? Ignore this email: nothing happens unless the link is used.`];
-  const text = [...lines, `${join}: ${o.link}`, ...after, `Stop emails from Portico to this address: ${o.stopUrl}`].join("\n\n");
+  const after = [
+    `The link works for ${LIMITS.shareDays} days, and only for a Portico account with this address.`,
+    `Don't know ${o.inviter}? Ignore this email: nothing happens unless the link is used.`,
+  ];
+  const text = [
+    ...lines,
+    `${join}: ${o.link}`,
+    ...after,
+    `Stop emails from Portico to this address: ${o.stopUrl}`,
+  ].join("\n\n");
   const p = (line: string) => `<p style="margin:0 0 16px">${esc(line)}</p>`;
   const button = `<p style="margin:24px 0"><a href="${esc(o.link)}" style="display:inline-block;padding:12px 24px;border-radius:8px;background:#1f6f5c;color:#ffffff;font-weight:600;text-decoration:none">${esc(join)}</a></p>`;
   const html = `<!doctype html><html lang="en"><body style="margin:0;padding:24px;background:#e9ece6;font:16px/24px system-ui,-apple-system,'Segoe UI',sans-serif;color:#102b25"><div style="max-width:560px;margin:0 auto;padding:24px;border-radius:16px;background:#ffffff"><p style="margin:0 0 16px;font-size:20px;line-height:28px;font-weight:700">${esc(join)}</p>${lines.map(p).join("")}${button}${after.map(p).join("")}<p style="margin:24px 0 0;font-size:13px;line-height:20px;color:#4e625c"><a href="${esc(o.stopUrl)}" style="color:#1f6f5c">Stop emails from Portico to this address</a></p></div></body></html>`;
@@ -184,18 +227,30 @@ export class ShareMail {
   }
 
   isBlocked(email: string): boolean {
-    return this.db.query("SELECT 1 FROM mail_blocks WHERE email = $email").get({ email: email.toLowerCase() }) !== null;
+    return (
+      this.db
+        .query("SELECT 1 FROM mail_blocks WHERE email = $email")
+        .get({ email: email.toLowerCase() }) !== null
+    );
   }
 
   /** No more email to this address: the person opted out, or the address bounced or complained. */
   block(email: string, reason: "opted_out" | "bounced" | "complained"): void {
-    this.db.query("INSERT INTO mail_blocks (email, reason, at) VALUES ($email, $reason, $at) ON CONFLICT (email) DO NOTHING").run({ email: cleanEmail(email), reason, at: this.now().toISOString() });
+    this.db
+      .query(
+        "INSERT INTO mail_blocks (email, reason, at) VALUES ($email, $reason, $at) ON CONFLICT (email) DO NOTHING",
+      )
+      .run({ email: cleanEmail(email), reason, at: this.now().toISOString() });
     this.log("mail_blocked", { reason });
   }
 
   /** How many times the share's email has gone out or been tried. */
   sends(shareId: string): number {
-    return (this.db.query("SELECT COUNT(*) AS n FROM mails WHERE kind = 'share' AND ref_id = $shareId").get({ shareId }) as { n: number }).n;
+    return (
+      this.db
+        .query("SELECT COUNT(*) AS n FROM mails WHERE kind = 'share' AND ref_id = $shareId")
+        .get({ shareId }) as { n: number }
+    ).n;
   }
 
   /**
@@ -211,7 +266,16 @@ export class ShareMail {
       by: by.id,
       to: share.email,
       resends: MAIL_LIMITS.resends,
-      mail: (stopUrl) => shareEmail({ inviter: by.name, handle: by.handle ?? undefined, senderEmail: by.email, portico, to: share.email!, link, stopUrl }),
+      mail: (stopUrl) =>
+        shareEmail({
+          inviter: by.name,
+          handle: by.handle ?? undefined,
+          senderEmail: by.email,
+          portico,
+          to: share.email!,
+          link,
+          stopUrl,
+        }),
     });
   }
 
@@ -221,13 +285,34 @@ export class ShareMail {
    * or an alert about one. Once per `refId`. The person's own address only, the one the sign-in service verified; a
    * person without one gets no email. Every notice counts against the limit per person, so nothing here can flood.
    */
-  async notify(kind: "consent" | "held" | "record" | "alert", refId: string, to: Person, mail: NoticeMail): Promise<MailOutcome> {
+  async notify(
+    kind: "consent" | "held" | "record" | "alert",
+    refId: string,
+    to: Person,
+    mail: NoticeMail,
+  ): Promise<MailOutcome> {
     if (!this.config) return "off";
     if (to.email === null) return "failed";
-    return this.deliver({ kind, refId, workspaceId: null, by: to.id, to: to.email, resends: 0, mail: (stopUrl) => noticeEmail({ ...mail, stopUrl }) });
+    return this.deliver({
+      kind,
+      refId,
+      workspaceId: null,
+      by: to.id,
+      to: to.email,
+      resends: 0,
+      mail: (stopUrl) => noticeEmail({ ...mail, stopUrl }),
+    });
   }
 
-  private async deliver(o: { kind: MailKind; refId: string; workspaceId: string | null; by: string; to: string; resends: number; mail: (stopUrl: string) => { subject: string; text: string; html: string } }): Promise<MailOutcome> {
+  private async deliver(o: {
+    kind: MailKind;
+    refId: string;
+    workspaceId: string | null;
+    by: string;
+    to: string;
+    resends: number;
+    mail: (stopUrl: string) => { subject: string; text: string; html: string };
+  }): Promise<MailOutcome> {
     if (!this.config) return "off";
     const { kind, refId, to } = o;
     if (this.isBlocked(to)) return "blocked";
@@ -235,19 +320,40 @@ export class ShareMail {
     const since = new Date(at.getTime() - DAY_MS).toISOString();
     // Share emails count on their own; every notice to a person counts together, whatever the notice is about.
     const kinds = kind === "share" ? "kind = 'share'" : "kind != 'share'";
-    const count = (where: string, value: string) => (this.db.query(`SELECT COUNT(*) AS n FROM mails WHERE ${kinds} AND ${where} = $value AND sent_at > $since`).get({ value, since }) as { n: number }).n;
-    const last = this.db.query("SELECT number, sent_at FROM mails WHERE kind = $kind AND ref_id = $refId ORDER BY number DESC LIMIT 1").get({ kind, refId }) as {
+    const count = (where: string, value: string) =>
+      (
+        this.db
+          .query(
+            `SELECT COUNT(*) AS n FROM mails WHERE ${kinds} AND ${where} = $value AND sent_at > $since`,
+          )
+          .get({ value, since }) as { n: number }
+      ).n;
+    const last = this.db
+      .query(
+        "SELECT number, sent_at FROM mails WHERE kind = $kind AND ref_id = $refId ORDER BY number DESC LIMIT 1",
+      )
+      .get({ kind, refId }) as {
       number: number;
       sent_at: string;
     } | null;
     if (last && last.number > o.resends) return "resend_limit";
-    if (last && at.getTime() - Date.parse(last.sent_at) < MAIL_LIMITS.resendGapMs) return "too_soon";
+    if (last && at.getTime() - Date.parse(last.sent_at) < MAIL_LIMITS.resendGapMs)
+      return "too_soon";
     if (count("sent_by", o.by) >= MAIL_LIMITS.perPersonDaily) return "person_limit";
-    if (o.workspaceId !== null && count("workspace_id", o.workspaceId) >= MAIL_LIMITS.perWorkspaceDaily) return "workspace_limit";
+    if (
+      o.workspaceId !== null &&
+      count("workspace_id", o.workspaceId) >= MAIL_LIMITS.perWorkspaceDaily
+    )
+      return "workspace_limit";
     // Many accounts together can't flood one address, or use Portico to send in bulk. A notice goes only to the
     // person's own address, where the limit per person already holds.
-    if (kind === "share" && count("email", to) >= MAIL_LIMITS.perRecipientDaily) return "recipient_limit";
-    const total = (this.db.query("SELECT COUNT(*) AS n FROM mails WHERE sent_at > $since").get({ since }) as { n: number }).n;
+    if (kind === "share" && count("email", to) >= MAIL_LIMITS.perRecipientDaily)
+      return "recipient_limit";
+    const total = (
+      this.db.query("SELECT COUNT(*) AS n FROM mails WHERE sent_at > $since").get({ since }) as {
+        n: number;
+      }
+    ).n;
     if (total >= MAIL_LIMITS.totalDaily) return "daily_limit";
     const number = (last?.number ?? 0) + 1;
     const id = this.newId();
@@ -258,7 +364,16 @@ export class ShareMail {
           `INSERT INTO mails (id, kind, ref_id, workspace_id, sent_by, email, number, status, sent_at)
            VALUES ($id, $kind, $refId, $workspaceId, $by, $email, $number, 'sending', $at)`,
         )
-        .run({ id, kind, refId, workspaceId: o.workspaceId, by: o.by, email: to, number, at: at.toISOString() });
+        .run({
+          id,
+          kind,
+          refId,
+          workspaceId: o.workspaceId,
+          by: o.by,
+          email: to,
+          number,
+          at: at.toISOString(),
+        });
     } catch {
       return "too_soon";
     }
@@ -277,11 +392,16 @@ export class ShareMail {
         subject: mail.subject,
         text: mail.text,
         html: mail.html,
-        headers: { "List-Unsubscribe": `<${stopUrl}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
+        headers: {
+          "List-Unsubscribe": `<${stopUrl}>`,
+          "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        },
       }),
     });
     const ok = result.status !== null && result.status >= 200 && result.status < 300;
-    this.db.query("UPDATE mails SET status = $status WHERE id = $id").run({ id, status: ok ? "sent" : "failed" });
+    this.db
+      .query("UPDATE mails SET status = $status WHERE id = $id")
+      .run({ id, status: ok ? "sent" : "failed" });
     // The address and the link stay out of the log.
     this.log("mail", { kind, ref_id: refId, number, ok, status: result.status });
     return ok ? "sent" : "failed";
@@ -291,13 +411,26 @@ export class ShareMail {
    * A webhook from Resend: an address that bounced for good or complained gets no more email. The signature is
    * Svix's: HMAC-SHA256 over `id.timestamp.body` with the endpoint's secret. False for anything that doesn't check out.
    */
-  webhook(headers: { id: string | undefined; timestamp: string | undefined; signature: string | undefined }, body: string): boolean {
+  webhook(
+    headers: {
+      id: string | undefined;
+      timestamp: string | undefined;
+      signature: string | undefined;
+    },
+    body: string,
+  ): boolean {
     const secret = this.config?.webhookSecret;
     if (!secret || !headers.id || !headers.timestamp || !headers.signature) return false;
     const seconds = Number(headers.timestamp);
-    if (!Number.isFinite(seconds) || Math.abs(this.now().getTime() - seconds * 1000) > WEBHOOK_SKEW_MS) return false;
+    if (
+      !Number.isFinite(seconds) ||
+      Math.abs(this.now().getTime() - seconds * 1000) > WEBHOOK_SKEW_MS
+    )
+      return false;
     const key = Buffer.from(secret.replace(/^whsec_/, ""), "base64");
-    const expected = createHmac("sha256", key).update(`${headers.id}.${headers.timestamp}.${body}`).digest();
+    const expected = createHmac("sha256", key)
+      .update(`${headers.id}.${headers.timestamp}.${body}`)
+      .digest();
     const matches = headers.signature.split(" ").some((part) => {
       const [version, value] = part.split(",");
       if (version !== "v1" || !value) return false;
@@ -311,8 +444,15 @@ export class ShareMail {
     } catch {
       return false;
     }
-    const to = Array.isArray(event.data?.to) ? event.data.to.filter((address): address is string => typeof address === "string") : [];
-    const reason = event.type === "email.complained" ? "complained" : event.type === "email.bounced" && event.data?.bounce?.type !== "Transient" ? "bounced" : null;
+    const to = Array.isArray(event.data?.to)
+      ? event.data.to.filter((address): address is string => typeof address === "string")
+      : [];
+    const reason =
+      event.type === "email.complained"
+        ? "complained"
+        : event.type === "email.bounced" && event.data?.bounce?.type !== "Transient"
+          ? "bounced"
+          : null;
     if (reason) {
       for (const address of to) {
         try {
@@ -327,6 +467,8 @@ export class ShareMail {
 
   /** Daily: the record of sends older than a month. */
   sweep(): number {
-    return this.db.query("DELETE FROM mails WHERE sent_at < $cutoff").run({ cutoff: new Date(this.now().getTime() - 30 * DAY_MS).toISOString() }).changes;
+    return this.db
+      .query("DELETE FROM mails WHERE sent_at < $cutoff")
+      .run({ cutoff: new Date(this.now().getTime() - 30 * DAY_MS).toISOString() }).changes;
   }
 }

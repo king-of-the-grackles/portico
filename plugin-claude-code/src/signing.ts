@@ -4,7 +4,16 @@
 //
 // Nothing here is end-to-end encryption: Portico reads every message. A signature says who wrote the words, and a
 // proof says the caller holds the key. Neither hides anything from Portico.
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign as signBytes, verify as verifyBytes, type KeyObject } from "node:crypto";
+import {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  randomBytes,
+  sign as signBytes,
+  verify as verifyBytes,
+  type KeyObject,
+} from "node:crypto";
 
 /** An Ed25519 key pair as it is kept: `x` is the public half, `d` the private one, each 32 bytes in base64url. */
 export interface KeyPair {
@@ -34,7 +43,10 @@ export function newKeyPair(): KeyPair {
 }
 
 function privateKeyOf(pair: KeyPair): KeyObject {
-  return createPrivateKey({ key: { kty: "OKP", crv: "Ed25519", x: pair.x, d: pair.d }, format: "jwk" });
+  return createPrivateKey({
+    key: { kty: "OKP", crv: "Ed25519", x: pair.x, d: pair.d },
+    format: "jwk",
+  });
 }
 
 /** The key object for a public key, or null when the text isn't one. */
@@ -74,7 +86,9 @@ function decode(part: string): Json | null {
   if (!B64U.test(part)) return null;
   try {
     const value = JSON.parse(Buffer.from(part, "base64url").toString("utf8")) as unknown;
-    return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Json) : null;
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Json)
+      : null;
   } catch {
     return null;
   }
@@ -87,14 +101,21 @@ export function signJws(pair: KeyPair, header: Json, payload: Json): string {
 }
 
 /** The two readable parts of a compact JWS, or null when it isn't one. Checks nothing: `verifyJws` does. */
-export function readJws(jws: unknown): { header: Json; payload: Json; body: string; signature: Buffer } | null {
+export function readJws(
+  jws: unknown,
+): { header: Json; payload: Json; body: string; signature: Buffer } | null {
   if (typeof jws !== "string" || jws.length > 16_384) return null;
   const parts = jws.split(".");
   if (parts.length !== 3 || !B64U.test(parts[2]!)) return null;
   const header = decode(parts[0]!);
   const payload = decode(parts[1]!);
   if (!header || !payload) return null;
-  return { header, payload, body: `${parts[0]}.${parts[1]}`, signature: Buffer.from(parts[2]!, "base64url") };
+  return {
+    header,
+    payload,
+    body: `${parts[0]}.${parts[1]}`,
+    signature: Buffer.from(parts[2]!, "base64url"),
+  };
 }
 
 /** The algorithms a signature may use. A key is only ever used with the one its kind allows. */
@@ -104,7 +125,11 @@ export type JwsAlg = "EdDSA" | "RS256" | "ES256";
  * Whether the JWS was signed by the key, with the algorithm its header names. The algorithm must be one the caller
  * allows and one the key can do, so "none" and a key of another kind never pass.
  */
-export function verifyJws(jws: unknown, key: KeyObject, allowed: readonly JwsAlg[] = ["EdDSA"]): { header: Json; payload: Json } | null {
+export function verifyJws(
+  jws: unknown,
+  key: KeyObject,
+  allowed: readonly JwsAlg[] = ["EdDSA"],
+): { header: Json; payload: Json } | null {
   const read = readJws(jws);
   if (!read) return null;
   const alg = read.header.alg;
@@ -112,9 +137,17 @@ export function verifyJws(jws: unknown, key: KeyObject, allowed: readonly JwsAlg
   const kind = key.asymmetricKeyType;
   try {
     let ok = false;
-    if (alg === "EdDSA" && kind === "ed25519") ok = verifyBytes(null, Buffer.from(read.body), key, read.signature);
-    else if (alg === "RS256" && kind === "rsa") ok = verifyBytes("sha256", Buffer.from(read.body), key, read.signature);
-    else if (alg === "ES256" && kind === "ec") ok = verifyBytes("sha256", Buffer.from(read.body), { key, dsaEncoding: "ieee-p1363" }, read.signature);
+    if (alg === "EdDSA" && kind === "ed25519")
+      ok = verifyBytes(null, Buffer.from(read.body), key, read.signature);
+    else if (alg === "RS256" && kind === "rsa")
+      ok = verifyBytes("sha256", Buffer.from(read.body), key, read.signature);
+    else if (alg === "ES256" && kind === "ec")
+      ok = verifyBytes(
+        "sha256",
+        Buffer.from(read.body),
+        { key, dsaEncoding: "ieee-p1363" },
+        read.signature,
+      );
     return ok ? { header: read.header, payload: read.payload } : null;
   } catch {
     return null;
@@ -136,7 +169,10 @@ function proofUrl(url: string): string {
  * One request's proof: a short signed note naming the method, the address, the time, a one-time ID and (with `token`)
  * the hash of the token it goes with. It works for that one request only, so a copied one is useless a moment later.
  */
-export function makeProof(pair: KeyPair, request: { method: string; url: string; token?: string; now?: number }): string {
+export function makeProof(
+  pair: KeyPair,
+  request: { method: string; url: string; token?: string; now?: number },
+): string {
   const payload: Json = {
     jti: b64u(randomBytes(16)),
     htm: request.method.toUpperCase(),
@@ -144,27 +180,56 @@ export function makeProof(pair: KeyPair, request: { method: string; url: string;
     iat: Math.floor((request.now ?? Date.now()) / 1000),
   };
   if (request.token) payload.ath = b64u(sha256(request.token));
-  return signJws(pair, { typ: "dpop+jwt", jwk: { kty: "OKP", crv: "Ed25519", x: pair.x } }, payload);
+  return signJws(
+    pair,
+    { typ: "dpop+jwt", jwk: { kty: "OKP", crv: "Ed25519", x: pair.x } },
+    payload,
+  );
 }
 
-export type ProofProblem = "malformed" | "bad_signature" | "wrong_request" | "wrong_token" | "clock";
+export type ProofProblem =
+  | "malformed"
+  | "bad_signature"
+  | "wrong_request"
+  | "wrong_token"
+  | "clock";
 
 /**
  * Checks a proof against the request it came with. `urls` are the addresses the request may be known by (the public
  * one, and the one the server itself saw). Says which key signed it; whether that key is the right one, and whether
  * the proof's ID was seen before, are the caller's to check.
  */
-export function checkProof(proof: unknown, request: { method: string; urls: string[]; token?: string; now: number }): { ok: true; x: string; thumbprint: string; jti: string; iat: number } | { ok: false; problem: ProofProblem } {
+export function checkProof(
+  proof: unknown,
+  request: { method: string; urls: string[]; token?: string; now: number },
+):
+  | { ok: true; x: string; thumbprint: string; jti: string; iat: number }
+  | { ok: false; problem: ProofProblem } {
   const read = readJws(proof);
   if (read?.header.typ !== "dpop+jwt") return { ok: false, problem: "malformed" };
-  const jwk = read.header.jwk as { kty?: unknown; crv?: unknown; x?: unknown; d?: unknown } | undefined;
-  if (jwk?.kty !== "OKP" || jwk.crv !== "Ed25519" || typeof jwk.x !== "string" || jwk.d !== undefined) return { ok: false, problem: "malformed" };
+  const jwk = read.header.jwk as
+    | { kty?: unknown; crv?: unknown; x?: unknown; d?: unknown }
+    | undefined;
+  if (
+    jwk?.kty !== "OKP" ||
+    jwk.crv !== "Ed25519" ||
+    typeof jwk.x !== "string" ||
+    jwk.d !== undefined
+  )
+    return { ok: false, problem: "malformed" };
   const key = publicKeyOf(jwk.x);
   if (!key) return { ok: false, problem: "malformed" };
   const verified = verifyJws(proof, key);
   if (!verified) return { ok: false, problem: "bad_signature" };
   const { jti, htm, htu, iat, ath } = verified.payload;
-  if (typeof jti !== "string" || jti.length < 8 || jti.length > 200 || typeof htm !== "string" || typeof htu !== "string" || typeof iat !== "number") {
+  if (
+    typeof jti !== "string" ||
+    jti.length < 8 ||
+    jti.length > 200 ||
+    typeof htm !== "string" ||
+    typeof htu !== "string" ||
+    typeof iat !== "number"
+  ) {
     return { ok: false, problem: "malformed" };
   }
   let named: string;
@@ -173,9 +238,12 @@ export function checkProof(proof: unknown, request: { method: string; urls: stri
   } catch {
     return { ok: false, problem: "malformed" };
   }
-  if (htm !== request.method.toUpperCase() || !request.urls.some((url) => proofUrl(url) === named)) return { ok: false, problem: "wrong_request" };
-  if (request.token !== undefined && ath !== b64u(sha256(request.token))) return { ok: false, problem: "wrong_token" };
-  if (Math.abs(request.now / 1000 - iat) > PROOF_WINDOW_SECONDS) return { ok: false, problem: "clock" };
+  if (htm !== request.method.toUpperCase() || !request.urls.some((url) => proofUrl(url) === named))
+    return { ok: false, problem: "wrong_request" };
+  if (request.token !== undefined && ath !== b64u(sha256(request.token)))
+    return { ok: false, problem: "wrong_token" };
+  if (Math.abs(request.now / 1000 - iat) > PROOF_WINDOW_SECONDS)
+    return { ok: false, problem: "clock" };
   return { ok: true, x: jwk.x, thumbprint: thumbprint(jwk.x), jti, iat };
 }
 
@@ -205,7 +273,10 @@ export interface SignedFields {
 }
 
 /** What the receiving side holds to check a signature against: the message as it was stored and is shown. */
-export type ShownFields = Pick<SignedFields, "subject" | "text" | "summary" | "replyTo" | "done" | "noReplyNeeded" | "files">;
+export type ShownFields = Pick<
+  SignedFields,
+  "subject" | "text" | "summary" | "replyTo" | "done" | "noReplyNeeded" | "files"
+>;
 
 /** The type a signed message's header carries, so no other signed thing of the same key can pass for one. */
 const MESSAGE_TYPE = "portico-message+jws";
@@ -247,10 +318,17 @@ export function signMessage(pair: KeyPair, m: SignedFields, now: number = Date.n
 /** Which key a signed message names, without checking anything. */
 export function signedBy(envelope: unknown): string | null {
   const read = readJws(envelope);
-  return read && read.header.typ === MESSAGE_TYPE && typeof read.header.kid === "string" ? read.header.kid : null;
+  return read && read.header.typ === MESSAGE_TYPE && typeof read.header.kid === "string"
+    ? read.header.kid
+    : null;
 }
 
-export type SignatureProblem = "malformed" | "wrong_key" | "bad_signature" | "wrong_server" | "changed";
+export type SignatureProblem =
+  | "malformed"
+  | "wrong_key"
+  | "bad_signature"
+  | "wrong_server"
+  | "changed";
 
 /**
  * Checks a signed message against the key (`x`) and the message as shown: every signed field must be exactly the one
@@ -265,7 +343,17 @@ export function checkMessage(
   shown: ShownFields,
   servers: string[] | null,
   opts: { moved?: boolean } = {},
-): { ok: true; iat: number; jti: string | null; from: string | null; to: string | null; key: string | null; replyTo: string | null } | { ok: false; problem: SignatureProblem } {
+):
+  | {
+      ok: true;
+      iat: number;
+      jti: string | null;
+      from: string | null;
+      to: string | null;
+      key: string | null;
+      replyTo: string | null;
+    }
+  | { ok: false; problem: SignatureProblem } {
   const read = readJws(envelope);
   if (!read || read.header.typ !== MESSAGE_TYPE) return { ok: false, problem: "malformed" };
   if (read.header.kid !== thumbprint(x)) return { ok: false, problem: "wrong_key" };
@@ -273,7 +361,14 @@ export function checkMessage(
   const verified = key ? verifyJws(envelope, key) : null;
   if (!verified) return { ok: false, problem: "bad_signature" };
   const p = verified.payload;
-  if (p.v !== 1 || typeof p.salt !== "string" || typeof p.iat !== "number" || typeof p.aud !== "string" || !Array.isArray(p.files)) return { ok: false, problem: "malformed" };
+  if (
+    p.v !== 1 ||
+    typeof p.salt !== "string" ||
+    typeof p.iat !== "number" ||
+    typeof p.aud !== "string" ||
+    !Array.isArray(p.files)
+  )
+    return { ok: false, problem: "malformed" };
   if (servers !== null) {
     const origins = servers.flatMap((server) => {
       try {
@@ -288,7 +383,8 @@ export function checkMessage(
     p.subject === fingerprint(p.salt, "subject", shown.subject) &&
     p.text === fingerprint(p.salt, "text", shown.text) &&
     p.summary === (shown.summary === null ? null : fingerprint(p.salt, "summary", shown.summary)) &&
-    (p.reply_to === shown.replyTo || (opts.moved === true && shown.replyTo === null && typeof p.reply_to === "string")) &&
+    (p.reply_to === shown.replyTo ||
+      (opts.moved === true && shown.replyTo === null && typeof p.reply_to === "string")) &&
     p.done === shown.done &&
     p.no_reply_needed === shown.noReplyNeeded &&
     p.files.length === shown.files.length &&

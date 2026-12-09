@@ -1,9 +1,29 @@
 // A Portico's page (/p/:id; a workspace, in this code), the Agents page (/agents), and the cards for what an agent
 // asked about a Portico.
 // Pure: state in, HTML out.
-import { agentState, date, esc, ICON, kindInfo, logo, monogram, personColor, plural, porticoHeading, rowApp, when } from "./common.js";
+import {
+  agentState,
+  date,
+  esc,
+  ICON,
+  kindInfo,
+  logo,
+  monogram,
+  personColor,
+  plural,
+  porticoHeading,
+  rowApp,
+  when,
+} from "./common.js";
 import { renderTaskRow, taskHead } from "./tasks.js";
-import type { AgentView, HomeState, PersonRef, ShareView, WorkspaceForm, WorkspaceView } from "./types.js";
+import type {
+  AgentView,
+  HomeState,
+  PersonRef,
+  ShareView,
+  WorkspaceForm,
+  WorkspaceView,
+} from "./types.js";
 
 /** The address other people's agents use for a person's agents: the handle, when the person has one. */
 function handleOf(p: PersonRef): string {
@@ -50,7 +70,11 @@ function renderNewForm(s: HomeState, f: Extract<WorkspaceForm, { kind: "new" }>)
   </form>`;
 }
 
-function renderShareForm(s: HomeState, w: WorkspaceView, f: Extract<WorkspaceForm, { kind: "share" }>): string {
+function renderShareForm(
+  s: HomeState,
+  w: WorkspaceView,
+  f: Extract<WorkspaceForm, { kind: "share" }>,
+): string {
   // An address binds a link only where signing in verifies addresses. With Portico's own accounts the field is left
   // out: the link is for whoever uses it first, once.
   const byEmail = w.linksByEmail !== false;
@@ -85,7 +109,11 @@ function renderRenameForm(s: HomeState, f: Extract<WorkspaceForm, { kind: "renam
   </form>`;
 }
 
-function renderAgentsForm(s: HomeState, w: WorkspaceView, f: Extract<WorkspaceForm, { kind: "agents" }>): string {
+function renderAgentsForm(
+  s: HomeState,
+  w: WorkspaceView,
+  f: Extract<WorkspaceForm, { kind: "agents" }>,
+): string {
   const out = s.agents.filter((a) => a.mine && !w.agentIds.includes(a.id));
   return `<form class="sform enter" method="dialog" data-form="ws-agents" data-key="ws-agents" novalidate>
     <span class="lbl" id="ws-add-lbl">Agents to put in ${esc(w.phrase)}</span>
@@ -100,7 +128,9 @@ function renderAgentsForm(s: HomeState, w: WorkspaceView, f: Extract<WorkspaceFo
 function agentRow(s: HomeState, w: WorkspaceView, a: AgentView): string {
   const st = agentState(a, s.now);
   const href = `/a/${encodeURIComponent(a.id)}`;
-  const sub = a.mine ? `<span class="row-help"><span class="dot ${st.dot}"></span> ${esc(st.label)}</span>` : `<span class="row-help">${esc(a.owner.name)}${a.owner.handle ? `, <code>${esc(a.address)}</code>` : ""}</span>`;
+  const sub = a.mine
+    ? `<span class="row-help"><span class="dot ${st.dot}"></span> ${esc(st.label)}</span>`
+    : `<span class="row-help">${esc(a.owner.name)}${a.owner.handle ? `, <code>${esc(a.address)}</code>` : ""}</span>`;
   // Out of any Portico: the person who manages the agent, or the Portico's owner. Out of the person's own, the agent
   // is reached only through its other Porticos.
   const removable = a.mine || w.isOwner;
@@ -113,8 +143,13 @@ function agentRow(s: HomeState, w: WorkspaceView, a: AgentView): string {
 /** One of the person's agents taken out of the person's own Portico, with the way back. */
 function outRow(s: HomeState, a: AgentView): string {
   const href = `/a/${encodeURIComponent(a.id)}`;
-  const elsewhere = s.workspaces.filter((w) => w.kind === "shared" && w.agentIds.includes(a.id)).map((w) => w.name);
-  const reach = elsewhere.length === 0 ? "In no Portico: no agent reaches this one." : `Reached only through ${elsewhere.join(", ")}.`;
+  const elsewhere = s.workspaces
+    .filter((w) => w.kind === "shared" && w.agentIds.includes(a.id))
+    .map((w) => w.name);
+  const reach =
+    elsewhere.length === 0
+      ? "In no Portico: no agent reaches this one."
+      : `Reached only through ${elsewhere.join(", ")}.`;
   return `<li class="srow" data-key="wo-${esc(a.id)}">${logo(a.kind, "", kindInfo(a.kind).label)}<span class="row-text"><a class="row-link" href="${href}" data-action="go" data-href="${href}"><strong>${esc(a.display)}</strong></a>${rowApp(a)}<span class="row-help">${esc(reach)}</span></span><span class="actions"><button type="button" class="btn btn-secondary" data-action="ws-agent-add" data-id="${esc(a.id)}"${when(s.busy === `ws-agent:${a.id}`, " disabled")}>Put back</button></span></li>`;
 }
 
@@ -126,20 +161,35 @@ function personRow(s: HomeState, w: WorkspaceView, p: PersonRef): string {
   const confirming = s.wsConfirm === key;
   const can = w.kind === "shared" && !owner && (me || w.isOwner);
   const full = w.people.find((x) => x.id === p.id);
-  const policy = owner || w.kind !== "shared" ? "" : full?.agents === "ask" ? " Asks the owner for each agent added." : " Adds agents with no further question.";
+  const policy =
+    owner || w.kind !== "shared"
+      ? ""
+      : full?.agents === "ask"
+        ? " Asks the owner for each agent added."
+        : " Adds agents with no further question.";
   const policyButton =
     w.isOwner && !owner && !me
       ? `<button type="button" class="btn btn-text" data-action="ws-person-policy" data-id="${esc(p.id)}" data-policy="${full?.agents === "ask" ? "self" : "ask"}"${when(s.busy === `ws-policy:${p.id}`, " disabled")}>${full?.agents === "ask" ? "Stop asking" : "Ask for each agent"}</button>`
       : "";
-  const allowedButton = !me && full?.allowed ? `<button type="button" class="btn btn-text" data-action="ws-contact-remove" data-id="${esc(p.id)}"${when(s.busy === `ws-contact:${p.id}`, " disabled")}>Ask about messages again</button>` : "";
-  const contact = me ? "" : full?.allowed ? ` Messages from ${esc(p.name)}'s agents get through.` : ` The first message from ${esc(p.name)}'s agents waits for a decision.`;
+  const allowedButton =
+    !me && full?.allowed
+      ? `<button type="button" class="btn btn-text" data-action="ws-contact-remove" data-id="${esc(p.id)}"${when(s.busy === `ws-contact:${p.id}`, " disabled")}>Ask about messages again</button>`
+      : "";
+  const contact = me
+    ? ""
+    : full?.allowed
+      ? ` Messages from ${esc(p.name)}'s agents get through.`
+      : ` The first message from ${esc(p.name)}'s agents waits for a decision.`;
   const verb = me ? "Leave" : "Remove";
   const actions = !can
     ? ""
     : confirming
       ? `<span class="actions"><button type="button" class="btn btn-link" data-action="ws-confirm-cancel">Cancel</button><button type="button" class="btn btn-danger" data-action="ws-person-remove" data-id="${esc(p.id)}" data-autofocus${when(s.busy === "ws-confirm", " disabled")}>Confirm: ${me ? `leave ${esc(w.phrase)}` : `remove ${esc(p.name)}`}</button></span>`
       : `<span class="actions">${allowedButton}${policyButton}<button type="button" class="btn btn-text" data-action="ws-confirm" data-id="${esc(key)}">${verb}</button></span>`;
-  const shown = !can && (allowedButton || policyButton) ? `<span class="actions">${allowedButton}${policyButton}</span>` : actions;
+  const shown =
+    !can && (allowedButton || policyButton)
+      ? `<span class="actions">${allowedButton}${policyButton}</span>`
+      : actions;
   return `<li class="srow" data-key="wp-${esc(p.id)}">${avatar(p)}<span class="row-text"><strong>${esc(p.name)}${when(me, " (signed in)")}</strong><span class="row-help">${owner ? "Owner. " : ""}${p.handle ? `<code>${esc(handleOf(p))}</code> ` : ""}${plural(count, "agent")} here.${policy}${contact}</span></span>${shown}</li>`;
 }
 
@@ -201,7 +251,8 @@ function pauseRow(s: HomeState, w: WorkspaceView): string {
 export function renderWorkspace(s: HomeState, id: string): string {
   const data = s.workspacePage?.workspace.id === id ? s.workspacePage : null;
   const w = data?.workspace ?? s.workspaces.find((x) => x.id === id) ?? null;
-  if (!w) return `<div class="page" data-key="page-ws-${esc(id)}"><p class="empty">Loading.</p></div>`;
+  if (!w)
+    return `<div class="page" data-key="page-ws-${esc(id)}"><p class="empty">Loading.</p></div>`;
   const inside = s.agents.filter((a) => w.agentIds.includes(a.id));
   const mine = inside.filter((a) => a.mine);
   const others = inside.filter((a) => !a.mine);

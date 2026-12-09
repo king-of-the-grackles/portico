@@ -5,7 +5,17 @@ import { PorticoError } from "./errors";
 import { HOUR_MS, MINUTE_MS } from "./limits";
 import { SECRET_UNREADABLE, type SecretPlace, type Secrets } from "./secrets";
 import type { Agent } from "./types";
-import { cleanWebhookUrl, laterTimer, newWakeSecret, postWithRetry, signWake, statusOf, WAKE_SIGNATURE_HEADER, type WebhookPost, type WebhookResult } from "./webhooks";
+import {
+  cleanWebhookUrl,
+  laterTimer,
+  newWakeSecret,
+  postWithRetry,
+  signWake,
+  statusOf,
+  WAKE_SIGNATURE_HEADER,
+  type WebhookPost,
+  type WebhookResult,
+} from "./webhooks";
 
 /** After a wake that went through, the next waits for the agent to check in, or this long. */
 export const REWAKE_MS = 10 * MINUTE_MS;
@@ -25,11 +35,13 @@ const SIGN_IN_ENDED = "This agent's sign-in ended during the call.";
  * a bearer key". A key from outside can't hold it: `set` has refused any key with a space since wake keys began.
  */
 const ISSUED_MARK = "signed ";
-const issuedSecret = (stored: string): string | null => (stored.startsWith(ISSUED_MARK) ? stored.slice(ISSUED_MARK.length) : null);
+const issuedSecret = (stored: string): string | null =>
+  stored.startsWith(ISSUED_MARK) ? stored.slice(ISSUED_MARK.length) : null;
 /** How the last wake went, for a secret Portico issued, until one wake has gone through. */
 export const WAKE_NOT_CONFIRMED = "not_confirmed";
 /** The one next step, in the answer that carries a new secret. */
-export const WAKE_SECRET_NEXT = "Set signing_secret and signature_header on the trigger, then call again with the same url and no key: Portico then sends the test wake. The secret is not shown again.";
+export const WAKE_SECRET_NEXT =
+  "Set signing_secret and signature_header on the trigger, then call again with the same url and no key: Portico then sends the test wake. The secret is not shown again.";
 
 /** What the agent page shows. The key never leaves Portico once saved. */
 export interface WakeUrlView {
@@ -140,17 +152,26 @@ export class WakeUrls {
   }
 
   private row(agentId: string): WakeRow | null {
-    return this.db.query("SELECT * FROM wake_urls WHERE agent_id = $agentId").get({ agentId }) as WakeRow | null;
+    return this.db
+      .query("SELECT * FROM wake_urls WHERE agent_id = $agentId")
+      .get({ agentId }) as WakeRow | null;
   }
 
   view(agentId: string): WakeUrlView | null {
     const row = this.row(agentId);
     if (!row) return null;
-    return { host: new URL(row.url).host, createdAt: row.created_at, lastAt: row.last_at, lastStatus: row.last_status };
+    return {
+      host: new URL(row.url).host,
+      createdAt: row.created_at,
+      lastAt: row.last_at,
+      lastStatus: row.last_status,
+    };
   }
 
   has(agentId: string): boolean {
-    return this.db.query("SELECT 1 FROM wake_urls WHERE agent_id = $agentId").get({ agentId }) !== null;
+    return (
+      this.db.query("SELECT 1 FROM wake_urls WHERE agent_id = $agentId").get({ agentId }) !== null
+    );
   }
 
   /** A new or removed wake URL starts over: no chain of retries for the old one, and a fresh hourly count. */
@@ -172,7 +193,9 @@ export class WakeUrls {
   private proof(stored: string, body: string): Record<string, string> {
     const secret = issuedSecret(stored);
     if (secret === null) return { authorization: `Bearer ${stored}` };
-    return { [WAKE_SIGNATURE_HEADER]: signWake(secret, Math.floor(this.now().getTime() / 1000), body) };
+    return {
+      [WAKE_SIGNATURE_HEADER]: signWake(secret, Math.floor(this.now().getTime() / 1000), body),
+    };
   }
 
   /**
@@ -181,21 +204,46 @@ export class WakeUrls {
    * `signedIn` says whether the caller's credential (the agent's token, or the manager's session) still works and may set one: asked just before the wake URL is
    * stored, so a call that outlasts a revocation or its key's replacement stores nothing.
    */
-  async set(agent: Agent, personId: string | null, input: { url?: unknown; key?: unknown }, signedIn: () => boolean = () => true): Promise<WakeUrlView> {
+  async set(
+    agent: Agent,
+    personId: string | null,
+    input: { url?: unknown; key?: unknown },
+    signedIn: () => boolean = () => true,
+  ): Promise<WakeUrlView> {
     return this.save(agent, personId, input, signedIn, null);
   }
 
   /** `issued` is a secret Portico just made, stored with its mark in place of a key from outside. */
-  private async save(agent: Agent, personId: string | null, input: { url?: unknown; key?: unknown }, signedIn: () => boolean, issued: string | null): Promise<WakeUrlView> {
-    if (agent.type === "session") throw new PorticoError("not_allowed", "Sessions get messages pushed and don't use a wake URL.");
+  private async save(
+    agent: Agent,
+    personId: string | null,
+    input: { url?: unknown; key?: unknown },
+    signedIn: () => boolean,
+    issued: string | null,
+  ): Promise<WakeUrlView> {
+    if (agent.type === "session")
+      throw new PorticoError(
+        "not_allowed",
+        "Sessions get messages pushed and don't use a wake URL.",
+      );
     const url = cleanWebhookUrl(input.url, this.allowPrivate);
-    if (!url) throw new PorticoError("bad_request", "The wake URL must be an https:// address, without a user name or password.");
+    if (!url)
+      throw new PorticoError(
+        "bad_request",
+        "The wake URL must be an https:// address, without a user name or password.",
+      );
     const key = typeof input.key === "string" ? input.key.trim() : "";
     // No spaces in a key from outside, ever: ISSUED_MARK rests on it.
     if (issued === null && (!key || key.length > MAX_KEY_CHARS || /\s/.test(key))) {
-      throw new PorticoError("bad_request", "The key must be the routine's key: one word, no spaces.");
+      throw new PorticoError(
+        "bad_request",
+        "The key must be the routine's key: one word, no spaces.",
+      );
     }
-    const sealed = await this.secrets.seal(WakeUrls.place(agent.id), issued === null ? key : `${ISSUED_MARK}${issued}`);
+    const sealed = await this.secrets.seal(
+      WakeUrls.place(agent.id),
+      issued === null ? key : `${ISSUED_MARK}${issued}`,
+    );
     if (!signedIn()) throw new PorticoError("unauthorized", SIGN_IN_ENDED);
     this.db
       .query(
@@ -203,9 +251,20 @@ export class WakeUrls {
          ON CONFLICT (agent_id) DO UPDATE SET url = $url, key = $key, set_by = $personId, created_at = $at,
            last_at = NULL, last_status = $status`,
       )
-      .run({ agentId: agent.id, url, key: sealed, personId, at: this.now().toISOString(), status: issued === null ? null : WAKE_NOT_CONFIRMED });
+      .run({
+        agentId: agent.id,
+        url,
+        key: sealed,
+        personId,
+        at: this.now().toISOString(),
+        status: issued === null ? null : WAKE_NOT_CONFIRMED,
+      });
     this.reset(agent.id);
-    this.activity.record("wake_set", { agentId: agent.id, personId, detail: { host: new URL(url).host, by_agent: personId === null } });
+    this.activity.record("wake_set", {
+      agentId: agent.id,
+      personId,
+      detail: { host: new URL(url).host, by_agent: personId === null },
+    });
     this.changes.about({ agents: [agent.id] }, "agents");
     return this.view(agent.id)!;
   }
@@ -217,9 +276,15 @@ export class WakeUrls {
    * same address again with no key keeps the stored secret, so that call is the test. A new secret is made only for
    * another address, after the wake URL was removed, or when `new_secret` is true; the old one then signs nothing.
    */
-  register(agent: Agent, input: { url?: unknown; key?: unknown; new_secret?: unknown }, signedIn: () => boolean = () => true): Promise<Registered> {
+  register(
+    agent: Agent,
+    input: { url?: unknown; key?: unknown; new_secret?: unknown },
+    signedIn: () => boolean = () => true,
+  ): Promise<Registered> {
     // One at a time for an agent: of two calls at once, the second finds the first one's secret and makes no other.
-    const turn = (this.registering.get(agent.id) ?? Promise.resolve()).then(() => this.registerNow(agent, input, signedIn));
+    const turn = (this.registering.get(agent.id) ?? Promise.resolve()).then(() =>
+      this.registerNow(agent, input, signedIn),
+    );
     this.registering.set(
       agent.id,
       turn.catch(() => {}),
@@ -227,18 +292,32 @@ export class WakeUrls {
     return turn;
   }
 
-  private async registerNow(agent: Agent, input: { url?: unknown; key?: unknown; new_secret?: unknown }, signedIn: () => boolean): Promise<Registered> {
-    if (input.key !== undefined && input.key !== null) return { wake: await this.set(agent, null, input, signedIn), issued: null, test: true };
+  private async registerNow(
+    agent: Agent,
+    input: { url?: unknown; key?: unknown; new_secret?: unknown },
+    signedIn: () => boolean,
+  ): Promise<Registered> {
+    if (input.key !== undefined && input.key !== null)
+      return { wake: await this.set(agent, null, input, signedIn), issued: null, test: true };
     const row = this.row(agent.id);
-    if (row && input.new_secret !== true && row.url === cleanWebhookUrl(input.url, this.allowPrivate)) {
+    if (
+      row &&
+      input.new_secret !== true &&
+      row.url === cleanWebhookUrl(input.url, this.allowPrivate)
+    ) {
       const stored = await this.secrets.open(WakeUrls.place(agent.id), row.key);
       if (!signedIn()) throw new PorticoError("unauthorized", SIGN_IN_ENDED);
       const wake = this.view(agent.id);
-      if (stored.ok && issuedSecret(stored.value) !== null && wake) return { wake, issued: null, test: true };
+      if (stored.ok && issuedSecret(stored.value) !== null && wake)
+        return { wake, issued: null, test: true };
     }
     const secret = newWakeSecret();
     const wake = await this.save(agent, null, input, signedIn, secret);
-    return { wake, issued: { signing_secret: secret, signature_header: WAKE_SIGNATURE_HEADER }, test: false };
+    return {
+      wake,
+      issued: { signing_secret: secret, signature_header: WAKE_SIGNATURE_HEADER },
+      test: false,
+    };
   }
 
   /**
@@ -247,7 +326,11 @@ export class WakeUrls {
    * page shows like any other wake's outcome, or null when there is no wake URL. At most MAX_WAKE_TESTS_PER_HOUR an
    * hour for one agent: after that nothing is posted and the answer is "not_tested".
    */
-  async test(agent: Agent, agentName: string, signedIn: () => boolean = () => true): Promise<string | null> {
+  async test(
+    agent: Agent,
+    agentName: string,
+    signedIn: () => boolean = () => true,
+  ): Promise<string | null> {
     const row = this.row(agent.id);
     if (!row) return null;
     const at = this.now().getTime();
@@ -270,7 +353,9 @@ export class WakeUrls {
     const sentAt = this.now();
     let result: WebhookResult;
     try {
-      const body = JSON.stringify({ portico: { event: "wake.test", agent: agentName, waiting: 0 } });
+      const body = JSON.stringify({
+        portico: { event: "wake.test", agent: agentName, waiting: 0 },
+      });
       result = await this.post({ url: row.url, headers: this.proof(key.value, body), body });
     } catch {
       result = { status: null, error: "unreachable" };
@@ -281,8 +366,15 @@ export class WakeUrls {
     if ((this.generation.get(agent.id) ?? 0) === generation) {
       // Not confirmed stays so until a wake goes through: most often the trigger doesn't have the secret yet. A secret
       // that worked before keeps the failure itself.
-      const kept = status !== "ok" && this.row(agent.id)?.last_status === WAKE_NOT_CONFIRMED ? WAKE_NOT_CONFIRMED : status;
-      this.db.query("UPDATE wake_urls SET last_at = $at, last_status = $status WHERE agent_id = $agentId").run({ agentId: agent.id, at: sentAt.toISOString(), status: kept });
+      const kept =
+        status !== "ok" && this.row(agent.id)?.last_status === WAKE_NOT_CONFIRMED
+          ? WAKE_NOT_CONFIRMED
+          : status;
+      this.db
+        .query(
+          "UPDATE wake_urls SET last_at = $at, last_status = $status WHERE agent_id = $agentId",
+        )
+        .run({ agentId: agent.id, at: sentAt.toISOString(), status: kept });
       this.changes.about({ agents: [agent.id] }, "agents");
     }
     return status;
@@ -294,7 +386,11 @@ export class WakeUrls {
     if (!row) return false;
     this.db.query("DELETE FROM wake_urls WHERE agent_id = $agentId").run({ agentId: agent.id });
     this.reset(agent.id);
-    this.activity.record("wake_removed", { agentId: agent.id, personId, detail: { host: new URL(row.url).host, by_agent: personId === null } });
+    this.activity.record("wake_removed", {
+      agentId: agent.id,
+      personId,
+      detail: { host: new URL(row.url).host, by_agent: personId === null },
+    });
     this.changes.about({ agents: [agent.id] }, "agents");
     return true;
   }
@@ -304,10 +400,17 @@ export class WakeUrls {
    * URL is set again. Returns whether this is news, so the caller tells the agent once.
    */
   unreadable(agentId: string, reason: string): boolean {
-    const changed = this.db.query("UPDATE wake_urls SET last_at = $at, last_status = $status WHERE agent_id = $agentId AND last_status IS NOT $status").run({ agentId, at: this.now().toISOString(), status: SECRET_UNREADABLE }).changes;
+    const changed = this.db
+      .query(
+        "UPDATE wake_urls SET last_at = $at, last_status = $status WHERE agent_id = $agentId AND last_status IS NOT $status",
+      )
+      .run({ agentId, at: this.now().toISOString(), status: SECRET_UNREADABLE }).changes;
     if (changed === 0) return false;
     this.log("wake_key_unreadable", { agent_id: agentId, reason });
-    this.activity.record("wake_stopped", { agentId, detail: { via: "wake_url", reason: SECRET_UNREADABLE } });
+    this.activity.record("wake_stopped", {
+      agentId,
+      detail: { via: "wake_url", reason: SECRET_UNREADABLE },
+    });
     this.changes.about({ agents: [agentId] }, "agents");
     return true;
   }
@@ -344,7 +447,12 @@ export class WakeUrls {
               waiting: info.waiting,
               latest: { message_id: info.messageId, from: info.from },
             }
-          : { event: NOTICE_WAKE_EVENT, agent: info.agentName, waiting: info.waiting, notice: { id: info.noticeId, kind: info.kind } },
+          : {
+              event: NOTICE_WAKE_EVENT,
+              agent: info.agentName,
+              waiting: info.waiting,
+              notice: { id: info.noticeId, kind: info.kind },
+            },
     });
     postWithRetry({
       post: this.post,
@@ -360,7 +468,9 @@ export class WakeUrls {
           return null;
         }
         // Removed while its key was being read, as when the agent's credentials are revoked: nothing is posted.
-        return current() && this.row(agentId) ? { url: latest.url, headers: this.proof(key.value, body), body } : null;
+        return current() && this.row(agentId)
+          ? { url: latest.url, headers: this.proof(key.value, body), body }
+          : null;
       },
       onResult: (status, sentAt, tries) => {
         this.log("wake_sent", { agent_id: agentId, status, try: tries });
@@ -368,12 +478,24 @@ export class WakeUrls {
         // An answer that comes after the wake URL was changed or removed changes nothing and records nothing.
         if (!current() || !before) return;
         const at = sentAt.toISOString();
-        const kept = status !== "ok" && before.last_status === WAKE_NOT_CONFIRMED ? WAKE_NOT_CONFIRMED : status;
-        this.db.query("UPDATE wake_urls SET last_at = $at, last_status = $status WHERE agent_id = $agentId").run({ agentId, at, status: kept });
+        const kept =
+          status !== "ok" && before.last_status === WAKE_NOT_CONFIRMED
+            ? WAKE_NOT_CONFIRMED
+            : status;
+        this.db
+          .query(
+            "UPDATE wake_urls SET last_at = $at, last_status = $status WHERE agent_id = $agentId",
+          )
+          .run({ agentId, at, status: kept });
         // The first failure after a wake went through, or after the wake URL was set, is when wake-ups stopped.
-        if (status !== "ok" && (before?.last_status ?? "ok") === "ok") this.activity.record("wake_stopped", { agentId, detail: { via: "wake_url", reason: status } });
+        if (status !== "ok" && (before?.last_status ?? "ok") === "ok")
+          this.activity.record("wake_stopped", {
+            agentId,
+            detail: { via: "wake_url", reason: status },
+          });
         // The page shows the outcome and the minute: refresh it only when either changes.
-        if (before?.last_status !== kept || before?.last_at?.slice(0, 16) !== at.slice(0, 16)) this.changes.about({ agents: [agentId] }, "agents");
+        if (before?.last_status !== kept || before?.last_at?.slice(0, 16) !== at.slice(0, 16))
+          this.changes.about({ agents: [agentId] }, "agents");
       },
       onEnd: () => {
         if (current()) this.sending.delete(agentId);
@@ -383,6 +505,17 @@ export class WakeUrls {
 }
 
 /** What the agent's own routes answer after registering: the status, the host, and how the test went or, once, the new secret and the step left. */
-export function wakeAnswer<S extends { wake?: object }>({ wake, issued }: { wake: WakeUrlView; issued: IssuedWakeSecret | null }, test: string | null, status: S) {
-  return { ...status, wake: { host: wake.host, ...(issued ? { ...issued, next: WAKE_SECRET_NEXT } : { test }), ...status.wake } };
+export function wakeAnswer<S extends { wake?: object }>(
+  { wake, issued }: { wake: WakeUrlView; issued: IssuedWakeSecret | null },
+  test: string | null,
+  status: S,
+) {
+  return {
+    ...status,
+    wake: {
+      host: wake.host,
+      ...(issued ? { ...issued, next: WAKE_SECRET_NEXT } : { test }),
+      ...status.wake,
+    },
+  };
 }

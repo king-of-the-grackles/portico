@@ -2,7 +2,23 @@
 // the page's own state (what is open, what is being edited). Type-only, so the browser build carries nothing.
 import type { AgentPageData } from "../../../api/agents";
 import type { TaskListData, TodayData } from "../../../api/tasks";
-import type { ActivityView, AgentRef, AgentView, ClaimView, ComputerView, FileView, HeldCard, InviteView, MessageView, PasskeyView, PersonRef, PersonView, QuestionCard, RunView, TaskView } from "../../../api/views";
+import type {
+  ActivityView,
+  AgentRef,
+  AgentView,
+  ClaimView,
+  ComputerView,
+  FileView,
+  HeldCard,
+  InviteView,
+  MessageView,
+  PasskeyView,
+  PersonRef,
+  PersonView,
+  QuestionCard,
+  RunView,
+  TaskView,
+} from "../../../api/views";
 import type { ConsentCard } from "../../../api/consents";
 import type { ShareView, WorkspacePageData, WorkspaceView } from "../../../api/workspaces";
 import type { TaskOutcome } from "../../../core/tasks";

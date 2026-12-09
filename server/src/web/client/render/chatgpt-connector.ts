@@ -2,7 +2,12 @@
 // lines built from them: /join, the join-portico skill, Add agent and the instructions all read from here.
 
 /** The menus to open in ChatGPT, in order. */
-export const CHATGPT_PATH = ["Settings", "Plugins", "Browse directory", "Add custom MCP server"] as const;
+export const CHATGPT_PATH = [
+  "Settings",
+  "Plugins",
+  "Browse directory",
+  "Add custom MCP server",
+] as const;
 
 /** The path as one line: "Settings > Plugins > Browse directory > Add custom MCP server". */
 export const CHATGPT_PATH_TEXT = CHATGPT_PATH.join(" > ");

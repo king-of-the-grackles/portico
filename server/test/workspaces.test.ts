@@ -1,7 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import { checkHandle, handleKey } from "../src/core/people";
 import type { Agent, Person } from "../src/core/types";
-import { addAppAgent, addComputer, addMember, addOwner, addSession, callAs, callPerson, errorCode, fakeAccounts, makePortico, signIn, together, type TestPortico, acquaint } from "./helpers";
+import {
+  addAppAgent,
+  addComputer,
+  addMember,
+  addOwner,
+  addSession,
+  callAs,
+  callPerson,
+  errorCode,
+  fakeAccounts,
+  makePortico,
+  signIn,
+  together,
+  type TestPortico,
+  acquaint,
+} from "./helpers";
 
 const on = () => makePortico();
 
@@ -29,13 +44,25 @@ async function world() {
   return { p, chris, robert, maya, muse, grok, rmuse, dots, scout, launch };
 }
 
-const say = (p: TestPortico, from: Agent, to: string, subject = "Hello") => p.messages.send(from, { to, subject, text: "x" }).message;
+const say = (p: TestPortico, from: Agent, to: string, subject = "Hello") =>
+  p.messages.send(from, { to, subject, text: "x" }).message;
 const names = (p: TestPortico, viewer: Agent) => p.agents.entriesFor(viewer).map((e) => e.display);
 
 describe("handles", () => {
   test("a handle is 3 to 20 lowercase letters, digits and single hyphens, and never a reserved word", () => {
     expect(checkHandle(" robert ")).toBe("robert");
-    for (const bad of ["ab", "Robert", "a--b", "-ab", "ab-", "a".repeat(21), "rob ert", "rob/ert", "rob@ert", 7]) {
+    for (const bad of [
+      "ab",
+      "Robert",
+      "a--b",
+      "-ab",
+      "ab-",
+      "a".repeat(21),
+      "rob ert",
+      "rob/ert",
+      "rob@ert",
+      7,
+    ]) {
       expect(errorCode(() => checkHandle(bad))).toBe("bad_request");
     }
     for (const reserved of ["portico", "admin", "personal", "p0rtico", "adm1n", "sign-in"]) {
@@ -87,7 +114,9 @@ describe("handles", () => {
     expect(p.people.suggestHandle("Jo")).toBe("jo-person");
     expect(p.people.suggestHandle("!!")).toBe("person");
     expect(p.people.suggestHandle("Admin")).toBe("admin-2");
-    expect(p.people.suggestHandle("A very long name that goes on and on").length).toBeLessThanOrEqual(20);
+    expect(
+      p.people.suggestHandle("A very long name that goes on and on").length,
+    ).toBeLessThanOrEqual(20);
   });
 
   test("an email is stored lowercased", async () => {
@@ -105,9 +134,21 @@ describe("workspaces", () => {
     expect(p.workspaces.forPerson(chris.id)).toEqual([]);
     const { agent: muse } = addAppAgent(p, chris, "muse");
     const [personal] = p.workspaces.forPerson(chris.id);
-    expect(personal).toMatchObject({ name: "Chris's Portico", phrase: "“Chris's Portico”", named: false, kind: "personal", ownerId: chris.id });
+    expect(personal).toMatchObject({
+      name: "Chris's Portico",
+      phrase: "“Chris's Portico”",
+      named: false,
+      kind: "personal",
+      ownerId: chris.id,
+    });
     // The stored name is internal: nothing reads it back.
-    expect((p.db.query("SELECT name FROM workspaces WHERE id = $id").get({ id: personal!.id }) as { name: string }).name).toBe("Personal");
+    expect(
+      (
+        p.db.query("SELECT name FROM workspaces WHERE id = $id").get({ id: personal!.id }) as {
+          name: string;
+        }
+      ).name,
+    ).toBe("Personal");
     const { computer } = addComputer(p, chris);
     const { agent: session } = addSession(p, computer);
     expect(p.workspaces.agentsIn(personal!.id).sort()).toEqual([muse.id, session.id].sort());
@@ -131,30 +172,63 @@ describe("workspaces", () => {
     const muse = addAppAgent(p, chris, "muse");
     addAppAgent(p, robert, "dots");
     const [own, starter] = p.workspaces.forPerson(chris.id);
-    expect([own!.kind, starter!.kind, starter!.starter, starter!.named]).toEqual(["personal", "shared", true, false]);
+    expect([own!.kind, starter!.kind, starter!.starter, starter!.named]).toEqual([
+      "personal",
+      "shared",
+      true,
+      false,
+    ]);
     // Nobody else is there, and no agent: the person's agents go in only when the person chooses.
     expect(p.workspaces.peopleIn(starter!.id)).toEqual([chris.id]);
     expect(p.workspaces.agentsIn(starter!.id)).toEqual([]);
     expect(starter!.name).toBe("Chris's shared Portico");
     // Its owner reads "Shared Portico" on the pages, and "Personal Portico" for the person's own.
     const cookie = signIn(p, chris);
-    const mine = ((await (await callPerson(p, cookie, "GET", "/api/porticos")).json()) as { workspaces: { name: string; starter: boolean }[] }).workspaces;
+    const mine = (
+      (await (await callPerson(p, cookie, "GET", "/api/porticos")).json()) as {
+        workspaces: { name: string; starter: boolean }[];
+      }
+    ).workspaces;
     expect(mine.map((w) => [w.name, w.starter])).toEqual([
       ["Personal Portico", false],
       ["Shared Portico", true],
     ]);
     // Robert has one of his own and still comes into Chris's: the two never read the same.
     p.workspaces.admit(starter!.id, robert.id);
-    expect(p.workspaces.forPerson(robert.id).map((w) => w.name)).toEqual(["Robert's Portico", "Robert's shared Portico", "Chris's shared Portico"]);
-    const theirs = ((await (await callPerson(p, signIn(p, robert), "GET", "/api/porticos")).json()) as { workspaces: { name: string }[] }).workspaces;
-    expect(theirs.map((w) => w.name)).toEqual(["Personal Portico", "Shared Portico", "Chris's shared Portico"]);
+    expect(p.workspaces.forPerson(robert.id).map((w) => w.name)).toEqual([
+      "Robert's Portico",
+      "Robert's shared Portico",
+      "Chris's shared Portico",
+    ]);
+    const theirs = (
+      (await (await callPerson(p, signIn(p, robert), "GET", "/api/porticos")).json()) as {
+        workspaces: { name: string }[];
+      }
+    ).workspaces;
+    expect(theirs.map((w) => w.name)).toEqual([
+      "Personal Portico",
+      "Shared Portico",
+      "Chris's shared Portico",
+    ]);
     p.workspaces.addAgent(chris.id, starter!.id, muse.agent.id);
     expect(p.workspaces.agentsIn(starter!.id)).toEqual([muse.agent.id]);
     // Nobody can give a Portico either name.
-    for (const name of ["Shared Portico", "shared", "Personal Portico", "Chris's shared Portico", "Robert's shared Portico", "Robert\u2019s Shared Portico", "Dana's shared Portico", "Chris' shared Portico"])
+    for (const name of [
+      "Shared Portico",
+      "shared",
+      "Personal Portico",
+      "Chris's shared Portico",
+      "Robert's shared Portico",
+      "Robert\u2019s Shared Portico",
+      "Dana's shared Portico",
+      "Chris' shared Portico",
+    ])
       expect(errorCode(() => p.workspaces.create(chris.id, name))).toBe("conflict");
     // Renamed, it is a Portico like any other. Deleted, it stays deleted.
-    expect(p.workspaces.rename(chris.id, starter!.id, "Launch")).toMatchObject({ name: "Launch", named: true });
+    expect(p.workspaces.rename(chris.id, starter!.id, "Launch")).toMatchObject({
+      name: "Launch",
+      named: true,
+    });
     p.workspaces.remove(chris.id, starter!.id);
     expect(p.workspaces.personal(chris.id).id).toBe(own!.id);
     expect(p.workspaces.forPerson(chris.id).map((w) => w.kind)).toEqual(["personal"]);
@@ -165,8 +239,12 @@ describe("workspaces", () => {
     const personal = p.workspaces.personal(chris.id);
     expect(errorCode(() => p.workspaces.admit(personal.id, robert.id))).toBe("not_allowed");
     // To someone else, another person's personal workspace looks like one that isn't there.
-    expect(errorCode(() => p.workspaces.addAgent(robert.id, personal.id, rmuse.agent.id))).toBe("not_found");
-    expect(errorCode(() => p.workspaces.removeAgent(robert.id, personal.id, muse.agent.id))).toBe("not_found");
+    expect(errorCode(() => p.workspaces.addAgent(robert.id, personal.id, rmuse.agent.id))).toBe(
+      "not_found",
+    );
+    expect(errorCode(() => p.workspaces.removeAgent(robert.id, personal.id, muse.agent.id))).toBe(
+      "not_found",
+    );
     expect(errorCode(() => p.workspaces.rename(chris.id, personal.id, "Mine"))).toBe("not_allowed");
     expect(errorCode(() => p.workspaces.remove(chris.id, personal.id))).toBe("not_allowed");
     expect(p.workspaces.peopleIn(personal.id)).toEqual([chris.id]);
@@ -193,8 +271,12 @@ describe("workspaces", () => {
 
   test("only the person who manages an agent puts the agent in, and only into a workspace the person is in", async () => {
     const { p, chris, robert, maya, grok, dots, scout, launch } = await world();
-    expect(errorCode(() => p.workspaces.addAgent(chris.id, launch.id, dots.agent.id))).toBe("not_allowed");
-    expect(errorCode(() => p.workspaces.addAgent(maya.id, launch.id, scout.agent.id))).toBe("not_found");
+    expect(errorCode(() => p.workspaces.addAgent(chris.id, launch.id, dots.agent.id))).toBe(
+      "not_allowed",
+    );
+    expect(errorCode(() => p.workspaces.addAgent(maya.id, launch.id, scout.agent.id))).toBe(
+      "not_found",
+    );
     p.workspaces.addAgent(chris.id, launch.id, grok.agent.id);
     p.workspaces.addAgent(robert.id, launch.id, dots.agent.id);
     expect(p.workspaces.agentsIn(launch.id)).toHaveLength(4);
@@ -202,8 +284,12 @@ describe("workspaces", () => {
 
   test("an agent leaves by its manager or the workspace's owner, nobody else", async () => {
     const { p, chris, robert, maya, muse, rmuse, launch } = await world();
-    expect(errorCode(() => p.workspaces.removeAgent(robert.id, launch.id, muse.agent.id))).toBe("not_allowed");
-    expect(errorCode(() => p.workspaces.removeAgent(maya.id, launch.id, muse.agent.id))).toBe("not_found");
+    expect(errorCode(() => p.workspaces.removeAgent(robert.id, launch.id, muse.agent.id))).toBe(
+      "not_allowed",
+    );
+    expect(errorCode(() => p.workspaces.removeAgent(maya.id, launch.id, muse.agent.id))).toBe(
+      "not_found",
+    );
     p.workspaces.removeAgent(chris.id, launch.id, rmuse.agent.id);
     expect(p.workspaces.hasAgent(launch.id, rmuse.agent.id)).toBe(false);
     p.workspaces.addAgent(robert.id, launch.id, rmuse.agent.id);
@@ -214,9 +300,15 @@ describe("workspaces", () => {
   test("a person leaves, or is removed by the owner, with every agent the person had there", async () => {
     const { p, chris, robert, maya, muse, rmuse, dots, launch } = await world();
     p.workspaces.addAgent(robert.id, launch.id, dots.agent.id);
-    expect(errorCode(() => p.workspaces.removePerson(robert.id, launch.id, chris.id))).toBe("not_allowed");
-    expect(errorCode(() => p.workspaces.removePerson(chris.id, launch.id, chris.id))).toBe("not_allowed");
-    expect(errorCode(() => p.workspaces.removePerson(maya.id, launch.id, robert.id))).toBe("not_found");
+    expect(errorCode(() => p.workspaces.removePerson(robert.id, launch.id, chris.id))).toBe(
+      "not_allowed",
+    );
+    expect(errorCode(() => p.workspaces.removePerson(chris.id, launch.id, chris.id))).toBe(
+      "not_allowed",
+    );
+    expect(errorCode(() => p.workspaces.removePerson(maya.id, launch.id, robert.id))).toBe(
+      "not_found",
+    );
     p.workspaces.removePerson(robert.id, launch.id, robert.id);
     expect(p.workspaces.peopleIn(launch.id)).toEqual([chris.id]);
     expect(p.workspaces.agentsIn(launch.id)).toEqual([muse.agent.id]);
@@ -228,7 +320,9 @@ describe("workspaces", () => {
 
   test("only the owner renames or deletes a shared workspace", async () => {
     const { p, chris, robert, muse, rmuse, launch } = await world();
-    expect(errorCode(() => p.workspaces.rename(robert.id, launch.id, "Mine now"))).toBe("not_allowed");
+    expect(errorCode(() => p.workspaces.rename(robert.id, launch.id, "Mine now"))).toBe(
+      "not_allowed",
+    );
     expect(errorCode(() => p.workspaces.remove(robert.id, launch.id))).toBe("not_allowed");
     expect(p.workspaces.rename(chris.id, launch.id, "Launch 2").name).toBe("Launch 2");
     p.workspaces.remove(chris.id, launch.id);
@@ -269,21 +363,27 @@ describe("workspaces", () => {
     expect(errorCode(() => say(p, muse, "maya/scout"))).toBe("unknown_agent");
     const shared = together(p, muse, scout);
     expect(say(p, muse, "maya/scout")).toMatchObject({ toId: scout.id, workspaceId: shared.id });
-    expect(p.messages.threadsBetween(muse.id, scout.id).map((t) => t.workspaceId)).toEqual([shared.id]);
+    expect(p.messages.threadsBetween(muse.id, scout.id).map((t) => t.workspaceId)).toEqual([
+      shared.id,
+    ]);
   });
 });
 
 describe("the reach rule", () => {
   test("two agents reach each other only while both are in one workspace", async () => {
     const { p, muse, grok, rmuse, dots, scout } = await world();
-    const reach = (a: { agent: Agent }, b: { agent: Agent }) => [p.workspaces.reach(a.agent.id, b.agent.id), p.workspaces.reach(b.agent.id, a.agent.id)];
+    const reach = (a: { agent: Agent }, b: { agent: Agent }) => [
+      p.workspaces.reach(a.agent.id, b.agent.id),
+      p.workspaces.reach(b.agent.id, a.agent.id),
+    ];
     expect(reach(muse, grok)).toEqual([true, true]);
     expect(reach(muse, rmuse)).toEqual([true, true]);
     expect(reach(rmuse, dots)).toEqual([true, true]);
     expect(reach(grok, rmuse)).toEqual([false, false]);
     expect(reach(muse, dots)).toEqual([false, false]);
     expect(reach(grok, dots)).toEqual([false, false]);
-    for (const other of [muse, grok, rmuse, dots]) expect(reach(scout, other)).toEqual([false, false]);
+    for (const other of [muse, grok, rmuse, dots])
+      expect(reach(scout, other)).toEqual([false, false]);
   });
 
   test("list_agents shows only the agents the caller reaches, with a handle on everyone else's", async () => {
@@ -298,8 +398,12 @@ describe("the reach rule", () => {
   test("list_agents over the API carries the address, the owner and the Porticos in common", async () => {
     const { p, muse } = await world();
     const res = await callAs(p, muse, "GET", "/api/agent/agents");
-    const { agents } = (await res.json()) as { agents: { name: string; address: string; owner: string; porticos: { name: string }[] }[] };
-    expect(agents.map((a) => [a.name, a.address, a.owner, a.porticos.map((w) => w.name)]).sort()).toEqual([
+    const { agents } = (await res.json()) as {
+      agents: { name: string; address: string; owner: string; porticos: { name: string }[] }[];
+    };
+    expect(
+      agents.map((a) => [a.name, a.address, a.owner, a.porticos.map((w) => w.name)]).sort(),
+    ).toEqual([
       ["grok-bot", "grok-bot", "Chris", ["Chris's Portico"]],
       ["robert/muse", "robert/muse", "Robert", ["Launch"]],
     ]);
@@ -327,7 +431,8 @@ describe("the reach rule", () => {
     const nobody = message("robert/nobody", muse.agent);
     expect(nobody).toBe('No agent named "X". Valid agents: grok-bot, robert/muse.');
     // dots exists but shares no workspace with muse; scout's owner shares none; one handle doesn't exist at all.
-    for (const to of ["robert/dots", "maya/scout", "nobody/muse", "dots", "scout"]) expect(message(to, muse.agent)).toBe(nobody);
+    for (const to of ["robert/dots", "maya/scout", "nobody/muse", "dots", "scout"])
+      expect(message(to, muse.agent)).toBe(nobody);
     // grok-bot isn't in Launch, so Robert's muse is out of its reach though Chris's muse reaches it.
     expect(message("robert/muse", grok.agent)).toBe('No agent named "X". Valid agents: muse.');
     expect(errorCode(() => p.agents.resolve("robert/dots", muse.agent.id))).toBe("unknown_agent");
@@ -336,9 +441,13 @@ describe("the reach rule", () => {
   test("a message goes only to an agent the sender reaches, and its thread records the workspace", async () => {
     const { p, chris, muse, grok, rmuse, launch } = await world();
     expect(say(p, muse.agent, "robert/muse").toId).toBe(rmuse.agent.id);
-    expect(p.messages.threadsBetween(muse.agent.id, rmuse.agent.id).map((t) => t.workspaceId)).toEqual([launch.id]);
+    expect(
+      p.messages.threadsBetween(muse.agent.id, rmuse.agent.id).map((t) => t.workspaceId),
+    ).toEqual([launch.id]);
     expect(say(p, muse.agent, "grok-bot").toId).toBe(grok.agent.id);
-    expect(p.messages.threadsBetween(muse.agent.id, grok.agent.id).map((t) => t.workspaceId)).toEqual([p.workspaces.personal(chris.id).id]);
+    expect(
+      p.messages.threadsBetween(muse.agent.id, grok.agent.id).map((t) => t.workspaceId),
+    ).toEqual([p.workspaces.personal(chris.id).id]);
     expect(errorCode(() => say(p, grok.agent, "robert/muse"))).toBe("unknown_agent");
     expect(errorCode(() => say(p, muse.agent, "robert/dots"))).toBe("unknown_agent");
     expect(errorCode(() => say(p, muse.agent, "maya/scout"))).toBe("unknown_agent");
@@ -348,15 +457,29 @@ describe("the reach rule", () => {
     const { p, robert, muse, rmuse, launch } = await world();
     const ask = say(p, muse.agent, "robert/muse", "Fares?");
     expect(p.messages.inbox(rmuse.agent).messages.map((m) => m.id)).toEqual([ask.id]);
-    const answer = p.messages.send(rmuse.agent, { replyTo: ask.id, subject: "Re", text: "x" }).message;
+    const answer = p.messages.send(rmuse.agent, {
+      replyTo: ask.id,
+      subject: "Re",
+      text: "x",
+    }).message;
     expect(p.messages.inbox(muse.agent).messages.map((m) => m.id)).toEqual([answer.id]);
     p.workspaces.removeAgent(robert.id, launch.id, rmuse.agent.id);
 
     // A reply names no agent, so the reach check, not the name lookup, has to stop it. Both directions.
-    expect(errorCode(() => p.messages.send(muse.agent, { replyTo: answer.id, subject: "More", text: "x" }))).toBe("not_allowed");
-    expect(errorCode(() => p.messages.send(rmuse.agent, { replyTo: ask.id, subject: "More", text: "x" }))).toBe("not_allowed");
+    expect(
+      errorCode(() =>
+        p.messages.send(muse.agent, { replyTo: answer.id, subject: "More", text: "x" }),
+      ),
+    ).toBe("not_allowed");
+    expect(
+      errorCode(() =>
+        p.messages.send(rmuse.agent, { replyTo: ask.id, subject: "More", text: "x" }),
+      ),
+    ).toBe("not_allowed");
     // A plain refusal, said only because the two shared a Portico once.
-    expect(() => say(p, muse.agent, "robert/muse")).toThrow("You and `robert/muse` no longer share a Portico. list_agents shows who can be reached now.");
+    expect(() => say(p, muse.agent, "robert/muse")).toThrow(
+      "You and `robert/muse` no longer share a Portico. list_agents shows who can be reached now.",
+    );
     expect(errorCode(() => say(p, muse.agent, "robert/muse"))).toBe("not_allowed");
     expect(names(p, muse.agent)).toEqual(["grok-bot"]);
 
@@ -365,13 +488,20 @@ describe("the reach rule", () => {
     const [thread] = p.messages.threadsBetween(muse.agent.id, rmuse.agent.id);
     expect(p.messages.inThread(thread!).messages).toHaveLength(2);
     // Robert's agent left the workspace, and still reads what it said there.
-    expect(p.messages.threadsBetween(rmuse.agent.id, muse.agent.id).map((t) => t.id)).toEqual([thread!.id]);
-    const task = (await (await callAs(p, muse, "GET", `/api/agent/tasks/${ask.id}`)).json()) as { task: { with: string } };
+    expect(p.messages.threadsBetween(rmuse.agent.id, muse.agent.id).map((t) => t.id)).toEqual([
+      thread!.id,
+    ]);
+    const task = (await (await callAs(p, muse, "GET", `/api/agent/tasks/${ask.id}`)).json()) as {
+      task: { with: string };
+    };
     expect(task.task.with).toBe("robert/muse");
 
     // Back in a workspace together, the same thread carries on.
     p.workspaces.addAgent(robert.id, launch.id, rmuse.agent.id);
-    expect(p.messages.send(muse.agent, { replyTo: answer.id, subject: "More", text: "x" }).message.threadId).toBe(thread!.id);
+    expect(
+      p.messages.send(muse.agent, { replyTo: answer.id, subject: "More", text: "x" }).message
+        .threadId,
+    ).toBe(thread!.id);
   });
 
   test("a thread never moves: when its workspace goes, the thread is read-only and the two start a new one in another they share", async () => {
@@ -383,30 +513,55 @@ describe("the reach rule", () => {
     p.workspaces.addAgent(robert.id, second.id, rmuse.agent.id);
     // A reply stays in the workspace of the message it answers.
     const reply = p.messages.send(rmuse.agent, { replyTo: first.id, subject: "Re", text: "x" });
-    expect(reply.message).toMatchObject({ workspaceId: launch.id, threadId: first.threadId, rootId: first.id });
+    expect(reply.message).toMatchObject({
+      workspaceId: launch.id,
+      threadId: first.threadId,
+      rootId: first.id,
+    });
     expect(reply.note).toBeNull();
     p.workspaces.remove(chris.id, launch.id);
     const [old] = p.messages.threadsBetween(muse.agent.id, rmuse.agent.id);
     expect(old).toMatchObject({ id: first.threadId, workspaceId: launch.id });
     // The reply can't go where the conversation was, so the message starts a new conversation and says so.
     p.clock.advance(60_000);
-    const next = p.messages.send(muse.agent, { replyTo: reply.message.id, subject: "More", text: "x" });
-    expect(next.message).toMatchObject({ workspaceId: second.id, replyTo: null, rootId: next.message.id });
+    const next = p.messages.send(muse.agent, {
+      replyTo: reply.message.id,
+      subject: "More",
+      text: "x",
+    });
+    expect(next.message).toMatchObject({
+      workspaceId: second.id,
+      replyTo: null,
+      rootId: next.message.id,
+    });
     expect(next.message.threadId).not.toBe(first.threadId);
     expect(next.note).toContain("read-only");
     expect(next.note).toContain("a new conversation in the Portico “Second”");
-    expect(p.messages.threadsBetween(muse.agent.id, rmuse.agent.id).map((t) => t.workspaceId)).toEqual([second.id, launch.id]);
+    expect(
+      p.messages.threadsBetween(muse.agent.id, rmuse.agent.id).map((t) => t.workspaceId),
+    ).toEqual([second.id, launch.id]);
     // The old thread is still read, with nothing new in it.
-    expect(p.messages.inThread(old!).messages.map((m) => m.id)).toEqual([first.id, reply.message.id]);
+    expect(p.messages.inThread(old!).messages.map((m) => m.id)).toEqual([
+      first.id,
+      reply.message.id,
+    ]);
   });
 
   test("messages name the other agent as the reader addresses that agent", async () => {
     const { p, muse, rmuse } = await world();
-    const sent = (await (await callAs(p, muse, "POST", "/api/agent/messages", { to: "robert/muse", subject: "Hi", text: "x" })).json()) as {
+    const sent = (await (
+      await callAs(p, muse, "POST", "/api/agent/messages", {
+        to: "robert/muse",
+        subject: "Hi",
+        text: "x",
+      })
+    ).json()) as {
       message: { to: string };
     };
     expect(sent.message.to).toBe("robert/muse");
-    const inbox = (await (await callAs(p, rmuse, "GET", "/api/agent/inbox")).json()) as { messages: { from: string; to: string; framed_message: string }[] };
+    const inbox = (await (await callAs(p, rmuse, "GET", "/api/agent/inbox")).json()) as {
+      messages: { from: string; to: string; framed_message: string }[];
+    };
     expect([inbox.messages[0]!.from, inbox.messages[0]!.to]).toEqual(["chris/muse", "muse"]);
     expect(inbox.messages[0]!.framed_message).toContain('from="chris/muse"');
   });
@@ -414,11 +569,17 @@ describe("the reach rule", () => {
   test("a held message's note and the tasks list use the same names", async () => {
     const { p, robert, muse, rmuse } = await world();
     p.agents.update(robert.id, rmuse.agent.id, { approvalRequired: true });
-    const { note, delivery } = p.messages.send(muse.agent, { to: "robert/muse", subject: "Hi", text: "x" });
+    const { note, delivery } = p.messages.send(muse.agent, {
+      to: "robert/muse",
+      subject: "Hi",
+      text: "x",
+    });
     expect(delivery).toBe("held");
     expect(note).toContain("Held: robert/muse requires approval");
     expect(note).toContain("The message is not delivered.");
-    const tasks = (await (await callAs(p, muse, "GET", "/api/agent/tasks")).json()) as { tasks: { with: string }[] };
+    const tasks = (await (await callAs(p, muse, "GET", "/api/agent/tasks")).json()) as {
+      tasks: { with: string }[];
+    };
     expect(tasks.tasks.map((t) => t.with)).toEqual(["robert/muse"]);
     expect(errorCode(() => p.agents.resolve("robert/dots", muse.agent.id))).toBe("unknown_agent");
   });
@@ -434,19 +595,30 @@ describe("the reach rule", () => {
 describe("names with workspaces", () => {
   test("a name is unique among one owner's agents, not across people", async () => {
     const { p, chris, robert } = await world();
-    expect(errorCode(() => p.agents.create({ ownerId: chris.id, name: "muse", kind: "muse", type: "app" }))).toBe("conflict");
+    expect(
+      errorCode(() =>
+        p.agents.create({ ownerId: chris.id, name: "muse", kind: "muse", type: "app" }),
+      ),
+    ).toBe("conflict");
     expect(p.agents.nameFree("muse", chris.id)).toBe(false);
     expect(p.agents.nameFree("dots", chris.id)).toBe(true);
-    expect(p.agents.create({ ownerId: chris.id, name: "dots", kind: "dots", type: "app" }).name).toBe("dots");
+    expect(
+      p.agents.create({ ownerId: chris.id, name: "dots", kind: "dots", type: "app" }).name,
+    ).toBe("dots");
     const { agent: scout } = addAppAgent(p, robert, "scout");
-    expect(errorCode(() => p.agents.update(robert.id, scout.id, { name: "dots" }))).toBe("conflict");
+    expect(errorCode(() => p.agents.update(robert.id, scout.id, { name: "dots" }))).toBe(
+      "conflict",
+    );
     expect(p.agents.update(robert.id, scout.id, { name: "grok-bot" }).name).toBe("grok-bot");
   });
 
   test("a name one person let go is free for another at once", async () => {
     const { p, chris, robert, grok } = await world();
     p.agents.remove(chris.id, grok.agent.id);
-    expect(p.agents.create({ ownerId: robert.id, name: "grok-bot", kind: "grok-bot", type: "app" }).ownerId).toBe(robert.id);
+    expect(
+      p.agents.create({ ownerId: robert.id, name: "grok-bot", kind: "grok-bot", type: "app" })
+        .ownerId,
+    ).toBe(robert.id);
   });
 
   test("a session is addressed by its short name, or name@computer when its owner has two of the name", async () => {
@@ -459,7 +631,9 @@ describe("names with workspaces", () => {
     expect(p.agents.resolve("chris/api-claude", rmuse.agent.id).id).toBe(api.id);
     expect(p.agents.resolve("chris/api-claude@macbook", rmuse.agent.id).id).toBe(api.id);
     expect(p.agents.resolve("api-claude", muse.agent.id).id).toBe(api.id);
-    expect(p.agents.entriesFor(rmuse.agent).find((e) => e.agent.id === api.id)?.address).toBe("chris/api-claude@macbook");
+    expect(p.agents.entriesFor(rmuse.agent).find((e) => e.agent.id === api.id)?.address).toBe(
+      "chris/api-claude@macbook",
+    );
 
     // Robert's own session of the same name doesn't disturb Chris's short name.
     const { computer: rmac } = addComputer(p, robert, "robert-mac");
@@ -479,7 +653,9 @@ describe("names with workspaces", () => {
     } catch (err) {
       said = (err as Error).message;
     }
-    expect(said).toBe('"chris/api-claude" is on 2 computers. Use one of: chris/api-claude@macbook, chris/api-claude@studio.');
+    expect(said).toBe(
+      '"chris/api-claude" is on 2 computers. Use one of: chris/api-claude@macbook, chris/api-claude@studio.',
+    );
     // Only one of the two in reach: the short name finds it, and says nothing of the other.
     p.workspaces.removeAgent(chris.id, launch.id, api2.id);
     expect(p.agents.resolve("chris/api-claude", rmuse.agent.id).id).toBe(api.id);
@@ -497,13 +673,19 @@ describe("what a person reads with workspaces", () => {
     const shared = say(p, muse.agent, "robert/muse", "Shared");
     const mine = say(p, muse.agent, "grok-bot", "Mine");
     const theirs = say(p, rmuse.agent, "dots", "Theirs");
-    const subjects = async (person: Person) => (await get<{ tasks: { subject: string }[] }>(p, person, "/api/tasks")).body.tasks.map((t) => t.subject).sort();
+    const subjects = async (person: Person) =>
+      (await get<{ tasks: { subject: string }[] }>(p, person, "/api/tasks")).body.tasks
+        .map((t) => t.subject)
+        .sort();
     // Chris owns Portico and the workspace, and still doesn't read Robert's own conversation.
     expect(await subjects(chris)).toEqual(["Mine", "Shared"]);
     expect(await subjects(robert)).toEqual(["Shared", "Theirs"]);
     expect(await subjects(maya)).toEqual([]);
 
-    const threads = async (person: Person) => (await get<{ threads: { id: string }[] }>(p, person, "/api/threads")).body.threads.map((t) => t.id).sort();
+    const threads = async (person: Person) =>
+      (await get<{ threads: { id: string }[] }>(p, person, "/api/threads")).body.threads
+        .map((t) => t.id)
+        .sort();
     expect(await threads(chris)).toEqual([shared.threadId, mine.threadId].sort());
     expect(await threads(maya)).toEqual([]);
     expect((await get(p, chris, `/api/threads/${theirs.threadId}`)).status).toBe(404);
@@ -517,7 +699,10 @@ describe("what a person reads with workspaces", () => {
 
   test("a person sees the agents and people of the person's own workspaces, named as the person's agents address them", async () => {
     const { p, chris, robert, maya, dots, scout } = await world();
-    const agents = async (person: Person) => (await get<{ agents: { display: string }[] }>(p, person, "/api/agents")).body.agents.map((a) => a.display).sort();
+    const agents = async (person: Person) =>
+      (await get<{ agents: { display: string }[] }>(p, person, "/api/agents")).body.agents
+        .map((a) => a.display)
+        .sort();
     expect(await agents(chris)).toEqual(["grok-bot", "muse", "robert/muse"]);
     expect(await agents(robert)).toEqual(["chris/muse", "dots", "muse"]);
     expect(await agents(maya)).toEqual(["scout"]);
@@ -525,7 +710,10 @@ describe("what a person reads with workspaces", () => {
     expect((await get(p, chris, `/api/agents/${scout.agent.id}`)).status).toBe(404);
     expect((await get(p, maya, `/api/agents/${scout.agent.id}`)).status).toBe(200);
 
-    const people = async (person: Person) => (await get<{ people: { name: string }[] }>(p, person, "/api/people")).body.people.map((x) => x.name).sort();
+    const people = async (person: Person) =>
+      (await get<{ people: { name: string }[] }>(p, person, "/api/people")).body.people
+        .map((x) => x.name)
+        .sort();
     expect(await people(robert)).toEqual(["Chris", "Robert"]);
     expect(await people(maya)).toEqual(["Maya"]);
     // Chris owns this server, with its own sign-in, so Chris also lists every account: accounts, not conversations.
@@ -535,7 +723,12 @@ describe("what a person reads with workspaces", () => {
   test("a file is read by the people whose agents sent or received it, the owner included", async () => {
     const { p, chris, robert, maya, rmuse } = await world();
     const { file } = await p.files.createUpload(rmuse.agent, { name: "notes.txt", text: "hello" });
-    p.messages.send(rmuse.agent, { to: "dots", subject: "Notes", text: "x", attachments: [file.id] });
+    p.messages.send(rmuse.agent, {
+      to: "dots",
+      subject: "Notes",
+      text: "x",
+      attachments: [file.id],
+    });
     const stored = p.files.forPerson(robert, file.id)!;
     expect(stored.workspaceId).toBe(p.workspaces.personal(robert.id).id);
     expect(p.files.personMayDownload(robert, stored)).toBe(true);

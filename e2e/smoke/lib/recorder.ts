@@ -30,10 +30,17 @@ export class Recorder {
 
   /** A screen worth seeing: `says` is the one sentence under the video and in steps.md, `slug` names the screenshot. */
   async step(slug: string, says: string, opts: StepOptions = {}): Promise<void> {
-    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) throw new Error(`A step's name is lower-case words joined by hyphens, not "${slug}".`);
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug))
+      throw new Error(`A step's name is lower-case words joined by hyphens, not "${slug}".`);
     const hold = opts.hold ?? 4000;
-    const shot = opts.shot === false ? null : `${String(++this.shots).padStart(2, "0")}-${slug}.png`;
-    this.steps.push({ at: (Date.now() - this.started) / 1000, shot, says, hold: (hold + SETTLE_MS) / 1000 });
+    const shot =
+      opts.shot === false ? null : `${String(++this.shots).padStart(2, "0")}-${slug}.png`;
+    this.steps.push({
+      at: (Date.now() - this.started) / 1000,
+      shot,
+      says,
+      hold: (hold + SETTLE_MS) / 1000,
+    });
     await this.page.waitForTimeout(SETTLE_MS);
     if (shot) await this.page.screenshot({ path: path.join(this.out, shot) });
     await this.page.waitForTimeout(hold);
@@ -94,6 +101,11 @@ export const test = base.extend<{ rec: Recorder }>({
     await context.close();
     const video = await page.video()?.path();
     // Only a flow that ran to its end is turned into a video: a failed one leaves no steps.json.
-    if (info.status === "passed" && video) rec.write({ flow: path.basename(info.file).replace(/\.flow\.ts$/, ""), title: info.title, video });
+    if (info.status === "passed" && video)
+      rec.write({
+        flow: path.basename(info.file).replace(/\.flow\.ts$/, ""),
+        title: info.title,
+        video,
+      });
   },
 });

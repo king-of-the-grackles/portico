@@ -1,6 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { hashSecret } from "../src/core/tokens";
-import { addAppAgent, addComputer, addMember, addOwner, addSession, DAY, errorCode, flush, makePortico, T0, together } from "./helpers";
+import {
+  addAppAgent,
+  addComputer,
+  addMember,
+  addOwner,
+  addSession,
+  DAY,
+  errorCode,
+  flush,
+  makePortico,
+  T0,
+  together,
+} from "./helpers";
 
 const HASH = "argon2id-test-hash";
 
@@ -35,7 +47,10 @@ describe("invites", () => {
       status: "open",
     });
     expect(secret).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
-    const row = p.db.query("SELECT * FROM invites WHERE id = $id").get({ id: invite.id }) as Record<string, string>;
+    const row = p.db.query("SELECT * FROM invites WHERE id = $id").get({ id: invite.id }) as Record<
+      string,
+      string
+    >;
     expect(row.secret_hash).toBe(hashSecret(secret));
     expect(JSON.stringify(row)).not.toContain(secret);
     expect(p.people.openInvites().map((i) => i.id)).toEqual([invite.id]);
@@ -56,7 +71,9 @@ describe("invites", () => {
     p.clock.advance(7 * DAY);
     expect(p.people.lookupInvite(secret).status).toBe("expired");
     expect(p.people.openInvites()).toEqual([]);
-    expect(errorCode(() => p.people.claim({ secret, name: "Priya", passwordHash: HASH }))).toBe("wrong_status");
+    expect(errorCode(() => p.people.claim({ secret, name: "Priya", passwordHash: HASH }))).toBe(
+      "wrong_status",
+    );
     expect(p.people.byName("Priya")).toBeNull();
   });
 
@@ -67,7 +84,9 @@ describe("invites", () => {
     expect(p.people.revokeInvite(chris.id, first.invite.id).status).toBe("revoked");
     expect(p.people.revokeInvite(chris.id, first.invite.id).status).toBe("revoked");
     expect(p.people.openInvites()).toEqual([]);
-    expect(errorCode(() => p.people.claim({ secret: first.secret, name: "Priya", passwordHash: HASH }))).toBe("wrong_status");
+    expect(
+      errorCode(() => p.people.claim({ secret: first.secret, name: "Priya", passwordHash: HASH })),
+    ).toBe("wrong_status");
     expect(errorCode(() => p.people.revokeInvite(chris.id, "nope"))).toBe("not_found");
 
     const second = p.people.createInvite(chris.id, "Jordan");
@@ -105,29 +124,44 @@ describe("invites", () => {
 describe("claims", () => {
   test("claiming creates a pending member tied to the invite and uses the link up", async () => {
     const { p, invite, secret, priya } = await claimed();
-    expect(priya).toMatchObject({ name: "Priya Shah", role: "member", status: "pending", inviteId: invite.id, approvedAt: null });
+    expect(priya).toMatchObject({
+      name: "Priya Shah",
+      role: "member",
+      status: "pending",
+      inviteId: invite.id,
+      approvedAt: null,
+    });
     expect(p.people.passwordHash(priya.id)).toBe(HASH);
-    expect(p.people.lookupInvite(secret)).toMatchObject({ status: "claimed", claimedAt: T0.toISOString() });
+    expect(p.people.lookupInvite(secret)).toMatchObject({
+      status: "claimed",
+      claimedAt: T0.toISOString(),
+    });
     expect(p.people.openInvites()).toEqual([]);
   });
 
   test("a second claim of the same link fails", async () => {
     const { p, secret } = await claimed();
-    expect(errorCode(() => p.people.claim({ secret, name: "Someone Else", passwordHash: HASH }))).toBe("wrong_status");
+    expect(
+      errorCode(() => p.people.claim({ secret, name: "Someone Else", passwordHash: HASH })),
+    ).toBe("wrong_status");
     expect(p.people.byName("Someone Else")).toBeNull();
   });
 
   test("a name in use is a conflict, and the link stays open for another try", async () => {
     const { p, chris } = await setup();
     const { secret } = p.people.createInvite(chris.id, "Maya");
-    expect(errorCode(() => p.people.claim({ secret, name: "maya okafor", passwordHash: HASH }))).toBe("conflict");
+    expect(
+      errorCode(() => p.people.claim({ secret, name: "maya okafor", passwordHash: HASH })),
+    ).toBe("conflict");
     expect(p.people.lookupInvite(secret).status).toBe("open");
     expect(p.people.claim({ secret, name: "Maya Lee", passwordHash: HASH }).status).toBe("pending");
   });
 
   test("the owner sees each claim: the claimed name, who the invite was for, and when", async () => {
     const { p, priya } = await claimed();
-    expect(p.people.claims()).toEqual([{ personId: priya.id, name: "Priya Shah", inviteName: "Priya", claimedAt: T0.toISOString() }]);
+    expect(p.people.claims()).toEqual([
+      { personId: priya.id, name: "Priya Shah", inviteName: "Priya", claimedAt: T0.toISOString() },
+    ]);
   });
 
   test("approve activates the person; only the owner approves, and only a pending claim", async () => {
@@ -137,7 +171,10 @@ describe("claims", () => {
     expect(errorCode(() => p.people.approveClaim(maya.id, priya.id))).toBe("not_allowed");
     p.clock.advance(5 * 60_000);
     const active = p.people.approveClaim(chris.id, priya.id);
-    expect(active).toMatchObject({ status: "active", approvedAt: new Date(T0.getTime() + 5 * 60_000).toISOString() });
+    expect(active).toMatchObject({
+      status: "active",
+      approvedAt: new Date(T0.getTime() + 5 * 60_000).toISOString(),
+    });
     await flush();
     expect(heard).toEqual([["people", "me"]]);
     expect(p.people.claims()).toEqual([]);
@@ -179,7 +216,12 @@ describe("removing a member", () => {
     expect(p.computers.get(computer.id)).toBeNull();
     expect(p.accounts.personForSession(token)).toBeNull();
     expect(p.messages.threads({ person: chris.id })).toEqual([]);
-    expect(p.content.for(p.workspaces.forPerson(chris.id).at(-1)!.id).db.query("SELECT COUNT(*) AS n FROM messages").get()).toEqual({ n: 0 });
+    expect(
+      p.content
+        .for(p.workspaces.forPerson(chris.id).at(-1)!.id)
+        .db.query("SELECT COUNT(*) AS n FROM messages")
+        .get(),
+    ).toEqual({ n: 0 });
     expect(p.agents.get(grok.id)).not.toBeNull();
   });
 });

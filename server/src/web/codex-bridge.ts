@@ -5,13 +5,24 @@ import { errorName, log } from "../log";
 import { CODEX_BRIDGE } from "./codex-bundle.gen";
 
 /** The bridge's entry in the repo, for runs from source. */
-const BRIDGE_ENTRY = join(import.meta.dir, "..", "..", "..", "plugin-claude-code", "src", "codex", "main.ts");
+const BRIDGE_ENTRY = join(
+  import.meta.dir,
+  "..",
+  "..",
+  "..",
+  "plugin-claude-code",
+  "src",
+  "codex",
+  "main.ts",
+);
 
 /** The Codex bridge as one file of JavaScript for Bun, its dependencies included. */
 export async function buildBridge(entry: string = BRIDGE_ENTRY): Promise<string> {
   const result = await Bun.build({ entrypoints: [entry], target: "bun", format: "esm" });
   if (!result.success || !result.outputs[0]) {
-    throw new Error(`The Codex bridge didn't build: ${result.logs.map((entry) => entry.message).join("; ")}`);
+    throw new Error(
+      `The Codex bridge didn't build: ${result.logs.map((entry) => entry.message).join("; ")}`,
+    );
   }
   return await result.outputs[0].text();
 }
@@ -42,10 +53,17 @@ export function codexBridgeRoutes(): Hono {
       file = await served();
     } catch (err) {
       log("error", "codex_bridge_build_failed", { error: errorName(err) });
-      return c.json({ error: "internal", message: "The Codex bridge isn't available on this Portico server." }, 500);
+      return c.json(
+        { error: "internal", message: "The Codex bridge isn't available on this Portico server." },
+        500,
+      );
     }
     if (c.req.header("if-none-match") === file.etag) return c.body(null, 304, { ETag: file.etag });
-    const headers = { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-cache", ETag: file.etag };
+    const headers = {
+      "Content-Type": "text/javascript; charset=utf-8",
+      "Cache-Control": "no-cache",
+      ETag: file.etag,
+    };
     // HEAD (the bridge's update check) gets the headers alone.
     return c.req.method === "HEAD" ? c.body(null, 200, headers) : c.body(file.body, 200, headers);
   });

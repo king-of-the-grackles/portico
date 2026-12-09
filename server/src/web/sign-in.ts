@@ -46,7 +46,11 @@ ${localSignInCard(safeNext(c.req.query("next")))}
     });
   route.get("/sign-in", (c) => {
     const person = c.get("person");
-    if (person) return c.redirect(person.status === "pending" ? "/invite" : safeNext(c.req.query("next")), 303);
+    if (person)
+      return c.redirect(
+        person.status === "pending" ? "/invite" : safeNext(c.req.query("next")),
+        303,
+      );
     return signInView(c);
   });
   // A signed-out visit to the first page gets the sign-in page there, with no redirect. Signed in, Today answers.

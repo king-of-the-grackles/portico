@@ -35,7 +35,11 @@ export const HSTS = "max-age=31536000";
  * localhost, or reached past its proxy, never sends it. A client can write X-Forwarded-Proto itself, as with the other
  * forwarded headers, but that only changes its own response, and a browser ignores the header over plain HTTP anyway.
  */
-export function servedOverHttps(publicUrl: string | null, requestUrl: string, forwardedProto: string | undefined): boolean {
+export function servedOverHttps(
+  publicUrl: string | null,
+  requestUrl: string,
+  forwardedProto: string | undefined,
+): boolean {
   if (!publicUrl?.startsWith("https:")) return false;
   const proto = forwardedProto?.split(",")[0]?.trim().toLowerCase();
   if (proto) return proto === "https";
@@ -46,13 +50,24 @@ export function servedOverHttps(publicUrl: string | null, requestUrl: string, fo
  * Every surface over the core. Order matters: the agent, computer and join routes answer before the person
  * API's catch-all middleware under /api, and pages come last.
  */
-export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?: string[]; commit?: string; documentGet?: SafeGet } = {}): Hono {
+export function buildApp(
+  core: Core,
+  opts: {
+    heartbeatMs?: number;
+    retiredHosts?: string[];
+    commit?: string;
+    documentGet?: SafeGet;
+  } = {},
+): Hono {
   const app = new Hono();
 
   // First, so every answer gets it, the retired hosts' and the errors' too.
   app.use("*", async (c, next) => {
     await next();
-    if (!servedOverHttps(core.settings.knownPublicUrl(), c.req.url, c.req.header("x-forwarded-proto"))) return;
+    if (
+      !servedOverHttps(core.settings.knownPublicUrl(), c.req.url, c.req.header("x-forwarded-proto"))
+    )
+      return;
     try {
       c.res.headers.set("Strict-Transport-Security", HSTS);
     } catch {
@@ -87,7 +102,12 @@ export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?
       return next();
     });
   }
-  const resolver = makeResolver(core.agents, core.computers, () => core.settings.publicUrl(), core.signingKeys);
+  const resolver = makeResolver(
+    core.agents,
+    core.computers,
+    () => core.settings.publicUrl(),
+    core.signingKeys,
+  );
   const views = agentViews(
     core.agents,
     core.people,
@@ -100,7 +120,14 @@ export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?
     (message) => core.messages.signatureOf(message),
   );
   const { agents, messages, files } = core;
-  const toolDeps = { agents, people: core.people, workspaces: core.workspaces, shares: core.shares, consents: core.consents, publicUrl: () => core.settings.publicUrl() };
+  const toolDeps = {
+    agents,
+    people: core.people,
+    workspaces: core.workspaces,
+    shares: core.shares,
+    consents: core.consents,
+    publicUrl: () => core.settings.publicUrl(),
+  };
   const notices = core.agentNotices;
 
   // The server's own backstop rises to the file limit when uploads come through Portico. Everything but the upload
@@ -113,11 +140,29 @@ export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?
 
   // No sign-in: the commit says which build answers, so a deploy can be checked from outside. The schema numbers say
   // whether its migrations ran, and the warnings name what the start warned about, by the log line's name only.
-  const schema = (core.db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
-  app.get("/healthz", (c) => c.json({ ok: true, commit: opts.commit ?? "unknown", schema, content_schema: CONTENT_VERSION, warnings: core.config.startWarnings }));
+  const schema = (core.db.query("PRAGMA user_version").get() as { user_version: number })
+    .user_version;
+  app.get("/healthz", (c) =>
+    c.json({
+      ok: true,
+      commit: opts.commit ?? "unknown",
+      schema,
+      content_schema: CONTENT_VERSION,
+      warnings: core.config.startWarnings,
+    }),
+  );
   app.all("/b/*", beaconRoute(core));
   app.get("/api/agent/openapi.json", (c) => c.json(openApiDocument(core.settings.publicUrl())));
-  app.route("/api/agent/stream", streamRoutes({ agents, messages, streams: core.agentStreams, resolver, heartbeatMs: opts.heartbeatMs }));
+  app.route(
+    "/api/agent/stream",
+    streamRoutes({
+      agents,
+      messages,
+      streams: core.agentStreams,
+      resolver,
+      heartbeatMs: opts.heartbeatMs,
+    }),
+  );
   app.route(
     "/api/agent",
     agentRestRoutes({
@@ -169,11 +214,36 @@ export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?
   );
   // Resend reports bounces and complaints here. The signature is the only credential; the body is read as sent.
   app.post("/api/mail/resend", async (c) => {
-    const ok = core.mail.webhook({ id: c.req.header("svix-id"), timestamp: c.req.header("svix-timestamp"), signature: c.req.header("svix-signature") }, await c.req.text());
-    return ok ? c.json({ ok: true }) : c.json({ error: "unauthorized", message: "The signature doesn't check out." }, 401);
+    const ok = core.mail.webhook(
+      {
+        id: c.req.header("svix-id"),
+        timestamp: c.req.header("svix-timestamp"),
+        signature: c.req.header("svix-signature"),
+      },
+      await c.req.text(),
+    );
+    return ok
+      ? c.json({ ok: true })
+      : c.json({ error: "unauthorized", message: "The signature doesn't check out." }, 401);
   });
   app.route("/", discoveryRoutes(core));
-  app.route("/", oauthRoutes(core, opts.documentGet ? { documents: new ClientDocuments({ db: core.db, get: opts.documentGet, issuer: () => core.settings.publicUrl(), now: core.now, newId: core.newId }) } : {}));
+  app.route(
+    "/",
+    oauthRoutes(
+      core,
+      opts.documentGet
+        ? {
+            documents: new ClientDocuments({
+              db: core.db,
+              get: opts.documentGet,
+              issuer: () => core.settings.publicUrl(),
+              now: core.now,
+              newId: core.newId,
+            }),
+          }
+        : {},
+    ),
+  );
   app.route("/api", personApi(core, opts));
   app.route("/", webRoutes(core));
 
@@ -181,7 +251,11 @@ export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?
     if (/^\/(api|mcp|oauth|\.well-known)(\/|$)/.test(c.req.path)) {
       return c.json({ error: "not_found", message: "No such endpoint." }, 404);
     }
-    return narrowPage(c, { title: "Not found", status: 404, main: html`<h1>Nothing here</h1><p class="lead"><a href="/">Go to Today</a></p>` });
+    return narrowPage(c, {
+      title: "Not found",
+      status: 404,
+      main: html`<h1>Nothing here</h1><p class="lead"><a href="/">Go to Today</a></p>`,
+    });
   });
   app.onError(handleError);
   return app;

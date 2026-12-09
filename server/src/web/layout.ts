@@ -67,7 +67,10 @@ export function sendPage(c: Context, opts: PageOptions): Response | Promise<Resp
   // Not for a browser that says Do Not Track or Global Privacy Control: the module isn't even loaded. That the
   // signed-in person is left out of every event is recorded where the person is read (loadPerson), on every page
   // and call, whether or not the page would load the module.
-  const analytics = Boolean(opts.analytics) && c.get(ANALYTICS_ON) !== undefined && !optedOut((name) => c.req.header(name));
+  const analytics =
+    Boolean(opts.analytics) &&
+    c.get(ANALYTICS_ON) !== undefined &&
+    !optedOut((name) => c.req.header(name));
   const page = html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${opts.description === undefined ? html`<meta name="robots" content="noindex">` : html`<meta name="description" content="${opts.description}">`}${opts.canonical === undefined ? "" : html`<link rel="canonical" href="${opts.canonical}">`}<link rel="icon" href="/assets/icon.svg" type="image/svg+xml"><title>${opts.title}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -82,8 +85,14 @@ ${analytics ? html`<script type="module" src="/assets/analytics.js" data-view="$
 }
 
 /** A standalone page: the mark at the top, then a narrow column. */
-export function narrowPage(c: Context, opts: Omit<PageOptions, "body"> & { main: Html }): Response | Promise<Response> {
-  return sendPage(c, { ...opts, body: html`<header class="top">${HOMEMARK}</header><main class="narrow">${opts.main}</main>` });
+export function narrowPage(
+  c: Context,
+  opts: Omit<PageOptions, "body"> & { main: Html },
+): Response | Promise<Response> {
+  return sendPage(c, {
+    ...opts,
+    body: html`<header class="top">${HOMEMARK}</header><main class="narrow">${opts.main}</main>`,
+  });
 }
 
 /** "Portico isn't set up yet": every page but /setup shows this until the owner finishes setup. */
@@ -111,7 +120,8 @@ const NEXT_PATH = /^\/([A-Za-z0-9._~%-]+(\/[A-Za-z0-9._~%-]+)*)?\/?(\?[A-Za-z0-9
 export function safeNext(value: unknown): string {
   if (typeof value !== "string" || !NEXT_PATH.test(value)) return "/";
   const path = value.split("?")[0]!;
-  if (path.startsWith("/sign-in") || path.startsWith("/api/") || path.startsWith("/assets/")) return "/";
+  if (path.startsWith("/sign-in") || path.startsWith("/api/") || path.startsWith("/assets/"))
+    return "/";
   const unsafe = path.split("/").some((segment) => {
     try {
       const decoded = decodeURIComponent(segment);

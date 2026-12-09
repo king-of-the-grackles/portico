@@ -8,7 +8,22 @@ import { sessionBaseName } from "../../server/src/core/agents";
 import { T0 } from "../../server/test/helpers";
 import { joinComputer } from "../src/join";
 import { folderId, readComputerFile, writeComputerFile } from "../src/computer";
-import { agentAt, appAgent, ChannelNotification, codeFromPage, ToolListChanged, connected, fakeInboxSocket, type FakeInboxSocket, joinTestComputer, startPortico, type TestPortico, waitFor, writeSessionFile, computerNamed } from "./helpers";
+import {
+  agentAt,
+  appAgent,
+  ChannelNotification,
+  codeFromPage,
+  ToolListChanged,
+  connected,
+  fakeInboxSocket,
+  type FakeInboxSocket,
+  joinTestComputer,
+  startPortico,
+  type TestPortico,
+  waitFor,
+  writeSessionFile,
+  computerNamed,
+} from "./helpers";
 
 const MAIN = join(import.meta.dir, "../src/main.ts");
 
@@ -59,7 +74,13 @@ function logged(stderr: string, msg: string): Record<string, unknown>[] {
 
 async function launch(env: Record<string, string>) {
   // An empty working folder, so Bun can't load a developer's .env into the plugin.
-  const transport = new StdioClientTransport({ command: "bun", args: [MAIN], env, cwd: tempFolder("portico-plugin-"), stderr: "pipe" });
+  const transport = new StdioClientTransport({
+    command: "bun",
+    args: [MAIN],
+    env,
+    cwd: tempFolder("portico-plugin-"),
+    stderr: "pipe",
+  });
   const host = new Client({ name: "fake-claude-code", version: "1.0.0" });
   const channel: string[] = [];
   const errors: Error[] = [];
@@ -74,7 +95,10 @@ async function launch(env: Record<string, string>) {
 }
 
 /** A session registry file naming this test process, which is the plugin's parent, as the Claude Code session. */
-function registerSession(env: Record<string, string>, fields: Parameters<typeof writeSessionFile>[2]): void {
+function registerSession(
+  env: Record<string, string>,
+  fields: Parameters<typeof writeSessionFile>[2],
+): void {
   const sessions = join(env.PORTICO_CLAUDE_HOME!, "sessions");
   mkdirSync(sessions, { recursive: true });
   writeSessionFile(sessions, process.pid, fields);
@@ -96,9 +120,15 @@ describe("the plugin over stdio, on a computer that holds a signing key", () => 
     sock = await fakeInboxSocket();
     // The plugin runs as a process of its own, on the real clock: so does this Portico.
     p = await startPortico({ later: Date.now() - T0.getTime() });
-    const env = childEnv({ CLAUDE_CODE_MESSAGING_SOCKET: sock.path, CLAUDE_CODE_MESSAGING_TOKEN: "stdio-inbox-token" });
+    const env = childEnv({
+      CLAUDE_CODE_MESSAGING_SOCKET: sock.path,
+      CLAUDE_CODE_MESSAGING_TOKEN: "stdio-inbox-token",
+    });
     const config = env.PORTICO_COMPUTER_CONFIG!;
-    const joined = await joinComputer({ address: p.url, name: "macbook", client: "claude-code" }, { configPath: config, out: () => {}, readCode: codeFromPage(p), pollMs: 1 });
+    const joined = await joinComputer(
+      { address: p.url, name: "macbook", client: "claude-code" },
+      { configPath: config, out: () => {}, readCode: codeFromPage(p), pollMs: 1 },
+    );
     expect(joined.key).toEqual({ storage: "file", thumbprint: expect.any(String) });
     p.agents.computerProven(computerNamed(p, "macbook")!.id, true);
     const project = tempFolder("portico-proj-");
@@ -110,25 +140,45 @@ describe("the plugin over stdio, on a computer that holds a signing key", () => 
       await waitFor(() => connected(p!, address), 5000);
       const { agent, token: grokToken } = appAgent(p, "grok", { kind: "grok-bot" });
       // An app with no key writes to the session: the short frame says it is unsigned.
-      p.messages.send(agent, { to: sessionBaseName(basename(project)), subject: "Stdio", text: "Over stdio" });
+      p.messages.send(agent, {
+        to: sessionBaseName(basename(project)),
+        subject: "Stdio",
+        text: "Over stdio",
+      });
       await waitFor(() => sock!.posts.length === 1, 5000);
       // The short frame: Portico's verdict is an attribute.
       expect(sock.posts[0]!.content).toContain(' signed="no">');
       // The session answers with its tool: the message is signed, as the session Portico said it is.
-      const sent = await host.callTool({ name: "send_message", arguments: { to: "grok", subject: "From the session", text: "Signed on this computer." } });
+      const sent = await host.callTool({
+        name: "send_message",
+        arguments: { to: "grok", subject: "From the session", text: "Signed on this computer." },
+      });
       expect(sent.isError).toBeFalsy();
-      const inbox = (await (await fetch(`${p.url}/api/agent/inbox`, { headers: { authorization: `Bearer ${grokToken}` } })).json()) as { messages: { subject: string; framed_message: string; signature: { state: string } }[] };
+      const inbox = (await (
+        await fetch(`${p.url}/api/agent/inbox`, {
+          headers: { authorization: `Bearer ${grokToken}` },
+        })
+      ).json()) as {
+        messages: { subject: string; framed_message: string; signature: { state: string } }[];
+      };
       const got = inbox.messages.find((m) => m.subject === "From the session")!;
       expect(got.signature.state).toBe("verified");
-      expect(got.framed_message).toContain("Verified: signed with the key of the computer “macbook” that its person allowed.");
+      expect(got.framed_message).toContain(
+        "Verified: signed with the key of the computer “macbook” that its person allowed.",
+      );
       // The computer's token, read out of computer.json and used from elsewhere with no key: refused.
       const file = readComputerFile(config)!;
-      const copied = await fetch(`${p.url}/api/computer`, { headers: { authorization: `Bearer ${file.token}` } });
+      const copied = await fetch(`${p.url}/api/computer`, {
+        headers: { authorization: `Bearer ${file.token}` },
+      });
       expect(copied.status).toBe(401);
       // Nothing the plugin logged names the key or the token.
       const log = stderr();
-      const pair = JSON.parse(readFileSync(join(config, "..", "key.json"), "utf8")) as { keys: Record<string, { x: string; d: string }> };
-      for (const secret of [file.token, ...Object.values(pair.keys).flatMap((k) => [k.d, k.x])]) expect(log.includes(secret)).toBe(false);
+      const pair = JSON.parse(readFileSync(join(config, "..", "key.json"), "utf8")) as {
+        keys: Record<string, { x: string; d: string }>;
+      };
+      for (const secret of [file.token, ...Object.values(pair.keys).flatMap((k) => [k.d, k.x])])
+        expect(log.includes(secret)).toBe(false);
       expect(logged(log, "signing_key_unreadable")).toEqual([]);
       expect(errors).toEqual([]);
     } finally {
@@ -170,16 +220,28 @@ describe("the plugin over stdio", () => {
       await waitFor(() => connected(p, address), 5000);
       await waitFor(() => p.presence.get(agentAt(p, address)!.id)?.status === "busy", 5000);
       // Outside git, the repo is the folder's basename; never the path.
-      expect(p.presence.get(agentAt(p, address)!.id)).toMatchObject({ repo: basename(project), branch: null });
+      expect(p.presence.get(agentAt(p, address)!.id)).toMatchObject({
+        repo: basename(project),
+        branch: null,
+      });
       expect(agentAt(p, address)?.folder).toBe(basename(project));
       expect(agentAt(p, address)?.folderId).toBe(folderId(token, project));
 
       const { agent } = appAgent(p, "grok", { kind: "grok-bot" });
-      p.messages.send(agent, { to: sessionBaseName(basename(project)), subject: "Stdio", text: "Over stdio" });
+      p.messages.send(agent, {
+        to: sessionBaseName(basename(project)),
+        subject: "Stdio",
+        text: "Over stdio",
+      });
       await waitFor(() => sock!.posts.length === 1, 5000);
-      expect(sock.posts[0]).toEqual({ auth: "stdio-inbox-token", content: expect.stringContaining("Over stdio\n</portico-message>") });
+      expect(sock.posts[0]).toEqual({
+        auth: "stdio-inbox-token",
+        content: expect.stringContaining("Over stdio\n</portico-message>"),
+      });
       expect(channel).toEqual([]);
-      expect(logged(stderr(), "plugin_started")).toEqual([expect.objectContaining({ computer: "macbook", folder_off: false })]);
+      expect(logged(stderr(), "plugin_started")).toEqual([
+        expect.objectContaining({ computer: "macbook", folder_off: false }),
+      ]);
       expect(errors).toEqual([]);
       for (const secret of [token, project, "Over stdio"]) expect(stderr()).not.toContain(secret);
     } finally {
@@ -195,9 +257,16 @@ describe("the plugin over stdio", () => {
     try {
       await waitFor(() => connected(p, address), 5000);
       const { agent } = appAgent(p, "grok", { kind: "grok-bot" });
-      p.messages.send(agent, { to: sessionBaseName(basename(project)), subject: "Registry", text: "Through the registry" });
+      p.messages.send(agent, {
+        to: sessionBaseName(basename(project)),
+        subject: "Registry",
+        text: "Through the registry",
+      });
       await waitFor(() => sock!.posts.length === 1, 5000);
-      expect(sock.posts[0]).toEqual({ auth: null, content: expect.stringContaining("Through the registry") });
+      expect(sock.posts[0]).toEqual({
+        auth: null,
+        content: expect.stringContaining("Through the registry"),
+      });
     } finally {
       await host.close();
     }
@@ -227,8 +296,12 @@ describe("the plugin over stdio", () => {
       await waitFor(() => changes === 1, 5000);
       expect((await host.listTools()).tools).toHaveLength(18);
       await waitFor(() => sock!.posts.length === 1, 5000);
-      expect(sock.posts[0]!.content).toContain(`Joined Portico as \`${sessionBaseName(basename(project))}\`.`);
-      expect(logged(stderr(), "computer_joined")).toEqual([expect.objectContaining({ computer: "macbook" })]);
+      expect(sock.posts[0]!.content).toContain(
+        `Joined Portico as \`${sessionBaseName(basename(project))}\`.`,
+      );
+      expect(logged(stderr(), "computer_joined")).toEqual([
+        expect.objectContaining({ computer: "macbook" }),
+      ]);
     } finally {
       await host.close();
     }
@@ -236,8 +309,19 @@ describe("the plugin over stdio", () => {
 
   test("exits with the problem when the address in computer.json isn't https", async () => {
     const env = childEnv();
-    writeComputerFile(env.PORTICO_COMPUTER_CONFIG!, { url: "http://portico.example.com", computer: "macbook", token: "pc_secret", off: [] });
-    const proc = Bun.spawn(["bun", MAIN], { cwd: tempFolder("portico-plugin-"), env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    writeComputerFile(env.PORTICO_COMPUTER_CONFIG!, {
+      url: "http://portico.example.com",
+      computer: "macbook",
+      token: "pc_secret",
+      off: [],
+    });
+    const proc = Bun.spawn(["bun", MAIN], {
+      cwd: tempFolder("portico-plugin-"),
+      env,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     expect(await proc.exited).toBe(1);
     const stderr = await new Response(proc.stderr).text();
     expect(stderr).toContain("the Portico address in computer.json must start with https://");
@@ -248,13 +332,20 @@ describe("the plugin over stdio", () => {
   test("in a folder that is off Portico, stays quiet: no tools, no notice, no path in the log", async () => {
     sock = await fakeInboxSocket();
     const { p, token, project, env, address } = await joinedComputer();
-    p.computers.setFolder(computerNamed(p, "macbook")!.id, folderId(token, project), basename(project), false);
+    p.computers.setFolder(
+      computerNamed(p, "macbook")!.id,
+      folderId(token, project),
+      basename(project),
+      false,
+    );
     env.CLAUDE_CODE_MESSAGING_SOCKET = sock.path;
     registerSession(env, { sessionId: "s-off", cwd: project, status: "busy" });
     const { host, stderr } = await launch(env);
     try {
       await waitFor(() => logged(stderr(), "stream_refused").length === 1, 5000);
-      expect(logged(stderr(), "stream_refused")).toEqual([expect.objectContaining({ level: "info", status: 403, code: "folder_off" })]);
+      expect(logged(stderr(), "stream_refused")).toEqual([
+        expect.objectContaining({ level: "info", status: 403, code: "folder_off" }),
+      ]);
       expect((await host.listTools()).tools).toEqual([]);
       // The local copy now has the folder off, so the next start is quiet before Portico answers.
       await waitFor(() => readComputerFile(env.PORTICO_COMPUTER_CONFIG!)?.off.length === 1, 5000);
@@ -272,14 +363,26 @@ describe("the plugin over stdio", () => {
     const env = childEnv();
     mkdirSync(join(env.HOME!, ".portico"), { recursive: true });
     writeFileSync(env.PORTICO_COMPUTER_CONFIG!, "{ not json");
-    const proc = Bun.spawn(["bun", MAIN], { cwd: tempFolder("portico-plugin-"), env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn(["bun", MAIN], {
+      cwd: tempFolder("portico-plugin-"),
+      env,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     expect(await proc.exited).toBe(1);
     const stderr = await new Response(proc.stderr).text();
     const lines = stderr
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line) as Record<string, unknown>);
-    expect(lines).toContainEqual(expect.objectContaining({ level: "error", msg: "computer_file_invalid", error: "ComputerFileError" }));
+    expect(lines).toContainEqual(
+      expect.objectContaining({
+        level: "error",
+        msg: "computer_file_invalid",
+        error: "ComputerFileError",
+      }),
+    );
     expect(stderr).not.toContain(env.PORTICO_COMPUTER_CONFIG!);
     expect(await new Response(proc.stdout).text()).toBe("");
   });

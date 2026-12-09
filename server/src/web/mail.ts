@@ -22,7 +22,10 @@ export function mailPages(core: Core): Hono<PersonEnv> {
     const email = core.mail.stopTarget(token);
     if (!email) return bad(c);
     if (core.mail.isBlocked(email)) {
-      return narrowPage(c, { title: "Emails stopped", main: html`<div><h1>Emails stopped</h1><p class="lead">Portico sends no more email to ${email}.</p></div>` });
+      return narrowPage(c, {
+        title: "Emails stopped",
+        main: html`<div><h1>Emails stopped</h1><p class="lead">Portico sends no more email to ${email}.</p></div>`,
+      });
     }
     return narrowPage(c, {
       title: "Stop emails from Portico",
@@ -36,7 +39,10 @@ export function mailPages(core: Core): Hono<PersonEnv> {
     const email = core.mail.stopTarget(c.req.query("t") ?? "");
     if (!email) return bad(c);
     core.mail.block(email, "opted_out");
-    return narrowPage(c, { title: "Emails stopped", main: html`<div><h1>Emails stopped</h1><p class="lead">Portico sends no more email to ${email}.</p></div>` });
+    return narrowPage(c, {
+      title: "Emails stopped",
+      main: html`<div><h1>Emails stopped</h1><p class="lead">Portico sends no more email to ${email}.</p></div>`,
+    });
   });
 
   return route;

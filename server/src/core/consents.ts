@@ -24,7 +24,18 @@ import { cleanAgentsPolicy, cleanWorkspaceName, type Workspaces } from "./worksp
  * the workspace's owner, who chose to be asked for each agent that person adds. `create`, `remove_agent`, `rename` (and
  * `add_agent` for a workspace the person owns): what an agent nobody vouched for asks before it changes anything.
  */
-export type ConsentKind = "computer" | "agent" | "enter" | "share" | "remove_person" | "delete" | "add_agent" | "admit_agent" | "create" | "remove_agent" | "rename";
+export type ConsentKind =
+  | "computer"
+  | "agent"
+  | "enter"
+  | "share"
+  | "remove_person"
+  | "delete"
+  | "add_agent"
+  | "admit_agent"
+  | "create"
+  | "remove_agent"
+  | "rename";
 /**
  * What an agent nobody vouched for asks its person before changing that person's workspaces, where a vouched-for agent
  * acts at once: make a workspace, put an agent into one the person owns, take one out, or rename one.
@@ -44,7 +55,8 @@ export type JoinKind = "computer" | "agent";
 /** The kinds an agent asks about a workspace of its person's. */
 export type AskKind = "share" | "remove_person" | "delete";
 
-export const isJoin = (kind: ConsentKind): kind is JoinKind => kind === "computer" || kind === "agent";
+export const isJoin = (kind: ConsentKind): kind is JoinKind =>
+  kind === "computer" || kind === "agent";
 /** The states in which a request still waits: for a person's answer, or (a join) for the code. */
 const OPEN = "status IN ('pending', 'allowed')";
 
@@ -240,23 +252,43 @@ export class Consents {
    * the same asker, so asking again leaves one request waiting, not two. The poll secret is returned only here.
    */
   startJoin(
-    input: { kind?: unknown; name?: unknown; client?: unknown; link?: unknown; replaces?: unknown; public_key?: unknown; key_storage?: unknown },
+    input: {
+      kind?: unknown;
+      name?: unknown;
+      client?: unknown;
+      link?: unknown;
+      replaces?: unknown;
+      public_key?: unknown;
+      key_storage?: unknown;
+    },
     client: string,
     existing: (({ computer: Computer } | { agent: Agent }) & { proved?: boolean }) | null = null,
   ): { request: ConsentRequest; pollSecret: string } {
     // A signing key the asker made for itself: registered for it once a person allows the join and the asker shows,
     // with the code, that it holds the key.
-    const key = input.public_key === undefined || input.public_key === null ? null : checkPublicKey(input.public_key);
-    if (key && !this.signingKeys) throw new PorticoError("bad_request", "This server takes no signing keys.");
-    if (key && this.signingKeys!.byThumbprint(thumbprint(key))) throw new PorticoError("conflict", "That signing key was registered before. Make a new key and ask again.");
+    const key =
+      input.public_key === undefined || input.public_key === null
+        ? null
+        : checkPublicKey(input.public_key);
+    if (key && !this.signingKeys)
+      throw new PorticoError("bad_request", "This server takes no signing keys.");
+    if (key && this.signingKeys!.byThumbprint(thumbprint(key)))
+      throw new PorticoError(
+        "conflict",
+        "That signing key was registered before. Make a new key and ask again.",
+      );
     const keyDetail = key ? { key, keyStorage: checkKeyStorage(input.key_storage) } : {};
     if (existing) return this.startRekey(existing, key, keyDetail, input.replaces, client);
     const kind = input.kind === undefined || input.kind === null ? "agent" : input.kind;
-    if (kind !== "computer" && kind !== "agent") throw new PorticoError("bad_request", "kind must be computer or agent.");
+    if (kind !== "computer" && kind !== "agent")
+      throw new PorticoError("bad_request", "kind must be computer or agent.");
     let name: string | null;
     let agentKind: AgentKind | null;
     if (kind === "computer") {
-      name = typeof input.name === "string" && input.name.trim() !== "" ? input.name.trim().slice(0, 200) : "computer";
+      name =
+        typeof input.name === "string" && input.name.trim() !== ""
+          ? input.name.trim().slice(0, 200)
+          : "computer";
       agentKind = COMPUTER_KINDS.find((k) => k === input.client) ?? null;
     } else {
       // The agent's own name is offered to the person. An app's name or a kind's is not: the person names the agent.
@@ -267,22 +299,58 @@ export class Consents {
       }
       agentKind = (asked as AgentKind | undefined | null) ?? "other";
     }
-    const share = input.link === undefined || input.link === null || input.link === "" ? null : this.shares.usable(input.link);
-    if (share && kind !== "agent") throw new PorticoError("bad_request", "A computer joins without a share link. A session there uses the link afterwards, with join_portico.");
+    const share =
+      input.link === undefined || input.link === null || input.link === ""
+        ? null
+        : this.shares.usable(input.link);
+    if (share && kind !== "agent")
+      throw new PorticoError(
+        "bad_request",
+        "A computer joins without a share link. A session there uses the link afterwards, with join_portico.",
+      );
     this.replace(input.replaces);
     const now = this.iso();
     const waiting = (where: string, bindings: Record<string, string>) =>
-      (this.db.query(`SELECT COUNT(*) AS n FROM consent_requests WHERE ${OPEN} AND expires_at > $now AND person_id IS NULL AND ${where}`).get({ now, ...bindings }) as { n: number }).n;
+      (
+        this.db
+          .query(
+            `SELECT COUNT(*) AS n FROM consent_requests WHERE ${OPEN} AND expires_at > $now AND person_id IS NULL AND ${where}`,
+          )
+          .get({ now, ...bindings }) as { n: number }
+      ).n;
     // Across every client, a request nobody signed in to look at stops counting after a few minutes: requests made
     // only to use the limit up can't keep everyone else from joining for the full time a request waits.
-    const fresh = new Date(this.now().getTime() - LIMITS.consentUnopenedMinutes * MINUTE_MS).toISOString();
+    const fresh = new Date(
+      this.now().getTime() - LIMITS.consentUnopenedMinutes * MINUTE_MS,
+    ).toISOString();
     // "local" stands for every client without an address of its own, so it has no limit of its own to use up.
-    const perClient = client !== "local" && waiting("client = $client", { client }) >= LIMITS.consentWaitingPerClient;
-    if (perClient || waiting("(opened_at IS NOT NULL OR created_at > $fresh)", { fresh }) >= LIMITS.consentWaitingJoins) {
-      throw new PorticoError("rate_limited", "Too many requests to join are waiting. Finish one on Portico's page, or try again in a few minutes.");
+    const perClient =
+      client !== "local" &&
+      waiting("client = $client", { client }) >= LIMITS.consentWaitingPerClient;
+    if (
+      perClient ||
+      waiting("(opened_at IS NOT NULL OR created_at > $fresh)", { fresh }) >=
+        LIMITS.consentWaitingJoins
+    ) {
+      throw new PorticoError(
+        "rate_limited",
+        "Too many requests to join are waiting. Finish one on Portico's page, or try again in a few minutes.",
+      );
     }
     const pollSecret = newToken("ps_");
-    const request = this.insert({ kind, name, agentKind, shareId: share?.id ?? null, workspaceId: share?.workspaceId ?? null, detail: keyDetail, client, pollSecret }, share);
+    const request = this.insert(
+      {
+        kind,
+        name,
+        agentKind,
+        shareId: share?.id ?? null,
+        workspaceId: share?.workspaceId ?? null,
+        detail: keyDetail,
+        client,
+        pollSecret,
+      },
+      share,
+    );
     return { request, pollSecret };
   }
 
@@ -299,12 +367,27 @@ export class Consents {
     replaces: unknown,
     client: string,
   ): { request: ConsentRequest; pollSecret: string } {
-    if (!key) throw new PorticoError("bad_request", "Already joined. To register a signing key, send public_key.");
-    if ("agent" in existing && existing.agent.type !== "app") throw new PorticoError("not_allowed", "Only a computer or an app agent holds a signing key.");
+    if (!key)
+      throw new PorticoError(
+        "bad_request",
+        "Already joined. To register a signing key, send public_key.",
+      );
+    if ("agent" in existing && existing.agent.type !== "app")
+      throw new PorticoError("not_allowed", "Only a computer or an app agent holds a signing key.");
     const ownerId = "computer" in existing ? existing.computer.ownerId : existing.agent.ownerId;
     this.replace(replaces);
-    const waiting = (this.db.query(`SELECT COUNT(*) AS n FROM consent_requests WHERE ${OPEN} AND expires_at > $now AND person_id = $ownerId`).get({ now: this.iso(), ownerId }) as { n: number }).n;
-    if (waiting >= MAX_WAITING_PER_PERSON) throw new PorticoError("rate_limited", "Too many requests are waiting for this person. Answer or wait for some first.");
+    const waiting = (
+      this.db
+        .query(
+          `SELECT COUNT(*) AS n FROM consent_requests WHERE ${OPEN} AND expires_at > $now AND person_id = $ownerId`,
+        )
+        .get({ now: this.iso(), ownerId }) as { n: number }
+    ).n;
+    if (waiting >= MAX_WAITING_PER_PERSON)
+      throw new PorticoError(
+        "rate_limited",
+        "Too many requests are waiting for this person. Answer or wait for some first.",
+      );
     const pollSecret = newToken("ps_");
     const request = this.insert(
       {
@@ -314,7 +397,15 @@ export class Consents {
         agentKind: "agent" in existing ? existing.agent.kind : null,
         shareId: null,
         workspaceId: null,
-        detail: { ...keyDetail, rekey: { ...("computer" in existing ? { computerId: existing.computer.id } : { agentId: existing.agent.id }), proved: existing.proved === true } },
+        detail: {
+          ...keyDetail,
+          rekey: {
+            ...("computer" in existing
+              ? { computerId: existing.computer.id }
+              : { agentId: existing.agent.id }),
+            proved: existing.proved === true,
+          },
+        },
         client,
         pollSecret,
       },
@@ -331,7 +422,9 @@ export class Consents {
     if (typeof id !== "string" || typeof secret !== "string") return;
     const row = this.row(id);
     if (!row?.poll_hash || !sameSecret(hashSecret(secret), row.poll_hash)) return;
-    this.db.query(`UPDATE consent_requests SET status = 'expired' WHERE id = $id AND ${OPEN}`).run({ id });
+    this.db
+      .query(`UPDATE consent_requests SET status = 'expired' WHERE id = $id AND ${OPEN}`)
+      .run({ id });
   }
 
   /**
@@ -344,16 +437,36 @@ export class Consents {
     // A link works once. Only the person it let in is told so, with the way to bring more agents in.
     const already = this.shares.usedBy(rawLink, owner.id);
     if (already) {
-      throw new PorticoError("wrong_status", `This share link already let ${quote(owner.name)} into ${already.phrase}, and a link works once. To put this agent there too, use add_to_portico.`);
+      throw new PorticoError(
+        "wrong_status",
+        `This share link already let ${quote(owner.name)} into ${already.phrase}, and a link works once. To put this agent there too, use add_to_portico.`,
+      );
     }
     const share = this.shares.usable(rawLink);
     if (!this.shares.mayClaim(share, owner)) throw new PorticoError("not_found", DEAD_LINK);
     const place = this.workspaces.get(share.workspaceId);
-    if (place && this.workspaces.hasPerson(place.id, owner.id) && !this.workspaces.hasAgent(place.id, agent.id)) throw new PorticoError("wrong_status", IN_ALREADY(place.phrase));
+    if (
+      place &&
+      this.workspaces.hasPerson(place.id, owner.id) &&
+      !this.workspaces.hasAgent(place.id, agent.id)
+    )
+      throw new PorticoError("wrong_status", IN_ALREADY(place.phrase));
     if (this.workspaces.hasAgent(share.workspaceId, agent.id)) {
-      throw new PorticoError("wrong_status", `This agent is already in ${this.workspaces.get(share.workspaceId)?.phrase ?? "that Portico"}.`);
+      throw new PorticoError(
+        "wrong_status",
+        `This agent is already in ${this.workspaces.get(share.workspaceId)?.phrase ?? "that Portico"}.`,
+      );
     }
-    return this.askOnce({ kind: "enter", agentId: agent.id, personId: owner.id, workspaceId: share.workspaceId, shareId: share.id }, share);
+    return this.askOnce(
+      {
+        kind: "enter",
+        agentId: agent.id,
+        personId: owner.id,
+        workspaceId: share.workspaceId,
+        shareId: share.id,
+      },
+      share,
+    );
   }
 
   /**
@@ -361,29 +474,60 @@ export class Consents {
    * are the person's to confirm, so nothing changes yet. The workspace must be one the person is in. Asking again while
    * the same request waits answers that request; once it has run out, a fresh one.
    */
-  ask(agent: Agent, kind: AskKind, workspaceId: string, input: { email?: unknown; person?: unknown; agents?: unknown } = {}): ConsentRequest {
+  ask(
+    agent: Agent,
+    kind: AskKind,
+    workspaceId: string,
+    input: { email?: unknown; person?: unknown; agents?: unknown } = {},
+  ): ConsentRequest {
     const workspace = this.shares.sharedFor(agent.ownerId, workspaceId);
     let detail: ConsentRequest["detail"];
     if (kind === "share") {
       if (workspace.ownerId !== agent.ownerId) {
-        throw new PorticoError("not_allowed", `Only the owner of ${workspace.phrase} can share that Portico: the owner decides who comes in.`);
+        throw new PorticoError(
+          "not_allowed",
+          `Only the owner of ${workspace.phrase} can share that Portico: the owner decides who comes in.`,
+        );
       }
-      detail = { email: this.shares.emailFor(input.email), agents: cleanAgentsPolicy(input.agents) };
+      detail = {
+        email: this.shares.emailFor(input.email),
+        agents: cleanAgentsPolicy(input.agents),
+      };
     } else if (kind === "delete") {
-      if (workspace.ownerId !== agent.ownerId) throw new PorticoError("not_allowed", `Only the owner of ${workspace.phrase} can delete it.`);
+      if (workspace.ownerId !== agent.ownerId)
+        throw new PorticoError(
+          "not_allowed",
+          `Only the owner of ${workspace.phrase} can delete it.`,
+        );
       detail = {};
     } else {
-      const target = typeof input.person === "string" ? this.people.byHandle(input.person.trim().toLowerCase()) : null;
+      const target =
+        typeof input.person === "string"
+          ? this.people.byHandle(input.person.trim().toLowerCase())
+          : null;
       if (!target || !this.workspaces.hasPerson(workspace.id, target.id)) {
         throw new PorticoError("not_found", `Nobody with that handle is in ${workspace.phrase}.`);
       }
       if (target.id !== agent.ownerId && workspace.ownerId !== agent.ownerId) {
-        throw new PorticoError("not_allowed", `Only the owner of ${workspace.phrase} can remove another person.`);
+        throw new PorticoError(
+          "not_allowed",
+          `Only the owner of ${workspace.phrase} can remove another person.`,
+        );
       }
-      if (target.id === workspace.ownerId) throw new PorticoError("not_allowed", `The owner of ${workspace.phrase} can't leave. Delete the Portico instead.`);
+      if (target.id === workspace.ownerId)
+        throw new PorticoError(
+          "not_allowed",
+          `The owner of ${workspace.phrase} can't leave. Delete the Portico instead.`,
+        );
       detail = { personId: target.id };
     }
-    return this.askOnce({ kind, agentId: agent.id, personId: agent.ownerId, workspaceId: workspace.id, detail });
+    return this.askOnce({
+      kind,
+      agentId: agent.id,
+      personId: agent.ownerId,
+      workspaceId: workspace.id,
+      detail,
+    });
   }
 
   /**
@@ -393,10 +537,22 @@ export class Consents {
    */
   askToAdd(agent: Agent, workspaceId: string, subject: Agent): ConsentRequest {
     const workspace = this.shares.sharedFor(agent.ownerId, workspaceId);
-    if (subject.ownerId !== agent.ownerId) throw new PorticoError("not_allowed", "Only the person who manages an agent can add the agent to a Portico.");
-    if (this.workspaces.hasAgent(workspace.id, subject.id)) throw new PorticoError("wrong_status", `That agent is already in ${workspace.phrase}.`);
-    if (this.workspaces.asksOwner(workspace.id, agent.ownerId)) return this.askOwner(agent.ownerId, workspace.id, subject, agent);
-    return this.askOnce({ kind: "add_agent", agentId: agent.id, personId: agent.ownerId, workspaceId: workspace.id, detail: { agentId: subject.id } });
+    if (subject.ownerId !== agent.ownerId)
+      throw new PorticoError(
+        "not_allowed",
+        "Only the person who manages an agent can add the agent to a Portico.",
+      );
+    if (this.workspaces.hasAgent(workspace.id, subject.id))
+      throw new PorticoError("wrong_status", `That agent is already in ${workspace.phrase}.`);
+    if (this.workspaces.asksOwner(workspace.id, agent.ownerId))
+      return this.askOwner(agent.ownerId, workspace.id, subject, agent);
+    return this.askOnce({
+      kind: "add_agent",
+      agentId: agent.id,
+      personId: agent.ownerId,
+      workspaceId: workspace.id,
+      detail: { agentId: subject.id },
+    });
   }
 
   /**
@@ -407,17 +563,45 @@ export class Consents {
     const input = { agentId: agent.id, personId: agent.ownerId };
     if (change.kind === "create") {
       const name = cleanWorkspaceName(change.name);
-      if (change.agents.some((a) => a.ownerId !== agent.ownerId)) throw new PorticoError("not_allowed", "Only the person who manages an agent can add the agent to a Portico.");
-      return this.askOnce({ ...input, kind: "create", workspaceId: null, detail: { name, agentIds: change.agents.map((a) => a.id) } });
+      if (change.agents.some((a) => a.ownerId !== agent.ownerId))
+        throw new PorticoError(
+          "not_allowed",
+          "Only the person who manages an agent can add the agent to a Portico.",
+        );
+      return this.askOnce({
+        ...input,
+        kind: "create",
+        workspaceId: null,
+        detail: { name, agentIds: change.agents.map((a) => a.id) },
+      });
     }
     const workspace = this.workspaces.get(change.workspaceId);
-    if (!workspace || !this.workspaces.hasPerson(workspace.id, agent.ownerId)) throw new PorticoError("not_found", "No such Portico.");
+    if (!workspace || !this.workspaces.hasPerson(workspace.id, agent.ownerId))
+      throw new PorticoError("not_found", "No such Portico.");
     if (change.kind === "rename") {
-      if (workspace.ownerId !== agent.ownerId) throw new PorticoError("not_allowed", `Only the owner of ${workspace.phrase} can rename that Portico.`);
-      return this.askOnce({ ...input, kind: "rename", workspaceId: workspace.id, detail: { name: cleanWorkspaceName(change.name) } });
+      if (workspace.ownerId !== agent.ownerId)
+        throw new PorticoError(
+          "not_allowed",
+          `Only the owner of ${workspace.phrase} can rename that Portico.`,
+        );
+      return this.askOnce({
+        ...input,
+        kind: "rename",
+        workspaceId: workspace.id,
+        detail: { name: cleanWorkspaceName(change.name) },
+      });
     }
-    if (change.subject.ownerId !== agent.ownerId) throw new PorticoError("not_allowed", "Only the person who manages an agent can move the agent.");
-    return this.askOnce({ ...input, kind: change.kind, workspaceId: workspace.id, detail: { agentId: change.subject.id } });
+    if (change.subject.ownerId !== agent.ownerId)
+      throw new PorticoError(
+        "not_allowed",
+        "Only the person who manages an agent can move the agent.",
+      );
+    return this.askOnce({
+      ...input,
+      kind: change.kind,
+      workspaceId: workspace.id,
+      detail: { agentId: change.subject.id },
+    });
   }
 
   /**
@@ -425,14 +609,27 @@ export class Consents {
    * waits for the owner, for days rather than minutes: nobody but the owner, signed in, can answer.
    * `asker` is the agent that asked, when one did.
    */
-  askOwner(personId: string, workspaceId: string, subject: Agent, asker: Agent | null = null): ConsentRequest {
+  askOwner(
+    personId: string,
+    workspaceId: string,
+    subject: Agent,
+    asker: Agent | null = null,
+  ): ConsentRequest {
     const workspace = this.shares.sharedFor(personId, workspaceId);
-    if (subject.ownerId !== personId) throw new PorticoError("not_allowed", "Only the person who manages an agent can add the agent to a Portico.");
-    if (subject.revokedAt !== null) throw new PorticoError("not_allowed", "A revoked agent can't be put in a Portico.");
-    if (this.workspaces.hasAgent(workspace.id, subject.id)) throw new PorticoError("wrong_status", `That agent is already in ${workspace.phrase}.`);
+    if (subject.ownerId !== personId)
+      throw new PorticoError(
+        "not_allowed",
+        "Only the person who manages an agent can add the agent to a Portico.",
+      );
+    if (subject.revokedAt !== null)
+      throw new PorticoError("not_allowed", "A revoked agent can't be put in a Portico.");
+    if (this.workspaces.hasAgent(workspace.id, subject.id))
+      throw new PorticoError("wrong_status", `That agent is already in ${workspace.phrase}.`);
     // One request for one agent, whoever asked: the agent itself, another agent of the person, or the person's pages.
     const same = this.db
-      .query("SELECT * FROM consent_requests WHERE kind = 'admit_agent' AND workspace_id = $workspaceId AND status = 'pending' AND expires_at > $now AND json_extract(detail, '$.agentId') = $agentId")
+      .query(
+        "SELECT * FROM consent_requests WHERE kind = 'admit_agent' AND workspace_id = $workspaceId AND status = 'pending' AND expires_at > $now AND json_extract(detail, '$.agentId') = $agentId",
+      )
       .get({ workspaceId: workspace.id, agentId: subject.id, now: this.iso() }) as Row | null;
     if (same) return this.toRequest(same);
     const waiting = (
@@ -440,34 +637,87 @@ export class Consents {
         .query(
           "SELECT COUNT(*) AS n FROM consent_requests WHERE kind = 'admit_agent' AND workspace_id = $workspaceId AND status = 'pending' AND expires_at > $now AND json_extract(detail, '$.personId') = $personId AND json_extract(detail, '$.agentId') != $agentId",
         )
-        .get({ workspaceId: workspace.id, personId, agentId: subject.id, now: this.iso() }) as { n: number }
+        .get({ workspaceId: workspace.id, personId, agentId: subject.id, now: this.iso() }) as {
+        n: number;
+      }
     ).n;
     if (waiting >= LIMITS.admitWaitingPerPerson) {
-      throw new PorticoError("rate_limited", `Too many requests already wait for the owner of ${workspace.phrase}. Ask again once some are answered.`);
+      throw new PorticoError(
+        "rate_limited",
+        `Too many requests already wait for the owner of ${workspace.phrase}. Ask again once some are answered.`,
+      );
     }
-    return this.askOnce({ kind: "admit_agent", agentId: asker?.id ?? subject.id, personId: workspace.ownerId, workspaceId: workspace.id, detail: { agentId: subject.id, personId } }, null, LIMITS.admitDays * DAY_MS);
+    return this.askOnce(
+      {
+        kind: "admit_agent",
+        agentId: asker?.id ?? subject.id,
+        personId: workspace.ownerId,
+        workspaceId: workspace.id,
+        detail: { agentId: subject.id, personId },
+      },
+      null,
+      LIMITS.admitDays * DAY_MS,
+    );
   }
 
   /** The same request while one waits; otherwise the old one is closed and a fresh one made. */
   private askOnce(
-    input: { kind: ConsentKind; agentId: string; personId: string; workspaceId: string | null; shareId?: string; detail?: ConsentRequest["detail"] },
+    input: {
+      kind: ConsentKind;
+      agentId: string;
+      personId: string;
+      workspaceId: string | null;
+      shareId?: string;
+      detail?: ConsentRequest["detail"];
+    },
     share: Share | null = null,
     waitMs: number = LIMITS.consentMinutes * MINUTE_MS,
   ): ConsentRequest {
     const detail = JSON.stringify(input.detail ?? {});
-    const same = { kind: input.kind, agentId: input.agentId, workspaceId: input.workspaceId, shareId: input.shareId ?? null, detail };
-    const match = "kind = $kind AND agent_id = $agentId AND workspace_id IS $workspaceId AND share_id IS $shareId AND detail = $detail AND status = 'pending'";
-    const waiting = this.db.query(`SELECT * FROM consent_requests WHERE ${match} AND expires_at > $now`).get({ ...same, now: this.iso() }) as Row | null;
+    const same = {
+      kind: input.kind,
+      agentId: input.agentId,
+      workspaceId: input.workspaceId,
+      shareId: input.shareId ?? null,
+      detail,
+    };
+    const match =
+      "kind = $kind AND agent_id = $agentId AND workspace_id IS $workspaceId AND share_id IS $shareId AND detail = $detail AND status = 'pending'";
+    const waiting = this.db
+      .query(`SELECT * FROM consent_requests WHERE ${match} AND expires_at > $now`)
+      .get({ ...same, now: this.iso() }) as Row | null;
     if (waiting) return this.toRequest(waiting);
     this.db.query(`UPDATE consent_requests SET status = 'expired' WHERE ${match}`).run(same);
     // What other people ask a workspace's owner (`admit_agent`) is counted apart, with its own limits in `askOwner`:
     // members can't use up what the owner's own agents may ask.
     const counted = input.kind === "admit_agent" ? "kind = 'admit_agent'" : "kind != 'admit_agent'";
-    const open = (this.db.query(`SELECT COUNT(*) AS n FROM consent_requests WHERE person_id = $personId AND ${counted} AND status = 'pending' AND expires_at > $now`).get({ personId: input.personId, now: this.iso() }) as { n: number }).n;
-    if (open >= (input.kind === "admit_agent" ? MAX_ADMITS_WAITING_PER_OWNER : MAX_WAITING_PER_PERSON)) {
-      throw new PorticoError("rate_limited", "Too many requests are waiting for this person. list_porticos shows them; ask again once some are answered or have run out.");
+    const open = (
+      this.db
+        .query(
+          `SELECT COUNT(*) AS n FROM consent_requests WHERE person_id = $personId AND ${counted} AND status = 'pending' AND expires_at > $now`,
+        )
+        .get({ personId: input.personId, now: this.iso() }) as { n: number }
+    ).n;
+    if (
+      open >= (input.kind === "admit_agent" ? MAX_ADMITS_WAITING_PER_OWNER : MAX_WAITING_PER_PERSON)
+    ) {
+      throw new PorticoError(
+        "rate_limited",
+        "Too many requests are waiting for this person. list_porticos shows them; ask again once some are answered or have run out.",
+      );
     }
-    const request = this.insert({ ...input, shareId: input.shareId ?? null, name: null, agentKind: null, client: null, pollSecret: null }, share, waitMs);
+    const request = this.insert(
+      {
+        ...input,
+        shareId: input.shareId ?? null,
+        name: null,
+        agentKind: null,
+        client: null,
+        pollSecret: null,
+      },
+      share,
+      waitMs,
+    );
     this.onAsked(request);
     return request;
   }
@@ -545,20 +795,30 @@ export class Consents {
 
   /** What the person's agents asked for that still waits, oldest first. Joins are nobody's until allowed, so never here. */
   waitingFor(personId: string): ConsentRequest[] {
-    const rows = this.db.query("SELECT * FROM consent_requests WHERE person_id = $personId AND status = 'pending' AND expires_at > $now ORDER BY created_at, id").all({ personId, now: this.iso() }) as Row[];
+    const rows = this.db
+      .query(
+        "SELECT * FROM consent_requests WHERE person_id = $personId AND status = 'pending' AND expires_at > $now ORDER BY created_at, id",
+      )
+      .all({ personId, now: this.iso() }) as Row[];
     return rows.map((row) => this.toRequest(row));
   }
 
   /** Everything the person's agents asked for in the last day, waiting or answered, newest first. */
   recentFor(personId: string): ConsentRequest[] {
-    const rows = this.db.query("SELECT * FROM consent_requests WHERE person_id = $personId AND created_at > $since ORDER BY created_at DESC, id").all({ personId, since: new Date(this.now().getTime() - DAY_MS).toISOString() }) as Row[];
+    const rows = this.db
+      .query(
+        "SELECT * FROM consent_requests WHERE person_id = $personId AND created_at > $since ORDER BY created_at DESC, id",
+      )
+      .all({ personId, since: new Date(this.now().getTime() - DAY_MS).toISOString() }) as Row[];
     return rows.map((row) => this.toRequest(row));
   }
 
   /** What this person, or an agent of this person's, asked the owners of other people's workspaces in the last day, newest first. */
   recentAskedBy(personId: string): ConsentRequest[] {
     const rows = this.db
-      .query("SELECT * FROM consent_requests WHERE kind = 'admit_agent' AND json_extract(detail, '$.personId') = $personId AND created_at > $since ORDER BY created_at DESC, id")
+      .query(
+        "SELECT * FROM consent_requests WHERE kind = 'admit_agent' AND json_extract(detail, '$.personId') = $personId AND created_at > $since ORDER BY created_at DESC, id",
+      )
       .all({ personId, since: new Date(this.now().getTime() - DAY_MS).toISOString() }) as Row[];
     return rows.map((row) => this.toRequest(row));
   }
@@ -574,7 +834,8 @@ export class Consents {
     const request = this.get(id);
     if (!request) return null;
     if (request.personId !== null && request.personId !== viewer.id) return null;
-    if (request.personId === null && request.decidedBy !== null && request.decidedBy !== viewer.id) return null;
+    if (request.personId === null && request.decidedBy !== null && request.decidedBy !== viewer.id)
+      return null;
     const share = request.shareId ? this.shares.get(request.shareId) : null;
     if (request.shareId && (!share || !this.shares.mayClaim(share, viewer))) return null;
     const workspace = request.workspaceId ? this.workspaces.known(request.workspaceId) : null;
@@ -582,7 +843,10 @@ export class Consents {
     const agent = request.agentId ? this.agents.get(request.agentId) : null;
     // With a share link the person picks any number of their own agents, on the one page: every agent of the person
     // that isn't in the workspace yet, the asking one first.
-    const picks = share && request.status === "pending" && (request.kind === "enter" || request.kind === "agent");
+    const picks =
+      share &&
+      request.status === "pending" &&
+      (request.kind === "enter" || request.kind === "agent");
     const candidates = picks
       ? this.agents
           .ownedBy(viewer.id)
@@ -598,7 +862,13 @@ export class Consents {
       target: request.detail.personId ? this.people.get(request.detail.personId) : null,
       subject: request.detail.agentId ? this.agents.get(request.detail.agentId) : null,
       candidates,
-      hasKey: request.detail.rekey ? (this.signingKeys?.active(request.detail.rekey.computerId ? { computerId: request.detail.rekey.computerId } : { agentId: request.detail.rekey.agentId ?? "" }) ?? null) !== null : false,
+      hasKey: request.detail.rekey
+        ? (this.signingKeys?.active(
+            request.detail.rekey.computerId
+              ? { computerId: request.detail.rekey.computerId }
+              : { agentId: request.detail.rekey.agentId ?? "" },
+          ) ?? null) !== null
+        : false,
     };
   }
 
@@ -606,11 +876,22 @@ export class Consents {
    * The computer a join brought, or a request for a new key named, for the person it belongs to, from that request's
    * page. Anyone else: not found, as for no computer at all.
    */
-  private ownComputer(personId: string, id: string): { request: ConsentRequest; computer: Computer } {
+  private ownComputer(
+    personId: string,
+    id: string,
+  ): { request: ConsentRequest; computer: Computer } {
     const request = this.get(id);
-    const computerId = request?.kind === "computer" ? (request.computerId ?? request.detail.rekey?.computerId ?? null) : null;
+    const computerId =
+      request?.kind === "computer"
+        ? (request.computerId ?? request.detail.rekey?.computerId ?? null)
+        : null;
     const computer = computerId ? this.computers.get(computerId) : null;
-    if (!request || !computer || computer.ownerId !== personId || (request.personId ?? request.decidedBy) !== personId) {
+    if (
+      !request ||
+      !computer ||
+      computer.ownerId !== personId ||
+      (request.personId ?? request.decidedBy) !== personId
+    ) {
       throw new PorticoError("not_found", "No such computer.");
     }
     return { request, computer };
@@ -619,7 +900,9 @@ export class Consents {
   /** "Ask me about each new agent" on a computer's Joined page: nothing changes but the page, which shows the answer. */
   askEach(personId: string, id: string): void {
     const { request } = this.ownComputer(personId, id);
-    this.db.query("UPDATE consent_requests SET detail = $detail WHERE id = $id").run({ id, detail: JSON.stringify({ ...request.detail, askEach: true }) });
+    this.db
+      .query("UPDATE consent_requests SET detail = $detail WHERE id = $id")
+      .run({ id, detail: JSON.stringify({ ...request.detail, askEach: true }) });
   }
 
   /**
@@ -629,13 +912,19 @@ export class Consents {
    */
   removeComputer(personId: string, id: string): string[] {
     const { request, computer } = this.ownComputer(personId, id);
-    this.db.query("UPDATE consent_requests SET computer_id = NULL, detail = $detail WHERE id = $id").run({ id, detail: JSON.stringify({ ...request.detail, removed: computer.name }) });
+    this.db
+      .query("UPDATE consent_requests SET computer_id = NULL, detail = $detail WHERE id = $id")
+      .run({ id, detail: JSON.stringify({ ...request.detail, removed: computer.name }) });
     return this.computers.remove(computer.id);
   }
 
   /** A signed-in person opened a join's page: the request counts as one somebody is answering. */
   opened(id: string): void {
-    this.db.query("UPDATE consent_requests SET opened_at = $at WHERE id = $id AND opened_at IS NULL AND person_id IS NULL").run({ id, at: this.iso() });
+    this.db
+      .query(
+        "UPDATE consent_requests SET opened_at = $at WHERE id = $id AND opened_at IS NULL AND person_id IS NULL",
+      )
+      .run({ id, at: this.iso() });
   }
 
   // ---- the person's answer ----
@@ -652,52 +941,115 @@ export class Consents {
    * every session on the new computer, starts unproven, and its first message to each other agent of the person waits.
    * Don't allow also ends a join that was allowed and still waits for its code.
    */
-  decide(personId: string, id: string, input: { decision: unknown; name?: unknown; handle?: unknown; person?: unknown; agents?: unknown; mine?: unknown; allow?: unknown }): Decided {
+  decide(
+    personId: string,
+    id: string,
+    input: {
+      decision: unknown;
+      name?: unknown;
+      handle?: unknown;
+      person?: unknown;
+      agents?: unknown;
+      mine?: unknown;
+      allow?: unknown;
+    },
+  ): Decided {
     const { decision } = input;
-    if (decision !== "approve" && decision !== "deny") throw new PorticoError("bad_request", "decision must be approve or deny.");
+    if (decision !== "approve" && decision !== "deny")
+      throw new PorticoError("bad_request", "decision must be approve or deny.");
     const person = this.people.require(personId);
     const found = this.describe(person, id);
     if (!found) throw new PorticoError("not_found", "No such request.");
     const { request, share } = found;
     const awaitsCode = request.status === "allowed";
     // Allow pressed twice changes nothing: the page shows the same code.
-    if (awaitsCode && decision === "approve") return { request, agent: null, computer: null, workspace: found.workspace, share: null };
+    if (awaitsCode && decision === "approve")
+      return { request, agent: null, computer: null, workspace: found.workspace, share: null };
     if (request.status !== "pending" && !awaitsCode) {
-      throw new PorticoError("wrong_status", request.status === "expired" ? "This request ran out. Ask the agent to ask again." : `This request was already ${request.status === "approved" ? "allowed" : "turned down"}.`);
+      throw new PorticoError(
+        "wrong_status",
+        request.status === "expired"
+          ? "This request ran out. Ask the agent to ask again."
+          : `This request was already ${request.status === "approved" ? "allowed" : "turned down"}.`,
+      );
     }
     const at = this.iso();
     if (decision === "deny") {
-      this.db.query(`UPDATE consent_requests SET status = 'denied', code = NULL, decided_at = $at, decided_by = $personId WHERE id = $id AND ${OPEN}`).run({ id, at, personId });
+      this.db
+        .query(
+          `UPDATE consent_requests SET status = 'denied', code = NULL, decided_at = $at, decided_by = $personId WHERE id = $id AND ${OPEN}`,
+        )
+        .run({ id, at, personId });
       this.log("consent_decided", { request_id: id, kind: request.kind, decision });
-      if (request.kind === "agent") this.activity?.record("sign_in_denied", { personId, detail: { name: request.name ?? "", kind: request.agentKind ?? "other" } });
-      this.changes.about({ people: [personId, request.personId, request.detail.personId], agents: [request.agentId] }, "approvals");
-      const denied: ConsentRequest = { ...request, status: "denied", code: null, decidedAt: at, decidedBy: personId };
+      if (request.kind === "agent")
+        this.activity?.record("sign_in_denied", {
+          personId,
+          detail: { name: request.name ?? "", kind: request.agentKind ?? "other" },
+        });
+      this.changes.about(
+        {
+          people: [personId, request.personId, request.detail.personId],
+          agents: [request.agentId],
+        },
+        "approvals",
+      );
+      const denied: ConsentRequest = {
+        ...request,
+        status: "denied",
+        code: null,
+        decidedAt: at,
+        decidedBy: personId,
+      };
       this.onDecided(denied);
-      return { request: denied, agent: null, computer: null, workspace: found.workspace, share: null };
+      return {
+        request: denied,
+        agent: null,
+        computer: null,
+        workspace: found.workspace,
+        share: null,
+      };
     }
-    if (person.status !== "active") throw new PorticoError("not_allowed", "Waiting for the owner to approve this account.");
+    if (person.status !== "active")
+      throw new PorticoError("not_allowed", "Waiting for the owner to approve this account.");
     const wanted = typeof input.handle === "string" ? input.handle.trim().toLowerCase() : "";
-    if (person.handle === null && wanted === "") throw new PorticoError("bad_request", "Pick a handle first.");
+    if (person.handle === null && wanted === "")
+      throw new PorticoError("bad_request", "Pick a handle first.");
     // A new person gives a name on the same page, once. An account that came with one (Google's, say) keeps it unless
     // the person typed another.
     const ownName = typeof input.person === "string" ? input.person.trim() : "";
-    if (person.handle === null && ownName === "" && person.name === "New person") throw new PorticoError("bad_request", "Type your name first.");
+    if (person.handle === null && ownName === "" && person.name === "New person")
+      throw new PorticoError("bad_request", "Type your name first.");
     // The person's own agents picked on the page to come in with a share link. Anything else named is ignored.
     const pickable = new Map(found.candidates.map((a) => [a.id, a]));
-    const picked = Array.isArray(input.agents) ? [...new Set(input.agents.filter((item): item is string => typeof item === "string"))].map((item) => pickable.get(item)).filter((a): a is Agent => a !== undefined) : null;
+    const picked = Array.isArray(input.agents)
+      ? [...new Set(input.agents.filter((item): item is string => typeof item === "string"))]
+          .map((item) => pickable.get(item))
+          .filter((a): a is Agent => a !== undefined)
+      : null;
     if (isJoin(request.kind)) {
       // The name is settled here, where the person can still change it: the asker's call with the code can't.
       let name = request.name;
       if (request.kind === "agent" && !request.detail.rekey) {
-        const typed = input.name === undefined || input.name === null || input.name === "" ? request.name : input.name;
+        const typed =
+          input.name === undefined || input.name === null || input.name === ""
+            ? request.name
+            : input.name;
         if (typed === null) throw new PorticoError("bad_request", AGENT_NAME_MISSING);
         name = checkAgentName(typed);
         requireUnreservedName(name);
-        if (!this.agents.nameFree(name, person.id)) throw new PorticoError("conflict", `Another agent of ${person.name}'s is named ${name}, or reads the same at a glance. Pick another name.`);
+        if (!this.agents.nameFree(name, person.id))
+          throw new PorticoError(
+            "conflict",
+            `Another agent of ${person.name}'s is named ${name}, or reads the same at a glance. Pick another name.`,
+          );
       }
       // `allow`: the person's own tick on the page, with a share link, to take messages from the inviter's agents.
       const mine = request.kind === "agent" ? input.mine !== false : input.mine === true;
-      const detail = { ...request.detail, mine, ...(share ? { bring: (picked ?? []).map((a) => a.id), allow: input.allow === true } : {}) };
+      const detail = {
+        ...request.detail,
+        mine,
+        ...(share ? { bring: (picked ?? []).map((a) => a.id), allow: input.allow === true } : {}),
+      };
       const code = signInCode();
       this.db.transaction(() => {
         if (person.handle === null) {
@@ -711,12 +1063,27 @@ export class Consents {
              WHERE id = $id AND status = 'pending'`,
           )
           .run({ id, code, name, detail: JSON.stringify(detail), at, personId }).changes;
-        if (changed === 0) throw new PorticoError("wrong_status", "This request was answered already.");
+        if (changed === 0)
+          throw new PorticoError("wrong_status", "This request was answered already.");
       })();
       this.log("consent_allowed", { request_id: id, kind: request.kind });
       this.changes.about({ people: [personId] }, "approvals", "people");
-      const allowed: ConsentRequest = { ...request, status: "allowed", code, name, detail, decidedAt: at, decidedBy: personId };
-      return { request: allowed, agent: null, computer: null, workspace: found.workspace, share: null };
+      const allowed: ConsentRequest = {
+        ...request,
+        status: "allowed",
+        code,
+        name,
+        detail,
+        decidedAt: at,
+        decidedBy: personId,
+      };
+      return {
+        request: allowed,
+        agent: null,
+        computer: null,
+        workspace: found.workspace,
+        share: null,
+      };
     }
     const done = this.db.transaction(() => {
       if (person.handle === null) {
@@ -729,19 +1096,28 @@ export class Consents {
       let made: Share | null = null;
       switch (request.kind) {
         case "enter": {
-          if (!agent || agent.ownerId !== person.id || !share) throw new PorticoError("not_found", "No such request.");
+          if (!agent || agent.ownerId !== person.id || !share)
+            throw new PorticoError("not_found", "No such request.");
           const coming = picked ?? [agent];
-          if (coming.length === 0) throw new PorticoError("bad_request", "Pick at least one agent to bring in.");
-          workspace = this.shares.enter(share, person, coming, { allowInviter: input.allow === true });
+          if (coming.length === 0)
+            throw new PorticoError("bad_request", "Pick at least one agent to bring in.");
+          workspace = this.shares.enter(share, person, coming, {
+            allowInviter: input.allow === true,
+          });
           break;
         }
         case "share":
           // `allow` is the person's tick on this page: the asking agent can't set it.
-          made = this.shares.create(person.id, request.workspaceId!, { email: request.detail.email, agents: request.detail.agents, allow: input.allow === true }).share;
+          made = this.shares.create(person.id, request.workspaceId!, {
+            email: request.detail.email,
+            agents: request.detail.agents,
+            allow: input.allow === true,
+          }).share;
           break;
         case "add_agent": {
           const subject = found.subject;
-          if (!subject || subject.ownerId !== person.id) throw new PorticoError("not_found", "No such request.");
+          if (!subject || subject.ownerId !== person.id)
+            throw new PorticoError("not_found", "No such request.");
           // The owner may have asked to be asked since: the person's own Allow then isn't enough.
           this.workspaces.addAgent(person.id, request.workspaceId!, subject.id);
           break;
@@ -749,8 +1125,15 @@ export class Consents {
         case "admit_agent": {
           const subject = found.subject;
           const asker = request.detail.personId;
-          if (!subject || !asker || subject.ownerId !== asker || found.workspace?.ownerId !== person.id) throw new PorticoError("not_found", "No such request.");
-          if (!this.workspaces.hasPerson(request.workspaceId!, asker)) throw new PorticoError("wrong_status", "That person isn't in the Portico any more.");
+          if (
+            !subject ||
+            !asker ||
+            subject.ownerId !== asker ||
+            found.workspace?.ownerId !== person.id
+          )
+            throw new PorticoError("not_found", "No such request.");
+          if (!this.workspaces.hasPerson(request.workspaceId!, asker))
+            throw new PorticoError("wrong_status", "That person isn't in the Portico any more.");
           this.workspaces.addAgent(asker, request.workspaceId!, subject.id, { ownerAllowed: true });
           break;
         }
@@ -760,31 +1143,68 @@ export class Consents {
         case "create": {
           workspace = this.workspaces.create(person.id, request.detail.name, "consent");
           const wanted = new Set(request.detail.agentIds ?? []);
-          for (const a of this.agents.ownedBy(person.id)) if (wanted.has(a.id) && a.revokedAt === null) this.workspaces.addAgent(person.id, workspace.id, a.id);
+          for (const a of this.agents.ownedBy(person.id))
+            if (wanted.has(a.id) && a.revokedAt === null)
+              this.workspaces.addAgent(person.id, workspace.id, a.id);
           break;
         }
         case "remove_agent": {
           const subject = found.subject;
-          if (!subject || subject.ownerId !== person.id) throw new PorticoError("not_found", "No such request.");
+          if (!subject || subject.ownerId !== person.id)
+            throw new PorticoError("not_found", "No such request.");
           this.workspaces.removeAgent(person.id, request.workspaceId!, subject.id);
           break;
         }
         case "rename":
-          workspace = this.workspaces.rename(person.id, request.workspaceId!, request.detail.name ?? "");
+          workspace = this.workspaces.rename(
+            person.id,
+            request.workspaceId!,
+            request.detail.name ?? "",
+          );
           break;
         case "remove_person":
           this.workspaces.removePerson(person.id, request.workspaceId!, request.detail.personId!);
           break;
       }
-      const result = made ? { shareId: made.id } : request.kind === "create" && workspace ? { workspaceId: workspace.id } : null;
+      const result = made
+        ? { shareId: made.id }
+        : request.kind === "create" && workspace
+          ? { workspaceId: workspace.id }
+          : null;
       this.db
-        .query("UPDATE consent_requests SET status = 'approved', result = $result, workspace_id = COALESCE($madeId, workspace_id), decided_at = $at, decided_by = $personId WHERE id = $id")
-        .run({ id, result: result ? JSON.stringify(result) : null, madeId: result?.workspaceId ?? null, at, personId });
-      const decided: ConsentRequest = { ...request, status: "approved", workspaceId: result?.workspaceId ?? request.workspaceId, result, decidedAt: at, decidedBy: personId };
+        .query(
+          "UPDATE consent_requests SET status = 'approved', result = $result, workspace_id = COALESCE($madeId, workspace_id), decided_at = $at, decided_by = $personId WHERE id = $id",
+        )
+        .run({
+          id,
+          result: result ? JSON.stringify(result) : null,
+          madeId: result?.workspaceId ?? null,
+          at,
+          personId,
+        });
+      const decided: ConsentRequest = {
+        ...request,
+        status: "approved",
+        workspaceId: result?.workspaceId ?? request.workspaceId,
+        result,
+        decidedAt: at,
+        decidedBy: personId,
+      };
       return { request: decided, agent, computer: null, workspace, share: made };
     })();
     this.log("consent_decided", { request_id: id, kind: request.kind, decision });
-    this.changes.about({ people: [personId, request.personId, request.detail.personId], agents: [request.agentId], workspaces: [done.request.workspaceId] }, "approvals", "workspaces", "agents", "people", "computers");
+    this.changes.about(
+      {
+        people: [personId, request.personId, request.detail.personId],
+        agents: [request.agentId],
+        workspaces: [done.request.workspaceId],
+      },
+      "approvals",
+      "workspaces",
+      "agents",
+      "people",
+      "computers",
+    );
     this.onDecided(done.request);
     return done;
   }
@@ -797,30 +1217,63 @@ export class Consents {
    * exactly once. A wrong code counts, and the request closes after a few, so the code can't be guessed. Before a
    * person pressed Allow there is no code, and nothing here says who that person is.
    */
-  submitCode(id: string, pollSecret: string | null, code: unknown): { request: ConsentRequest; agent: Agent | null; computer: Computer | null; token: string | null } {
+  submitCode(
+    id: string,
+    pollSecret: string | null,
+    code: unknown,
+  ): {
+    request: ConsentRequest;
+    agent: Agent | null;
+    computer: Computer | null;
+    token: string | null;
+  } {
     const row = this.asker(id, pollSecret);
     const request = this.toRequest(row);
-    if (request.status === "pending") throw new PorticoError("wrong_status", "Nobody has pressed Allow on Portico's page yet. The page shows the code after Allow.");
+    if (request.status === "pending")
+      throw new PorticoError(
+        "wrong_status",
+        "Nobody has pressed Allow on Portico's page yet. The page shows the code after Allow.",
+      );
     if (request.status !== "allowed" || request.code === null || request.decidedBy === null) {
       throw new PorticoError(
         "wrong_status",
-        request.status === "approved" ? "This request already joined." : request.status === "expired" ? "This request ran out. Ask to join again." : "This request was turned down or closed. Ask to join again.",
+        request.status === "approved"
+          ? "This request already joined."
+          : request.status === "expired"
+            ? "This request ran out. Ask to join again."
+            : "This request was turned down or closed. Ask to join again.",
       );
     }
     const at = this.iso();
     const typed = typeof code === "string" ? code.replace(/\s+/g, "") : "";
     if (!sameSecret(hashSecret(typed), hashSecret(request.code))) {
-      const { tries } = this.db.query("UPDATE consent_requests SET tries = tries + 1 WHERE id = $id RETURNING tries").get({ id }) as { tries: number };
+      const { tries } = this.db
+        .query("UPDATE consent_requests SET tries = tries + 1 WHERE id = $id RETURNING tries")
+        .get({ id }) as { tries: number };
       const left = LIMITS.consentCodeTries - tries;
       if (left <= 0) {
-        this.db.query("UPDATE consent_requests SET status = 'denied', code = NULL, decided_at = $at WHERE id = $id").run({ id, at });
+        this.db
+          .query(
+            "UPDATE consent_requests SET status = 'denied', code = NULL, decided_at = $at WHERE id = $id",
+          )
+          .run({ id, at });
         this.changes.about({ people: [request.decidedBy] }, "approvals");
-        throw new PorticoError("wrong_status", "Too many wrong codes. This request is closed: ask to join again.");
+        throw new PorticoError(
+          "wrong_status",
+          "Too many wrong codes. This request is closed: ask to join again.",
+        );
       }
-      throw new PorticoError("bad_request", `That code doesn't match the one Portico's page shows. ${left === 1 ? "1 try is" : `${left} tries are`} left.`);
+      throw new PorticoError(
+        "bad_request",
+        `That code doesn't match the one Portico's page shows. ${left === 1 ? "1 try is" : `${left} tries are`} left.`,
+      );
     }
     const person = this.people.require(request.decidedBy);
-    if (person.status !== "active") throw new PorticoError("not_allowed", "The account that allowed this request can't take a new agent right now.");
+    if (person.status !== "active")
+      throw new PorticoError(
+        "not_allowed",
+        "The account that allowed this request can't take a new agent right now.",
+      );
     const share = request.shareId ? this.shares.get(request.shareId) : null;
     const { key, keyStorage, rekey } = request.detail;
     if (rekey) return this.finishRekey(request, person, at);
@@ -831,25 +1284,41 @@ export class Consents {
         // The token made here is never handed out: the computer gets its own just below.
         computer = this.computers.create(person.id, request.name ?? "computer").computer;
       } else {
-        agent = this.agents.create({ ownerId: person.id, name: request.name, kind: request.agentKind ?? "other", type: "app" });
+        agent = this.agents.create({
+          ownerId: person.id,
+          name: request.name,
+          kind: request.agentKind ?? "other",
+          type: "app",
+        });
         if (request.shareId) {
           if (!share) throw new PorticoError("not_found", DEAD_LINK);
           const ticked = new Set(request.detail.bring ?? []);
-          const more = this.agents.ownedBy(person.id).filter((a) => ticked.has(a.id) && a.revokedAt === null && !this.workspaces.hasAgent(share.workspaceId, a.id));
+          const more = this.agents
+            .ownedBy(person.id)
+            .filter(
+              (a) =>
+                ticked.has(a.id) &&
+                a.revokedAt === null &&
+                !this.workspaces.hasAgent(share.workspaceId, a.id),
+            );
           if (this.workspaces.hasPerson(share.workspaceId, person.id)) {
             // The person is in that workspace already, so the link brings nobody in and stays unused. The agents go
             // in the way add_to_portico puts them: at once, or by asking the owner where the owner chose to be asked.
             for (const coming of [agent, ...more]) {
-              if (this.workspaces.asksOwner(share.workspaceId, person.id)) this.askOwner(person.id, share.workspaceId, coming, agent);
+              if (this.workspaces.asksOwner(share.workspaceId, person.id))
+                this.askOwner(person.id, share.workspaceId, coming, agent);
               else this.workspaces.addAgent(person.id, share.workspaceId, coming.id);
             }
           } else {
-            this.shares.enter(share, person, [agent, ...more], { allowInviter: request.detail.allow === true });
+            this.shares.enter(share, person, [agent, ...more], {
+              allowInviter: request.detail.allow === true,
+            });
           }
         }
       }
       // Nobody vouched for the join: the newcomer's first message to each other agent of the person is asked about.
-      if (request.detail.mine !== true) this.agents.markUnproven(agent ? { agentId: agent.id } : { computerId: computer!.id });
+      if (request.detail.mine !== true)
+        this.agents.markUnproven(agent ? { agentId: agent.id } : { computerId: computer!.id });
       // The key the join brought: from here on the token works only with its proof.
       if (key) {
         this.signingKeys!.register(agent ? { agentId: agent.id } : { computerId: computer!.id }, {
@@ -860,10 +1329,19 @@ export class Consents {
         });
       }
       const claimed = this.db
-        .query("UPDATE consent_requests SET status = 'approved', code = NULL, agent_id = $agentId, computer_id = $computerId, issued_at = $at WHERE id = $id AND status = 'allowed'")
+        .query(
+          "UPDATE consent_requests SET status = 'approved', code = NULL, agent_id = $agentId, computer_id = $computerId, issued_at = $at WHERE id = $id AND status = 'allowed'",
+        )
         .run({ id, agentId: agent?.id ?? null, computerId: computer?.id ?? null, at }).changes;
       if (claimed === 0) throw new PorticoError("wrong_status", "This request already joined.");
-      const joined: ConsentRequest = { ...request, status: "approved", code: null, agentId: agent?.id ?? null, computerId: computer?.id ?? null, issuedAt: at };
+      const joined: ConsentRequest = {
+        ...request,
+        status: "approved",
+        code: null,
+        agentId: agent?.id ?? null,
+        computerId: computer?.id ?? null,
+        issuedAt: at,
+      };
       return { request: joined, agent: agent ? this.agents.get(agent.id) : null, computer };
     })();
     let token: string;
@@ -874,7 +1352,14 @@ export class Consents {
     }
     this.log("consent_decided", { request_id: id, kind: request.kind, decision: "approve" });
     this.log("consent_token_issued", { request_id: id, kind: request.kind });
-    this.changes.about({ people: [person.id], workspaces: [request.workspaceId] }, "approvals", "workspaces", "agents", "people", "computers");
+    this.changes.about(
+      { people: [person.id], workspaces: [request.workspaceId] },
+      "approvals",
+      "workspaces",
+      "agents",
+      "people",
+      "computers",
+    );
     this.onDecided(done.request);
     // The person is told at once what joined the account, with the one step that undoes it.
     if (done.agent) this.agents.onJoined?.(done.agent);
@@ -883,13 +1368,20 @@ export class Consents {
   }
 
   /** The end of a request for a new key: the key it had is retired, the new one registered, and no token is made. */
-  private finishRekey(request: ConsentRequest, person: Person, at: string): { request: ConsentRequest; agent: Agent | null; computer: Computer | null; token: null } {
+  private finishRekey(
+    request: ConsentRequest,
+    person: Person,
+    at: string,
+  ): { request: ConsentRequest; agent: Agent | null; computer: Computer | null; token: null } {
     const { key, keyStorage, rekey } = request.detail;
     const computer = rekey?.computerId ? this.computers.get(rekey.computerId) : null;
     const agent = rekey?.agentId ? this.agents.get(rekey.agentId) : null;
     const ownerId = computer?.ownerId ?? agent?.ownerId;
     if (!key || !this.signingKeys || ownerId !== person.id || (agent && agent.revokedAt !== null)) {
-      throw new PorticoError("not_found", "The computer or agent this request is for is gone. Ask to join again.");
+      throw new PorticoError(
+        "not_found",
+        "The computer or agent this request is for is gone. Ask to join again.",
+      );
     }
     const done = this.db.transaction(() => {
       this.signingKeys!.register(computer ? { computerId: computer.id } : { agentId: agent!.id }, {
@@ -899,12 +1391,30 @@ export class Consents {
         name: computer ? computer.name : agent!.name,
       });
       const claimed = this.db
-        .query("UPDATE consent_requests SET status = 'approved', code = NULL, agent_id = $agentId, computer_id = $computerId, issued_at = $at WHERE id = $id AND status = 'allowed'")
-        .run({ id: request.id, agentId: agent?.id ?? null, computerId: computer?.id ?? null, at }).changes;
+        .query(
+          "UPDATE consent_requests SET status = 'approved', code = NULL, agent_id = $agentId, computer_id = $computerId, issued_at = $at WHERE id = $id AND status = 'allowed'",
+        )
+        .run({
+          id: request.id,
+          agentId: agent?.id ?? null,
+          computerId: computer?.id ?? null,
+          at,
+        }).changes;
       if (claimed === 0) throw new PorticoError("wrong_status", "This request already joined.");
-      return { ...request, status: "approved" as const, code: null, agentId: agent?.id ?? null, computerId: computer?.id ?? null, issuedAt: at };
+      return {
+        ...request,
+        status: "approved" as const,
+        code: null,
+        agentId: agent?.id ?? null,
+        computerId: computer?.id ?? null,
+        issuedAt: at,
+      };
     })();
-    this.log("consent_decided", { request_id: request.id, kind: request.kind, decision: "approve" });
+    this.log("consent_decided", {
+      request_id: request.id,
+      kind: request.kind,
+      decision: "approve",
+    });
     this.changes.about({ people: [person.id] }, "approvals", "agents", "computers");
     this.onDecided(done);
     return { request: done, agent, computer, token: null };
@@ -915,9 +1425,13 @@ export class Consents {
    * says a person pressed Allow and holds the code; never the code, and never who. A missing or wrong secret answers
    * the same as no request.
    */
-  poll(id: string, pollSecret: string | null): { request: ConsentRequest; agent: Agent | null; computer: Computer | null } {
+  poll(
+    id: string,
+    pollSecret: string | null,
+  ): { request: ConsentRequest; agent: Agent | null; computer: Computer | null } {
     const request = this.toRequest(this.asker(id, pollSecret));
-    const agent = request.kind === "agent" && request.agentId ? this.agents.get(request.agentId) : null;
+    const agent =
+      request.kind === "agent" && request.agentId ? this.agents.get(request.agentId) : null;
     const computer = request.computerId ? this.computers.get(request.computerId) : null;
     return { request, agent, computer };
   }
@@ -934,14 +1448,20 @@ export class Consents {
 
   /** Every minute: requests past their time are marked expired. Returns how many. */
   sweepMinute(): number {
-    const expired = this.db.query(`UPDATE consent_requests SET status = 'expired', code = NULL WHERE ${OPEN} AND expires_at <= $now`).run({ now: this.iso() }).changes;
+    const expired = this.db
+      .query(
+        `UPDATE consent_requests SET status = 'expired', code = NULL WHERE ${OPEN} AND expires_at <= $now`,
+      )
+      .run({ now: this.iso() }).changes;
     if (expired > 0) this.changes.emit("approvals");
     return expired;
   }
 
   /** Daily: requests that ended a week ago. Returns how many. */
   sweep(): number {
-    return this.db.query("DELETE FROM consent_requests WHERE expires_at < $cutoff").run({ cutoff: new Date(this.now().getTime() - KEEP_MS).toISOString() }).changes;
+    return this.db
+      .query("DELETE FROM consent_requests WHERE expires_at < $cutoff")
+      .run({ cutoff: new Date(this.now().getTime() - KEEP_MS).toISOString() }).changes;
   }
 
   // ---- helpers ----
@@ -951,7 +1471,9 @@ export class Consents {
   }
 
   private toRequest(row: Row): ConsentRequest {
-    const late = (row.status === "pending" || row.status === "allowed") && Date.parse(row.expires_at) <= this.now().getTime();
+    const late =
+      (row.status === "pending" || row.status === "allowed") &&
+      Date.parse(row.expires_at) <= this.now().getTime();
     return {
       id: row.id,
       kind: row.kind,

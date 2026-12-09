@@ -13,7 +13,15 @@ import type { WebhookRequest, WebhookResult } from "../src/core/webhooks";
 import type { HelloEvent, StreamConnection } from "../src/agent-api/stream";
 import { acquaint } from "./worked-example";
 
-export { acquaint, addAppAgent, addMember, addOwner, PASSWORD, signIn, workedExample } from "./worked-example";
+export {
+  acquaint,
+  addAppAgent,
+  addMember,
+  addOwner,
+  PASSWORD,
+  signIn,
+  workedExample,
+} from "./worked-example";
 
 // The tests stand behind a proxy of their own: each names its client's address in X-Forwarded-For, which Portico reads
 // only where the deploy says a proxy writes that header.
@@ -76,7 +84,8 @@ export const fakeAccounts: AccountCheck = {
   accountFor: async (token) => (await fakeAccounts.account!(token)).id,
   account: async (token) => {
     const [kind, id, email, name] = String(token).split(":");
-    if (kind !== "account" || !id) throw new PorticoError("unauthorized", "The sign-in didn't check out. Sign in again.");
+    if (kind !== "account" || !id)
+      throw new PorticoError("unauthorized", "The sign-in didn't check out. Sign in again.");
     return { id, email: email || null, name: name || null };
   },
 };
@@ -97,7 +106,8 @@ export function fakeBucket() {
   const etags = new Map<string, string>();
   const store: FileStore = {
     uploadUrl: (key, seconds) => `https://bucket.example/${key}?upload=${seconds}`,
-    downloadUrl: (key, name, seconds) => `https://bucket.example/${key}?download=${encodeURIComponent(name)}&for=${seconds}`,
+    downloadUrl: (key, name, seconds) =>
+      `https://bucket.example/${key}?download=${encodeURIComponent(name)}&for=${seconds}`,
     write: async (key, bytes) => put(key, bytes),
     stat: async (key) => {
       const bytes = objects.get(key);
@@ -167,7 +177,9 @@ export function makePortico(
   if (opts.later) clock.advance(opts.later);
   const notices: Notice[] = [];
   let counter = 0;
-  const onDisk = opts.dataDir ? { dataDir: opts.dataDir, dbPath: join(opts.dataDir, "portico.db") } : {};
+  const onDisk = opts.dataDir
+    ? { dataDir: opts.dataDir, dbPath: join(opts.dataDir, "portico.db") }
+    : {};
   const config = testConfig({ ...onDisk, ...opts.config });
   const portico = createPortico(config, {
     db: openDb(config.dbPath),
@@ -176,7 +188,11 @@ export function makePortico(
     heartbeatMs: 50,
     onNotice: (notice) => notices.push(notice),
     // A folder of its own per Portico, made only when a test writes a file; the data folder itself when there is one.
-    fileStore: opts.fileStore ?? new FolderStore(opts.dataDir ?? join(tmpdir(), `portico-test-files-${process.pid}-${++stores}`)),
+    fileStore:
+      opts.fileStore ??
+      new FolderStore(
+        opts.dataDir ?? join(tmpdir(), `portico-test-files-${process.pid}-${++stores}`),
+      ),
     webhookPost: opts.webhooks?.post,
     keyWrapper: opts.keyWrapper,
     // Never the network: a test without a fake gets an email that didn't go out.
@@ -186,7 +202,8 @@ export function makePortico(
     // Never the network: a test without a fake finds no document anywhere.
     documentGet: opts.documentGet ?? (async () => ({ status: null, error: "no_network_in_tests" })),
     // Never the network.
-    analyticsPost: opts.analyticsPost ?? (async () => ({ status: null, error: "no_analytics_in_tests" })),
+    analyticsPost:
+      opts.analyticsPost ?? (async () => ({ status: null, error: "no_analytics_in_tests" })),
   });
   if (opts.setup !== false) portico.settings.set("setup_done_at", T0.toISOString());
   return Object.assign(portico, { clock, notices });
@@ -205,7 +222,9 @@ export function together(p: Portico, ...agents: Agent[]): Workspace {
   let name = "Together";
   for (let n = 2; taken.has(name); n++) name = `Together ${n}`;
   const workspace = p.workspaces.create(first.ownerId, name);
-  for (const agent of rest) if (!p.workspaces.hasPerson(workspace.id, agent.ownerId)) p.workspaces.admit(workspace.id, agent.ownerId);
+  for (const agent of rest)
+    if (!p.workspaces.hasPerson(workspace.id, agent.ownerId))
+      p.workspaces.admit(workspace.id, agent.ownerId);
   for (const agent of agents) p.workspaces.addAgent(agent.ownerId, workspace.id, agent.id);
   acquaint(p, ...agents.map((agent) => agent.ownerId));
   // What Portico told each agent about the others coming in is not what these tests are about.
@@ -218,20 +237,31 @@ export async function backFromAllowed(p: Portico, cookie: string, next: string):
   const page = await p.app.request(`${PUBLIC_URL}${next}`, { headers: { cookie } });
   const href = /<a class="btn btn-primary" href="([^"]+)">/.exec(await page.text())?.[1];
   if (!href) throw new Error(`no way back to the app on ${next}`);
-  const back = await p.app.request(`${PUBLIC_URL}${href.replace(/&amp;/g, "&")}`, { headers: { cookie } });
+  const back = await p.app.request(`${PUBLIC_URL}${href.replace(/&amp;/g, "&")}`, {
+    headers: { cookie },
+  });
   const location = back.headers.get("location");
-  if (back.status !== 303 || !location) throw new Error(`the way back on ${next} answered ${back.status}`);
+  if (back.status !== 303 || !location)
+    throw new Error(`the way back on ${next} answered ${back.status}`);
   return location;
 }
 
-export function addComputer(p: Portico, owner: Person, name = "macbook"): { computer: Computer; token: string } {
+export function addComputer(
+  p: Portico,
+  owner: Person,
+  name = "macbook",
+): { computer: Computer; token: string } {
   return p.computers.create(owner.id, name);
 }
 
 let keys = 0;
 
 /** Registers a session on the computer as its plugin's stream would, without opening a stream. */
-export function addSession(p: Portico, computer: Computer, opts: Partial<Registration> & { approvalRequired?: boolean } = {}): { agent: Agent; key: string } {
+export function addSession(
+  p: Portico,
+  computer: Computer,
+  opts: Partial<Registration> & { approvalRequired?: boolean } = {},
+): { agent: Agent; key: string } {
   const key = opts.key ?? `session-key-${++keys}`;
   let { agent } = p.agents.registerSession(computer, {
     key,
@@ -239,12 +269,19 @@ export function addSession(p: Portico, computer: Computer, opts: Partial<Registr
     folderId: opts.folderId ?? `${keys}`.padStart(64, "0"),
     client: opts.client ?? "claude-code",
   });
-  if (opts.approvalRequired) agent = p.agents.update(computer.ownerId, agent.id, { approvalRequired: true });
+  if (opts.approvalRequired)
+    agent = p.agents.update(computer.ownerId, agent.id, { approvalRequired: true });
   return { agent, key };
 }
 
 /** Calls the app with a bearer token, plus a session key when given. */
-export async function callAs(p: { app: { request: (path: string, init?: RequestInit) => Response | Promise<Response> } }, auth: { token: string; key?: string }, method: string, path: string, body?: unknown): Promise<Response> {
+export async function callAs(
+  p: { app: { request: (path: string, init?: RequestInit) => Response | Promise<Response> } },
+  auth: { token: string; key?: string },
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<Response> {
   const headers: Record<string, string> = { authorization: `Bearer ${auth.token}` };
   if (auth.key !== undefined) headers["x-portico-session"] = auth.key;
   let payload: string | undefined;
@@ -266,20 +303,38 @@ export interface AskedToJoin {
 type App = { app: { request: (path: string, init?: RequestInit) => Response | Promise<Response> } };
 
 /** A computer or an app agent asks to join, as anyone can: POST /api/join with no credential. */
-export async function askToJoin(p: App, body: Record<string, unknown>, headers: Record<string, string> = {}): Promise<AskedToJoin> {
-  const res = await p.app.request("/api/join", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
-  if (res.status !== 201) throw new Error(`asking to join failed with ${res.status}: ${await res.text()}`);
+export async function askToJoin(
+  p: App,
+  body: Record<string, unknown>,
+  headers: Record<string, string> = {},
+): Promise<AskedToJoin> {
+  const res = await p.app.request("/api/join", {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+  if (res.status !== 201)
+    throw new Error(`asking to join failed with ${res.status}: ${await res.text()}`);
   return (await res.json()) as AskedToJoin;
 }
 
 /** The asker's poll, with its poll secret. */
-export async function pollJoin(p: App, asked: Pick<AskedToJoin, "id" | "poll_secret">): Promise<Record<string, any>> {
-  const res = await p.app.request(`/api/join/${asked.id}`, { headers: { authorization: `Bearer ${asked.poll_secret}` } });
+export async function pollJoin(
+  p: App,
+  asked: Pick<AskedToJoin, "id" | "poll_secret">,
+): Promise<Record<string, any>> {
+  const res = await p.app.request(`/api/join/${asked.id}`, {
+    headers: { authorization: `Bearer ${asked.poll_secret}` },
+  });
   return (await res.json()) as Record<string, any>;
 }
 
 /** The asker hands in the code its person read on the consent page, with its poll secret. */
-export async function submitJoinCode(p: App, asked: Pick<AskedToJoin, "id" | "poll_secret">, code: string): Promise<Response> {
+export async function submitJoinCode(
+  p: App,
+  asked: Pick<AskedToJoin, "id" | "poll_secret">,
+  code: string,
+): Promise<Response> {
   return await p.app.request(`/api/join/${asked.id}/code`, {
     method: "POST",
     headers: { authorization: `Bearer ${asked.poll_secret}`, "content-type": "application/json" },
@@ -288,7 +343,11 @@ export async function submitJoinCode(p: App, asked: Pick<AskedToJoin, "id" | "po
 }
 
 /** The code the consent page shows the signed-in person after Allow, read off the page as that person would, or null. */
-export async function joinCodeOn(p: App, cookie: string | null, id: string): Promise<string | null> {
+export async function joinCodeOn(
+  p: App,
+  cookie: string | null,
+  id: string,
+): Promise<string | null> {
   const res = await p.app.request(`/c/${id}`, { headers: cookie ? { cookie } : {} });
   return /<p class="join-code"[^>]*>([0-9]{4})<\/p>/.exec(await res.text())?.[1] ?? null;
 }
@@ -297,23 +356,41 @@ export async function joinCodeOn(p: App, cookie: string | null, id: string): Pro
  * A whole join, as its person and its asker do it: Allow on the page (with whatever else the form sends), the code
  * read off the page, and the asker handing the code in. Returns the asker's answer: the token, once.
  */
-export async function finishJoin(p: App, cookie: string, asked: Pick<AskedToJoin, "id" | "poll_secret">, form: Record<string, unknown> = {}): Promise<Record<string, any>> {
+export async function finishJoin(
+  p: App,
+  cookie: string,
+  asked: Pick<AskedToJoin, "id" | "poll_secret">,
+  form: Record<string, unknown> = {},
+): Promise<Record<string, any>> {
   const allowed = await answerConsent(p, cookie, asked.id, { decision: "approve", ...form });
-  if (allowed.status !== 200) throw new Error(`Allow failed with ${allowed.status}: ${await allowed.text()}`);
+  if (allowed.status !== 200)
+    throw new Error(`Allow failed with ${allowed.status}: ${await allowed.text()}`);
   const code = await joinCodeOn(p, cookie, asked.id);
   if (!code) throw new Error("The page showed no code after Allow.");
   const res = await submitJoinCode(p, asked, code);
-  if (res.status !== 200) throw new Error(`Handing in the code failed with ${res.status}: ${await res.text()}`);
+  if (res.status !== 200)
+    throw new Error(`Handing in the code failed with ${res.status}: ${await res.text()}`);
   return (await res.json()) as Record<string, any>;
 }
 
 /** The person's answer on the consent page: the form's POST. */
-export function answerConsent(p: App, cookie: string | null, id: string, body: Record<string, unknown>): Promise<Response> {
+export function answerConsent(
+  p: App,
+  cookie: string | null,
+  id: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
   return callPerson(p, cookie, "POST", `/api/consents/${id}`, body);
 }
 
 /** Calls the person API as a signed-in browser would: the cookie, JSON, and the page's own Origin on changes. */
-export async function callPerson(p: { app: { request: (path: string, init?: RequestInit) => Response | Promise<Response> } }, cookie: string | null, method: string, path: string, body?: unknown): Promise<Response> {
+export async function callPerson(
+  p: { app: { request: (path: string, init?: RequestInit) => Response | Promise<Response> } },
+  cookie: string | null,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<Response> {
   const headers: Record<string, string> = { host: "portico.example.com" };
   if (cookie) headers.cookie = cookie;
   if (method !== "GET") headers.origin = PUBLIC_URL;
@@ -329,7 +406,13 @@ export async function callPerson(p: { app: { request: (path: string, init?: Requ
 export async function openSessionStream(
   p: { app: { request: (path: string, init?: RequestInit) => Response | Promise<Response> } },
   token: string,
-  opts: { key: string; repo?: string; folderId?: string; wake?: boolean; client?: "claude-code" | "codex" },
+  opts: {
+    key: string;
+    repo?: string;
+    folderId?: string;
+    wake?: boolean;
+    client?: "claude-code" | "codex";
+  },
 ): Promise<{ res: Response; events: ReturnType<typeof sseReader>; hello: HelloEvent }> {
   const headers: Record<string, string> = {
     authorization: `Bearer ${token}`,
@@ -338,8 +421,12 @@ export async function openSessionStream(
   };
   if (opts.wake) headers["x-portico-wake"] = "1";
   if (opts.client) headers["x-portico-client"] = opts.client;
-  const res = await p.app.request(`/api/agent/stream?repo=${encodeURIComponent(opts.repo ?? "api")}`, { headers });
-  if (res.status !== 200) throw new Error(`stream open failed with ${res.status}: ${await res.text()}`);
+  const res = await p.app.request(
+    `/api/agent/stream?repo=${encodeURIComponent(opts.repo ?? "api")}`,
+    { headers },
+  );
+  if (res.status !== 200)
+    throw new Error(`stream open failed with ${res.status}: ${await res.text()}`);
   const events = sseReader(res);
   const first = await events.next();
   if (first.event !== "hello") throw new Error(`expected hello, got ${first.event}`);
@@ -377,7 +464,9 @@ export function errorCode(fn: () => unknown): string | null {
  * Stands in for the network when Portico posts to wake URLs and event callbacks: records each post and answers with
  * `answer`. Retries wait in `timers` until runTimers.
  */
-export function fakeWebhooks(answer: (req: WebhookRequest) => WebhookResult = () => ({ status: 200, body: "" })) {
+export function fakeWebhooks(
+  answer: (req: WebhookRequest) => WebhookResult = () => ({ status: 200, body: "" }),
+) {
   const hooks = {
     sent: [] as WebhookRequest[],
     timers: [] as { fn: () => void; ms: number }[],
@@ -405,8 +494,20 @@ export type FakeWebhooks = ReturnType<typeof fakeWebhooks>;
  */
 let cryptoPending = 0;
 {
-  const subtle = crypto.subtle as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
-  for (const name of ["encrypt", "decrypt", "importKey", "digest", "sign", "verify", "deriveBits", "deriveKey"]) {
+  const subtle = crypto.subtle as unknown as Record<
+    string,
+    (...args: unknown[]) => Promise<unknown>
+  >;
+  for (const name of [
+    "encrypt",
+    "decrypt",
+    "importKey",
+    "digest",
+    "sign",
+    "verify",
+    "deriveBits",
+    "deriveKey",
+  ]) {
     const real = subtle[name]!;
     subtle[name] = function (this: unknown, ...args: unknown[]) {
       cryptoPending++;
@@ -425,7 +526,8 @@ export async function flush(): Promise<void> {
   for (let quiet = 0; quiet < 2; ) {
     await Bun.sleep(cryptoPending > 0 ? 1 : 5);
     quiet = cryptoPending === 0 ? quiet + 1 : 0;
-    if (Date.now() > deadline) throw new Error("flush(): WebCrypto work was still under way after 10 seconds.");
+    if (Date.now() > deadline)
+      throw new Error("flush(): WebCrypto work was still under way after 10 seconds.");
   }
 }
 
@@ -487,13 +589,20 @@ export { wordProblems };
  * Pronouns Portico's copy never uses. Errs strict: it also flags "i.e.". Portico speaks to the reader in short, plain
  * words, so "you", "your", "it" and "its" are fine; Portico never speaks as "I" or "we", and never says "they".
  */
-const PRONOUNS = /\b(i|me|my|mine|myself|we|us|our|ours|ourselves|yourself|yourselves|itself|they|them|their|theirs|themselves)\b/i;
+const PRONOUNS =
+  /\b(i|me|my|mine|myself|we|us|our|ours|ourselves|yourself|yourselves|itself|they|them|their|theirs|themselves)\b/i;
 
 /**
  * The phrases the owner chose to keep: the empty-state heading, the name of a person's own Portico on that person's
  * pages, two answers on a computer's Joined page and the way out on the page with a join's code, which are the reader's words, not Portico's.
  */
-const ALLOWED_PHRASES = [/\badd your first agent\b/gi, /\byour portico\b/gi, /\bask me about each new agent\b/gi, /\bthis wasn.t me, remove it\b/gi, /\bi didn.t start this\b/gi];
+const ALLOWED_PHRASES = [
+  /\badd your first agent\b/gi,
+  /\byour portico\b/gi,
+  /\bask me about each new agent\b/gi,
+  /\bthis wasn.t me, remove it\b/gi,
+  /\bi didn.t start this\b/gi,
+];
 
 /** The retired word. */
 export const HUB = /\bhubs?\b/i;
@@ -504,8 +613,17 @@ export const HUB = /\bhubs?\b/i;
  * hears (placeholder, aria-label, title, alt) is added back. The allowed phrase is removed.
  */
 export function visibleCopy(page: string): string {
-  const attributes = [...page.matchAll(/\s(?:placeholder|aria-label|title|alt)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((match) => match[1] ?? match[2] ?? "");
-  let text = [page.replace(/<(style|script|pre|code|textarea)\b[^>]*>[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " "), ...attributes].join(" ").replace(/&[a-z0-9#]+;/gi, " ");
+  const attributes = [
+    ...page.matchAll(/\s(?:placeholder|aria-label|title|alt)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi),
+  ].map((match) => match[1] ?? match[2] ?? "");
+  let text = [
+    page
+      .replace(/<(style|script|pre|code|textarea)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+      .replace(/<[^>]+>/g, " "),
+    ...attributes,
+  ]
+    .join(" ")
+    .replace(/&[a-z0-9#]+;/gi, " ");
   for (const phrase of ALLOWED_PHRASES) text = text.replace(phrase, " ");
   return text;
 }
@@ -519,7 +637,9 @@ export function copyProblems(copy: string): string[] {
   for (const re of [new RegExp(PRONOUNS.source, "gi"), new RegExp(HUB.source, "gi")]) {
     for (const match of copy.matchAll(re)) {
       const start = Math.max(0, match.index! - 30);
-      problems.push(`"${match[0]}" in …${copy.slice(start, match.index! + match[0].length + 30).replace(/\s+/g, " ")}…`);
+      problems.push(
+        `"${match[0]}" in …${copy.slice(start, match.index! + match[0].length + 30).replace(/\s+/g, " ")}…`,
+      );
     }
   }
   return problems;

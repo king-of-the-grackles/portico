@@ -6,7 +6,12 @@ import { jsonObject, setPasskeyChallenge, takePasskeyChallenge } from "./session
 import type { PasskeyView } from "./views";
 
 export function passkeyView(passkey: Passkey): PasskeyView {
-  return { id: passkey.id, name: passkey.name, createdAt: passkey.createdAt, lastUsedAt: passkey.lastUsedAt };
+  return {
+    id: passkey.id,
+    name: passkey.name,
+    createdAt: passkey.createdAt,
+    lastUsedAt: passkey.lastUsedAt,
+  };
 }
 
 /**

@@ -8,16 +8,29 @@ describe("Strict-Transport-Security", () => {
   test("goes out on every answer that went over HTTPS to a Portico whose public URL is https", async () => {
     const p = makePortico();
     const https = { "x-forwarded-proto": "https" };
-    for (const path of ["/healthz", "/", "/sign-in", "/api/me", "/api/agent/agents", "/mcp", "/no-such-page", "/api/nothing"]) {
+    for (const path of [
+      "/healthz",
+      "/",
+      "/sign-in",
+      "/api/me",
+      "/api/agent/agents",
+      "/mcp",
+      "/no-such-page",
+      "/api/nothing",
+    ]) {
       const res = await p.app.request(path, { headers: https });
       expect(`${path}: ${hsts(res)}`).toBe(`${path}: ${HSTS}`);
     }
     expect(HSTS).toBe("max-age=31536000");
     // A proxy chain names the client's own leg first.
-    expect(hsts(await p.app.request("/healthz", { headers: { "x-forwarded-proto": "https, http" } }))).toBe(HSTS);
+    expect(
+      hsts(await p.app.request("/healthz", { headers: { "x-forwarded-proto": "https, http" } })),
+    ).toBe(HSTS);
     // A retired address answers 410 over the same HTTPS.
     const moved = makePortico({ config: { retiredHosts: ["old.portico.example"] } });
-    const gone = await moved.app.request("/", { headers: { ...https, host: "old.portico.example" } });
+    const gone = await moved.app.request("/", {
+      headers: { ...https, host: "old.portico.example" },
+    });
     expect(gone.status).toBe(410);
     expect(hsts(gone)).toBe(HSTS);
   });
@@ -27,7 +40,12 @@ describe("Strict-Transport-Security", () => {
     const { computer, token } = addComputer(p, await addOwner(p));
     const session = addSession(p, computer);
     const res = await p.app.request("/api/agent/stream?repo=api", {
-      headers: { authorization: `Bearer ${token}`, "x-portico-session": session.key, "x-portico-folder": "a".repeat(64), "x-forwarded-proto": "https" },
+      headers: {
+        authorization: `Bearer ${token}`,
+        "x-portico-session": session.key,
+        "x-portico-folder": "a".repeat(64),
+        "x-forwarded-proto": "https",
+      },
     });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/event-stream");
@@ -39,16 +57,24 @@ describe("Strict-Transport-Security", () => {
 
   test("never over plain HTTP, and never for a Portico on http or with no public URL yet", async () => {
     const p = makePortico();
-    expect(hsts(await p.app.request("/healthz", { headers: { "x-forwarded-proto": "http" } }))).toBeNull();
+    expect(
+      hsts(await p.app.request("/healthz", { headers: { "x-forwarded-proto": "http" } })),
+    ).toBeNull();
     // No proxy said HTTPS: the request reached Portico itself, which serves plain HTTP.
     expect(hsts(await p.app.request("/healthz"))).toBeNull();
     const local = makePortico({ config: { publicUrl: "http://localhost:8790" } });
-    expect(hsts(await local.app.request("/healthz", { headers: { "x-forwarded-proto": "https" } }))).toBeNull();
+    expect(
+      hsts(await local.app.request("/healthz", { headers: { "x-forwarded-proto": "https" } })),
+    ).toBeNull();
     const fresh = makePortico({ config: { publicUrl: null }, setup: false });
-    expect(hsts(await fresh.app.request("/healthz", { headers: { "x-forwarded-proto": "https" } }))).toBeNull();
+    expect(
+      hsts(await fresh.app.request("/healthz", { headers: { "x-forwarded-proto": "https" } })),
+    ).toBeNull();
     // The public URL confirmed at setup counts as one set in the environment.
     fresh.settings.set("public_url", PUBLIC_URL);
-    expect(hsts(await fresh.app.request("/healthz", { headers: { "x-forwarded-proto": "https" } }))).toBe(HSTS);
+    expect(
+      hsts(await fresh.app.request("/healthz", { headers: { "x-forwarded-proto": "https" } })),
+    ).toBe(HSTS);
   });
 
   test("the rule itself", () => {

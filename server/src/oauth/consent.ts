@@ -46,9 +46,15 @@ function knownSite(host: string | null): { app: string; kind: AgentKind } | unde
  * The app a connector comes from, where Portico can tell: the site it checked, or else the site access goes back to over
  * https, which gets the code. Never the name the app gave.
  */
-export function knownApp(client: OAuthClient, redirectUri: string): { app: string; kind: AgentKind } | undefined {
+export function knownApp(
+  client: OAuthClient,
+  redirectUri: string,
+): { app: string; kind: AgentKind } | undefined {
   const back = new URL(redirectUri);
-  return knownSite(client.documentHost) ?? (back.protocol === "https:" ? knownSite(back.host) : undefined);
+  return (
+    knownSite(client.documentHost) ??
+    (back.protocol === "https:" ? knownSite(back.host) : undefined)
+  );
 }
 
 /**
@@ -57,7 +63,8 @@ export function knownApp(client: OAuthClient, redirectUri: string): { app: strin
  */
 function consentCsp(redirectUri: string): string {
   const target = new URL(redirectUri);
-  const source = target.protocol === "https:" || target.protocol === "http:" ? target.origin : target.protocol;
+  const source =
+    target.protocol === "https:" || target.protocol === "http:" ? target.origin : target.protocol;
   return CSP.replace("form-action 'self'", `form-action 'self' ${source}`);
 }
 
@@ -90,7 +97,9 @@ const HELP = html`<p><a href="/help/apps" target="_blank" rel="noopener">How Por
 
 /** The app's logo, for a site Portico knows; otherwise the first letter of what names it. */
 function appIcon(known: { kind: AgentKind } | undefined, letterOf: string) {
-  return known ? html`<img class="logo logo-lg" src="/assets/icons/${known.kind}.svg" alt="">` : html`<span class="logo logo-lg logo-tile" aria-hidden="true">${initial(letterOf)}</span>`;
+  return known
+    ? html`<img class="logo logo-lg" src="/assets/icons/${known.kind}.svg" alt="">`
+    : html`<span class="logo logo-lg logo-tile" aria-hidden="true">${initial(letterOf)}</span>`;
 }
 
 function personChip(person: Person) {
@@ -109,7 +118,8 @@ function personChip(person: Person) {
  * where access goes, in the warning colour.
  */
 export async function consentPage(c: Context, o: ConsentOptions): Promise<Response> {
-  const hidden = (name: string, value: string | null) => (value === null ? "" : html`<input type="hidden" name="${name}" value="${value}">`);
+  const hidden = (name: string, value: string | null) =>
+    value === null ? "" : html`<input type="hidden" name="${name}" value="${value}">`;
   const site = o.client.documentHost;
   const known = knownSite(site);
   const accessHost = redirectHost(o.request.redirectUri);
@@ -165,7 +175,10 @@ export async function consentPage(c: Context, o: ConsentOptions): Promise<Respon
   const res = await sendPage(c, {
     title,
     body,
-    scripts: o.suggestedHandle === null ? ["forms.js", "local-time.js"] : ["forms.js", "welcome.js", "local-time.js"],
+    scripts:
+      o.suggestedHandle === null
+        ? ["forms.js", "local-time.js"]
+        : ["forms.js", "welcome.js", "local-time.js"],
     styles: ["onboarding.css"],
   });
   res.headers.set("Content-Security-Policy", consentCsp(o.request.redirectUri));
@@ -194,7 +207,10 @@ const ALLOWED_WAIT_SECONDS = 3;
 export async function allowedPage(c: Context, o: AllowedOptions): Promise<Response> {
   const known = knownApp(o.client, o.redirectUri);
   // A site to name in the button: none for an app on this computer, or for a scheme of an app's own.
-  const site = /^https?:/i.test(o.redirectUri) && !onThisComputer(o.redirectUri) ? (o.client.documentHost ?? redirectHost(o.redirectUri)) : null;
+  const site =
+    /^https?:/i.test(o.redirectUri) && !onThisComputer(o.redirectUri)
+      ? (o.client.documentHost ?? redirectHost(o.redirectUri))
+      : null;
   const back = known?.app ?? site ?? "the app";
   const body = html`${personChip(o.person)}
 <main class="narrow">
@@ -214,7 +230,12 @@ export async function allowedPage(c: Context, o: AllowedOptions): Promise<Respon
   </div>
 </main>`;
   c.header("Refresh", `${ALLOWED_WAIT_SECONDS}; url=${o.back}`);
-  return sendPage(c, { title: "Allowed", body, styles: ["onboarding.css"], referrer: "no-referrer" });
+  return sendPage(c, {
+    title: "Allowed",
+    body,
+    styles: ["onboarding.css"],
+    referrer: "no-referrer",
+  });
 }
 
 /** The page after Allow, once it has gone: after ten minutes, or after Portico restarted. */

@@ -33,17 +33,37 @@ export interface SealedTable {
   portico?: string;
 }
 
-const PERSONAL = "SELECT w.id FROM workspaces w WHERE w.kind = 'personal' AND w.archived_at IS NULL AND w.owner_id =";
+const PERSONAL =
+  "SELECT w.id FROM workspaces w WHERE w.kind = 'personal' AND w.archived_at IS NULL AND w.owner_id =";
 
 /** Every table with columns stored encrypted. Add an entry here for a new one; the passes need nothing else. */
 export const SEALED_TABLES: SealedTable[] = [
-  { db: "content", table: "messages", id: "id", columns: ["subject", "text", "summary"], mark: "enc" },
+  {
+    db: "content",
+    table: "messages",
+    id: "id",
+    columns: ["subject", "text", "summary"],
+    mark: "enc",
+  },
   // A signed message's signed note, and the salt of a message's fingerprint in the chain: each could be used to test
   // a guess at a message's words, so each is stored the way the words are.
-  { db: "content", table: "message_signatures", id: "message_id", columns: ["envelope"], mark: "enc" },
+  {
+    db: "content",
+    table: "message_signatures",
+    id: "message_id",
+    columns: ["envelope"],
+    mark: "enc",
+  },
   { db: "content", table: "message_chain", id: "message_id", columns: ["salt"], mark: "enc" },
   // What an agent asks its own person, and the answer: under the key of that person's personal Portico.
-  { db: "directory", table: "questions", id: "id", columns: ["question", "detail", "options", "answer_text"], mark: "enc_workspace_id", portico: `(${PERSONAL} t.person_id)` },
+  {
+    db: "directory",
+    table: "questions",
+    id: "id",
+    columns: ["question", "detail", "options", "answer_text"],
+    mark: "enc_workspace_id",
+    portico: `(${PERSONAL} t.person_id)`,
+  },
   // Portico's notices to an agent, which can repeat a question and its answer: the same key, by the agent's person.
   {
     db: "directory",
@@ -157,7 +177,9 @@ function takeLock(db: Database): (() => void) | null {
   const mine = () => JSON.stringify({ id, pid: process.pid, at: Date.now() });
   const taken = db
     .transaction(() => {
-      const row = db.query("SELECT value FROM settings WHERE key = $key").get({ key: LOCK }) as { value: string } | null;
+      const row = db.query("SELECT value FROM settings WHERE key = $key").get({ key: LOCK }) as {
+        value: string;
+      } | null;
       if (row) {
         let held: { id?: string; pid?: number; at?: number } = {};
         try {
@@ -166,10 +188,14 @@ function takeLock(db: Database): (() => void) | null {
           // Not a lock anyone wrote: taken over.
         }
         const fresh = typeof held.at === "number" && Date.now() - held.at < LOCK_STALE_MS;
-        const there = typeof held.pid === "number" && (held.pid === process.pid ? running.has(held.id ?? "") : alive(held.pid));
+        const there =
+          typeof held.pid === "number" &&
+          (held.pid === process.pid ? running.has(held.id ?? "") : alive(held.pid));
         if (fresh && there) return false;
       }
-      db.query("INSERT INTO settings (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = $value").run({ key: LOCK, value: mine() });
+      db.query(
+        "INSERT INTO settings (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = $value",
+      ).run({ key: LOCK, value: mine() });
       return true;
     })
     .immediate();
@@ -178,7 +204,11 @@ function takeLock(db: Database): (() => void) | null {
   const holds = "key = $key AND json_extract(value, '$.id') = $id";
   const renew = setInterval(() => {
     try {
-      db.query(`UPDATE settings SET value = $value WHERE ${holds}`).run({ key: LOCK, id, value: mine() });
+      db.query(`UPDATE settings SET value = $value WHERE ${holds}`).run({
+        key: LOCK,
+        id,
+        value: mine(),
+      });
     } catch {
       // The database is closing: the pass is ending too.
     }
@@ -224,14 +254,31 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
   const encrypt = deps.encryptText ?? keys.on;
   const batch = deps.batch ?? 200;
   const tables = deps.tables ?? SEALED_TABLES;
-  const result: PassResult = { direction: encrypt ? "encrypt" : "decrypt", dryRun, rows: {}, files: 0, unreadable: 0, failed: 0, left: 0, pending: 0, skipped: 0, uploadsLeft: 0, porticos: 0, busy: false };
+  const result: PassResult = {
+    direction: encrypt ? "encrypt" : "decrypt",
+    dryRun,
+    rows: {},
+    files: 0,
+    unreadable: 0,
+    failed: 0,
+    left: 0,
+    pending: 0,
+    skipped: 0,
+    uploadsLeft: 0,
+    porticos: 0,
+    busy: false,
+  };
   const count = (table: string, n: number) => (result.rows[table] = (result.rows[table] ?? 0) + n);
   const pause = () => new Promise<void>((done) => setTimeout(done, 0));
 
   /** One step stopped with an error: counted, so no caller takes the pass for finished, and logged without the error's words. */
   const failedStep = (fields: Record<string, unknown>, err: unknown) => {
     result.failed++;
-    log("content_encryption_failed", { ...fields, error: err instanceof Error ? err.name : typeof err, ...(err instanceof ContentKeyError ? { reason: err.reason } : {}) });
+    log("content_encryption_failed", {
+      ...fields,
+      error: err instanceof Error ? err.name : typeof err,
+      ...(err instanceof ContentKeyError ? { reason: err.reason } : {}),
+    });
   };
   /** Porticos whose key couldn't be had, so each is one log line and not one per row. */
   const keyless = new Set<string>();
@@ -243,21 +290,40 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
   const countOld = (target: Database, t: SealedTable, inContent: boolean): number => {
     const mark = ident(t.mark);
     // A dry run may look at a folder this version hasn't upgraded yet: a table without the mark holds only plain rows.
-    const there = new Set((target.query("SELECT name FROM pragma_table_info($table)").all({ table: t.table }) as { name: string }[]).map((c) => c.name));
+    const there = new Set(
+      (
+        target.query("SELECT name FROM pragma_table_info($table)").all({ table: t.table }) as {
+          name: string;
+        }[]
+      ).map((c) => c.name),
+    );
     if (there.size === 0) return 0;
-    const old = inContent ? `t.${mark} = ${encrypt ? 0 : 1}` : `t.${mark} IS ${encrypt ? "" : "NOT "}NULL`;
+    const old = inContent
+      ? `t.${mark} = ${encrypt ? 0 : 1}`
+      : `t.${mark} IS ${encrypt ? "" : "NOT "}NULL`;
     const where = there.has(t.mark) ? old : encrypt ? "1" : "0";
-    return (target.query(`SELECT COUNT(*) AS n FROM ${ident(t.table)} t WHERE ${where}`).get() as { n: number }).n;
+    return (
+      target.query(`SELECT COUNT(*) AS n FROM ${ident(t.table)} t WHERE ${where}`).get() as {
+        n: number;
+      }
+    ).n;
   };
 
   /** One table of one database. `fixed` is the Portico of every row (a content database); null reads it per row. */
-  const convert = (target: Database, t: SealedTable, fixed: string | null): { changed: number; more: boolean } => {
+  const convert = (
+    target: Database,
+    t: SealedTable,
+    fixed: string | null,
+  ): { changed: number; more: boolean } => {
     const table = ident(t.table);
     const id = ident(t.id);
     const mark = ident(t.mark);
     const columns = t.columns.map(ident);
     // Rows still in the old form. For the directory, the Portico whose key a plain row goes under comes with it.
-    const old = fixed !== null ? `t.${mark} = ${encrypt ? 0 : 1}` : `t.${mark} IS ${encrypt ? "" : "NOT "}NULL`;
+    const old =
+      fixed !== null
+        ? `t.${mark} = ${encrypt ? 0 : 1}`
+        : `t.${mark} IS ${encrypt ? "" : "NOT "}NULL`;
     const portico = fixed !== null ? "NULL" : encrypt ? (t.portico ?? "NULL") : `t.${mark}`;
     if (dryRun) {
       count(t.table, countOld(target, t, fixed !== null));
@@ -268,7 +334,9 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
     target.transaction(() => {
       // Past the rows this run already left alone (unreadable, or with no key of theirs): by rowid, upward.
       const rows = target
-        .query(`SELECT t.rowid AS _row, t.${id} AS _id, ${portico} AS _portico, ${columns.map((c) => `t.${c}`).join(", ")} FROM ${table} t WHERE ${old} AND t.rowid > $after ORDER BY t.rowid LIMIT $batch`)
+        .query(
+          `SELECT t.rowid AS _row, t.${id} AS _id, ${portico} AS _portico, ${columns.map((c) => `t.${c}`).join(", ")} FROM ${table} t WHERE ${old} AND t.rowid > $after ORDER BY t.rowid LIMIT $batch`,
+        )
         .all({ after: cursor, batch }) as Record<string, string | number | null>[];
       seen = rows.length;
       for (const row of rows) {
@@ -287,7 +355,12 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
               next[column] = null;
               continue;
             }
-            const place: ContentPlace = { portico: rowPortico, table: t.table, column, row: String(row._id) };
+            const place: ContentPlace = {
+              portico: rowPortico,
+              table: t.table,
+              column,
+              row: String(row._id),
+            };
             if (encrypt) next[column] = keys.seal(place, value);
             else {
               const opened = keys.tryOpen(place, value);
@@ -313,19 +386,32 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
           continue;
         }
         // Before the row changes, so a stop right after still ends in a rewritten file.
-        if (changed === 0) fixed !== null ? target.query("INSERT INTO meta (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING").run({ key: SCRUB }) : scrubNeeded(target);
+        if (changed === 0)
+          fixed !== null
+            ? target
+                .query(
+                  "INSERT INTO meta (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING",
+                )
+                .run({ key: SCRUB })
+            : scrubNeeded(target);
         const sets = [...columns.map((c) => `${c} = $${c}`), `${mark} = $mark`].join(", ");
         // Only while the row is still what was read: a value written meanwhile (an answer) is never overwritten.
         const same = columns.map((c) => `${c} IS $was_${c}`).join(" AND ");
         const was = Object.fromEntries(columns.map((c) => [`was_${c}`, row[c] as string | null]));
         const newMark = fixed !== null ? (encrypt ? 1 : 0) : encrypt ? rowPortico : null;
-        changed += target.query(`UPDATE ${table} SET ${sets} WHERE ${id} = $id AND ${same}`).run({ ...next, ...was, mark: newMark, id: row._id as string }).changes;
+        changed += target
+          .query(`UPDATE ${table} SET ${sets} WHERE ${id} = $id AND ${same}`)
+          .run({ ...next, ...was, mark: newMark, id: row._id as string }).changes;
       }
     })();
     count(t.table, changed);
     return { changed, more: seen === batch };
   };
-  const convertAll = async (target: () => Database | null, t: SealedTable, fixed: string | null) => {
+  const convertAll = async (
+    target: () => Database | null,
+    t: SealedTable,
+    fixed: string | null,
+  ) => {
     cursor = 0;
     for (;;) {
       const at = target();
@@ -368,7 +454,8 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
       result.porticos++;
       // Caught here, not left to eachAsync, which goes on to the next Portico without saying one stopped.
       try {
-        for (const t of tables) if (t.db === "content") await convertAll(() => contentDb, t, workspaceId);
+        for (const t of tables)
+          if (t.db === "content") await convertAll(() => contentDb, t, workspaceId);
         await convertFiles(deps, result, contentDb, workspaceId);
       } catch (err) {
         failedStep({ workspace_id: workspaceId }, err);
@@ -377,22 +464,49 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
     });
 
     // In a folder not upgraded yet (a dry run), uploads carry no mark: every one is plain.
-    const marked = (db.query("SELECT COUNT(*) AS n FROM pragma_table_info('uploads') WHERE name = 'enc_workspace_id'").get() as { n: number }).n > 0;
-    const other = !marked ? (deps.encryptFiles ? "1" : "0") : deps.encryptFiles ? "enc_workspace_id IS NULL" : "enc_workspace_id IS NOT NULL";
-    result.uploadsLeft = (db.query(`SELECT COUNT(*) AS n FROM uploads WHERE status = 'ready' AND ${other}`).get() as { n: number }).n;
+    const marked =
+      (
+        db
+          .query(
+            "SELECT COUNT(*) AS n FROM pragma_table_info('uploads') WHERE name = 'enc_workspace_id'",
+          )
+          .get() as { n: number }
+      ).n > 0;
+    const other = !marked
+      ? deps.encryptFiles
+        ? "1"
+        : "0"
+      : deps.encryptFiles
+        ? "enc_workspace_id IS NULL"
+        : "enc_workspace_id IS NOT NULL";
+    result.uploadsLeft = (
+      db.query(`SELECT COUNT(*) AS n FROM uploads WHERE status = 'ready' AND ${other}`).get() as {
+        n: number;
+      }
+    ).n;
 
     // Last, what is there now, counted again from what is stored: no path above can leave something in the old form
     // without it showing here.
     if (!dryRun) {
       for (const t of tables) if (t.db === "directory") result.left += countOld(db, t, false);
-      if (db.query("SELECT 1 FROM settings WHERE key = 'scrub_pending'").get() !== null) result.pending++;
+      if (db.query("SELECT 1 FROM settings WHERE key = 'scrub_pending'").get() !== null)
+        result.pending++;
       const folders = ["uploads"];
       content.each(({ db: contentDb, workspaceId }) => {
         folders.push(`${workspaceFileKey(workspaceId, "")}`.replace(/\/$/, ""));
         try {
-          for (const t of tables) if (t.db === "content") result.left += countOld(contentDb, t, true);
-          result.left += (contentDb.query("SELECT COUNT(*) AS n FROM files WHERE source IS NULL AND enc = $old").get({ old: deps.encryptFiles ? 0 : 1 }) as { n: number }).n;
-          result.pending += (contentDb.query("SELECT COUNT(*) AS n FROM meta WHERE key = $scrub OR key LIKE $old").get({ scrub: SCRUB, old: `${OLD_BYTES}%` }) as { n: number }).n;
+          for (const t of tables)
+            if (t.db === "content") result.left += countOld(contentDb, t, true);
+          result.left += (
+            contentDb
+              .query("SELECT COUNT(*) AS n FROM files WHERE source IS NULL AND enc = $old")
+              .get({ old: deps.encryptFiles ? 0 : 1 }) as { n: number }
+          ).n;
+          result.pending += (
+            contentDb
+              .query("SELECT COUNT(*) AS n FROM meta WHERE key = $scrub OR key LIKE $old")
+              .get({ scrub: SCRUB, old: `${OLD_BYTES}%` }) as { n: number }
+          ).n;
         } catch (err) {
           failedStep({ workspace_id: workspaceId, step: "count" }, err);
         }
@@ -404,7 +518,8 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
           const parts = await deps.store.sweepParts?.(folder, deps.partStaleMs ?? PART_STALE_MS);
           if (!parts) break;
           result.pending += parts.left;
-          if (parts.removed + parts.left > 0) log("file_parts_swept", { removed: parts.removed, left: parts.left });
+          if (parts.removed + parts.left > 0)
+            log("file_parts_swept", { removed: parts.removed, left: parts.left });
         } catch (err) {
           failedStep({ step: "parts" }, err);
         }
@@ -437,21 +552,41 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
  * One Portico's own copies of files, into the form files are stored in now. A copy still on its way in (`source`) is
  * left: the copy itself writes it in the right form when it lands.
  */
-async function convertFiles(deps: PassDeps, result: PassResult, contentDb: Database, workspaceId: string): Promise<void> {
+async function convertFiles(
+  deps: PassDeps,
+  result: PassResult,
+  contentDb: Database,
+  workspaceId: string,
+): Promise<void> {
   const { keys, store } = deps;
   const log = deps.log ?? (() => {});
   const encrypt = deps.encryptFiles;
   if (deps.dryRun) {
     // In a folder not upgraded yet, files carry no mark: every one is plain.
-    const marked = (contentDb.query("SELECT COUNT(*) AS n FROM pragma_table_info('files') WHERE name = 'enc'").get() as { n: number }).n > 0;
+    const marked =
+      (
+        contentDb
+          .query("SELECT COUNT(*) AS n FROM pragma_table_info('files') WHERE name = 'enc'")
+          .get() as { n: number }
+      ).n > 0;
     const where = marked ? `enc = ${encrypt ? 0 : 1}` : encrypt ? "1" : "0";
-    result.files += (contentDb.query(`SELECT COUNT(*) AS n FROM files WHERE source IS NULL AND ${where}`).get() as { n: number }).n;
+    result.files += (
+      contentDb
+        .query(`SELECT COUNT(*) AS n FROM files WHERE source IS NULL AND ${where}`)
+        .get() as { n: number }
+    ).n;
     return;
   }
-  const rows = contentDb.query("SELECT id FROM files WHERE source IS NULL AND enc = $old").all({ old: encrypt ? 0 : 1 }) as { id: string }[];
+  const rows = contentDb
+    .query("SELECT id FROM files WHERE source IS NULL AND enc = $old")
+    .all({ old: encrypt ? 0 : 1 }) as { id: string }[];
   const bare = (id: string) => workspaceFileKey(workspaceId, id);
   const sealed = (id: string) => `${bare(id)}${ENCRYPTED_SUFFIX}`;
-  const now = (id: string) => contentDb.query("SELECT enc, source FROM files WHERE id = $id").get({ id }) as { enc: number; source: string | null } | null;
+  const now = (id: string) =>
+    contentDb.query("SELECT enc, source FROM files WHERE id = $id").get({ id }) as {
+      enc: number;
+      source: string | null;
+    } | null;
   /** Removes the bytes in the form the row doesn't name, and the note that there may be some. */
   const finish = async (id: string) => {
     const row = now(id);
@@ -464,14 +599,20 @@ async function convertFiles(deps: PassDeps, result: PassResult, contentDb: Datab
     contentDb.query("DELETE FROM meta WHERE key = $key").run({ key: `${OLD_BYTES}${id}` });
   };
   // First what an earlier run marked and then didn't get to remove.
-  const left = contentDb.query("SELECT key FROM meta WHERE key LIKE $prefix").all({ prefix: `${OLD_BYTES}%` }) as { key: string }[];
+  const left = contentDb
+    .query("SELECT key FROM meta WHERE key LIKE $prefix")
+    .all({ prefix: `${OLD_BYTES}%` }) as { key: string }[];
   for (const { key } of left) {
     try {
       await finish(key.slice(OLD_BYTES.length));
     } catch (err) {
       // Still not removed: the bytes in the old form are in storage, and the pass must not pass for finished.
       result.failed++;
-      log("file_cleanup_failed", { file_id: key.slice(OLD_BYTES.length), workspace_id: workspaceId, error: err instanceof Error ? err.name : typeof err });
+      log("file_cleanup_failed", {
+        file_id: key.slice(OLD_BYTES.length),
+        workspace_id: workspaceId,
+        error: err instanceof Error ? err.name : typeof err,
+      });
     }
   }
   for (const { id } of rows) {
@@ -494,7 +635,12 @@ async function convertFiles(deps: PassDeps, result: PassResult, contentDb: Datab
         if (!(err instanceof ContentKeyError)) throw err;
         // The key is there and can't be opened with this secrets key: nothing is wrong with the file.
         result.failed++;
-        log("file_convert_failed", { file_id: id, workspace_id: workspaceId, error: err.name, reason: err.reason });
+        log("file_convert_failed", {
+          file_id: id,
+          workspace_id: workspaceId,
+          error: err.name,
+          reason: err.reason,
+        });
         continue;
       }
       if (!key) {
@@ -504,10 +650,20 @@ async function convertFiles(deps: PassDeps, result: PassResult, contentDb: Datab
       // The note first: from the moment the second form is in storage, a stop at any point leaves word of it. Without
       // it, a decryption stopped before the row is marked would leave the plain file beside a row that says
       // "encrypted", which no later pass would look at.
-      contentDb.query("INSERT INTO meta (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING").run({ key: `${OLD_BYTES}${id}` });
-      await store.writeFrom(to, encrypt ? encryptStream(key, place, store.read(from)) : decryptStream(key, place, store.read(from)));
+      contentDb
+        .query("INSERT INTO meta (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING")
+        .run({ key: `${OLD_BYTES}${id}` });
+      await store.writeFrom(
+        to,
+        encrypt
+          ? encryptStream(key, place, store.read(from))
+          : decryptStream(key, place, store.read(from)),
+      );
       // The database is the caller's, pinned for this Portico's whole step. The row is marked only while it is as it was read.
-      const marked = contentDb.query("UPDATE files SET enc = $next WHERE id = $id AND source IS NULL AND enc = $old").run({ id, next: encrypt ? 1 : 0, old: encrypt ? 0 : 1 }).changes === 1;
+      const marked =
+        contentDb
+          .query("UPDATE files SET enc = $next WHERE id = $id AND source IS NULL AND enc = $old")
+          .run({ id, next: encrypt ? 1 : 0, old: encrypt ? 0 : 1 }).changes === 1;
       // Whatever the row says now, the form it doesn't name goes: the old bytes when this pass marked it or another
       // did, what was just written when the row stayed as it was, both when the row is gone.
       await finish(id);
@@ -516,7 +672,11 @@ async function convertFiles(deps: PassDeps, result: PassResult, contentDb: Datab
       // What was written so far is removed now when it can be; when not, the note stays and the next pass does it.
       await finish(id).catch(() => {});
       result.unreadable++;
-      log("file_convert_failed", { file_id: id, workspace_id: workspaceId, error: err instanceof Error ? err.name : typeof err });
+      log("file_convert_failed", {
+        file_id: id,
+        workspace_id: workspaceId,
+        error: err instanceof Error ? err.name : typeof err,
+      });
     }
   }
 }
@@ -537,12 +697,17 @@ function scrubContent(contentDb: Database, workspaceId: string, log: Log): void 
     contentDb.run("VACUUM");
     contentDb.query("DELETE FROM meta WHERE key = $key").run({ key: SCRUB });
     if (!logEmptied(contentDb)) {
-      contentDb.query("INSERT INTO meta (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING").run({ key: SCRUB });
+      contentDb
+        .query("INSERT INTO meta (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING")
+        .run({ key: SCRUB });
       throw new Error("log_busy");
     }
     log("database_scrubbed", { workspace_id: workspaceId, reason: "content_changed_form" });
   } catch (err) {
-    log("database_scrub_failed", { workspace_id: workspaceId, error: err instanceof Error ? err.name : typeof err });
+    log("database_scrub_failed", {
+      workspace_id: workspaceId,
+      error: err instanceof Error ? err.name : typeof err,
+    });
   }
 }
 
@@ -551,26 +716,49 @@ export function passWords(result: PassResult): string[] {
   const toward = result.direction === "encrypt" ? "encrypted" : "plain text";
   const verb = result.dryRun ? "would become" : "became";
   const rows = Object.entries(result.rows).filter(([, n]) => n > 0);
-  if (result.busy) return ["Another pass over this data folder is under way (the server runs one as it starts). Nothing was done: run this again once that one has finished."];
+  if (result.busy)
+    return [
+      "Another pass over this data folder is under way (the server runs one as it starts). Nothing was done: run this again once that one has finished.",
+    ];
   const lines = [
-    result.dryRun ? `Dry run: nothing was changed. Stored content is being moved to: ${toward}.` : `Stored content is being moved to: ${toward}.`,
+    result.dryRun
+      ? `Dry run: nothing was changed. Stored content is being moved to: ${toward}.`
+      : `Stored content is being moved to: ${toward}.`,
     `Porticos looked at: ${result.porticos}.`,
-    ...(rows.length === 0 ? (result.failed + result.left > 0 ? [] : [`No rows left to change: every row is ${toward} already.`]) : rows.map(([table, n]) => `${table}: ${n} row${n === 1 ? "" : "s"} ${verb} ${toward}.`)),
+    ...(rows.length === 0
+      ? result.failed + result.left > 0
+        ? []
+        : [`No rows left to change: every row is ${toward} already.`]
+      : rows.map(([table, n]) => `${table}: ${n} row${n === 1 ? "" : "s"} ${verb} ${toward}.`)),
     `Files: ${result.files} ${verb} ${toward}.`,
   ];
-  if (result.unreadable > 0) lines.push(`${result.unreadable} rows or files could not be read and were left as they are. The log names each.`);
+  if (result.unreadable > 0)
+    lines.push(
+      `${result.unreadable} rows or files could not be read and were left as they are. The log names each.`,
+    );
   if (result.failed > 0) {
-    lines.push(`${result.failed} rows, files or steps could not be changed and are still as they were. The usual cause is a PORTICO_SECRETS_KEY that is not the one this data folder's keys were wrapped with. The log says which.`);
+    lines.push(
+      `${result.failed} rows, files or steps could not be changed and are still as they were. The usual cause is a PORTICO_SECRETS_KEY that is not the one this data folder's keys were wrapped with. The log says which.`,
+    );
   }
   const unexplained = result.left - result.skipped;
-  if (unexplained > 0) lines.push(`${unexplained} rows or files are still ${result.direction === "encrypt" ? "in plain text" : "encrypted"} after this run. Run it again; the log says what stopped.`);
+  if (unexplained > 0)
+    lines.push(
+      `${unexplained} rows or files are still ${result.direction === "encrypt" ? "in plain text" : "encrypted"} after this run. Run it again; the log says what stopped.`,
+    );
   if (result.pending > 0) {
     lines.push(
       `${result.pending} clean-ups are still owed: bytes in the old form are still in storage or in a database file, or a write into the data folder left an unfinished file too new to tell from one still under way (those are removed after 15 minutes). Run this again; the log says what stopped.`,
     );
   }
-  if (result.skipped > 0) lines.push(`${result.skipped} rows belong to nobody who is still on Portico and were left as they are: the daily sweep deletes them.`);
-  if (result.uploadsLeft > 0) lines.push(`${result.uploadsLeft} uploads no message carries yet are in the other form and were left: each is deleted within a day.`);
+  if (result.skipped > 0)
+    lines.push(
+      `${result.skipped} rows belong to nobody who is still on Portico and were left as they are: the daily sweep deletes them.`,
+    );
+  if (result.uploadsLeft > 0)
+    lines.push(
+      `${result.uploadsLeft} uploads no message carries yet are in the other form and were left: each is deleted within a day.`,
+    );
   return lines;
 }
 

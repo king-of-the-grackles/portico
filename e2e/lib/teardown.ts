@@ -35,7 +35,10 @@ export async function cleanRun(id: string): Promise<void> {
   for (const email of state.descopeUsers) {
     await deleteUser(email).catch(() => failed.push(email));
   }
-  if (failed.length > 0) throw new Error(`Could not delete Descope users: ${failed.join(", ")}. The state file stays; run ./run.sh --cleanup.`);
+  if (failed.length > 0)
+    throw new Error(
+      `Could not delete Descope users: ${failed.join(", ")}. The state file stays; run ./run.sh --cleanup.`,
+    );
   fs.rmSync(stateFile(id), { force: true });
   console.log(`e2e: deleted ${state.descopeUsers.length} Descope test users of run ${id}.`);
 }
@@ -43,14 +46,18 @@ export async function cleanRun(id: string): Promise<void> {
 /** Every run that left a state file: kept runs and runs that died before their teardown. */
 export async function cleanAll(): Promise<void> {
   refuseProduction();
-  const files = fs.existsSync(STATE_DIR) ? fs.readdirSync(STATE_DIR).filter((f) => f.endsWith(".json")) : [];
+  const files = fs.existsSync(STATE_DIR)
+    ? fs.readdirSync(STATE_DIR).filter((f) => f.endsWith(".json"))
+    : [];
   for (const file of files) await cleanRun(file.replace(/\.json$/, ""));
   if (files.length === 0) console.log("e2e: nothing to clean.");
 }
 
 export default async function globalTeardown(): Promise<void> {
   if (KEEP) {
-    console.log(`e2e: E2E_KEEP=1, so run ${runId()} keeps its people and agents. ./run.sh --cleanup deletes them.`);
+    console.log(
+      `e2e: E2E_KEEP=1, so run ${runId()} keeps its people and agents. ./run.sh --cleanup deletes them.`,
+    );
     return;
   }
   await cleanRun(runId());
@@ -59,8 +66,10 @@ export default async function globalTeardown(): Promise<void> {
 // `bun lib/teardown.ts` cleans every run that left a state file; `bun lib/teardown.ts <run id>` only that run.
 if (require.main === module) {
   const only = process.argv[2];
-  (only ? Promise.resolve(refuseProduction()).then(() => cleanRun(only)) : cleanAll()).catch((err) => {
-    console.error(err.message);
-    process.exit(1);
-  });
+  (only ? Promise.resolve(refuseProduction()).then(() => cleanRun(only)) : cleanAll()).catch(
+    (err) => {
+      console.error(err.message);
+      process.exit(1);
+    },
+  );
 }

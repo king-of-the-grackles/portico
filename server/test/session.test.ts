@@ -1,7 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { addMember, addOwner, callPerson, copyProblems, makePortico, PASSWORD, PUBLIC_URL, signIn, visibleCopy } from "./helpers";
+import {
+  addMember,
+  addOwner,
+  callPerson,
+  copyProblems,
+  makePortico,
+  PASSWORD,
+  PUBLIC_URL,
+  signIn,
+  visibleCopy,
+} from "./helpers";
 
-const json = async <T = Record<string, unknown>>(res: Response | Promise<Response>) => (await (await res).json()) as T;
+const json = async <T = Record<string, unknown>>(res: Response | Promise<Response>) =>
+  (await (await res).json()) as T;
 
 /** The session cookie a response set, as a Cookie header value. */
 function cookieFrom(res: Response): string {
@@ -10,10 +21,19 @@ function cookieFrom(res: Response): string {
   return set.split(";")[0]!;
 }
 
-async function postSession(p: ReturnType<typeof makePortico>, body: unknown, headers: Record<string, string> = {}) {
+async function postSession(
+  p: ReturnType<typeof makePortico>,
+  body: unknown,
+  headers: Record<string, string> = {},
+) {
   return await p.app.request(`${PUBLIC_URL}/api/session`, {
     method: "POST",
-    headers: { host: "portico.example.com", origin: PUBLIC_URL, "content-type": "application/json", ...headers },
+    headers: {
+      host: "portico.example.com",
+      origin: PUBLIC_URL,
+      "content-type": "application/json",
+      ...headers,
+    },
     body: JSON.stringify(body),
   });
 }
@@ -24,7 +44,10 @@ describe("POST /api/session", () => {
     await addOwner(p);
     const res = await postSession(p, { name: "chris", password: PASSWORD });
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ person: { name: "Chris", role: "owner", isMe: true }, next: "/" });
+    expect(await res.json()).toMatchObject({
+      person: { name: "Chris", role: "owner", isMe: true },
+      next: "/",
+    });
     const set = res.headers.getSetCookie().find((c) => c.startsWith("portico_session="))!;
     expect(set).toContain("HttpOnly");
     expect(set).toContain("SameSite=Lax");
@@ -37,15 +60,21 @@ describe("POST /api/session", () => {
   test("next stays on Portico", async () => {
     const p = makePortico();
     await addOwner(p);
-    expect(await json(postSession(p, { name: "Chris", password: PASSWORD, next: "/c/thread-1" }))).toMatchObject({ next: "/c/thread-1" });
-    expect(await json(postSession(p, { name: "Chris", password: PASSWORD, next: "//evil.example" }))).toMatchObject({ next: "/" });
+    expect(
+      await json(postSession(p, { name: "Chris", password: PASSWORD, next: "/c/thread-1" })),
+    ).toMatchObject({ next: "/c/thread-1" });
+    expect(
+      await json(postSession(p, { name: "Chris", password: PASSWORD, next: "//evil.example" })),
+    ).toMatchObject({ next: "/" });
   });
 
   test("a claim waiting for approval signs in to the waiting page", async () => {
     const p = makePortico();
     await addOwner(p);
     await addMember(p, "Priya", "pending");
-    expect(await json(postSession(p, { name: "Priya", password: PASSWORD, next: "/settings" }))).toMatchObject({
+    expect(
+      await json(postSession(p, { name: "Priya", password: PASSWORD, next: "/settings" })),
+    ).toMatchObject({
       person: { name: "Priya", status: "pending" },
       next: "/invite",
     });
@@ -69,34 +98,80 @@ describe("POST /api/session", () => {
     let n = 0;
     // The client makes up the first entry on every try; the proxy's own entry, last, is what counts.
     const from = (ip: string) => ({ "x-forwarded-for": `9.9.9.${++n}, ${ip}` });
-    for (let i = 0; i < 10; i++) expect((await postSession(p, { name: "Chris", password: "wrong-password" }, from("1.2.3.4"))).status).toBe(401);
+    for (let i = 0; i < 10; i++)
+      expect(
+        (await postSession(p, { name: "Chris", password: "wrong-password" }, from("1.2.3.4")))
+          .status,
+      ).toBe(401);
     const limited = await postSession(p, { name: "Chris", password: PASSWORD }, from("1.2.3.4"));
     expect(limited.status).toBe(429);
     const body = await json(limited);
     expect(body.error).toBe("rate_limited");
     expect(copyProblems(String(body.message))).toEqual([]);
-    expect((await postSession(p, { name: "Chris", password: PASSWORD }, from("5.6.7.8"))).status).toBe(200);
+    expect(
+      (await postSession(p, { name: "Chris", password: PASSWORD }, from("5.6.7.8"))).status,
+    ).toBe(200);
     expect((await postSession(p, { name: "Chris", password: PASSWORD })).status).toBe(200);
     // Off Fly, a Fly-Client-IP header is just something the client sent.
-    expect((await postSession(p, { name: "Chris", password: PASSWORD }, { "fly-client-ip": "1.2.3.4" })).status).toBe(200);
+    expect(
+      (await postSession(p, { name: "Chris", password: PASSWORD }, { "fly-client-ip": "1.2.3.4" }))
+        .status,
+    ).toBe(200);
   });
 
   test("wrong guesses from other addresses never lock a person out of signing in from a clean one", async () => {
     const p = makePortico();
     await addOwner(p);
     for (let i = 0; i < 60; i++) {
-      expect((await postSession(p, { name: "Chris", password: "wrong-password" }, { "x-forwarded-for": `10.0.${i}.1` })).status).toBe(401);
+      expect(
+        (
+          await postSession(
+            p,
+            { name: "Chris", password: "wrong-password" },
+            { "x-forwarded-for": `10.0.${i}.1` },
+          )
+        ).status,
+      ).toBe(401);
     }
-    expect((await postSession(p, { name: "Chris", password: PASSWORD }, { "x-forwarded-for": "10.9.9.9" })).status).toBe(200);
+    expect(
+      (
+        await postSession(
+          p,
+          { name: "Chris", password: PASSWORD },
+          { "x-forwarded-for": "10.9.9.9" },
+        )
+      ).status,
+    ).toBe(200);
     // Each guessing address is still stopped at its own 10 for the name.
-    for (let i = 0; i < 9; i++) await postSession(p, { name: "Chris", password: "wrong-password" }, { "x-forwarded-for": "10.0.0.1" });
-    expect((await postSession(p, { name: "Chris", password: PASSWORD }, { "x-forwarded-for": "10.0.0.1" })).status).toBe(429);
+    for (let i = 0; i < 9; i++)
+      await postSession(
+        p,
+        { name: "Chris", password: "wrong-password" },
+        { "x-forwarded-for": "10.0.0.1" },
+      );
+    expect(
+      (
+        await postSession(
+          p,
+          { name: "Chris", password: PASSWORD },
+          { "x-forwarded-for": "10.0.0.1" },
+        )
+      ).status,
+    ).toBe(429);
   });
 
   test("parallel guesses can't slip past the limit while the password check runs", async () => {
     const p = makePortico();
     await addOwner(p);
-    const answers = await Promise.all(Array.from({ length: 25 }, () => postSession(p, { name: "Chris", password: "wrong-password" }, { "x-forwarded-for": "6.6.6.6" })));
+    const answers = await Promise.all(
+      Array.from({ length: 25 }, () =>
+        postSession(
+          p,
+          { name: "Chris", password: "wrong-password" },
+          { "x-forwarded-for": "6.6.6.6" },
+        ),
+      ),
+    );
     const statuses = answers.map((res) => res.status);
     expect(statuses.filter((status) => status === 401)).toHaveLength(10);
     expect(statuses.filter((status) => status === 429)).toHaveLength(15);
@@ -162,7 +237,14 @@ describe("account", () => {
     await addOwner(p);
     const cookie = signIn(p, await addMember(p, "Priya", "pending"));
     expect((await callPerson(p, cookie, "PATCH", "/api/me", { name: "P" })).status).toBe(403);
-    expect((await callPerson(p, cookie, "POST", "/api/me/password", { current: PASSWORD, next: "another-password" })).status).toBe(403);
+    expect(
+      (
+        await callPerson(p, cookie, "POST", "/api/me/password", {
+          current: PASSWORD,
+          next: "another-password",
+        })
+      ).status,
+    ).toBe(403);
   });
 
   test("POST /api/me/password needs the current password, ends every session and sets a new cookie", async () => {
@@ -170,17 +252,34 @@ describe("account", () => {
     const chris = await addOwner(p);
     const here = signIn(p, chris);
     const there = signIn(p, chris);
-    const wrong = await callPerson(p, here, "POST", "/api/me/password", { current: "not-the-password", next: "another-password" });
+    const wrong = await callPerson(p, here, "POST", "/api/me/password", {
+      current: "not-the-password",
+      next: "another-password",
+    });
     expect(wrong.status).toBe(400);
-    expect(await wrong.json()).toEqual({ error: "bad_request", message: "The current password is wrong." });
-    const short = await callPerson(p, here, "POST", "/api/me/password", { current: PASSWORD, next: "short" });
-    expect(await short.json()).toEqual({ error: "bad_request", message: "A password needs 12 characters or more." });
-    const ok = await callPerson(p, here, "POST", "/api/me/password", { current: PASSWORD, next: "another-password" });
+    expect(await wrong.json()).toEqual({
+      error: "bad_request",
+      message: "The current password is wrong.",
+    });
+    const short = await callPerson(p, here, "POST", "/api/me/password", {
+      current: PASSWORD,
+      next: "short",
+    });
+    expect(await short.json()).toEqual({
+      error: "bad_request",
+      message: "A password needs 12 characters or more.",
+    });
+    const ok = await callPerson(p, here, "POST", "/api/me/password", {
+      current: PASSWORD,
+      next: "another-password",
+    });
     expect(ok.status).toBe(204);
     expect((await callPerson(p, here, "GET", "/api/me")).status).toBe(401);
     expect((await callPerson(p, there, "GET", "/api/me")).status).toBe(401);
     expect((await callPerson(p, cookieFrom(ok), "GET", "/api/me")).status).toBe(200);
-    expect((await postSession(p, { name: "Chris", password: "another-password" })).status).toBe(200);
+    expect((await postSession(p, { name: "Chris", password: "another-password" })).status).toBe(
+      200,
+    );
   });
 });
 
@@ -196,7 +295,9 @@ describe("/sign-in", () => {
     expect(page).toContain('autocomplete="current-password"');
     expect(page).toContain('name="next" value="/settings"');
     expect(page).toContain("Sign in with a passkey");
-    expect(page).toContain("No account yet? Ask the person who runs this Portico server for an invite link.");
+    expect(page).toContain(
+      "No account yet? Ask the person who runs this Portico server for an invite link.",
+    );
     expect(page).toContain('src="/assets/forms.js"');
     expect(page).toContain('src="/assets/passkey.js"');
     expect(copyProblems(visibleCopy(page))).toEqual([]);
@@ -211,7 +312,9 @@ describe("/sign-in", () => {
   test("a signed-in visit goes on to next; a pending person goes to the waiting page", async () => {
     const p = makePortico();
     const chris = await addOwner(p);
-    const res = await p.app.request("/sign-in?next=%2Fa%2Fagent-1", { headers: { cookie: signIn(p, chris) } });
+    const res = await p.app.request("/sign-in?next=%2Fa%2Fagent-1", {
+      headers: { cookie: signIn(p, chris) },
+    });
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/a/agent-1");
     const pending = signIn(p, await addMember(p, "Priya", "pending"));

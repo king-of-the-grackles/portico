@@ -1,11 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyTranscriptLine, emptyTranscriptState, findTranscript, TaskNames, type TranscriptState, TranscriptTail } from "../src/transcript";
+import {
+  applyTranscriptLine,
+  emptyTranscriptState,
+  findTranscript,
+  TaskNames,
+  type TranscriptState,
+  TranscriptTail,
+} from "../src/transcript";
 import { tempDir } from "./helpers";
 
 const line = (o: unknown) => `${JSON.stringify(o)}\n`;
-const todo = (todos: unknown[]) => ({ type: "assistant", message: { content: [{ type: "tool_use", name: "TodoWrite", input: { todos } }] } });
+const todo = (todos: unknown[]) => ({
+  type: "assistant",
+  message: { content: [{ type: "tool_use", name: "TodoWrite", input: { todos } }] },
+});
 const tool = (name: string, input: Record<string, unknown>) => ({
   type: "assistant",
   message: {
@@ -24,7 +34,10 @@ const create = (toolUseId: string, input: Record<string, unknown>) => ({
 });
 const created = (toolUseId: string, id: string, subject: string) => ({
   type: "user",
-  message: { role: "user", content: [{ type: "tool_result", tool_use_id: toolUseId, content: `Task #${id} created` }] },
+  message: {
+    role: "user",
+    content: [{ type: "tool_result", tool_use_id: toolUseId, content: `Task #${id} created` }],
+  },
   toolUseResult: { task: { id, subject } },
 });
 const update = (input: Record<string, unknown>) => tool("TaskUpdate", input);
@@ -34,20 +47,63 @@ describe("applyTranscriptLine", () => {
   test("reads the model, the tokens in context, the usage limit's reset time, activity and compaction, never the text", () => {
     const state = empty();
     const at = "2026-12-03T09:00:00.000Z";
-    const reply = (model: string, usage: Record<string, number>, extra = {}) => ({ type: "assistant", timestamp: at, message: { model, usage, content: [{ type: "text", text: "secret" }] }, ...extra });
-    applyTranscriptLine(line(reply("claude-opus-5-5", { input_tokens: 2, cache_creation_input_tokens: 17_129, cache_read_input_tokens: 87_044, output_tokens: 14_124 })), state);
-    expect(state).toMatchObject({ model: "claude-opus-5-5", tokens: 104_175, activityAt: Date.parse(at) });
+    const reply = (model: string, usage: Record<string, number>, extra = {}) => ({
+      type: "assistant",
+      timestamp: at,
+      message: { model, usage, content: [{ type: "text", text: "secret" }] },
+      ...extra,
+    });
+    applyTranscriptLine(
+      line(
+        reply("claude-opus-5-5", {
+          input_tokens: 2,
+          cache_creation_input_tokens: 17_129,
+          cache_read_input_tokens: 87_044,
+          output_tokens: 14_124,
+        }),
+      ),
+      state,
+    );
+    expect(state).toMatchObject({
+      model: "claude-opus-5-5",
+      tokens: 104_175,
+      activityAt: Date.parse(at),
+    });
     // A subagent's reply and a synthetic one change neither.
-    applyTranscriptLine(line(reply("claude-haiku-5-5", { input_tokens: 5 }, { isSidechain: true })), state);
+    applyTranscriptLine(
+      line(reply("claude-haiku-5-5", { input_tokens: 5 }, { isSidechain: true })),
+      state,
+    );
     applyTranscriptLine(line(reply("<synthetic>", { input_tokens: 0 })), state);
     expect(state).toMatchObject({ model: "claude-opus-5-5", tokens: 104_175 });
     // Claude Code's usage-limit record, as 2.1.334 writes it: quotaLimits.resetsAt is in seconds.
     const limited = "2026-12-03T09:39:12.815Z";
-    applyTranscriptLine(line({ ...reply("<synthetic>", { input_tokens: 0 }), timestamp: limited, error: "rate_limit", isApiErrorMessage: true, quotaLimits: { status: "rejected", resetsAt: 1_796_335_200 } }), state);
-    expect(state).toMatchObject({ model: "claude-opus-5-5", limit: { at: Date.parse(limited), resetsAt: 1_796_335_200_000 } });
-    applyTranscriptLine(line({ type: "system", subtype: "compact_boundary", timestamp: "2026-12-03T10:00:00.000Z" }), state);
-    applyTranscriptLine(line({ type: "user", timestamp: "2026-12-03T10:00:01.000Z", message: { content: "next" } }), state);
-    expect(state).toMatchObject({ compactedAt: Date.parse("2026-12-03T10:00:00.000Z"), activityAt: Date.parse("2026-12-03T10:00:01.000Z") });
+    applyTranscriptLine(
+      line({
+        ...reply("<synthetic>", { input_tokens: 0 }),
+        timestamp: limited,
+        error: "rate_limit",
+        isApiErrorMessage: true,
+        quotaLimits: { status: "rejected", resetsAt: 1_796_335_200 },
+      }),
+      state,
+    );
+    expect(state).toMatchObject({
+      model: "claude-opus-5-5",
+      limit: { at: Date.parse(limited), resetsAt: 1_796_335_200_000 },
+    });
+    applyTranscriptLine(
+      line({ type: "system", subtype: "compact_boundary", timestamp: "2026-12-03T10:00:00.000Z" }),
+      state,
+    );
+    applyTranscriptLine(
+      line({ type: "user", timestamp: "2026-12-03T10:00:01.000Z", message: { content: "next" } }),
+      state,
+    );
+    expect(state).toMatchObject({
+      compactedAt: Date.parse("2026-12-03T10:00:00.000Z"),
+      activityAt: Date.parse("2026-12-03T10:00:01.000Z"),
+    });
     expect(JSON.stringify(state)).not.toContain("secret");
   });
 
@@ -62,9 +118,15 @@ describe("applyTranscriptLine", () => {
 
   test("takes the in-progress TodoWrite item's activeForm, and clears it when none is in progress", () => {
     const state = empty();
-    applyTranscriptLine(line(todo([{ content: "Add tests", activeForm: "Adding tests", status: "in_progress" }])), state);
+    applyTranscriptLine(
+      line(todo([{ content: "Add tests", activeForm: "Adding tests", status: "in_progress" }])),
+      state,
+    );
     expect(state.task).toBe("Adding tests");
-    applyTranscriptLine(line(todo([{ content: "Add tests", activeForm: "Adding tests", status: "completed" }])), state);
+    applyTranscriptLine(
+      line(todo([{ content: "Add tests", activeForm: "Adding tests", status: "completed" }])),
+      state,
+    );
     expect(state.task).toBeNull();
     // Without an activeForm, the item's content.
     applyTranscriptLine(
@@ -83,7 +145,13 @@ describe("applyTranscriptLine", () => {
     const state = empty();
     const names = new TaskNames();
     const apply = (entry: unknown) => applyTranscriptLine(line(entry), state, names);
-    apply(create("toolu_1", { subject: "Add tests", description: "Cover the login form", activeForm: "Adding tests" }));
+    apply(
+      create("toolu_1", {
+        subject: "Add tests",
+        description: "Cover the login form",
+        activeForm: "Adding tests",
+      }),
+    );
     apply(created("toolu_1", "3", "Add tests"));
     apply(create("toolu_2", { subject: "Write docs", description: "Explain the flow" }));
     apply(created("toolu_2", "4", "Write docs"));
@@ -147,9 +215,22 @@ describe("TranscriptTail", () => {
     expect(tail.read(path)).toEqual({ ...empty(), title: "Fix login", task: null, taskId: null });
     // Rewriting the first line in place (same size) proves the second read doesn't start over.
     writeFileSync(path, line(title("Fix lagin")));
-    appendFileSync(path, line(todo([{ content: "Add tests", activeForm: "Adding tests", status: "in_progress" }])));
-    expect(tail.read(path)).toEqual({ ...empty(), title: "Fix login", task: "Adding tests", taskId: null });
-    expect(tail.read(path)).toEqual({ ...empty(), title: "Fix login", task: "Adding tests", taskId: null });
+    appendFileSync(
+      path,
+      line(todo([{ content: "Add tests", activeForm: "Adding tests", status: "in_progress" }])),
+    );
+    expect(tail.read(path)).toEqual({
+      ...empty(),
+      title: "Fix login",
+      task: "Adding tests",
+      taskId: null,
+    });
+    expect(tail.read(path)).toEqual({
+      ...empty(),
+      title: "Fix login",
+      task: "Adding tests",
+      taskId: null,
+    });
   });
 
   test("the first read starts within the last firstReadBytes, skipping the partial first line", () => {
@@ -171,7 +252,11 @@ describe("TranscriptTail", () => {
   test("starts over when the file shrinks or the path changes", () => {
     const dir = tempDir();
     const path = join(dir, "s-1.jsonl");
-    writeFileSync(path, line(title("First")) + line(todo([{ content: "a", activeForm: "Doing a", status: "in_progress" }])));
+    writeFileSync(
+      path,
+      line(title("First")) +
+        line(todo([{ content: "a", activeForm: "Doing a", status: "in_progress" }])),
+    );
     const tail = new TranscriptTail();
     expect(tail.read(path)).toEqual({ ...empty(), title: "First", task: "Doing a", taskId: null });
     truncateSync(path, 0);
@@ -179,10 +264,18 @@ describe("TranscriptTail", () => {
     expect(tail.read(path)).toEqual({ ...empty(), title: "Second", task: null, taskId: null });
 
     const other = join(dir, "s-2.jsonl");
-    writeFileSync(other, line(todo([{ content: "b", activeForm: "Doing b", status: "in_progress" }])));
+    writeFileSync(
+      other,
+      line(todo([{ content: "b", activeForm: "Doing b", status: "in_progress" }])),
+    );
     expect(tail.read(other)).toEqual({ ...empty(), title: null, task: "Doing b", taskId: null });
     // A missing file changes nothing.
-    expect(tail.read(join(dir, "missing.jsonl"))).toEqual({ ...empty(), title: null, task: "Doing b", taskId: null });
+    expect(tail.read(join(dir, "missing.jsonl"))).toEqual({
+      ...empty(),
+      title: null,
+      task: "Doing b",
+      taskId: null,
+    });
   });
 
   test("ignores lines that aren't JSON, and keeps a trailing partial line for the next read", () => {
@@ -224,7 +317,11 @@ describe("TranscriptTail and Claude Code's Task tools", () => {
   test("a TaskCreate from an earlier read still names the task a later TaskUpdate starts", () => {
     const dir = tempDir();
     const path = join(dir, "s-1.jsonl");
-    writeFileSync(path, line(create("toolu_1", { subject: "Add tests", activeForm: "Adding tests" })) + line(created("toolu_1", "3", "Add tests")));
+    writeFileSync(
+      path,
+      line(create("toolu_1", { subject: "Add tests", activeForm: "Adding tests" })) +
+        line(created("toolu_1", "3", "Add tests")),
+    );
     const tail = new TranscriptTail();
     expect(tail.read(path)).toEqual({ ...empty(), title: null, task: null, taskId: null });
     appendFileSync(path, line(update({ status: "in_progress", taskId: "3" })));
@@ -238,7 +335,13 @@ describe("TranscriptTail and Claude Code's Task tools", () => {
 
   test("a TaskCreate older than the first read gives way to its result's subject", () => {
     const path = join(tempDir(), "s-1.jsonl");
-    const early = line(create("toolu_1", { subject: "Add tests", activeForm: "Adding tests", description: "x".repeat(300) }));
+    const early = line(
+      create("toolu_1", {
+        subject: "Add tests",
+        activeForm: "Adding tests",
+        description: "x".repeat(300),
+      }),
+    );
     const result = line(created("toolu_1", "3", "Add tests"));
     const start = line(update({ status: "in_progress", taskId: "3" }));
     writeFileSync(path, early + result + start);

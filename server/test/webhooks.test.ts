@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { cleanWebhookUrl, isPublicAddress, retryable, safePost, signWake, signWebhook, verifyWake, verifyWebhook, webhookKey } from "../src/core/webhooks";
+import {
+  cleanWebhookUrl,
+  isPublicAddress,
+  retryable,
+  safePost,
+  signWake,
+  signWebhook,
+  verifyWake,
+  verifyWebhook,
+  webhookKey,
+} from "../src/core/webhooks";
 
 // The reference vector from the Standard Webhooks specification.
 const SECRET = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
@@ -9,7 +19,9 @@ const BODY = '{"test": 2432232314}';
 
 describe("Standard Webhooks signing", () => {
   test("matches the specification's reference signature", () => {
-    expect(signWebhook([SECRET], ID, TS, BODY)).toBe("v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=");
+    expect(signWebhook([SECRET], ID, TS, BODY)).toBe(
+      "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=",
+    );
   });
 
   test("signs with both secrets during a rotation, and either verifies", () => {
@@ -37,15 +49,21 @@ describe("wake signing", () => {
   const WAKE_BODY = '{"portico":{"event":"wake.test","agent":"grok","waiting":0}}';
 
   test("t=<seconds>,v1=<lowercase hex HMAC-SHA256 over t.body>, keyed with the whole secret as text", () => {
-    expect(signWake(WAKE_SECRET, 1796342400, WAKE_BODY)).toBe("t=1796342400,v1=53d6921efa60542157f2df8cd61f924324049586bc6ec87983ef724b1e7a6a73");
-    expect(signWake("pwake_ключ-fixture-ünïcode", 1, "")).toBe("t=1,v1=6a004a2758ae4156c6609083f481ab4b59bbf79c314d0d894f2da1c1a7b298de");
+    expect(signWake(WAKE_SECRET, 1796342400, WAKE_BODY)).toBe(
+      "t=1796342400,v1=53d6921efa60542157f2df8cd61f924324049586bc6ec87983ef724b1e7a6a73",
+    );
+    expect(signWake("pwake_ключ-fixture-ünïcode", 1, "")).toBe(
+      "t=1,v1=6a004a2758ae4156c6609083f481ab4b59bbf79c314d0d894f2da1c1a7b298de",
+    );
   });
 
   test("the header verifies with its secret, and with no other secret, body or time", () => {
     const header = signWake(WAKE_SECRET, 1796342400, WAKE_BODY);
     expect(verifyWake(WAKE_SECRET, WAKE_BODY, header)).toBe(true);
     expect(verifyWake(`${WAKE_SECRET}x`, WAKE_BODY, header)).toBe(false);
-    expect(verifyWake(WAKE_SECRET, WAKE_BODY, header.replace("t=1796342400", "t=1796342401"))).toBe(false);
+    expect(verifyWake(WAKE_SECRET, WAKE_BODY, header.replace("t=1796342400", "t=1796342401"))).toBe(
+      false,
+    );
   });
 });
 
@@ -79,7 +97,9 @@ describe("addresses Portico may post to", () => {
   });
 
   test("webhook URLs are https without credentials; http only when private addresses are allowed", () => {
-    expect(cleanWebhookUrl("https://hooks.example.com/run/1?x=1#frag")).toBe("https://hooks.example.com/run/1?x=1");
+    expect(cleanWebhookUrl("https://hooks.example.com/run/1?x=1#frag")).toBe(
+      "https://hooks.example.com/run/1?x=1",
+    );
     expect(cleanWebhookUrl("http://hooks.example.com/run")).toBeNull();
     expect(cleanWebhookUrl("http://localhost:9000/hook", true)).toBe("http://localhost:9000/hook");
     expect(cleanWebhookUrl("https://user:pw@hooks.example.com/")).toBeNull();
@@ -91,10 +111,22 @@ describe("addresses Portico may post to", () => {
 describe("safePost", () => {
   test("refuses private literal addresses and names that resolve to them", async () => {
     const post = safePost();
-    expect(await post({ url: "https://127.0.0.1/hook", headers: {}, body: "{}" })).toEqual({ status: null, error: "blocked_address" });
-    expect(await post({ url: "https://[::1]/hook", headers: {}, body: "{}" })).toEqual({ status: null, error: "blocked_address" });
-    expect(await post({ url: "https://localhost/hook", headers: {}, body: "{}" })).toEqual({ status: null, error: "blocked_address" });
-    expect(await post({ url: "http://example.com/hook", headers: {}, body: "{}" })).toEqual({ status: null, error: "bad_url" });
+    expect(await post({ url: "https://127.0.0.1/hook", headers: {}, body: "{}" })).toEqual({
+      status: null,
+      error: "blocked_address",
+    });
+    expect(await post({ url: "https://[::1]/hook", headers: {}, body: "{}" })).toEqual({
+      status: null,
+      error: "blocked_address",
+    });
+    expect(await post({ url: "https://localhost/hook", headers: {}, body: "{}" })).toEqual({
+      status: null,
+      error: "blocked_address",
+    });
+    expect(await post({ url: "http://example.com/hook", headers: {}, body: "{}" })).toEqual({
+      status: null,
+      error: "bad_url",
+    });
   });
 
   test("posts with the headers, reads the answer, and never follows a redirect", async () => {
@@ -103,18 +135,27 @@ describe("safePost", () => {
       port: 0,
       async fetch(req) {
         seen.push({ headers: req.headers, body: await req.text() });
-        if (new URL(req.url).pathname === "/moved") return new Response(null, { status: 302, headers: { location: "/hook" } });
+        if (new URL(req.url).pathname === "/moved")
+          return new Response(null, { status: 302, headers: { location: "/hook" } });
         return Response.json({ ok: true });
       },
     });
     try {
       const post = safePost({ allowPrivate: true });
-      const ok = await post({ url: `http://localhost:${server.port}/hook`, headers: { authorization: "Bearer k" }, body: '{"a":1}' });
+      const ok = await post({
+        url: `http://localhost:${server.port}/hook`,
+        headers: { authorization: "Bearer k" },
+        body: '{"a":1}',
+      });
       expect(ok).toEqual({ status: 200, body: '{"ok":true}' });
       expect(seen[0]!.headers.get("authorization")).toBe("Bearer k");
       expect(seen[0]!.headers.get("content-type")).toBe("application/json");
       expect(seen[0]!.body).toBe('{"a":1}');
-      const moved = await post({ url: `http://localhost:${server.port}/moved`, headers: {}, body: "{}" });
+      const moved = await post({
+        url: `http://localhost:${server.port}/moved`,
+        headers: {},
+        body: "{}",
+      });
       expect(moved.status).toBe(302);
       expect(seen).toHaveLength(2);
     } finally {
@@ -142,9 +183,15 @@ describe("safePost", () => {
     try {
       const post = safePost({ allowPrivate: true, timeoutMs: 400 });
       const started = Date.now();
-      expect(await post({ url: `http://localhost:${server.port}/slow`, headers: {}, body: "{}" })).toEqual({ status: null, error: "timeout" });
+      expect(
+        await post({ url: `http://localhost:${server.port}/slow`, headers: {}, body: "{}" }),
+      ).toEqual({ status: null, error: "timeout" });
       expect(Date.now() - started).toBeLessThan(2000);
-      const endless = await post({ url: `http://localhost:${server.port}/endless`, headers: {}, body: "{}" });
+      const endless = await post({
+        url: `http://localhost:${server.port}/endless`,
+        headers: {},
+        body: "{}",
+      });
       expect(endless.status).toBe(200);
       expect((endless as { body: string }).body.length).toBe(16 * 1024);
     } finally {
@@ -154,14 +201,20 @@ describe("safePost", () => {
 
   test("refuses a body over 256 KiB", async () => {
     const post = safePost({ allowPrivate: true });
-    expect(await post({ url: "http://localhost:1/hook", headers: {}, body: "x".repeat(256 * 1024 + 1) })).toEqual({
+    expect(
+      await post({ url: "http://localhost:1/hook", headers: {}, body: "x".repeat(256 * 1024 + 1) }),
+    ).toEqual({
       status: null,
       error: "too_large",
     });
   });
 
   test("an unreachable host answers with no status, and is worth retrying", async () => {
-    const result = await safePost({ allowPrivate: true })({ url: "http://localhost:1/hook", headers: {}, body: "{}" });
+    const result = await safePost({ allowPrivate: true })({
+      url: "http://localhost:1/hook",
+      headers: {},
+      body: "{}",
+    });
     expect(result).toEqual({ status: null, error: "unreachable" });
     expect(retryable(result)).toBe(true);
     expect(retryable({ status: 429, body: "" })).toBe(true);

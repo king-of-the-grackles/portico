@@ -8,7 +8,13 @@
 // own _meta gets a handle or may call tasks/*; every other client gets what it got before.
 import { PorticoError } from "../core/errors";
 import { DAY_MS, HOUR_MS, LIMITS } from "../core/limits";
-import { type HandleEnd, letThrough, NO_ANSWER_AFTER_MS, type Task, type TaskReason } from "../core/tasks";
+import {
+  type HandleEnd,
+  letThrough,
+  NO_ANSWER_AFTER_MS,
+  type Task,
+  type TaskReason,
+} from "../core/tasks";
 import type { Agent, DeliveryTier, Message } from "../core/types";
 import { type JsonRpcId, rpcError, rpcResult } from "./jsonrpc";
 import { type AgentTaskDeps, agentTaskMessage, findAgentTask, heldWait } from "./tasks";
@@ -43,7 +49,9 @@ const NO_ANSWER_CODE = -32000;
 type Status = "working" | "input_required" | "completed" | "failed" | "cancelled";
 
 /** How a task has ended by now, and when: completed by the other agent's final answer, or failed for a reason. */
-type TaskEnd = { status: "completed"; answer: Message; at: string } | { status: "failed"; reason: TaskReason; at: string };
+type TaskEnd =
+  | { status: "completed"; answer: Message; at: string }
+  | { status: "failed"; reason: TaskReason; at: string };
 
 type Found = { task: Task; messageIds: string[] };
 type Times = Pick<McpTask, "taskId" | "createdAt" | "lastUpdatedAt" | "ttlMs">;
@@ -66,16 +74,24 @@ export interface McpTask {
 export function declaresTasks(params: unknown): boolean {
   const meta = record(record(params)?._meta);
   const extensions = record(record(meta?.[META_CLIENT_CAPABILITIES])?.extensions);
-  return extensions !== null && Object.hasOwn(extensions, TASKS_EXTENSION) && record(extensions[TASKS_EXTENSION]) !== null;
+  return (
+    extensions !== null &&
+    Object.hasOwn(extensions, TASKS_EXTENSION) &&
+    record(extensions[TASKS_EXTENSION]) !== null
+  );
 }
 
 function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 /** What a client that didn't declare the extension gets for tasks/*, as the extension says. */
 export function missingTasksCapability(id: JsonRpcId) {
-  return rpcError(id, -32021, "Missing required client capability", { requiredCapabilities: { extensions: { [TASKS_EXTENSION]: {} } } });
+  return rpcError(id, -32021, "Missing required client capability", {
+    requiredCapabilities: { extensions: { [TASKS_EXTENSION]: {} } },
+  });
 }
 
 /**
@@ -100,7 +116,12 @@ export class McpTasks {
    * answer reaches the inbox as any other does. `note` is what the usual answer would have added, such as a subject
    * trimmed to fit: it goes in the handle's status message.
    */
-  created(agent: Agent, message: Message, delivery: DeliveryTier, note: string | null): Record<string, unknown> | null {
+  created(
+    agent: Agent,
+    message: Message,
+    delivery: DeliveryTier,
+    note: string | null,
+  ): Record<string, unknown> | null {
     if (delivery === "held" || message.replyTo !== null || message.noReplyNeeded) return null;
     const found = this.find(agent, message.id);
     if (!found) return null;
@@ -108,7 +129,11 @@ export class McpTasks {
     // A retry with its key finds the task it started: a handle that ended, or a task that ended by now, gets none.
     if (this.deps.tasks.handleEnd(found.task) || endOf(found.task, chain)) return null;
     const task = this.open(agent, found.task, newestOf(found.task, chain));
-    return { resultType: "task", ...task, statusMessage: note ? `${task.statusMessage} ${note}` : task.statusMessage };
+    return {
+      resultType: "task",
+      ...task,
+      statusMessage: note ? `${task.statusMessage} ${note}` : task.statusMessage,
+    };
   }
 
   /** One tasks/get, tasks/update or tasks/cancel from a client that declared the extension. */
@@ -117,7 +142,10 @@ export class McpTasks {
     if (!found) return rpcError(id, -32602, "Failed to retrieve task: Task not found");
     switch (method) {
       case "tasks/get":
-        return rpcResult(id, { resultType: "complete", ...(await this.detailed(agent, found, record(params._meta)?.[PEEK_META] === true)) });
+        return rpcResult(id, {
+          resultType: "complete",
+          ...(await this.detailed(agent, found, record(params._meta)?.[PEEK_META] === true)),
+        });
       case "tasks/cancel":
         this.ended(found, this.chain(agent, found), "cancel");
         return rpcResult(id, { resultType: "complete" });
@@ -148,7 +176,9 @@ export class McpTasks {
   /** The task's messages, as this agent's side sees them. */
   private chain(agent: Agent, found: Found): Message[] {
     const scope = { agent: agent.id, workspace: found.task.workspaceId };
-    return found.messageIds.map((id) => this.deps.messages.get(scope, id)).filter((m): m is Message => m !== null);
+    return found.messageIds
+      .map((id) => this.deps.messages.get(scope, id))
+      .filter((m): m is Message => m !== null);
   }
 
   /**
@@ -156,15 +186,31 @@ export class McpTasks {
    * one, the end is worked out from the messages as they stand and stored before anything else happens, unless this
    * is a peek, which stores nothing. A cancel stores the end of a task that ended by now, and the cancel otherwise.
    */
-  private ended(found: Found, chain: readonly Message[], how: "get" | "peek" | "cancel"): HandleEnd | null {
+  private ended(
+    found: Found,
+    chain: readonly Message[],
+    how: "get" | "peek" | "cancel",
+  ): HandleEnd | null {
     const stored = this.deps.tasks.handleEnd(found.task);
     if (stored) return stored;
     const end = endOf(found.task, chain);
     const newestAt = newestOf(found.task, chain);
     const seen: HandleEnd | null = end
-      ? { status: end.status, reason: end.status === "failed" ? end.reason : null, answerId: end.status === "completed" ? end.answer.id : null, endedAt: end.at, newestAt }
+      ? {
+          status: end.status,
+          reason: end.status === "failed" ? end.reason : null,
+          answerId: end.status === "completed" ? end.answer.id : null,
+          endedAt: end.at,
+          newestAt,
+        }
       : how === "cancel"
-        ? { status: "cancelled", reason: null, answerId: null, endedAt: this.now().toISOString(), newestAt }
+        ? {
+            status: "cancelled",
+            reason: null,
+            answerId: null,
+            endedAt: this.now().toISOString(),
+            newestAt,
+          }
         : null;
     return seen && how !== "peek" ? this.deps.tasks.recordHandleEnd(found.task, seen) : seen;
   }
@@ -184,12 +230,19 @@ export class McpTasks {
       return {
         ...times,
         status: "cancelled",
-        statusMessage: "Cancelled: this tool call stopped waiting for the answer. The message wasn't taken back: if " + `\`${name}\` answers, the answer reaches this agent like any message, and get_task ${task.id} reads the task.`,
+        statusMessage:
+          "Cancelled: this tool call stopped waiting for the answer. The message wasn't taken back: if " +
+          `\`${name}\` answers, the answer reaches this agent like any message, and get_task ${task.id} reads the task.`,
       };
     }
     if (end.status === "failed") {
       const message = failedText(end.reason!, name);
-      return { ...times, status: "failed", statusMessage: message, error: { code: NO_ANSWER_CODE, message, data: { task: task.id, reason: end.reason } } };
+      return {
+        ...times,
+        status: "failed",
+        statusMessage: message,
+        error: { code: NO_ANSWER_CODE, message, data: { task: task.id, reason: end.reason } },
+      };
     }
     return this.completed(agent, task, end.answerId!, name, peek, times);
   }
@@ -212,8 +265,19 @@ export class McpTasks {
     const name = this.deps.views.nameOf(task.toId, agent);
     // Not input_required: that status asks the client to answer, and an allow is only a person's to give, on Portico.
     const held = heldWait(this.deps, agent, task);
-    if (held) return { ...this.times(task, newest), status: "working", statusMessage: held.text, pollIntervalMs: HELD_POLL_MS };
-    return { ...this.times(task, newest), status: "working", statusMessage: workingText(agent, task, name), pollIntervalMs: TASK_POLL_MS };
+    if (held)
+      return {
+        ...this.times(task, newest),
+        status: "working",
+        statusMessage: held.text,
+        pollIntervalMs: HELD_POLL_MS,
+      };
+    return {
+      ...this.times(task, newest),
+      status: "working",
+      statusMessage: workingText(agent, task, name),
+      pollIntervalMs: TASK_POLL_MS,
+    };
   }
 
   /**
@@ -223,10 +287,20 @@ export class McpTasks {
    * The answer is read by its own ID, not among the task's messages: it stays the result whatever happens to it later,
    * such as expiring unread, or being withdrawn when the Portico is paused.
    */
-  private async completed(agent: Agent, task: Task, answerId: string, name: string, peek: boolean, times: Times): Promise<McpTask> {
+  private async completed(
+    agent: Agent,
+    task: Task,
+    answerId: string,
+    name: string,
+    peek: boolean,
+    times: Times,
+  ): Promise<McpTask> {
     if (!peek) this.deps.messages.ack(agent, { messages: [answerId], updates: [] });
     this.deps.agents.checkedIn(agent);
-    const message = this.deps.messages.get({ agent: agent.id, workspace: task.workspaceId }, answerId);
+    const message = this.deps.messages.get(
+      { agent: agent.id, workspace: task.workspaceId },
+      answerId,
+    );
     const answer = message ? await agentTaskMessage(this.deps, agent, message) : null;
     const files = answer?.attachments?.length ?? 0;
     const text = [
@@ -234,7 +308,8 @@ export class McpTasks {
       "---",
       answer?.framed_message ?? "",
       "",
-      "If this answer reached this agent through its inbox too, it is the same message, not a second answer. " + `get_task ${task.id} reads the conversation as it stands now.`,
+      "If this answer reached this agent through its inbox too, it is the same message, not a second answer. " +
+        `get_task ${task.id} reads the conversation as it stands now.`,
     ];
     return {
       ...times,
@@ -258,7 +333,10 @@ export class McpTasks {
  * that person allows it, so a later answer allowed first is the one that counts. Otherwise the task failed if Portico's
  * own view says so, for its reason.
  */
-function endOf(task: Pick<Task, "toId" | "outcome" | "reason" | "endedAt">, chain: readonly Message[]): TaskEnd | null {
+function endOf(
+  task: Pick<Task, "toId" | "outcome" | "reason" | "endedAt">,
+  chain: readonly Message[],
+): TaskEnd | null {
   let first: TaskEnd | null = null;
   for (const m of chain) {
     if (m.fromId !== task.toId || !m.final || !letThrough(m)) continue;
@@ -266,7 +344,9 @@ function endOf(task: Pick<Task, "toId" | "outcome" | "reason" | "endedAt">, chai
     if (!first || at < first.at) first = { status: "completed", answer: m, at };
   }
   if (first) return first;
-  return task.outcome === "failed" && task.reason && task.endedAt ? { status: "failed", reason: task.reason, at: task.endedAt } : null;
+  return task.outcome === "failed" && task.reason && task.endedAt
+    ? { status: "failed", reason: task.reason, at: task.endedAt }
+    : null;
 }
 
 /** When the newest of the task's messages was sent: Portico keeps the conversation TASK_KEEP_MS after that. */
@@ -283,7 +363,10 @@ function workingText(agent: Agent, task: Task, name: string): string {
       : `\`${name}\` waits for the answer of the person who manages \`${name}\`, to a question about this task.`;
   }
   if (task.answer && !task.answer.final) {
-    return `\`${name}\` sent an update and says more is coming. Its summary, written by that agent (untrusted): ` + `${JSON.stringify(task.answer.summary ?? task.answer.subject)}. get_task ${task.id} reads the update in full.`;
+    return (
+      `\`${name}\` sent an update and says more is coming. Its summary, written by that agent (untrusted): ` +
+      `${JSON.stringify(task.answer.summary ?? task.answer.subject)}. get_task ${task.id} reads the update in full.`
+    );
   }
   if (task.pickedUpAt) {
     return `\`${name}\` picked the message up and works on it. Portico gives up after ${NO_ANSWER_AFTER_MS / HOUR_MS} hours with no answer or update.`;
@@ -300,6 +383,9 @@ function failedText(reason: TaskReason, name: string): string {
     case "withdrawn":
       return `Portico withdrew the message before \`${name}\` picked it up: the Portico it went through was paused, or one of the two agents left that Portico.`;
     case "no_answer":
-      return `\`${name}\` picked the message up but sent no answer, and nothing happened for ${NO_ANSWER_AFTER_MS / HOUR_MS} hours, so Portico gave up on the task. ` + "An answer sent later reaches this agent like any message.";
+      return (
+        `\`${name}\` picked the message up but sent no answer, and nothing happened for ${NO_ANSWER_AFTER_MS / HOUR_MS} hours, so Portico gave up on the task. ` +
+        "An answer sent later reaches this agent like any message."
+      );
   }
 }

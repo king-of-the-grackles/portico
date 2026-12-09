@@ -58,8 +58,10 @@ function patchNode(from: Node, to: Node): void {
   }
   const a = from as Element;
   const b = to as Element;
-  for (const attr of Array.from(a.attributes)) if (!b.hasAttribute(attr.name)) a.removeAttribute(attr.name);
-  for (const attr of Array.from(b.attributes)) if (a.getAttribute(attr.name) !== attr.value) a.setAttribute(attr.name, attr.value);
+  for (const attr of Array.from(a.attributes))
+    if (!b.hasAttribute(attr.name)) a.removeAttribute(attr.name);
+  for (const attr of Array.from(b.attributes))
+    if (a.getAttribute(attr.name) !== attr.value) a.setAttribute(attr.name, attr.value);
   // What a person is typing wins over the render; a field not in use takes the rendered value.
   if (a instanceof HTMLInputElement) {
     const value = b.getAttribute("value") ?? "";
@@ -74,7 +76,8 @@ function patchNode(from: Node, to: Node): void {
   morphChildren(a, b);
   // A select shows its selected attribute's option, unless it's in use.
   if (a instanceof HTMLSelectElement && document.activeElement !== a) {
-    const chosen = (b as HTMLSelectElement).querySelector("option[selected]")?.getAttribute("value") ?? "";
+    const chosen =
+      (b as HTMLSelectElement).querySelector("option[selected]")?.getAttribute("value") ?? "";
     if (a.value !== chosen) a.value = chosen;
   }
 }
@@ -156,7 +159,9 @@ class Page<S extends Shared> {
     this.state.now = Date.now();
     const before = new Set(Array.from(this.root.querySelectorAll("[data-autofocus]")));
     morph(this.root, this.view(this.state));
-    const fresh = Array.from(this.root.querySelectorAll<HTMLElement>("[data-autofocus]")).find((el) => !before.has(el));
+    const fresh = Array.from(this.root.querySelectorAll<HTMLElement>("[data-autofocus]")).find(
+      (el) => !before.has(el),
+    );
     fresh?.focus();
   }
 }
@@ -187,7 +192,11 @@ async function copyText(text: string, fieldId: string): Promise<boolean> {
 }
 
 /** The person event stream. Shows "Updates paused. Reconnecting." while down and refetches everything once back. */
-function connectStream(handlers: { changed(topics: string[]): void; down(isDown: boolean): void; back(): void }): void {
+function connectStream(handlers: {
+  changed(topics: string[]): void;
+  down(isDown: boolean): void;
+  back(): void;
+}): void {
   let down = false;
   const open = () => {
     const source = new EventSource("/api/events");
@@ -335,7 +344,13 @@ async function signOut(): Promise<void> {
 }
 
 /** One delegated listener per event type for the whole page. */
-function listen(handlers: { action(name: string, el: HTMLElement, event: Event): void; form(name: string, form: HTMLFormElement): void; input(name: string, value: string): void; escape(): void; outside(target: Element): void }): void {
+function listen(handlers: {
+  action(name: string, el: HTMLElement, event: Event): void;
+  form(name: string, form: HTMLFormElement): void;
+  input(name: string, value: string): void;
+  escape(): void;
+  outside(target: Element): void;
+}): void {
   document.addEventListener("click", (event) => {
     const target = event.target as Element;
     handlers.outside(target);
@@ -402,7 +417,9 @@ function loadNavFold(): Record<string, boolean> {
   try {
     const value = JSON.parse(localStorage.getItem(NAV_FOLD_KEY) ?? "{}") as unknown;
     if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-    return Object.fromEntries(Object.entries(value).filter(([, v]) => typeof v === "boolean")) as Record<string, boolean>;
+    return Object.fromEntries(
+      Object.entries(value).filter(([, v]) => typeof v === "boolean"),
+    ) as Record<string, boolean>;
   } catch {
     return {};
   }
@@ -416,12 +433,20 @@ function saveNavFold(fold: Record<string, boolean>): void {
 }
 
 function startHome(root: HTMLElement, data: HomeData): void {
-  const page = new Page<HomeState>(root, { ...homeState({ ...data, now: Date.now() }), navFold: loadNavFold() }, renderHome);
+  const page = new Page<HomeState>(
+    root,
+    { ...homeState({ ...data, now: Date.now() }), navFold: loadNavFold() },
+    renderHome,
+  );
   const s = () => page.state;
   const add = new AddFlow(page, (agent) => {
     if (!agent) return;
     go(`/a/${agent.id}`);
-    note(agent.computer ? `${agent.display} joined from ${agent.computer.name}.` : `${agent.display} joined.`);
+    note(
+      agent.computer
+        ? `${agent.display} joined from ${agent.computer.name}.`
+        : `${agent.display} joined.`,
+    );
   });
 
   const note = (text: string, check = false) => page.set({ notice: { text, check } });
@@ -431,19 +456,28 @@ function startHome(root: HTMLElement, data: HomeData): void {
   };
 
   // -- fetching: each loader drops its answer if the page moved on meanwhile --
-  const loadAgents = async () => page.set({ agents: (await api<{ agents: AgentView[] }>("GET", "/api/agents")).agents });
+  const loadAgents = async () =>
+    page.set({ agents: (await api<{ agents: AgentView[] }>("GET", "/api/agents")).agents });
   const loadApprovals = async () => {
-    const r = await api<{ held: HeldCard[]; consents?: ConsentCard[]; questions?: QuestionCard[] }>("GET", "/api/approvals");
+    const r = await api<{ held: HeldCard[]; consents?: ConsentCard[]; questions?: QuestionCard[] }>(
+      "GET",
+      "/api/approvals",
+    );
     page.set({ held: r.held, consents: r.consents ?? [], questions: r.questions ?? [] });
   };
   const loadWorkspaces = async () => {
-    page.set({ workspaces: (await api<{ workspaces: WorkspaceView[] }>("GET", "/api/porticos")).workspaces });
+    page.set({
+      workspaces: (await api<{ workspaces: WorkspaceView[] }>("GET", "/api/porticos")).workspaces,
+    });
   };
   const loadWorkspacePage = async () => {
     const route = s().route;
     if (route.page !== "workspace") return;
     try {
-      const workspacePage = await api<WorkspacePageData>("GET", `/api/porticos/${encodeURIComponent(route.id)}`);
+      const workspacePage = await api<WorkspacePageData>(
+        "GET",
+        `/api/porticos/${encodeURIComponent(route.id)}`,
+      );
       const now = s().route;
       if (now.page === "workspace" && now.id === route.id) page.set({ workspacePage });
     } catch (err) {
@@ -453,10 +487,14 @@ function startHome(root: HTMLElement, data: HomeData): void {
       } else throw err;
     }
   };
-  const loadMe = async () => page.set({ me: (await api<{ person: PersonView }>("GET", "/api/me")).person });
+  const loadMe = async () =>
+    page.set({ me: (await api<{ person: PersonView }>("GET", "/api/me")).person });
 
   const loadToday = async () => {
-    const today = await api<TodayData>("GET", `/api/today${query({ since: midnight(Date.now()) })}`);
+    const today = await api<TodayData>(
+      "GET",
+      `/api/today${query({ since: midnight(Date.now()) })}`,
+    );
     if (s().route.page === "today") page.set({ today });
   };
 
@@ -467,7 +505,8 @@ function startHome(root: HTMLElement, data: HomeData): void {
     if (route.page === "today") return;
     const f = s().filter;
     const shown = s().tasks;
-    const before = more && shown?.tasks.length ? shown.tasks[shown.tasks.length - 1]!.startedAt : null;
+    const before =
+      more && shown?.tasks.length ? shown.tasks[shown.tasks.length - 1]!.startedAt : null;
     // A refresh fetches at least as many as already show, so nothing on screen disappears.
     const limit = !more && shown && shown.tasks.length > 50 ? String(shown.tasks.length) : null;
     const path = `/api/tasks${query({
@@ -498,15 +537,22 @@ function startHome(root: HTMLElement, data: HomeData): void {
   const loadEvents = async () => {
     if (s().route.page !== "activity" || !s().showEvents) return;
     const agent = s().filter.agent;
-    const { entries } = await api<{ entries: ActivityView[] }>("GET", `/api/activity${query({ agent })}`);
-    if (s().route.page === "activity" && s().showEvents && s().filter.agent === agent) page.set({ events: entries });
+    const { entries } = await api<{ entries: ActivityView[] }>(
+      "GET",
+      `/api/activity${query({ agent })}`,
+    );
+    if (s().route.page === "activity" && s().showEvents && s().filter.agent === agent)
+      page.set({ events: entries });
   };
 
   const loadAgentPage = async () => {
     const route = s().route;
     if (route.page !== "agent") return;
     try {
-      const agentPage = await api<AgentPageData>("GET", `/api/agents/${encodeURIComponent(route.id)}`);
+      const agentPage = await api<AgentPageData>(
+        "GET",
+        `/api/agents/${encodeURIComponent(route.id)}`,
+      );
       const now = s().route;
       if (now.page === "agent" && now.id === route.id) page.set({ agentPage });
     } catch (err) {
@@ -542,7 +588,14 @@ function startHome(root: HTMLElement, data: HomeData): void {
     return settle(jobs);
   };
 
-  const settle = (jobs: Promise<unknown>[]) => Promise.all(jobs.map((job) => job.catch((err) => (err instanceof ApiError && err.status === 401 ? failure(err) : fail(err)))));
+  const settle = (jobs: Promise<unknown>[]) =>
+    Promise.all(
+      jobs.map((job) =>
+        job.catch((err) =>
+          err instanceof ApiError && err.status === 401 ? failure(err) : fail(err),
+        ),
+      ),
+    );
 
   const refresh = (topics: string[]) => {
     const t = new Set(topics);
@@ -553,14 +606,18 @@ function startHome(root: HTMLElement, data: HomeData): void {
     const route = s().route;
     if (t.has("workspaces") || t.has("people") || t.has("approvals")) jobs.push(loadWorkspaces());
     if (t.has("workspaces")) jobs.push(loadAgents());
-    if (route.page === "workspace" && (t.has("workspaces") || t.has("people"))) jobs.push(loadWorkspacePage());
+    if (route.page === "workspace" && (t.has("workspaces") || t.has("people")))
+      jobs.push(loadWorkspacePage());
     const tasksChanged = t.has("threads") || t.has("approvals");
     if (route.page === "today" && (tasksChanged || t.has("agents"))) jobs.push(loadToday());
     if (route.page !== "today" && tasksChanged) jobs.push(loadTasks());
-    if (route.page === "activity" && (t.has("activity") || t.has("agents"))) jobs.push(loadEvents());
-    if (route.page === "agent" && (tasksChanged || t.has("agents") || t.has("activity"))) jobs.push(loadAgentPage());
+    if (route.page === "activity" && (t.has("activity") || t.has("agents")))
+      jobs.push(loadEvents());
+    if (route.page === "agent" && (tasksChanged || t.has("agents") || t.has("activity")))
+      jobs.push(loadAgentPage());
     if (tasksChanged) for (const id of Object.keys(s().openTasks)) jobs.push(loadTask(id));
-    if (s().add && (t.has("computers") || t.has("approvals") || t.has("agents"))) jobs.push(add.check());
+    if (s().add && (t.has("computers") || t.has("approvals") || t.has("agents")))
+      jobs.push(add.check());
     void settle(jobs);
   };
 
@@ -581,7 +638,10 @@ function startHome(root: HTMLElement, data: HomeData): void {
       wsForm: same ? s().wsForm : null,
       wsConfirm: null,
       peopleOpen: same ? s().peopleOpen : false,
-      workspacePage: route.page === "workspace" && s().workspacePage?.workspace.id === route.id ? s().workspacePage : null,
+      workspacePage:
+        route.page === "workspace" && s().workspacePage?.workspace.id === route.id
+          ? s().workspacePage
+          : null,
       notice: same ? s().notice : null,
       ...(same
         ? {}
@@ -591,7 +651,8 @@ function startHome(root: HTMLElement, data: HomeData): void {
             filter: { outcome: null, agent: null, project: null },
             detailsOpen: false,
             settingsOpen: false,
-            agentPage: route.page === "agent" && s().agentPage?.agent.id === route.id ? s().agentPage : null,
+            agentPage:
+              route.page === "agent" && s().agentPage?.agent.id === route.id ? s().agentPage : null,
           }),
     });
     if (!same) window.scrollTo(0, 0);
@@ -619,7 +680,11 @@ function startHome(root: HTMLElement, data: HomeData): void {
     if (!agent || s().busy) return;
     page.set({ busy: `${key}:${agent.id}` });
     try {
-      const r = await api<{ agent: AgentView }>("PATCH", `/api/agents/${encodeURIComponent(agent.id)}`, changes);
+      const r = await api<{ agent: AgentView }>(
+        "PATCH",
+        `/api/agents/${encodeURIComponent(agent.id)}`,
+        changes,
+      );
       updateAgent(r.agent);
       void settle([loadAgentPage()]);
     } catch (err) {
@@ -636,7 +701,14 @@ function startHome(root: HTMLElement, data: HomeData): void {
     try {
       await api("POST", `/api/approvals/held/${encodeURIComponent(id)}`, { decision });
       page.set({ held: s().held.filter((m) => m.id !== id) });
-      note(decision === "allow_once" ? `Allowed. Sent to ${card.to.display}.` : decision === "always_allow" ? `Sent. ${card.from.display} is always allowed now.` : `Not allowed. ${card.from.display} was told.`, true);
+      note(
+        decision === "allow_once"
+          ? `Allowed. Sent to ${card.to.display}.`
+          : decision === "always_allow"
+            ? `Sent. ${card.from.display} is always allowed now.`
+            : `Not allowed. ${card.from.display} was told.`,
+        true,
+      );
       refresh(["approvals", "threads", "agents"]);
     } catch (err) {
       fail(err);
@@ -672,14 +744,20 @@ function startHome(root: HTMLElement, data: HomeData): void {
   const pageWorkspace = (): WorkspaceView | null => {
     const route = s().route;
     if (route.page !== "workspace") return null;
-    return s().workspacePage?.workspace.id === route.id ? s().workspacePage!.workspace : (s().workspaces.find((w) => w.id === route.id) ?? null);
+    return s().workspacePage?.workspace.id === route.id
+      ? s().workspacePage!.workspace
+      : (s().workspaces.find((w) => w.id === route.id) ?? null);
   };
   const formError = (err: unknown) => {
     const form = s().wsForm;
     if (form) page.set({ wsForm: { ...form, error: failure(err) } });
   };
   /** Runs one workspace change, then reloads what shows the workspaces. */
-  const wsRun = async (busy: string, job: () => Promise<void>, onError: (err: unknown) => void = fail) => {
+  const wsRun = async (
+    busy: string,
+    job: () => Promise<void>,
+    onError: (err: unknown) => void = fail,
+  ) => {
     if (s().busy) return;
     page.set({ busy });
     try {
@@ -697,7 +775,10 @@ function startHome(root: HTMLElement, data: HomeData): void {
     // The form shows on a Portico's own page: from anywhere else, on the person's own. The name is optional.
     const own = s().workspaces.find((w) => w.kind === "personal" && w.isOwner);
     if (route.page !== "workspace" && own) go(`/p/${encodeURIComponent(own.id)}`);
-    page.set({ wsForm: { kind: "new", name: "", agentIds: [], thenShare, error: "" }, navOpen: false });
+    page.set({
+      wsForm: { kind: "new", name: "", agentIds: [], thenShare, error: "" },
+      navOpen: false,
+    });
   };
 
   const createWorkspace = () => {
@@ -706,11 +787,17 @@ function startHome(root: HTMLElement, data: HomeData): void {
     void wsRun(
       "ws-form",
       async () => {
-        const { workspace } = await api<{ workspace: WorkspaceView }>("POST", "/api/porticos", { name: form.name, agentIds: form.agentIds });
+        const { workspace } = await api<{ workspace: WorkspaceView }>("POST", "/api/porticos", {
+          name: form.name,
+          agentIds: form.agentIds,
+        });
         page.set({ wsForm: null });
         await loadWorkspaces();
         go(`/p/${workspace.id}`);
-        if (form.thenShare) page.set({ wsForm: { kind: "share", email: "", agents: "self", allow: true, error: "" } });
+        if (form.thenShare)
+          page.set({
+            wsForm: { kind: "share", email: "", agents: "self", allow: true, error: "" },
+          });
         else note(`Made ${workspace.phrase}.`, true);
       },
       formError,
@@ -724,9 +811,21 @@ function startHome(root: HTMLElement, data: HomeData): void {
     void wsRun(
       "ws-form",
       async () => {
-        const { share } = await api<{ share: ShareView }>("POST", `/api/porticos/${encodeURIComponent(w.id)}/shares`, { email: form.email.trim() || undefined, agents: form.agents, allow: form.allow });
-        page.set({ wsForm: null, wsMail: share.mail ? { ...s().wsMail, [share.id]: share.mail } : s().wsMail });
-        note(share.email && share.mail === "sent" ? `Share link emailed to ${share.email}.` : "Share link made. Copy the link below and send it.", true);
+        const { share } = await api<{ share: ShareView }>(
+          "POST",
+          `/api/porticos/${encodeURIComponent(w.id)}/shares`,
+          { email: form.email.trim() || undefined, agents: form.agents, allow: form.allow },
+        );
+        page.set({
+          wsForm: null,
+          wsMail: share.mail ? { ...s().wsMail, [share.id]: share.mail } : s().wsMail,
+        });
+        note(
+          share.email && share.mail === "sent"
+            ? `Share link emailed to ${share.email}.`
+            : "Share link made. Copy the link below and send it.",
+          true,
+        );
       },
       formError,
     );
@@ -762,14 +861,25 @@ function startHome(root: HTMLElement, data: HomeData): void {
 
   /** The owner of some Porticos asked to allow each agent a person adds: the answer then says the request waits. */
   const putWorkspaceAgent = async (workspaceId: string, agentId: string) => {
-    const answer = await api<{ waiting?: boolean } | null>("PUT", `/api/porticos/${encodeURIComponent(workspaceId)}/agents/${encodeURIComponent(agentId)}`);
-    if (answer?.waiting) note("Asked the owner of the Portico: the agent comes in once the owner allows the request.", true);
+    const answer = await api<{ waiting?: boolean } | null>(
+      "PUT",
+      `/api/porticos/${encodeURIComponent(workspaceId)}/agents/${encodeURIComponent(agentId)}`,
+    );
+    if (answer?.waiting)
+      note(
+        "Asked the owner of the Portico: the agent comes in once the owner allows the request.",
+        true,
+      );
   };
 
   const setWorkspaceAgent = (workspaceId: string, agentId: string, on: boolean, busy: string) =>
     wsRun(busy, async () => {
       if (on) await putWorkspaceAgent(workspaceId, agentId);
-      else await api("DELETE", `/api/porticos/${encodeURIComponent(workspaceId)}/agents/${encodeURIComponent(agentId)}`);
+      else
+        await api(
+          "DELETE",
+          `/api/porticos/${encodeURIComponent(workspaceId)}/agents/${encodeURIComponent(agentId)}`,
+        );
     });
 
   const pauseWorkspace = (on: boolean) => {
@@ -787,7 +897,10 @@ function startHome(root: HTMLElement, data: HomeData): void {
     const leaving = personId === s().me.id;
     const person = w.people.find((p) => p.id === personId);
     void wsRun("ws-confirm", async () => {
-      await api("DELETE", `/api/porticos/${encodeURIComponent(w.id)}/people/${encodeURIComponent(personId)}`);
+      await api(
+        "DELETE",
+        `/api/porticos/${encodeURIComponent(w.id)}/people/${encodeURIComponent(personId)}`,
+      );
       page.set({ wsConfirm: null });
       if (leaving) {
         await loadWorkspaces();
@@ -820,7 +933,10 @@ function startHome(root: HTMLElement, data: HomeData): void {
     if (s().busy) return;
     page.set({ busy: `ws-mail:${id}` });
     try {
-      const { share } = await api<{ share: ShareView }>("POST", `/api/shares/${encodeURIComponent(id)}/mail`);
+      const { share } = await api<{ share: ShareView }>(
+        "POST",
+        `/api/shares/${encodeURIComponent(id)}/mail`,
+      );
       if (share.mail) page.set({ wsMail: { ...s().wsMail, [id]: share.mail } });
       await settle([loadWorkspacePage()]);
     } catch (err) {
@@ -861,19 +977,25 @@ function startHome(root: HTMLElement, data: HomeData): void {
     }
     const changes: Record<string, unknown> = {};
     if (name !== agent.name) changes.name = name;
-    if (edit.description.trim() !== agent.description) changes.description = edit.description.trim();
+    if (edit.description.trim() !== agent.description)
+      changes.description = edit.description.trim();
     if (Object.keys(changes).length === 0) {
       page.set({ edit: null, saved: false });
       return;
     }
     page.set({ busy: `save:${agent.id}` });
     try {
-      const r = await api<{ agent: AgentView }>("PATCH", `/api/agents/${encodeURIComponent(agent.id)}`, changes);
+      const r = await api<{ agent: AgentView }>(
+        "PATCH",
+        `/api/agents/${encodeURIComponent(agent.id)}`,
+        changes,
+      );
       page.set({ edit: null, saved: true });
       updateAgent(r.agent);
     } catch (err) {
       const current = s().edit;
-      const error = err instanceof ApiError && err.status === 409 ? "Name already in use." : failure(err);
+      const error =
+        err instanceof ApiError && err.status === 409 ? "Name already in use." : failure(err);
       if (current) page.set({ edit: { ...current, error } });
     } finally {
       page.set({ busy: null });
@@ -886,7 +1008,8 @@ function startHome(root: HTMLElement, data: HomeData): void {
     if (!agent || !w || s().busy) return;
     const url = w.url.trim();
     const key = w.key.trim();
-    if (!/^https?:\/\//i.test(url)) return page.set({ wakeEdit: { ...w, error: "Paste the address, starting with https://." } });
+    if (!/^https?:\/\//i.test(url))
+      return page.set({ wakeEdit: { ...w, error: "Paste the address, starting with https://." } });
     if (!key) return page.set({ wakeEdit: { ...w, error: "Paste the key as well." } });
     page.set({ busy: `wake:${agent.id}` });
     try {
@@ -949,7 +1072,8 @@ function startHome(root: HTMLElement, data: HomeData): void {
 
   listen({
     outside(target) {
-      if (s().acctOpen && !target.closest(".menu") && !target.closest("[data-action=acct-toggle]")) page.set({ acctOpen: false });
+      if (s().acctOpen && !target.closest(".menu") && !target.closest("[data-action=acct-toggle]"))
+        page.set({ acctOpen: false });
     },
     escape() {
       if (s().acctOpen) page.set({ acctOpen: false });
@@ -963,11 +1087,16 @@ function startHome(root: HTMLElement, data: HomeData): void {
     input(name, value) {
       const edit = s().edit;
       if (name === "edit-name" && edit) page.set({ edit: { ...edit, name: value, error: "" } });
-      else if (name === "edit-desc" && edit) page.set({ edit: { ...edit, description: value.slice(0, 500) } });
-      else if (name === "wake-url" && s().wakeEdit) page.set({ wakeEdit: { ...s().wakeEdit!, url: value, error: "" } });
-      else if (name === "wake-key" && s().wakeEdit) page.set({ wakeEdit: { ...s().wakeEdit!, key: value, error: "" } });
-      else if (name === "ws-name" && (s().wsForm?.kind === "new" || s().wsForm?.kind === "rename")) page.set({ wsForm: { ...s().wsForm!, name: value, error: "" } as WorkspaceForm });
-      else if (name === "ws-email" && s().wsForm?.kind === "share") page.set({ wsForm: { ...s().wsForm!, email: value, error: "" } as WorkspaceForm });
+      else if (name === "edit-desc" && edit)
+        page.set({ edit: { ...edit, description: value.slice(0, 500) } });
+      else if (name === "wake-url" && s().wakeEdit)
+        page.set({ wakeEdit: { ...s().wakeEdit!, url: value, error: "" } });
+      else if (name === "wake-key" && s().wakeEdit)
+        page.set({ wakeEdit: { ...s().wakeEdit!, key: value, error: "" } });
+      else if (name === "ws-name" && (s().wsForm?.kind === "new" || s().wsForm?.kind === "rename"))
+        page.set({ wsForm: { ...s().wsForm!, name: value, error: "" } as WorkspaceForm });
+      else if (name === "ws-email" && s().wsForm?.kind === "share")
+        page.set({ wsForm: { ...s().wsForm!, email: value, error: "" } as WorkspaceForm });
       else if (name === "filter-agent") setFilter({ agent: value || null });
       else if (name === "filter-project") setFilter({ project: value || null });
     },
@@ -989,7 +1118,9 @@ function startHome(root: HTMLElement, data: HomeData): void {
         case "ws-tick": {
           const form = s().wsForm;
           if (form?.kind !== "new" && form?.kind !== "agents") return;
-          const agentIds = form.agentIds.includes(id) ? form.agentIds.filter((x) => x !== id) : [...form.agentIds, id];
+          const agentIds = form.agentIds.includes(id)
+            ? form.agentIds.filter((x) => x !== id)
+            : [...form.agentIds, id];
           return page.set({ wsForm: { ...form, agentIds, error: "" } });
         }
         case "ws-share-open": {
@@ -997,11 +1128,14 @@ function startHome(root: HTMLElement, data: HomeData): void {
           if (!w) return;
           // The person's own Portico can't be shared: sharing from there starts a new Portico first.
           if (w.kind === "personal") return openNewWorkspace(true);
-          return page.set({ wsForm: { kind: "share", email: "", agents: "self", allow: true, error: "" } });
+          return page.set({
+            wsForm: { kind: "share", email: "", agents: "self", allow: true, error: "" },
+          });
         }
         case "ws-policy": {
           const form = s().wsForm;
-          if (form?.kind === "share") page.set({ wsForm: { ...form, agents: id === "ask" ? "ask" : "self" } });
+          if (form?.kind === "share")
+            page.set({ wsForm: { ...form, agents: id === "ask" ? "ask" : "self" } });
           return;
         }
         case "ws-pause":
@@ -1010,17 +1144,35 @@ function startHome(root: HTMLElement, data: HomeData): void {
           return pauseWorkspace(false);
         case "ws-person-policy": {
           const w = pageWorkspace();
-          if (w) void wsRun(`ws-policy:${id}`, async () => void (await api("PATCH", `/api/porticos/${encodeURIComponent(w.id)}/people/${encodeURIComponent(id)}`, { agents: el.dataset.policy })));
+          if (w)
+            void wsRun(
+              `ws-policy:${id}`,
+              async () =>
+                void (await api(
+                  "PATCH",
+                  `/api/porticos/${encodeURIComponent(w.id)}/people/${encodeURIComponent(id)}`,
+                  { agents: el.dataset.policy },
+                )),
+            );
           return;
         }
         case "ws-contact-remove":
-          return void wsRun(`ws-contact:${id}`, async () => void (await api("DELETE", `/api/contacts/${encodeURIComponent(id)}`)));
+          return void wsRun(
+            `ws-contact:${id}`,
+            async () => void (await api("DELETE", `/api/contacts/${encodeURIComponent(id)}`)),
+          );
         case "ws-people-toggle":
           return page.set({ peopleOpen: !s().peopleOpen });
         case "ws-agents-open":
           return page.set({ wsForm: { kind: "agents", agentIds: [], error: "" } });
         case "ws-rename-open":
-          return page.set({ wsForm: { kind: "rename", name: pageWorkspace()?.named ? pageWorkspace()!.name : "", error: "" } });
+          return page.set({
+            wsForm: {
+              kind: "rename",
+              name: pageWorkspace()?.named ? pageWorkspace()!.name : "",
+              error: "",
+            },
+          });
         case "ws-agent-add": {
           // Back into the person's own Portico, from its page.
           const w = pageWorkspace();
@@ -1106,7 +1258,9 @@ function startHome(root: HTMLElement, data: HomeData): void {
         case "task-toggle":
           return toggleTask(id);
         case "message-toggle":
-          return page.set({ shownMessages: { ...s().shownMessages, [id]: !s().shownMessages[id] } });
+          return page.set({
+            shownMessages: { ...s().shownMessages, [id]: !s().shownMessages[id] },
+          });
         case "outcome":
           return setFilter({ outcome: (id || null) as HomeState["filter"]["outcome"] });
         case "events-toggle": {
@@ -1120,14 +1274,23 @@ function startHome(root: HTMLElement, data: HomeData): void {
         case "details-toggle":
           return page.set({ detailsOpen: !s().detailsOpen });
         case "settings-toggle":
-          return page.set({ settingsOpen: !s().settingsOpen, confirmRemove: false, confirmRevoke: false });
+          return page.set({
+            settingsOpen: !s().settingsOpen,
+            confirmRemove: false,
+            confirmRevoke: false,
+          });
         case "decide":
           return void decide(id, el.dataset.decision as "allow_once" | "always_allow" | "deny");
         case "q-answer":
           return void answerQuestion(id, Number(el.dataset.option));
         case "edit-start": {
           const agent = pageAgent();
-          if (agent) page.set({ edit: { name: agent.name, description: agent.description, error: "" }, saved: false, settingsOpen: true });
+          if (agent)
+            page.set({
+              edit: { name: agent.name, description: agent.description, error: "" },
+              saved: false,
+              settingsOpen: true,
+            });
           return;
         }
         case "edit-cancel":
@@ -1168,13 +1331,20 @@ function startHome(root: HTMLElement, data: HomeData): void {
         case "allow-remove": {
           const agent = pageAgent();
           if (!agent) return;
-          api("DELETE", `/api/agents/${encodeURIComponent(agent.id)}/allow/${encodeURIComponent(id)}`)
+          api(
+            "DELETE",
+            `/api/agents/${encodeURIComponent(agent.id)}/allow/${encodeURIComponent(id)}`,
+          )
             .then(loadAgentPage)
             .catch(fail);
           return;
         }
         case "wake-start":
-          return page.set({ wakeEdit: { url: "", key: "", error: "" }, saved: false, settingsOpen: true });
+          return page.set({
+            wakeEdit: { url: "", key: "", error: "" },
+            saved: false,
+            settingsOpen: true,
+          });
         case "wake-cancel":
           return page.set({ wakeEdit: null });
         case "wake-remove":
@@ -1216,7 +1386,11 @@ function startHome(root: HTMLElement, data: HomeData): void {
   const recheckWake = () => {
     const now = Date.now();
     const shown = [...s().agents, ...(s().agentPage ? [s().agentPage!.agent] : [])];
-    const due = new Set(shown.flatMap((a) => [a.wake?.recheckAt, a.stateRecheckAt]).filter((at): at is string => !!at && Date.parse(at) <= now));
+    const due = new Set(
+      shown
+        .flatMap((a) => [a.wake?.recheckAt, a.stateRecheckAt])
+        .filter((at): at is string => !!at && Date.parse(at) <= now),
+    );
     for (const at of retries.keys()) if (!due.has(at)) retries.delete(at);
     const ready = [...due].filter((at) => (retries.get(at)?.next ?? 0) <= now);
     if (ready.length === 0) return;
@@ -1237,7 +1411,13 @@ function startHome(root: HTMLElement, data: HomeData): void {
     api<{ people: PersonRow[] }>("GET", "/api/people")
       .then((r) => r.people.find((p) => p.role === "owner")?.name ?? null)
       .catch(() => null)
-      .then((owner) => note(owner ? `Welcome to Portico. Approved by ${owner} at ${clock(new Date().toISOString())}.` : "Welcome to Portico."));
+      .then((owner) =>
+        note(
+          owner
+            ? `Welcome to Portico. Approved by ${owner} at ${clock(new Date().toISOString())}.`
+            : "Welcome to Portico.",
+        ),
+      );
   }
 
   page.paint();
@@ -1248,7 +1428,11 @@ function startHome(root: HTMLElement, data: HomeData): void {
 // ---- Settings ----
 
 function startSettings(root: HTMLElement, data: SettingsData): void {
-  const page = new Page<SettingsState>(root, settingsState({ ...data, now: Date.now() }), renderSettings);
+  const page = new Page<SettingsState>(
+    root,
+    settingsState({ ...data, now: Date.now() }),
+    renderSettings,
+  );
   const s = () => page.state;
   const add = new AddFlow(page, (agent) => {
     if (agent) void loadComputers();
@@ -1256,7 +1440,10 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
 
   const loadPeople = async () => {
     try {
-      const r = await api<{ people: PersonRow[]; invites: InviteView[]; claims: ClaimView[] }>("GET", "/api/people");
+      const r = await api<{ people: PersonRow[]; invites: InviteView[]; claims: ClaimView[] }>(
+        "GET",
+        "/api/people",
+      );
       page.set({ people: r.people, invites: r.invites, claims: r.claims });
     } catch (err) {
       failure(err);
@@ -1266,7 +1453,9 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
   };
   const loadComputers = async () => {
     try {
-      page.set({ computers: (await api<{ computers: ComputerView[] }>("GET", "/api/computers")).computers });
+      page.set({
+        computers: (await api<{ computers: ComputerView[] }>("GET", "/api/computers")).computers,
+      });
     } catch (err) {
       failure(err);
       if (s().computers === null) page.set({ computers: [] });
@@ -1275,7 +1464,9 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
   const loadPasskeys = async () => {
     if (!s().passwords) return;
     try {
-      page.set({ passkeys: (await api<{ passkeys: PasskeyView[] }>("GET", "/api/passkeys")).passkeys });
+      page.set({
+        passkeys: (await api<{ passkeys: PasskeyView[] }>("GET", "/api/passkeys")).passkeys,
+      });
     } catch (err) {
       // No passkeys endpoint: the Passkeys row stays hidden.
       failure(err);
@@ -1308,7 +1499,11 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
     if (s().add && (t.has("computers") || t.has("approvals") || t.has("agents"))) void add.check();
   };
 
-  const run = async (busy: string, job: () => Promise<void>, onError: (message: string, err: unknown) => void) => {
+  const run = async (
+    busy: string,
+    job: () => Promise<void>,
+    onError: (message: string, err: unknown) => void,
+  ) => {
     if (s().busy) return;
     page.set({ busy });
     try {
@@ -1325,7 +1520,8 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
     const form = s().invite;
     if (!form) return;
     const name = form.name.trim();
-    const problem = name === "" ? "Enter a name." : Array.from(name).length > 40 ? "40 characters max." : "";
+    const problem =
+      name === "" ? "Enter a name." : Array.from(name).length > 40 ? "40 characters max." : "";
     if (problem) return page.set({ invite: { ...form, error: problem } });
     void run(
       "invite",
@@ -1353,7 +1549,13 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
         const r = await api<{ person?: PersonView } | null>("PATCH", "/api/me", { name });
         page.set({ nameForm: null, me: r?.person ?? { ...s().me, name } });
       },
-      (message, err) => page.set({ nameForm: { ...form, error: err instanceof ApiError && err.status === 409 ? "Name already in use." : message } }),
+      (message, err) =>
+        page.set({
+          nameForm: {
+            ...form,
+            error: err instanceof ApiError && err.status === 409 ? "Name already in use." : message,
+          },
+        }),
     );
   };
 
@@ -1375,14 +1577,20 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
   const savePassword = () => {
     const form = s().passwordForm;
     if (!form) return;
-    if (!form.current) return page.set({ passwordForm: { ...form, error: "Enter the current password." } });
-    if (form.next.length < 12) return page.set({ passwordForm: { ...form, error: "Use at least 12 characters." } });
+    if (!form.current)
+      return page.set({ passwordForm: { ...form, error: "Enter the current password." } });
+    if (form.next.length < 12)
+      return page.set({ passwordForm: { ...form, error: "Use at least 12 characters." } });
     void run(
       "password",
       async () => {
         await api("POST", "/api/me/password", { current: form.current, next: form.next });
         // The change removed every passkey; the answer signed this browser back in.
-        page.set({ passwordForm: null, passwordChanged: true, passkeys: s().passkeys === null ? null : [] });
+        page.set({
+          passwordForm: null,
+          passwordChanged: true,
+          passkeys: s().passkeys === null ? null : [],
+        });
       },
       (message) => page.set({ passwordForm: { ...form, current: "", error: message } }),
     );
@@ -1393,7 +1601,8 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
     if (!form) return;
     const name = form.name.trim();
     if (!name) return page.set({ passkeyForm: { ...form, error: "Enter a name." } });
-    if (!form.current) return page.set({ passkeyForm: { ...form, error: "Enter the current password." } });
+    if (!form.current)
+      return page.set({ passkeyForm: { ...form, error: "Enter the current password." } });
     if (!passkeys || s().busy) return;
     page.set({ busy: "passkey" });
     passkeys
@@ -1405,7 +1614,10 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) return void failure(err);
         const latest = s().passkeyForm;
-        if (latest) page.set({ passkeyForm: { ...latest, current: "", error: passkeys!.passkeyProblem(err) } });
+        if (latest)
+          page.set({
+            passkeyForm: { ...latest, current: "", error: passkeys!.passkeyProblem(err) },
+          });
       })
       .finally(() => page.set({ busy: null }));
   };
@@ -1418,7 +1630,8 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
 
   listen({
     outside(target) {
-      if (s().acctOpen && !target.closest(".menu") && !target.closest("[data-action=acct-toggle]")) page.set({ acctOpen: false });
+      if (s().acctOpen && !target.closest(".menu") && !target.closest("[data-action=acct-toggle]"))
+        page.set({ acctOpen: false });
     },
     escape() {
       if (s().acctOpen) page.set({ acctOpen: false });
@@ -1426,12 +1639,18 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
     },
     input(name, value) {
       if (name === "invite-name" && s().invite) page.set({ invite: { name: value, error: "" } });
-      else if (name === "name-field" && s().nameForm) page.set({ nameForm: { name: value, error: "" } });
-      else if (name === "handle-field" && s().handleForm) page.set({ handleForm: { handle: value, error: "" } });
-      else if (name === "pw-current" && s().passwordForm) page.set({ passwordForm: { ...s().passwordForm!, current: value, error: "" } });
-      else if (name === "pw-next" && s().passwordForm) page.set({ passwordForm: { ...s().passwordForm!, next: value, error: "" } });
-      else if (name === "pk-name" && s().passkeyForm) page.set({ passkeyForm: { ...s().passkeyForm!, name: value, error: "" } });
-      else if (name === "pk-current" && s().passkeyForm) page.set({ passkeyForm: { ...s().passkeyForm!, current: value, error: "" } });
+      else if (name === "name-field" && s().nameForm)
+        page.set({ nameForm: { name: value, error: "" } });
+      else if (name === "handle-field" && s().handleForm)
+        page.set({ handleForm: { handle: value, error: "" } });
+      else if (name === "pw-current" && s().passwordForm)
+        page.set({ passwordForm: { ...s().passwordForm!, current: value, error: "" } });
+      else if (name === "pw-next" && s().passwordForm)
+        page.set({ passwordForm: { ...s().passwordForm!, next: value, error: "" } });
+      else if (name === "pk-name" && s().passkeyForm)
+        page.set({ passkeyForm: { ...s().passkeyForm!, name: value, error: "" } });
+      else if (name === "pk-current" && s().passkeyForm)
+        page.set({ passkeyForm: { ...s().passkeyForm!, current: value, error: "" } });
     },
     form(name) {
       if (name === "invite-create") createInvite();
@@ -1463,7 +1682,10 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
           return page.set({ invite: null });
         case "invite-copy": {
           const link = s().invites.find((i) => i.id === id)?.link ?? s().links[id];
-          if (link) void copyText(link, `invite-${id}`).then(() => page.set({ copied: { ...s().copied, [id]: true } }));
+          if (link)
+            void copyText(link, `invite-${id}`).then(() =>
+              page.set({ copied: { ...s().copied, [id]: true } }),
+            );
           return;
         }
         case "invite-revoke": {
@@ -1513,7 +1735,10 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
               await api("POST", `/api/claims/${encodeURIComponent(id)}`, { decision });
               page.set({
                 claims: s().claims.filter((c) => c.personId !== id),
-                peopleNotice: decision === "approve" ? `${claim.name} joined.` : `Declined. The invite for ${claim.inviteName} no longer works.`,
+                peopleNotice:
+                  decision === "approve"
+                    ? `${claim.name} joined.`
+                    : `Declined. The invite for ${claim.inviteName} no longer works.`,
               });
               void loadPeople();
             },
@@ -1544,7 +1769,10 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
           return void run(
             `unallow:${id}`,
             async () => {
-              const { computer } = await api<{ computer: ComputerView }>("PUT", `/api/computers/${encodeURIComponent(id)}/always-allow`);
+              const { computer } = await api<{ computer: ComputerView }>(
+                "PUT",
+                `/api/computers/${encodeURIComponent(id)}/always-allow`,
+              );
               page.set({
                 computers: (s().computers ?? []).map((c) => (c.id === id ? computer : c)),
                 compNotice: `Sessions on ${computer.name} are always allowed, now and later.`,
@@ -1556,7 +1784,10 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
           return void run(
             `key:${id}`,
             async () => {
-              const { computer } = await api<{ computer: ComputerView }>("DELETE", `/api/computers/${encodeURIComponent(id)}/key`);
+              const { computer } = await api<{ computer: ComputerView }>(
+                "DELETE",
+                `/api/computers/${encodeURIComponent(id)}/key`,
+              );
               page.set({
                 computers: (s().computers ?? []).map((c) => (c.id === id ? computer : c)),
                 compNotice: `Signing key removed from ${computer.name}. Its token works alone again, and messages from there show as relayed. To put a key back, join again on that computer.`,
@@ -1568,8 +1799,14 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
           return void run(
             `key:${id}`,
             async () => {
-              const { agent } = await api<{ agent: AgentView }>("DELETE", `/api/agents/${encodeURIComponent(id)}/key`);
-              page.set({ agents: s().agents.map((a) => (a.id === id ? agent : a)), compNotice: `Signing key removed from ${agent.display}. Its token works alone again.` });
+              const { agent } = await api<{ agent: AgentView }>(
+                "DELETE",
+                `/api/agents/${encodeURIComponent(id)}/key`,
+              );
+              page.set({
+                agents: s().agents.map((a) => (a.id === id ? agent : a)),
+                compNotice: `Signing key removed from ${agent.display}. Its token works alone again.`,
+              });
             },
             (message) => page.set({ compNotice: message }),
           );
@@ -1584,7 +1821,11 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
             `sagent:${id}`,
             async () => {
               await api("DELETE", `/api/agents/${encodeURIComponent(id)}`);
-              page.set({ agents: s().agents.filter((a) => a.id !== id), confirmAgent: null, compNotice: `${agent.display} removed and signed out.` });
+              page.set({
+                agents: s().agents.filter((a) => a.id !== id),
+                confirmAgent: null,
+                compNotice: `${agent.display} removed and signed out.`,
+              });
               void loadComputers();
             },
             (message) => page.set({ compNotice: message }),
@@ -1594,7 +1835,10 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
           return void run(
             `unallow:${id}`,
             async () => {
-              const { computer } = await api<{ computer: ComputerView }>("DELETE", `/api/computers/${encodeURIComponent(id)}/always-allow`);
+              const { computer } = await api<{ computer: ComputerView }>(
+                "DELETE",
+                `/api/computers/${encodeURIComponent(id)}/always-allow`,
+              );
               page.set({
                 computers: (s().computers ?? []).map((c) => (c.id === id ? computer : c)),
                 compNotice: `New sessions on ${computer.name} are asked about again.`,
@@ -1611,7 +1855,10 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
         case "handle-cancel":
           return page.set({ handleForm: null });
         case "password-open":
-          return page.set({ passwordForm: { current: "", next: "", error: "" }, passwordChanged: false });
+          return page.set({
+            passwordForm: { current: "", next: "", error: "" },
+            passwordChanged: false,
+          });
         case "password-cancel":
           return page.set({ passwordForm: null });
         case "passkey-open":

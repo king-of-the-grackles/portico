@@ -10,8 +10,15 @@ const ORIGIN = { Origin: BASE_URL };
  * Signs the browser context in as the Descope user: POST /api/session with a real session JWT, as the sign-in page
  * does once Descope's component finishes. Returns where Portico sends the person next.
  */
-export async function signIn(context: BrowserContext, email: string, next?: string): Promise<string> {
-  const res = await context.request.post("/api/session", { headers: ORIGIN, data: { token: await sessionJwt(email), ...(next ? { next } : {}) } });
+export async function signIn(
+  context: BrowserContext,
+  email: string,
+  next?: string,
+): Promise<string> {
+  const res = await context.request.post("/api/session", {
+    headers: ORIGIN,
+    data: { token: await sessionJwt(email), ...(next ? { next } : {}) },
+  });
   if (!res.ok()) throw new Error(`POST /api/session answered ${res.status()}: ${await res.text()}`);
   return (await res.json()).next;
 }
@@ -26,7 +33,8 @@ export async function newSession(email: string): Promise<{ storage: any; next: s
   const api = await request.newContext({ baseURL: BASE_URL, extraHTTPHeaders: ORIGIN });
   try {
     const res = await api.post("/api/session", { data: { token: await sessionJwt(email) } });
-    if (!res.ok()) throw new Error(`POST /api/session answered ${res.status()}: ${await res.text()}`);
+    if (!res.ok())
+      throw new Error(`POST /api/session answered ${res.status()}: ${await res.text()}`);
     return { storage: await api.storageState(), next: (await res.json()).next };
   } finally {
     await api.dispose();

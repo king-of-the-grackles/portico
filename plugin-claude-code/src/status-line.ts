@@ -21,8 +21,12 @@ export interface Line {
   rate_limits: { five_hour: Usage; seven_day: Usage };
 }
 
-const obj = (value: unknown): Record<string, unknown> | null => (value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
-const num = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null);
+const obj = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+const num = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 const percent = (value: unknown): number | null => {
   const n = num(value);
   return n === null ? null : Math.min(n, 100);
@@ -47,7 +51,10 @@ export function pickLine(input: unknown): Line | null {
   return {
     session_id: session,
     model: typeof model === "string" && MODEL_ID.test(model) ? { id: model } : null,
-    context_window: { context_window_size: num(window?.context_window_size), used_percentage: percent(window?.used_percentage) },
+    context_window: {
+      context_window_size: num(window?.context_window_size),
+      used_percentage: percent(window?.used_percentage),
+    },
     rate_limits: { five_hour: usage(limits?.five_hour), seven_day: usage(limits?.seven_day) },
   };
 }
@@ -55,7 +62,9 @@ export function pickLine(input: unknown): Line | null {
 /** The person's own status line command, as it was before the add-on went on; null when there was none. */
 export function wrappedCommand(folder: string): string | null {
   try {
-    const command = obj(obj(JSON.parse(readFileSync(join(folder, "status-line.json"), "utf8")))?.wrapped)?.command;
+    const command = obj(
+      obj(JSON.parse(readFileSync(join(folder, "status-line.json"), "utf8")))?.wrapped,
+    )?.command;
     return typeof command === "string" && command.trim() !== "" ? command : null;
   } catch {
     return null;
@@ -79,7 +88,10 @@ export function runStatusLine(folder: string, input: string): number {
   }
   const command = wrappedCommand(folder);
   if (!command) return 0;
-  return spawnSync(command, { shell: true, input, stdio: ["pipe", "inherit", "inherit"] }).status ?? 1;
+  return (
+    spawnSync(command, { shell: true, input, stdio: ["pipe", "inherit", "inherit"] }).status ?? 1
+  );
 }
 
-if (import.meta.main) process.exit(runStatusLine(dirname(import.meta.path), await Bun.stdin.text()));
+if (import.meta.main)
+  process.exit(runStatusLine(dirname(import.meta.path), await Bun.stdin.text()));

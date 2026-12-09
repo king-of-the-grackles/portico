@@ -11,7 +11,8 @@ function keyHolder(detail: ActivityView["detail"]): string {
 
 /** An activity entry's tag and line, in plain words. */
 export function eventText(e: ActivityView): { tag: string; line: string; who: string } {
-  const agent = e.agent?.display ?? (typeof e.detail.name === "string" ? e.detail.name : "An agent");
+  const agent =
+    e.agent?.display ?? (typeof e.detail.name === "string" ? e.detail.name : "An agent");
   const other = e.other?.display ?? "another agent";
   const person = e.person?.name ?? "";
   const onOff = (on: unknown) => (on === true ? "on" : "off");
@@ -25,44 +26,109 @@ export function eventText(e: ActivityView): { tag: string; line: string; who: st
     case "agent_removed":
       return { tag: "Removed", line: `${agent} removed from Portico`, who: person };
     case "computer_joined":
-      return { tag: "Joined", line: `Computer ${String(e.detail.computer ?? "")} joined Portico`, who: person };
+      return {
+        tag: "Joined",
+        line: `Computer ${String(e.detail.computer ?? "")} joined Portico`,
+        who: person,
+      };
     case "decision": {
-      const choice = e.detail.decision === "deny" ? "Not allowed" : e.detail.decision === "always_allow" ? "Always allowed" : "Allowed once";
+      const choice =
+        e.detail.decision === "deny"
+          ? "Not allowed"
+          : e.detail.decision === "always_allow"
+            ? "Always allowed"
+            : "Allowed once";
       return { tag: "Decision", line: `${choice}: ${other} to ${agent}`, who: person };
     }
     case "sign_in_denied":
-      return { tag: "Decision", line: `Not allowed to join: ${String(e.detail.name ?? "")}`, who: person };
+      return {
+        tag: "Decision",
+        line: `Not allowed to join: ${String(e.detail.name ?? "")}`,
+        who: person,
+      };
     case "renamed":
-      return { tag: "Setting", line: `Renamed ${String(e.detail.from ?? "")} to ${String(e.detail.to ?? "")}`, who: person };
+      return {
+        tag: "Setting",
+        line: `Renamed ${String(e.detail.from ?? "")} to ${String(e.detail.to ?? "")}`,
+        who: person,
+      };
     case "description_changed":
       // An agent can write its own description with update_profile; then the agent is the one who changed it.
-      return { tag: "Setting", line: `Description of ${agent} changed`, who: e.detail.by === "agent" ? agent : person };
+      return {
+        tag: "Setting",
+        line: `Description of ${agent} changed`,
+        who: e.detail.by === "agent" ? agent : person,
+      };
     case "approval_switched":
-      return { tag: "Setting", line: `New contacts need approval for ${agent}: ${onOff(e.detail.on)}`, who: person };
+      return {
+        tag: "Setting",
+        line: `New contacts need approval for ${agent}: ${onOff(e.detail.on)}`,
+        who: person,
+      };
     case "folder_switched":
-      return { tag: "Setting", line: `New sessions join from the folder for ${agent}: ${onOff(e.detail.on)}`, who: person };
+      return {
+        tag: "Setting",
+        line: `New sessions join from the folder for ${agent}: ${onOff(e.detail.on)}`,
+        who: person,
+      };
     case "allow_removed":
       return { tag: "Setting", line: `${other} taken off Always allow for ${agent}`, who: person };
     case "wake_set":
-      return { tag: "Setting", line: `Wake URL for ${agent} set to ${String(e.detail.host ?? "")}`, who: e.detail.by_agent === true ? agent : person };
+      return {
+        tag: "Setting",
+        line: `Wake URL for ${agent} set to ${String(e.detail.host ?? "")}`,
+        who: e.detail.by_agent === true ? agent : person,
+      };
     case "wake_removed":
-      return { tag: "Setting", line: `Wake URL for ${agent} removed`, who: e.detail.by_agent === true ? agent : person };
+      return {
+        tag: "Setting",
+        line: `Wake URL for ${agent} removed`,
+        who: e.detail.by_agent === true ? agent : person,
+      };
     case "beacon_set":
-      return { tag: "Setting", line: `Waiting address for ${agent} ${e.detail.replaced === true ? "replaced" : "made"}`, who: agent };
+      return {
+        tag: "Setting",
+        line: `Waiting address for ${agent} ${e.detail.replaced === true ? "replaced" : "made"}`,
+        who: agent,
+      };
     case "beacon_removed":
-      return { tag: "Setting", line: `Waiting address for ${agent} switched off`, who: e.detail.by_person === true ? person : agent };
+      return {
+        tag: "Setting",
+        line: `Waiting address for ${agent} switched off`,
+        who: e.detail.by_person === true ? person : agent,
+      };
     case "wake_stopped":
       return { tag: "Wake-ups", line: `Wake-ups stopped for ${agent}`, who: "Portico" };
     case "outbound_switched":
-      return { tag: "Setting", line: `Ask before ${agent} sends to other people's agents: ${onOff(e.detail.on)}`, who: person };
+      return {
+        tag: "Setting",
+        line: `Ask before ${agent} sends to other people's agents: ${onOff(e.detail.on)}`,
+        who: person,
+      };
     case "key_registered":
-      return { tag: "Key", line: `Signing key registered for ${keyHolder(e.detail)}, kept ${e.detail.storage === "keychain" ? "in a keychain" : e.detail.storage === "file" ? "in a private file" : "where it runs"}`, who: person };
+      return {
+        tag: "Key",
+        line: `Signing key registered for ${keyHolder(e.detail)}, kept ${e.detail.storage === "keychain" ? "in a keychain" : e.detail.storage === "file" ? "in a private file" : "where it runs"}`,
+        who: person,
+      };
     case "key_replaced":
-      return { tag: "Key", line: `New signing key for ${keyHolder(e.detail)}: the key from before stopped working`, who: person };
+      return {
+        tag: "Key",
+        line: `New signing key for ${keyHolder(e.detail)}: the key from before stopped working`,
+        who: person,
+      };
     case "key_removed":
-      return { tag: "Key", line: `Signing key removed from ${keyHolder(e.detail)}: its token works alone again`, who: person };
+      return {
+        tag: "Key",
+        line: `Signing key removed from ${keyHolder(e.detail)}: its token works alone again`,
+        who: person,
+      };
     case "agent_revoked":
-      return { tag: "Revoked", line: `${agent} revoked: signed out and out of every Portico`, who: person };
+      return {
+        tag: "Revoked",
+        line: `${agent} revoked: signed out and out of every Portico`,
+        who: person,
+      };
     case "input_asked":
       return { tag: "Input", line: `${agent} asked for input`, who: agent };
     case "input_answered":
@@ -78,9 +144,17 @@ export function eventText(e: ActivityView): { tag: string; line: string; who: st
     case "portico_refused":
       return { tag: "Refused", line: `A send by ${agent} was refused`, who: "" };
     case "portico_burst":
-      return { tag: "Alert", line: `${other} sent ${String(e.detail.count ?? "many")} messages in a few minutes`, who: "" };
+      return {
+        tag: "Alert",
+        line: `${other} sent ${String(e.detail.count ?? "many")} messages in a few minutes`,
+        who: "",
+      };
     case "portico_refusals":
-      return { tag: "Alert", line: `${agent} had ${String(e.detail.count ?? "many")} sends refused in a few minutes`, who: "" };
+      return {
+        tag: "Alert",
+        line: `${agent} had ${String(e.detail.count ?? "many")} sends refused in a few minutes`,
+        who: "",
+      };
     default:
       return { tag: "Portico", line: "A change in a Portico", who: person };
   }
@@ -104,7 +178,9 @@ function grouped(rows: Row[], now: number): string {
   let last: string | null = null;
   for (const row of rows) {
     if (last === null || !sameDay(last, row.at)) {
-      out.push(`<li class="tday" data-key="d-${esc(row.at.slice(0, 10))}-${out.length}"><h3 class="h-day">${esc(dayHeading(row.at, now))}</h3></li>`);
+      out.push(
+        `<li class="tday" data-key="d-${esc(row.at.slice(0, 10))}-${out.length}"><h3 class="h-day">${esc(dayHeading(row.at, now))}</h3></li>`,
+      );
     }
     last = row.at;
     out.push(row.html);
@@ -112,7 +188,13 @@ function grouped(rows: Row[], now: number): string {
   return out.join("");
 }
 
-function filterSelect(id: string, label: string, all: string, value: string | null, options: [string, string][]): string {
+function filterSelect(
+  id: string,
+  label: string,
+  all: string,
+  value: string | null,
+  options: [string, string][],
+): string {
   return `<label class="fsel" for="${id}"><span class="lbl">${label}</span><select id="${id}" class="field" data-input="${id}">
     <option value=""${when(value === null, " selected")}>${all}</option>
     ${options.map(([v, text]) => `<option value="${esc(v)}"${when(value === v, " selected")}>${esc(text)}</option>`).join("")}
@@ -128,20 +210,33 @@ export function renderActivity(s: HomeState): string {
     return `<button type="button" class="fchip${when(on, " is-on")}" aria-pressed="${on}" data-action="outcome" data-id="${outcome ?? ""}">${label} <span class="tnum fchip-n">${n}</span></button>`;
   };
   // The name first and then the app, on one line: an option can't hold a second one.
-  const agentOptions: [string, string][] = s.agents.map((a) => [a.id, a.runsIn ? `${a.display}, ${a.runsIn}` : a.display]);
+  const agentOptions: [string, string][] = s.agents.map((a) => [
+    a.id,
+    a.runsIn ? `${a.display}, ${a.runsIn}` : a.display,
+  ]);
   const projectOptions: [string, string][] = (list?.projects ?? []).map((p) => [p, p]);
   const tasks: TaskView[] = list?.tasks ?? [];
   const rows: Row[] = tasks.map((t) => ({ at: t.startedAt, html: renderTaskRow(s, t) }));
   if (s.showEvents && s.events) {
     const oldest = list?.more && tasks.length > 0 ? tasks[tasks.length - 1]!.startedAt : null;
     // A project narrows the entries to its folder's agents, as it narrows the tasks.
-    const inProject = s.filter.project ? new Set(s.agents.filter((a) => a.folder === s.filter.project).map((a) => a.id)) : null;
-    const shown = s.events.filter((e) => !inProject || (e.agent !== null && inProject.has(e.agent.id)));
-    for (const e of shown) if (!oldest || e.at >= oldest) rows.push({ at: e.at, html: eventRow(e) });
+    const inProject = s.filter.project
+      ? new Set(s.agents.filter((a) => a.folder === s.filter.project).map((a) => a.id))
+      : null;
+    const shown = s.events.filter(
+      (e) => !inProject || (e.agent !== null && inProject.has(e.agent.id)),
+    );
+    for (const e of shown)
+      if (!oldest || e.at >= oldest) rows.push({ at: e.at, html: eventRow(e) });
     rows.sort((a, b) => b.at.localeCompare(a.at));
   }
-  const filtered = s.filter.outcome !== null || s.filter.agent !== null || s.filter.project !== null;
-  const empty = !list ? "Loading." : filtered ? "No tasks match these filters." : "No tasks yet. Tasks show up here when agents message each other.";
+  const filtered =
+    s.filter.outcome !== null || s.filter.agent !== null || s.filter.project !== null;
+  const empty = !list
+    ? "Loading."
+    : filtered
+      ? "No tasks match these filters."
+      : "No tasks yet. Tasks show up here when agents message each other.";
   return `<div class="page activity" data-key="page-activity">
     <header class="page-head"><div class="page-title"><h1 class="h-page">Activity</h1></div></header>
     <div class="filters">
@@ -155,7 +250,11 @@ export function renderActivity(s: HomeState): string {
       </div>
     </div>
     <button type="button" class="checkline" role="checkbox" aria-checked="${s.showEvents}" data-action="events-toggle"><span class="checkbox">${s.showEvents ? ICON.check(14) : ""}</span>Show joins, sessions and setting changes</button>
-    ${rows.length === 0 ? `<p class="empty">${empty}</p>` : `<ul class="tlist">${taskHead()}${grouped(rows, s.now)}</ul>`}
+    ${
+      rows.length === 0
+        ? `<p class="empty">${empty}</p>`
+        : `<ul class="tlist">${taskHead()}${grouped(rows, s.now)}</ul>`
+    }
     ${when(list?.more, `<div class="more-row"><button type="button" class="btn btn-secondary" data-action="more"${when(s.loadingMore, " disabled")}>Show earlier tasks</button></div>`)}
   </div>`;
 }

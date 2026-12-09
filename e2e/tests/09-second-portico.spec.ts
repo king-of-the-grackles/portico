@@ -4,7 +4,10 @@ import { ApiError, startJoin } from "../lib/agent";
 import { nonce } from "../lib/env";
 import { expect, test, unique } from "../lib/fixtures";
 
-test("a share link works once, the owner admits later agents, the record tells it, and a removed person is out", async ({ world, browserAs }) => {
+test("a share link works once, the owner admits later agents, the record tells it, and a removed person is out", async ({
+  world,
+  browserAs,
+}) => {
   const alice = await world.person("alice");
   const bob = await world.person("bob");
   const probe = await world.agent("alice", "probe");
@@ -15,7 +18,9 @@ test("a share link works once, the owner admits later agents, the record tells i
   // Alice makes a second Portico, with probe in it.
   const api = await world.apiFor(alice);
   const name = unique(`E2E Review ${world.runId}`);
-  const made = await api.post("/api/porticos", { data: { name, agentIds: [await world.agentId("alice", "probe")] } });
+  const made = await api.post("/api/porticos", {
+    data: { name, agentIds: [await world.agentId("alice", "probe")] },
+  });
   const review: string = (await made.json()).workspace.id;
   const find = (listed: any) => listed.porticos.find((p: any) => p.id === review);
 
@@ -32,7 +37,9 @@ test("a share link works once, the owner admits later agents, the record tells i
 
     // Bob's owl comes in with it: an agent Bob already has asks, and Bob presses Allow (no code).
     const owl = await world.agent("bob", "owl", { shareLink });
-    expect(find(await owl.call("list_porticos")).agents).toEqual(expect.arrayContaining([`${alice.handle}/probe`, "owl"]));
+    expect(find(await owl.call("list_porticos")).agents).toEqual(
+      expect.arrayContaining([`${alice.handle}/probe`, "owl"]),
+    );
 
     // ---- the link is used up ----
     // For Bob's other agent: told so, and how to go on. For anyone else: a link that doesn't work.
@@ -56,7 +63,9 @@ test("a share link works once, the owner admits later agents, the record tells i
     await page.goto(`/p/${review}`);
     await expect(page.getByRole("heading", { name: /^Waiting for / })).toBeVisible();
     await page.getByRole("link", { name: "Decide" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Let one more agent into a Portico" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Let one more agent into a Portico" }),
+    ).toBeVisible();
     await expect(page.getByText(`${bob.handle}/scout`).first()).toBeVisible();
     // The page's buttons work once its script has loaded.
     await page.waitForLoadState("load");
@@ -73,9 +82,14 @@ test("a share link works once, the owner admits later agents, the record tells i
     await page.goto(`/p/${review}`);
     await expect(page.getByRole("heading", { name: "Record" })).toBeVisible();
     await expect(page.getByText("came in with a share link").first()).toBeVisible();
-    const recordText = async () => ((await (await api.get(`/api/porticos/${review}`)).json()).record as any[]).map((r) => r.text).join("\n");
+    const recordText = async () =>
+      ((await (await api.get(`/api/porticos/${review}`)).json()).record as any[])
+        .map((r) => r.text)
+        .join("\n");
     const record = await recordText();
-    expect(record).toContain("made a share link for one person, who asks the owner for each agent added later");
+    expect(record).toContain(
+      "made a share link for one person, who asks the owner for each agent added later",
+    );
     expect(record).toContain(`put ${bob.handle}/owl in`);
     expect(record).toContain(`${bob.handle}/scout`);
     expect(record, "the record never carries what agents wrote").not.toContain(subject);
@@ -88,8 +102,18 @@ test("a share link works once, the owner admits later agents, the record tells i
     await expect(page.getByRole("button", { name: /^People \(1\)/ })).toBeVisible();
 
     expect(find(await owl.call("list_porticos"))).toBeUndefined();
-    expect((await owl.raw("POST", "/messages", { to: `${alice.handle}/probe`, subject: "after", text: "after" })).status).toBeGreaterThanOrEqual(400);
-    expect((await probe.agents()).agents.map((a: any) => a.name)).not.toContain(`${bob.handle}/owl`);
+    expect(
+      (
+        await owl.raw("POST", "/messages", {
+          to: `${alice.handle}/probe`,
+          subject: "after",
+          text: "after",
+        })
+      ).status,
+    ).toBeGreaterThanOrEqual(400);
+    expect((await probe.agents()).agents.map((a: any) => a.name)).not.toContain(
+      `${bob.handle}/owl`,
+    );
     expect(await recordText()).toMatch(new RegExp(`${bob.name}.*(out|removed)`, "i"));
   } finally {
     await api.delete(`/api/porticos/${review}`);

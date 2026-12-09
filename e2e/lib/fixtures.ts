@@ -2,24 +2,26 @@
 import { test as base, expect, type Page } from "@playwright/test";
 import { type Person, World } from "./world";
 
-export const test = base.extend<{ browserAs: (person: Person) => Promise<Page> }, { world: World }>({
-  world: [
-    async ({ browser }, use) => {
-      await use(new World(browser));
-    },
-    { scope: "worker" },
-  ],
+export const test = base.extend<{ browserAs: (person: Person) => Promise<Page> }, { world: World }>(
+  {
+    world: [
+      async ({ browser }, use) => {
+        await use(new World(browser));
+      },
+      { scope: "worker" },
+    ],
 
-  browserAs: async ({ world }, use) => {
-    const contexts: { close(): Promise<void> }[] = [];
-    await use(async (person) => {
-      const context = await world.contextFor(person);
-      contexts.push(context);
-      return context.newPage();
-    });
-    for (const context of contexts) await context.close();
+    browserAs: async ({ world }, use) => {
+      const contexts: { close(): Promise<void> }[] = [];
+      await use(async (person) => {
+        const context = await world.contextFor(person);
+        contexts.push(context);
+        return context.newPage();
+      });
+      for (const context of contexts) await context.close();
+    },
   },
-});
+);
 
 export { expect };
 

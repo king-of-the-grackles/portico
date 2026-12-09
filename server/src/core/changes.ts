@@ -1,7 +1,16 @@
 import { errorName, log } from "../log";
 
 /** What changed, for people's pages: each page fetches again whatever it shows for these topics. */
-const TOPICS = ["agents", "approvals", "threads", "people", "computers", "me", "activity", "workspaces"] as const;
+const TOPICS = [
+  "agents",
+  "approvals",
+  "threads",
+  "people",
+  "computers",
+  "me",
+  "activity",
+  "workspaces",
+] as const;
 export type Topic = (typeof TOPICS)[number];
 
 /** Whom a change concerns: named by whatever the writer has at hand. The listener works out the people. */
@@ -31,7 +40,8 @@ export class Changes {
 
   /** The topics changed for the people named, the people who manage the agents, and the people in the workspaces. */
   about(whom: About, ...topics: Topic[]): void {
-    const clean = (ids: (string | null | undefined)[] | undefined) => (ids ?? []).filter((id): id is string => typeof id === "string" && id !== "");
+    const clean = (ids: (string | null | undefined)[] | undefined) =>
+      (ids ?? []).filter((id): id is string => typeof id === "string" && id !== "");
     for (const topic of topics) {
       if (this.pending.has(topic) && this.pending.get(topic) === null) continue;
       const now = this.pending.get(topic) ?? { people: [], agents: [], workspaces: [] };

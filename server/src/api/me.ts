@@ -8,7 +8,10 @@ export function meRoutes(core: Core): Hono<PersonEnv> {
   const route = new Hono<PersonEnv>();
   route.get("/", (c) => {
     const me = currentPerson(c, { pending: true });
-    return c.json({ person: personViews(core, me).person(me), publicUrl: core.settings.publicUrl() });
+    return c.json({
+      person: personViews(core, me).person(me),
+      publicUrl: core.settings.publicUrl(),
+    });
   });
   return route;
 }

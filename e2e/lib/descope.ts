@@ -9,7 +9,11 @@ const USER_AGENT = "curl/8.5.0";
 async function post(path: string, auth: string, body: unknown): Promise<any> {
   const res = await fetch(`${API}${path}`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${auth}`, "Content-Type": "application/json", "User-Agent": USER_AGENT },
+    headers: {
+      Authorization: `Bearer ${auth}`,
+      "Content-Type": "application/json",
+      "User-Agent": USER_AGENT,
+    },
     body: JSON.stringify(body),
   });
   const text = await res.text();
@@ -31,7 +35,11 @@ export async function createUser(email: string, name: string): Promise<void> {
 export async function sessionJwt(loginId: string): Promise<string> {
   const { token } = await management("/v1/mgmt/user/signin/embeddedlink", { loginId });
   if (!token) throw new Error(`Descope gave no embedded link token for ${loginId}.`);
-  const { sessionJwt: jwt } = await post("/v1/auth/magiclink/verify", descopeCredentials().projectId, { token });
+  const { sessionJwt: jwt } = await post(
+    "/v1/auth/magiclink/verify",
+    descopeCredentials().projectId,
+    { token },
+  );
   if (!jwt) throw new Error(`Descope gave no session JWT for ${loginId}.`);
   return jwt;
 }

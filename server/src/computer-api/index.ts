@@ -16,7 +16,8 @@ const MAX_FOLDER_NAME = 100;
 
 /** A folder's name as sent: cleaned like a session's repo, and only its last path segment. */
 function folderName(raw: unknown): string {
-  if (raw !== undefined && typeof raw !== "string") throw new PorticoError("bad_request", "name must be a string.");
+  if (raw !== undefined && typeof raw !== "string")
+    throw new PorticoError("bad_request", "name must be a string.");
   const cleaned = typeof raw === "string" ? defang(raw).replace(/\s+/g, " ").trim() : "";
   const segment = cleaned.split(/[\\/]/).filter(Boolean).pop()?.trim() ?? "";
   return (segment || "folder").slice(0, MAX_FOLDER_NAME);
@@ -31,7 +32,10 @@ function currentComputer(core: Core, c: Context): Computer {
   const computer = token?.startsWith("pc_") ? core.computers.byToken(token) : null;
   if (!computer) throw new PorticoError("unauthorized", "Missing or invalid computer token.");
   // A computer that registered a signing key proves the key on every request: its token alone is no use.
-  core.signingKeys.require({ computerId: computer.id }, proofInput(c, core.settings.publicUrl(), token!));
+  core.signingKeys.require(
+    { computerId: computer.id },
+    proofInput(c, core.settings.publicUrl(), token!),
+  );
   c.set("signedIn", () => core.computers.byToken(token!)?.id === computer.id);
   return computer;
 }
@@ -51,7 +55,10 @@ export function computerApi(core: Core): Hono {
   route.get("/", (c) => {
     const computer = currentComputer(core, c);
     // `signing_key` also tells a plugin that this server takes signing keys at all: one from before answers without it.
-    return c.json({ computer: { id: computer.id, name: computer.name }, signing_key: core.signingKeys.active({ computerId: computer.id }) ? "registered" : "none" });
+    return c.json({
+      computer: { id: computer.id, name: computer.name },
+      signing_key: core.signingKeys.active({ computerId: computer.id }) ? "registered" : "none",
+    });
   });
 
   // `portico leave`: the computer, its sessions and its folders go, and the sessions' streams close.
@@ -65,9 +72,11 @@ export function computerApi(core: Core): Hono {
   route.put("/folders/:folderId", async (c) => {
     const computer = currentComputer(core, c);
     const folderId = c.req.param("folderId");
-    if (!FOLDER_ID.test(folderId)) throw new PorticoError("bad_request", "The folder ID must be 64 lowercase hex characters.");
+    if (!FOLDER_ID.test(folderId))
+      throw new PorticoError("bad_request", "The folder ID must be 64 lowercase hex characters.");
     const body = (await readJson(c)) as { joins?: unknown; name?: unknown } | null;
-    if (typeof body?.joins !== "boolean") throw new PorticoError("bad_request", "joins must be true or false.");
+    if (typeof body?.joins !== "boolean")
+      throw new PorticoError("bad_request", "joins must be true or false.");
     const name = folderName(body.name);
     core.computers.setFolder(computer.id, folderId, name, body.joins);
     return c.json({ folder: { folder_id: folderId, name, joins: body.joins } });
@@ -81,11 +90,25 @@ export function computerApi(core: Core): Hono {
     c.header("Cache-Control", "no-store");
     const computer = currentComputer(core, c);
     const folderId = c.req.header("x-portico-folder") ?? "";
-    if (!FOLDER_ID.test(folderId)) throw new PorticoError("bad_request", "X-Portico-Folder must be 64 lowercase hex characters.");
+    if (!FOLDER_ID.test(folderId))
+      throw new PorticoError(
+        "bad_request",
+        "X-Portico-Folder must be 64 lowercase hex characters.",
+      );
     const client = c.req.header("x-portico-client") ?? "claude-code";
-    if (!SESSION_CLIENTS.some((known) => known === client)) throw new PorticoError("bad_request", `X-Portico-Client must be one of: ${SESSION_CLIENTS.join(", ")}.`);
+    if (!SESSION_CLIENTS.some((known) => known === client))
+      throw new PorticoError(
+        "bad_request",
+        `X-Portico-Client must be one of: ${SESSION_CLIENTS.join(", ")}.`,
+      );
     const agent = core.agents.sessionInFolder(computer.id, folderId, client as SessionClient);
-    const deps = { agents: core.agents, questions: core.questions, people: core.people, publicUrl: () => core.settings.publicUrl(), now: core.now };
+    const deps = {
+      agents: core.agents,
+      questions: core.questions,
+      people: core.people,
+      publicUrl: () => core.settings.publicUrl(),
+      now: core.now,
+    };
     // No agent in the folder reads as an agent that asked nothing: the same refusal, from the same place.
     return c.json(questionOutcome(deps, agent ?? { id: "" }, c.req.param("id")));
   });

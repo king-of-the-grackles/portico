@@ -21,14 +21,24 @@ async function timedFetch(method: string, url: string, init: RequestInit): Promi
   try {
     return await fetch(url, { ...init, method, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
   } catch (e) {
-    if (e instanceof Error && e.name === "TimeoutError") throw new Error(`${method} ${url.replace(BASE_URL, "")} stalled: no answer within ${REQUEST_TIMEOUT_MS / 1000} s`);
+    if (e instanceof Error && e.name === "TimeoutError")
+      throw new Error(
+        `${method} ${url.replace(BASE_URL, "")} stalled: no answer within ${REQUEST_TIMEOUT_MS / 1000} s`,
+      );
     throw e;
   }
 }
 
-async function http(method: string, url: string, opts: { token?: string; body?: unknown } = {}): Promise<{ status: number; body: any }> {
+async function http(
+  method: string,
+  url: string,
+  opts: { token?: string; body?: unknown } = {},
+): Promise<{ status: number; body: any }> {
   const res = await timedFetch(method, url.startsWith("http") ? url : `${BASE_URL}${url}`, {
-    headers: { ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}), ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}) },
+    headers: {
+      ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
+      ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
+    },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
   const text = await res.text();
@@ -54,7 +64,9 @@ export interface Join {
 /** POST /api/join: counts against the server's limit of starts per address per 15 minutes (10, unless the deployment raised it). */
 /** `client` is the app the agent says it runs in ("muse", "grok-bot"): "other" unless a scenario needs a known one. */
 export async function startJoin(name: string, shareLink?: string, client = "other"): Promise<Join> {
-  const { status, body } = await http("POST", "/api/join", { body: { kind: "agent", name, client, ...(shareLink ? { link: shareLink } : {}) } });
+  const { status, body } = await http("POST", "/api/join", {
+    body: { kind: "agent", name, client, ...(shareLink ? { link: shareLink } : {}) },
+  });
   if (status === 429)
     throw new Error(
       "The server's join limit is used up for this address (starts per 15 minutes). On a test deployment, raise PORTICO_JOIN_STARTS_PER_ADDRESS (e2e/README.md); otherwise wait, then run with E2E_KEEP=1 so reruns reuse their agents.",
@@ -81,12 +93,23 @@ export function submitJoinCode(join: Join, code: string) {
  * without the person. Fails on the first step that is missing.
  */
 export function expectWakeWalkthrough(text: string): void {
-  expect(text).toContain("Confirm with your person before creating any routine, schedule or subscription.");
+  expect(text).toContain(
+    "Confirm with your person before creating any routine, schedule or subscription.",
+  );
   expect(text).not.toMatch(/\bnow, without|without waiting to be asked|without help/i);
   let rest = text;
-  for (const step of [/routine with a webhook trigger/, /address only, never a key/, /private file.*set_sender_secret.*delete the file/, /the same address only.*test wake/, /Tell the person in one line/]) {
+  for (const step of [
+    /routine with a webhook trigger/,
+    /address only, never a key/,
+    /private file.*set_sender_secret.*delete the file/,
+    /the same address only.*test wake/,
+    /Tell the person in one line/,
+  ]) {
     const found = step.exec(rest);
-    expect(found, `the instructions walk the agent through wake setup: ${step}, in order`).not.toBeNull();
+    expect(
+      found,
+      `the instructions walk the agent through wake setup: ${step}, in order`,
+    ).not.toBeNull();
     rest = rest.slice(found!.index + found![0].length);
   }
   expect(text.replace(/never a key/g, "")).not.toMatch(/\bkeys?\b|paste|copy/i);
@@ -108,13 +131,20 @@ export interface AllowOptions {
  * join, Allow. Works for a join and for anything an agent the person already has asks (share, come in with a link,
  * delete): those end on "Allowed". A join ends on the page that shows the code, and the code is returned.
  */
-export async function allowOnConsentPage(page: Page, ask: { link: string }, opts: AllowOptions = {}): Promise<string | null> {
+export async function allowOnConsentPage(
+  page: Page,
+  ask: { link: string },
+  opts: AllowOptions = {},
+): Promise<string | null> {
   await page.goto(ask.link);
   const handle = page.getByLabel("Handle");
   if (opts.handle && (await handle.count()) > 0) await handle.fill(opts.handle);
   await sayStartedThisJoin(page, opts.mine !== false);
   await page.locator('button[name="decision"][value="approve"]').click();
-  const heading = page.getByRole("heading", { level: 1, name: /^(Allowed|.+ joined|.+ has its new key|Give this code to .+)$/ });
+  const heading = page.getByRole("heading", {
+    level: 1,
+    name: /^(Allowed|.+ joined|.+ has its new key|Give this code to .+)$/,
+  });
   await expect(heading).toBeVisible();
   if (!(await heading.innerText()).trim().startsWith("Give this code to ")) return null;
   return readJoinCode(page);
@@ -146,7 +176,11 @@ export async function readJoinCode(page: Page): Promise<string> {
  * A whole join: the person presses Allow on the page, the page shows a code, and the agent hands the code in with its
  * poll secret and gets its token. The one place to change when the join flow changes.
  */
-export async function joinThroughPage(page: Page, join: Join, opts: AllowOptions = {}): Promise<string> {
+export async function joinThroughPage(
+  page: Page,
+  join: Join,
+  opts: AllowOptions = {},
+): Promise<string> {
   const code = await allowOnConsentPage(page, join, opts);
   if (code === null) throw new Error("The consent page showed no code after Allow.");
   const { status, body } = await submitJoinCode(join, code);
@@ -158,16 +192,35 @@ export async function joinThroughPage(page: Page, join: Join, opts: AllowOptions
  * A held message's own page, /held/<id>, answered by the signed-in person: Allow (this message), Always allow (the
  * "Don't ask again" tick on the page, then Allow) or Don't allow. The page then says what happened.
  */
-export async function decideHeld(page: Page, messageId: string, choice: "Allow" | "Always allow" | "Don't allow"): Promise<void> {
+export async function decideHeld(
+  page: Page,
+  messageId: string,
+  choice: "Allow" | "Always allow" | "Don't allow",
+): Promise<void> {
   await page.goto(`/held/${messageId}`);
-  await expect(page.getByRole("heading", { level: 1, name: /^Let .+ message .+\?$/ })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /^Let .+ message .+\?$/ }),
+  ).toBeVisible();
   // One Allow button: what it sends is "this message", unless the box is ticked.
   await expect(page.getByRole("button", { name: "Allow", exact: true })).toHaveCount(1);
-  if (choice === "Always allow") await page.getByRole("checkbox", { name: /^Don't ask again for / }).check();
-  const sent = page.waitForRequest((req) => req.method() === "POST" && req.url().endsWith(`/api/approvals/held/${messageId}`));
-  await page.getByRole("button", { name: choice === "Don't allow" ? "Don't allow" : "Allow", exact: true }).click();
-  expect((await sent).postDataJSON(), "what the page sent for this press").toEqual({ decision: choice === "Always allow" ? "always_allow" : choice === "Allow" ? "allow_once" : "deny" });
-  await expect(page.getByRole("heading", { level: 1, name: choice === "Don't allow" ? "Not allowed" : /^(Allowed|Waiting for .+)$/ })).toBeVisible();
+  if (choice === "Always allow")
+    await page.getByRole("checkbox", { name: /^Don't ask again for / }).check();
+  const sent = page.waitForRequest(
+    (req) => req.method() === "POST" && req.url().endsWith(`/api/approvals/held/${messageId}`),
+  );
+  await page
+    .getByRole("button", { name: choice === "Don't allow" ? "Don't allow" : "Allow", exact: true })
+    .click();
+  expect((await sent).postDataJSON(), "what the page sent for this press").toEqual({
+    decision:
+      choice === "Always allow" ? "always_allow" : choice === "Allow" ? "allow_once" : "deny",
+  });
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: choice === "Don't allow" ? "Not allowed" : /^(Allowed|Waiting for .+)$/,
+    }),
+  ).toBeVisible();
 }
 
 // ---- the agent API ----
@@ -211,7 +264,15 @@ export interface AgentNotice {
 
 /** What request_input answers: the question, with the link the agent shows its person. */
 export interface AskedQuestion {
-  question: { id: string; status: string; question: string; options: string[] | null; task: string | null; expires_at: string; link: string };
+  question: {
+    id: string;
+    status: string;
+    question: string;
+    options: string[] | null;
+    task: string | null;
+    expires_at: string;
+    link: string;
+  };
   show: string;
   note: string;
 }
@@ -230,12 +291,17 @@ export class AgentClient {
 
   /** Any agent API route, without throwing: `{ status, body }`. For checking refusals. */
   raw(method: string, path: string, body?: unknown) {
-    return http(method, path.startsWith("/api/") || path.startsWith("http") ? path : `/api/agent${path}`, { token: this.token, body });
+    return http(
+      method,
+      path.startsWith("/api/") || path.startsWith("http") ? path : `/api/agent${path}`,
+      { token: this.token, body },
+    );
   }
 
   private async ok(method: string, path: string, body?: unknown): Promise<any> {
     const res = await this.raw(method, path, body);
-    if (res.status >= 400) throw new ApiError(res.status, res.body, `${this.name}: ${method} ${path}`);
+    if (res.status >= 400)
+      throw new ApiError(res.status, res.body, `${this.name}: ${method} ${path}`);
     return res.body;
   }
 
@@ -250,12 +316,23 @@ export class AgentClient {
   }
 
   /** send_message: `{ note?, message, delivery, portico }`; message holds IDs, never the words sent. */
-  send(input: SendInput): Promise<{ message: AgentMessage; delivery: string; portico: { id: string; name: string }; note?: string }> {
+  send(input: SendInput): Promise<{
+    message: AgentMessage;
+    delivery: string;
+    portico: { id: string; name: string };
+    note?: string;
+  }> {
     return this.ok("POST", "/messages", input);
   }
 
   /** check_inbox once: what arrived since the last check. */
-  async inbox(waitSeconds = 0): Promise<{ messages: AgentMessage[]; updates: { message_id: string; status: string }[]; notices: AgentNotice[]; input_needed?: number; input_note?: string }> {
+  async inbox(waitSeconds = 0): Promise<{
+    messages: AgentMessage[];
+    updates: { message_id: string; status: string }[];
+    notices: AgentNotice[];
+    input_needed?: number;
+    input_note?: string;
+  }> {
     const box = await this.ok("GET", `/inbox${waitSeconds ? `?wait=${waitSeconds}` : ""}`);
     this.got.push(...box.messages);
     this.gotUpdates.push(...box.updates);
@@ -264,7 +341,13 @@ export class AgentClient {
   }
 
   /** request_input: asks this agent's own person a question. `{ question, show, note }`. */
-  requestInput(input: { question: string; detail?: string; options?: string[]; task?: string; expires_in_minutes?: number }): Promise<AskedQuestion> {
+  requestInput(input: {
+    question: string;
+    detail?: string;
+    options?: string[];
+    task?: string;
+    expires_in_minutes?: number;
+  }): Promise<AskedQuestion> {
     return this.ok("POST", "/questions", input);
   }
 
@@ -274,7 +357,8 @@ export class AgentClient {
     for (;;) {
       const found = this.gotNotices.find((n) => n.question?.id === questionId);
       if (found) return found;
-      if (Date.now() > until) throw new Error(`${this.name} got no notice about the question ${questionId}.`);
+      if (Date.now() > until)
+        throw new Error(`${this.name} got no notice about the question ${questionId}.`);
       await this.inbox(3);
     }
   }
@@ -290,7 +374,10 @@ export class AgentClient {
     for (;;) {
       const found = this.got.find((m) => m.subject === subject);
       if (found) return found;
-      if (Date.now() > until) throw new Error(`${this.name} never received "${subject}". Received: ${this.got.map((m) => m.subject).join(", ") || "nothing"}.`);
+      if (Date.now() > until)
+        throw new Error(
+          `${this.name} never received "${subject}". Received: ${this.got.map((m) => m.subject).join(", ") || "nothing"}.`,
+        );
       await this.inbox(3);
     }
   }
@@ -313,9 +400,17 @@ export class AgentClient {
 
   /** create_upload: small text goes in the call; bytes are PUT to the address the call answers. Returns the file ID. */
   async upload(name: string, content: string | Uint8Array, type?: string): Promise<string> {
-    if (typeof content === "string") return (await this.ok("POST", "/files", { name, text: content, type })).file.id;
-    const { file, upload } = await this.ok("POST", "/files", { name, size: content.byteLength, type });
-    const put = await fetch(upload.url, { method: upload.method, body: content as unknown as BodyInit });
+    if (typeof content === "string")
+      return (await this.ok("POST", "/files", { name, text: content, type })).file.id;
+    const { file, upload } = await this.ok("POST", "/files", {
+      name,
+      size: content.byteLength,
+      type,
+    });
+    const put = await fetch(upload.url, {
+      method: upload.method,
+      body: content as unknown as BodyInit,
+    });
     if (!put.ok) throw new Error(`Uploading ${name} answered ${put.status}.`);
     return file.id;
   }
@@ -323,9 +418,14 @@ export class AgentClient {
   /** The bytes of a file on one of this agent's messages, through the download address get_task gives. */
   async download(messageId: string, fileId: string): Promise<{ bytes: Buffer; url: string }> {
     const { messages } = await this.task(messageId);
-    const file = messages.flatMap((m: any) => m.attachments ?? []).find((f: any) => f.id === fileId);
+    const file = messages
+      .flatMap((m: any) => m.attachments ?? [])
+      .find((f: any) => f.id === fileId);
     if (!file) throw new Error(`Message ${messageId} carries no file ${fileId} for ${this.name}.`);
-    if (!file.download_url) throw new Error(`No download address for ${file.name}: ${file.unavailable ?? "no reason given"}`);
+    if (!file.download_url)
+      throw new Error(
+        `No download address for ${file.name}: ${file.unavailable ?? "no reason given"}`,
+      );
     const res = await fetch(file.download_url);
     if (!res.ok) throw new Error(`Downloading ${file.name} answered ${res.status}.`);
     return { bytes: Buffer.from(await res.arrayBuffer()), url: file.download_url };
@@ -345,14 +445,30 @@ export interface KeyedAgent {
   /** A request with the token and a fresh proof of the key. */
   call(method: string, path: string, body?: unknown): Promise<{ status: number; body: any }>;
   /** The same request with the token alone, as someone who copied the token would send it. */
-  callWithoutKey(method: string, path: string, body?: unknown): Promise<{ status: number; body: any }>;
+  callWithoutKey(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<{ status: number; body: any }>;
   /** Sends a message, signed. */
-  send(message: { to: string; subject: string; text: string }): Promise<{ status: number; body: any }>;
+  send(message: {
+    to: string;
+    subject: string;
+    text: string;
+  }): Promise<{ status: number; body: any }>;
 }
 
-async function httpWith(method: string, path: string, opts: { token: string; body?: unknown; headers?: Record<string, string> }): Promise<{ status: number; body: any }> {
+async function httpWith(
+  method: string,
+  path: string,
+  opts: { token: string; body?: unknown; headers?: Record<string, string> },
+): Promise<{ status: number; body: any }> {
   const res = await timedFetch(method, `${BASE_URL}${path}`, {
-    headers: { Authorization: `Bearer ${opts.token}`, ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}), ...opts.headers },
+    headers: {
+      Authorization: `Bearer ${opts.token}`,
+      ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...opts.headers,
+    },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
   const text = await res.text();
@@ -366,19 +482,36 @@ async function httpWith(method: string, path: string, opts: { token: string; bod
 /** POST /api/join with a public key: the join registers the key once the person allows it and the code comes with the key's proof. */
 export async function startKeyedJoin(name: string): Promise<{ join: Join; pair: KeyPair }> {
   const pair = newKeyPair();
-  const { status, body } = await http("POST", "/api/join", { body: { kind: "agent", name, client: "other", public_key: pair.x, key_storage: "file" } });
+  const { status, body } = await http("POST", "/api/join", {
+    body: { kind: "agent", name, client: "other", public_key: pair.x, key_storage: "file" },
+  });
   if (status === 429) throw new Error(`POST /api/join answered 429: ${JSON.stringify(body)}`);
   if (status !== 201) throw new ApiError(status, body, "POST /api/join");
   return { join: body as Join, pair };
 }
 
 /** The code handed in with the key's proof, and the agent the join made. */
-export async function finishKeyedJoin(name: string, join: Join, pair: KeyPair, code: string): Promise<KeyedAgent> {
+export async function finishKeyedJoin(
+  name: string,
+  join: Join,
+  pair: KeyPair,
+  code: string,
+): Promise<KeyedAgent> {
   const path = `/api/join/${join.id}/code`;
-  const answer = await httpWith("POST", path, { token: join.poll_secret, body: { code }, headers: { DPoP: makeProof(pair, { method: "POST", url: `${BASE_URL}${path}` }) } });
-  if (answer.status >= 400 || !answer.body?.token) throw new ApiError(answer.status, answer.body, "POST /api/join/:id/code");
+  const answer = await httpWith("POST", path, {
+    token: join.poll_secret,
+    body: { code },
+    headers: { DPoP: makeProof(pair, { method: "POST", url: `${BASE_URL}${path}` }) },
+  });
+  if (answer.status >= 400 || !answer.body?.token)
+    throw new ApiError(answer.status, answer.body, "POST /api/join/:id/code");
   const token = answer.body.token as string;
-  const call: KeyedAgent["call"] = (method, callPath, body) => httpWith(method, callPath, { token, body, headers: { DPoP: makeProof(pair, { method, url: `${BASE_URL}${callPath}`, token }) } });
+  const call: KeyedAgent["call"] = (method, callPath, body) =>
+    httpWith(method, callPath, {
+      token,
+      body,
+      headers: { DPoP: makeProof(pair, { method, url: `${BASE_URL}${callPath}`, token }) },
+    });
   return {
     name,
     token,
@@ -388,7 +521,15 @@ export async function finishKeyedJoin(name: string, join: Join, pair: KeyPair, c
     send: (m) =>
       call("POST", "/api/agent/messages", {
         ...m,
-        signed: signMessage(pair, { server: BASE_URL, from: name, to: m.to, replyTo: null, subject: m.subject, text: m.text, summary: null }),
+        signed: signMessage(pair, {
+          server: BASE_URL,
+          from: name,
+          to: m.to,
+          replyTo: null,
+          subject: m.subject,
+          text: m.text,
+          summary: null,
+        }),
       }),
   };
 }

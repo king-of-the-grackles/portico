@@ -15,9 +15,24 @@ export interface DeliveryItem {
 /** Messages in the order they were sent, then updates in the order they happened, then Portico's own notices. */
 export function deliveryItems(d: Inbox): DeliveryItem[] {
   const byTime = (a: DeliveryItem, b: DeliveryItem) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
-  const messages = d.messages.map((m) => ({ kind: "message" as const, id: m.id, text: m.framed_message, at: m.created_at }));
-  const updates = d.updates.map((u) => ({ kind: "update" as const, id: u.message_id, text: u.framed_message, at: u.at }));
-  const notices = (d.notices ?? []).map((n) => ({ kind: "notice" as const, id: n.id, text: n.framed_message, at: n.at }));
+  const messages = d.messages.map((m) => ({
+    kind: "message" as const,
+    id: m.id,
+    text: m.framed_message,
+    at: m.created_at,
+  }));
+  const updates = d.updates.map((u) => ({
+    kind: "update" as const,
+    id: u.message_id,
+    text: u.framed_message,
+    at: u.at,
+  }));
+  const notices = (d.notices ?? []).map((n) => ({
+    kind: "notice" as const,
+    id: n.id,
+    text: n.framed_message,
+    at: n.at,
+  }));
   return [...messages.sort(byTime), ...updates.sort(byTime), ...notices.sort(byTime)];
 }
 
@@ -160,7 +175,10 @@ export function frameNotice(text: string): string {
 /** What the session is told when live delivery stops for good. A folder that's off stops quietly, with no notice. */
 export function stopNotice(stop: StreamStop): string {
   if (stop.reason === "replaced") {
-    return "Portico delivery stopped: another connection took over this session's live stream. Restart this session to take " + "delivery back. The Portico tools still work.";
+    return (
+      "Portico delivery stopped: another connection took over this session's live stream. Restart this session to take " +
+      "delivery back. The Portico tools still work."
+    );
   }
   if (stop.status === 401 && stop.code === "key_required") {
     // Not the token: Portico still has this computer and refused the stream for the key alone.
@@ -171,10 +189,16 @@ export function stopNotice(stop: StreamStop): string {
     );
   }
   if (stop.status === 401) {
-    return "Portico delivery is off: Portico no longer accepts this computer's token (the computer may have been removed in " + "Settings). Join again with /portico:join and the server's address, then restart this session.";
+    return (
+      "Portico delivery is off: Portico no longer accepts this computer's token (the computer may have been removed in " +
+      "Settings). Join again with /portico:join and the server's address, then restart this session."
+    );
   }
   if (stop.status === 404) {
-    return "Portico delivery is off: the Portico address in computer.json has no live stream (404). Join again with " + "/portico:join and the server's address, then restart this session.";
+    return (
+      "Portico delivery is off: the Portico address in computer.json has no live stream (404). Join again with " +
+      "/portico:join and the server's address, then restart this session."
+    );
   }
   return `Portico delivery is off: Portico refused the live stream (${stop.message}). Restart this session to try again.`;
 }
