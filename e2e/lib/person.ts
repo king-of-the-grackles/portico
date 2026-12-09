@@ -4,7 +4,7 @@ import { BASE_URL } from "./env";
 import { sessionJwt } from "./descope";
 
 /** The person API refuses changes from other sites, so every call names Portico's own origin. */
-export const ORIGIN = { Origin: BASE_URL };
+const ORIGIN = { Origin: BASE_URL };
 
 /**
  * Signs the browser context in as the Descope user: POST /api/session with a real session JWT, as the sign-in page

@@ -69,7 +69,7 @@ const NO_VALUES = { model: null, contextTokens: null, contextWindow: null, conte
  * One session's state, and what its plugin reported under "Reported by the plugin on <computer>": typed values, never
  * checked by Portico and never used for trust, approval, routing or a logo. newerPlugin: restarting the session gets it.
  */
-export type ReportedView = Omit<SessionReport, "runId" | "facts"> & Omit<PluginFacts, "state" | "until"> & { newerPlugin: string | null };
+type ReportedView = Omit<SessionReport, "runId" | "facts"> & Omit<PluginFacts, "state" | "until"> & { newerPlugin: string | null };
 
 export interface AgentView {
   id: string;
@@ -675,8 +675,6 @@ export function personViews(deps: ViewDeps, me: Person) {
 
   return { agent, message, held, thread, threadData, person, allowEntry, agentRef, personRef, task, question, run, activity, place, notYetSent };
 }
-
-export type PersonViews = ReturnType<typeof personViews>;
 
 /** A person reads a thread only when one of the person's own agents is in it. That holds for everyone, a server's owner too. */
 export function canSeeThread(core: Pick<Core, "agents">, me: Person, thread: Thread): boolean {

@@ -105,7 +105,7 @@ const KIND_LABELS: Record<AgentKind, string | null> = {
 };
 
 /** A session's client, from its kind. */
-export function sessionClient(agent: Pick<Agent, "kind">): SessionClient {
+function sessionClient(agent: Pick<Agent, "kind">): SessionClient {
   return agent.kind === "codex" ? "codex" : "claude-code";
 }
 

@@ -10,7 +10,7 @@ export function charCount(text: string): number {
  * The refusal for a field over a limit: the field, the length and the limit in one line. Each one is logged as
  * `limit_hit` with the field, the limit and the length, never the text.
  */
-export function tooLong(field: string, limit: number, length: number): PorticoError {
+function tooLong(field: string, limit: number, length: number): PorticoError {
   log("info", "limit_hit", { field, limit, length, action: "refused" });
   return new PorticoError("bad_request", `${field} is ${length} characters; the limit is ${limit}.`);
 }

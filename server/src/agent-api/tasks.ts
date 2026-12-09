@@ -11,12 +11,12 @@ import type { AgentViews, FileOutView, MessageOutView } from "./views";
 
 /** What list_tasks filters by: open (needs approval or in progress, the default), all, or one outcome. */
 export const TASK_FILTERS = ["open", "all", ...TASK_OUTCOMES] as const;
-export type TaskFilterName = (typeof TASK_FILTERS)[number];
+type TaskFilterName = (typeof TASK_FILTERS)[number];
 
 const OPEN: readonly TaskOutcome[] = ["needs_approval", "in_progress"];
 
 /** The most tasks one list_tasks answer holds. */
-export const AGENT_TASKS_MAX = 100;
+const AGENT_TASKS_MAX = 100;
 
 export interface AgentTaskView {
   id: string;
@@ -47,7 +47,7 @@ export interface AgentTaskView {
  * agent that a person hasn't let through comes withheld, with no subject, text or files. Each file comes with a
  * download address that needs no token and works for a few minutes; reading the task again gives fresh ones.
  */
-export type AgentTaskFileView = FileOutView & { download_url?: string; download_expires_at?: string; unavailable?: string };
+type AgentTaskFileView = FileOutView & { download_url?: string; download_expires_at?: string; unavailable?: string };
 
 export type AgentTaskMessageView = Omit<MessageOutView, "text" | "subject" | "thread_id" | "expires_at" | "attachments"> & {
   attachments?: AgentTaskFileView[];
@@ -99,7 +99,7 @@ export function taskToAskAbout(deps: Pick<AgentTaskDeps, "agents" | "messages" |
   return task.id;
 }
 
-export function agentTaskView(deps: Pick<AgentTaskDeps, "agents" | "messages" | "views">, agent: Agent, t: Task): AgentTaskView {
+function agentTaskView(deps: Pick<AgentTaskDeps, "agents" | "messages" | "views">, agent: Agent, t: Task): AgentTaskView {
   const { views } = deps;
   const sent = t.fromId === agent.id;
   const wait = heldWait(deps, agent, t);

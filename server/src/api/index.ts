@@ -52,7 +52,7 @@ export function sameOrigin(c: Context, publicUrl: string | null): boolean {
 }
 
 /** Changes from another site are refused. SameSite=Lax cookies are the first defense; this is the second. */
-export function requireSameOrigin(core: Core): MiddlewareHandler {
+function requireSameOrigin(core: Core): MiddlewareHandler {
   return async (c, next) => {
     if (c.req.method !== "GET" && c.req.method !== "HEAD" && !sameOrigin(c, core.settings.knownPublicUrl())) {
       return c.json({ error: "not_allowed", message: "Requests from other sites aren't accepted." }, 403);

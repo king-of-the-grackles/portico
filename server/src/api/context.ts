@@ -71,7 +71,7 @@ export function sessionCookieGone(core: Core) {
 }
 
 /** The cookie a sign-in sets: HttpOnly, SameSite=Lax (connector consent pages arrive from other sites), Secure on https. */
-export function sessionCookieOptions(publicUrl: string, expiresAt: string) {
+function sessionCookieOptions(publicUrl: string, expiresAt: string) {
   return {
     httpOnly: true,
     secure: publicUrl.startsWith("https:"),

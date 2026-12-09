@@ -245,9 +245,3 @@ export function sealValue(keys: ContentKeys, place: ContentPlace, value: string)
 export function openValue(keys: ContentKeys, place: ContentPlace, stored: string): string {
   return keys.open(place, stored);
 }
-
-/** The person's personal Portico, when the person has one: the key for what belongs to a person and to no conversation. Makes nothing. */
-export function personalWorkspaceId(db: Database, personId: string): string | null {
-  const row = db.query("SELECT id FROM workspaces WHERE owner_id = $personId AND kind = 'personal' AND archived_at IS NULL").get({ personId }) as { id: string } | null;
-  return row?.id ?? null;
-}

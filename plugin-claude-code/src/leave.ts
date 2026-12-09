@@ -12,7 +12,7 @@ import { clearState } from "./session-state";
 import { switchStatusLine } from "./status-line-setup";
 
 /** What uninstalls the plugin, as the person would type it. */
-export const UNINSTALL_COMMAND = "claude plugin uninstall portico@portico";
+const UNINSTALL_COMMAND = "claude plugin uninstall portico@portico";
 const UNINSTALL_ARGS = ["plugin", "uninstall", "portico@portico"];
 
 /** The last line of a leave that went through. */

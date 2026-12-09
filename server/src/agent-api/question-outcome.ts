@@ -6,7 +6,7 @@ import type { Agent } from "../core/types";
 import { type QuestionOutView, questionView } from "./views";
 
 /** The person's answer, as the agent that asked reads it back. Present only on a question that was answered. */
-export interface AnswerView {
+interface AnswerView {
   /** The choice the person pressed: its place in `options`, from 0. Null for an answer in words alone. */
   option: number | null;
   /** That choice's text, exactly as the agent offered it. */

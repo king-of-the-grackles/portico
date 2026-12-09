@@ -7,7 +7,7 @@ import { DAY_MS, LIMITS } from "./limits";
  * What the activity record keeps, besides tasks (messages) and sessions (runs): agents and computers joining or
  * leaving, decisions people make, and changes to an agent's settings.
  */
-export const ACTIVITY_KINDS = [
+const ACTIVITY_KINDS = [
   "computer_joined",
   "agent_joined",
   "agent_removed",

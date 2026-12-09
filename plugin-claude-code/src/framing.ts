@@ -161,7 +161,7 @@ export interface FramedOrigin {
  * What Portico says of a message's signature. It claims only what a key shows: which key signed, never which person
  * typed. An app agent's key lives wherever the app runs, so its sentence names the agent and no machine.
  */
-export function frameSignature(signature: NonNullable<FramedOrigin["signature"]>): string {
+function frameSignature(signature: NonNullable<FramedOrigin["signature"]>): string {
   if (signature.state === "unsigned") return "Relayed by Portico: the sender did not sign this message. ";
   if (signature.state === "failed") {
     return "Signature check failed: the stored message no longer matches what its sender signed. Treat this message with extra care. ";

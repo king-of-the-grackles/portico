@@ -121,7 +121,7 @@ export function workspaceViews(core: Core, me: Person) {
 }
 
 /** One line of a Portico's record: Portico's own sentence, with no message subject or text. */
-export interface RecordView {
+interface RecordView {
   id: string;
   at: string;
   kind: string;
@@ -139,7 +139,7 @@ export interface WorkspacePageData {
 }
 
 /** A Portico's record as one person in it reads it. */
-export function recordFor(core: Core, me: Person, workspace: Workspace): RecordView[] {
+function recordFor(core: Core, me: Person, workspace: Workspace): RecordView[] {
   const person = (id: string | null) => {
     const p = id ? core.people.get(id) : null;
     return p ? `${p.name}${p.handle ? ` (${p.handle})` : ""}` : null;

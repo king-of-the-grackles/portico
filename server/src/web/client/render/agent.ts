@@ -24,7 +24,7 @@ function renderEditForm(s: HomeState, a: AgentView): string {
 }
 
 /** How the last wake went, in a sentence: "Last woke Grok Bot at 5:09 PM." or why the last one failed. */
-export function wakeOutcome(label: string, lastAt: string | null, lastStatus: string | null, now: number): string {
+function wakeOutcome(label: string, lastAt: string | null, lastStatus: string | null, now: number): string {
   if (!lastAt || !lastStatus) return "No wakes yet.";
   const at = atWhen(lastAt, now);
   if (lastStatus === "ok") return `Last woke ${label} ${at}.`;
@@ -336,7 +336,7 @@ function timeOf(iso: string, now: number): string {
   return atWhen(iso, now).startsWith("at ") ? clock(iso) : `${date(iso, now)} at ${clock(iso)}`;
 }
 
-export function reportedBlocks(s: HomeState, a: AgentView): string {
+function reportedBlocks(s: HomeState, a: AgentView): string {
   const where = a.computer ? ` on ${a.computer.name}` : "";
   const several = a.reported.length > 1;
   const blocks = a.reported

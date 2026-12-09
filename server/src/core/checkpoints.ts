@@ -74,7 +74,7 @@ export interface RecordCheck {
 }
 
 /** A fingerprint as an operator compares it: its first 16 characters in fours. */
-export function checkpointCode(head: string): string {
+function checkpointCode(head: string): string {
   return (head.slice(0, 16).match(/.{4}/g) ?? []).join(" ");
 }
 

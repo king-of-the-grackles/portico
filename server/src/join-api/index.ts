@@ -13,12 +13,12 @@ import type { Agent, Computer } from "../core/types";
 import { wakeNote, wakeStateOf } from "../core/wake-setup";
 
 /** Where a person answers a request: the one consent page. */
-export function consentLink(publicUrl: string, request: Pick<ConsentRequest, "id">): string {
+function consentLink(publicUrl: string, request: Pick<ConsentRequest, "id">): string {
   return `${publicUrl}/c/${request.id}`;
 }
 
 /** What a joining computer or agent shows its person, word for word: the link, what to do there, and when the request runs out. */
-export function joinSentence(publicUrl: string, request: Pick<ConsentRequest, "id" | "expiresAt">): string {
+function joinSentence(publicUrl: string, request: Pick<ConsentRequest, "id" | "expiresAt">): string {
   return (
     `To finish joining Portico, open ${consentLink(publicUrl, request)} in a browser, sign in and press Allow. ` +
     `The page then shows a 4-digit code: give that code to this agent, and nowhere else. The request runs out at ${request.expiresAt}.`

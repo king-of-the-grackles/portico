@@ -94,7 +94,7 @@ export interface ClientDocumentsDeps {
 }
 
 /** Why a document wasn't taken, as the consent page and the token endpoint say it. */
-export class DocumentProblem extends Error {}
+class DocumentProblem extends Error {}
 
 export class ClientDocuments {
   /** One-time IDs of signed token requests seen while they are still good: each works once. */

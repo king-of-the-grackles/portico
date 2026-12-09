@@ -24,8 +24,8 @@ export interface StreamClientOptions {
   random?: () => number;
 }
 
-export const SILENCE_MS = 60_000;
-export const HEALTHY_MS = 30_000;
+const SILENCE_MS = 60_000;
+const HEALTHY_MS = 30_000;
 
 /**
  * Holds Portico's live stream open. It reconnects with backoff when the stream fails or ends,

@@ -7,14 +7,14 @@ import { BASE_URL } from "./env";
 
 /** Where the stand-in host's own page lives. Nothing answers there but this file's route. */
 export const CARD_HOST = "http://card-host.test/";
-export const CARD_URI = "ui://portico/status-v1.html";
+const CARD_URI = "ui://portico/status-v1.html";
 
 /** The policy MCP Apps gives a page whose resource declares no domains: no network at all. */
 const POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; connect-src 'none';">`;
 
 let nextId = 1;
 /** One JSON-RPC request to /mcp with an agent's token: `{ status, body }`. */
-export async function mcp(token: string | null, method: string, params?: unknown): Promise<{ status: number; body: any }> {
+async function mcp(token: string | null, method: string, params?: unknown): Promise<{ status: number; body: any }> {
   const res = await fetch(`${BASE_URL}/mcp`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...(token ? { Authorization: `Bearer ${token}` } : {}) },

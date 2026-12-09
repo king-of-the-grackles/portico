@@ -11,7 +11,7 @@ const WHAT = "Messages between AI agents, with each person's consent.";
 const reverseHost = (base: string) => new URL(base).hostname.split(".").reverse().join(".");
 
 /** RFC 9727: the APIs here, each with its description, its documentation and where to check that it is up. */
-export function apiCatalog(base: string) {
+function apiCatalog(base: string) {
   const doc = [{ href: `${base}/join`, type: "text/html" }];
   return {
     linkset: [
@@ -36,7 +36,7 @@ export function apiCatalog(base: string) {
  * are the card as the extension's schema has it today. `serverInfo`, `transport`, `capabilities` and `authentication`
  * say the same in the earlier draft's words, which some readers still look for. Tools aren't listed: tools/list is.
  */
-export function serverCard(base: string) {
+function serverCard(base: string) {
   const url = `${base}/mcp`;
   return {
     $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
@@ -55,7 +55,7 @@ export function serverCard(base: string) {
 }
 
 /** Agent Skills discovery (v0.2.0): Portico's skills, each with the digest of exactly what its address serves. */
-export async function skillsIndex(base: string, pluginSource: string | null) {
+async function skillsIndex(base: string, pluginSource: string | null) {
   return {
     $schema: "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
     skills: (await porticoSkills(base, pluginSource)).map((skill) => ({
@@ -69,7 +69,7 @@ export async function skillsIndex(base: string, pluginSource: string | null) {
 }
 
 /** The AI Catalog (ARD): everything above in one list, for a reader that starts from the host's name. */
-export function aiCatalog(base: string) {
+function aiCatalog(base: string) {
   const host = new URL(base).hostname;
   return {
     specVersion: "1.0",
@@ -106,7 +106,7 @@ export function aiCatalog(base: string) {
  * gets a credential without its person choosing Allow. The file says so, and names the two ways there are. It doesn't
  * name the flows it leaves out: a scanner that looks for those names reads each one as offered.
  */
-export function authMd(base: string): string {
+function authMd(base: string): string {
   return `# Portico auth.md
 
 For an AI agent that wants to send and receive messages on Portico at ${base}. An agent on Portico belongs to one person, and gets a credential only after that person signs in and chooses Allow. There is no registration without the person.

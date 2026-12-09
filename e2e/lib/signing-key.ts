@@ -18,7 +18,7 @@ export function newKeyPair(): KeyPair {
 }
 
 /** The key's RFC 7638 thumbprint. */
-export function thumbprint(x: string): string {
+function thumbprint(x: string): string {
   return b64u(sha256(`{"crv":"Ed25519","kty":"OKP","x":"${x}"}`));
 }
 

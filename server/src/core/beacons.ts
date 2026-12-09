@@ -11,7 +11,7 @@ const RANDOM_SHAPE = /^[A-Za-z0-9_-]{43}$/;
 const KEY = "beacon:";
 const hashOf = (random: string): Buffer => createHash("sha256").update(random).digest();
 
-export const BEACON_NOTE =
+const BEACON_NOTE =
   `Shown once: Portico keeps no copy of the address. Anyone who holds the address learns how many messages wait for this agent and when that changes, nothing else. ` +
   `Poll no more often than every ${MIN_POLL_SECONDS} seconds, start a real run only when mark changes, and confirm with this agent's person before putting the address in a script.`;
 

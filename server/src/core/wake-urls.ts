@@ -17,7 +17,7 @@ export const MAX_WAKES_PER_HOUR = 30;
  */
 export const MAX_WAKE_TESTS_PER_HOUR = 5;
 /** What a test answers once the cap is reached: the wake URL is saved, and the first message is its test. */
-export const TEST_SKIPPED = "not_tested";
+const TEST_SKIPPED = "not_tested";
 const MAX_KEY_CHARS = 512;
 const SIGN_IN_ENDED = "This agent's sign-in ended during the call.";
 /**
@@ -86,7 +86,7 @@ export interface NoticeWakeInfo {
 }
 
 /** The `event` a wake URL is posted for one of Portico's own notices, beside `message.received` and `wake.test`. */
-export const NOTICE_WAKE_EVENT = "notice.waiting";
+const NOTICE_WAKE_EVENT = "notice.waiting";
 
 export interface WakeUrlsDeps {
   db: Database;

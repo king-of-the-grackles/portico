@@ -52,7 +52,7 @@ const stopLine = (stopUrl: string) =>
  * and never a message's subject or text: those show on the page, to the signed-in person. With `button`, the page
  * is one button under a heading, in place of the bare link; the plain text still carries the link.
  */
-export function noticeEmail(o: {
+function noticeEmail(o: {
   subject: string;
   lines: string[];
   link: string;

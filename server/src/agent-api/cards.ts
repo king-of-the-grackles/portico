@@ -23,7 +23,7 @@ export const CARD_MIME_TYPE = "text/html;profile=mcp-app";
 
 /** What a card is about. A new kind of card is one more name here and one more builder below: the page draws any of them. */
 export const CARD_STATES = ["joined", "message", "request"] as const;
-export type CardState = (typeof CARD_STATES)[number];
+type CardState = (typeof CARD_STATES)[number];
 
 type Tone = "ok" | "wait" | "no" | "quiet";
 

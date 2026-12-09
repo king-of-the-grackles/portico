@@ -183,7 +183,7 @@ function recordCheck(io: CliIo): number {
  * What /healthz says beyond ok and commit: the schema numbers, then the names of the start's warnings. A Portico from
  * before these fields gives no lines.
  */
-export function healthLines(body: unknown): string[] {
+function healthLines(body: unknown): string[] {
   const { schema, content_schema, warnings } = (body ?? {}) as { schema?: unknown; content_schema?: unknown; warnings?: unknown };
   const lines: string[] = [];
   if (typeof schema === "number" && typeof content_schema === "number") lines.push(`Schema ${schema}, content schema ${content_schema}.`);

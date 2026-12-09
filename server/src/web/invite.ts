@@ -7,7 +7,7 @@ import type { Person } from "../core/types";
 import { narrowPage, utcClock } from "./layout";
 
 /** First data for the invite page's browser module. */
-export type InvitePageData = { view: "claim" } | { view: "waiting" };
+type InvitePageData = { view: "claim" } | { view: "waiting" };
 
 const heading = (title: string, lead: ReturnType<typeof html>) =>
   html`<div><h1>${title}</h1><p class="lead">${lead}</p></div>`;

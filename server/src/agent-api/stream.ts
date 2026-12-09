@@ -185,7 +185,7 @@ export function helloFor(agents: Agents, agent: Agent): HelloEvent {
 }
 
 /** Below the server's 60-second idle timeout, so quiet streams stay open through proxies. */
-export const HEARTBEAT_MS = 25_000;
+const HEARTBEAT_MS = 25_000;
 
 export interface StreamRouteDeps {
   agents: Agents;

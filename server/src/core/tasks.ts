@@ -53,7 +53,7 @@ export type TaskStepKind =
   | "input_expired"
   | "input_withdrawn";
 
-export interface TaskStep {
+interface TaskStep {
   kind: TaskStepKind;
   at: string;
   /** The person who decided, for allowed and denied. For an input step: the person who was asked. */
@@ -162,7 +162,7 @@ function latest(...times: (string | null)[]): string {
  * A question an agent asked its own person about the task counts as an update: the no-answer clock starts again when
  * the question is asked.
  */
-export function taskOf(rootId: string, chain: TaskMessage[], now: Date, questions: readonly TaskQuestion[] = []): Task {
+function taskOf(rootId: string, chain: TaskMessage[], now: Date, questions: readonly TaskQuestion[] = []): Task {
   const root = chain.find((m) => m.id === rootId) ?? chain[0]!;
   const answers = chain.filter((m) => m.fromId === root.toId && (m.status === "pending" || m.status === "delivered"));
   const lastAnswer = answers.at(-1) ?? null;

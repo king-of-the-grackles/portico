@@ -34,7 +34,7 @@ const SLOW_RETRY_MS = 30_000;
 const FAST_RETRY_FOR_MS = 60_000;
 
 /** Reads one registry file. Null for a missing, unreadable or invalid file. */
-export function readSessionFile(path: string): OwnSession | null {
+function readSessionFile(path: string): OwnSession | null {
   let data: unknown;
   try {
     data = JSON.parse(readFileSync(path, "utf8"));

@@ -38,7 +38,7 @@ const KNOWN_SITES = new Map<string, { app: string; kind: AgentKind }>([
 ]);
 
 /** The app a site belongs to, for the two sites Portico knows. */
-export function knownSite(host: string | null): { app: string; kind: AgentKind } | undefined {
+function knownSite(host: string | null): { app: string; kind: AgentKind } | undefined {
   return host === null ? undefined : KNOWN_SITES.get(host);
 }
 
@@ -187,7 +187,7 @@ export interface AllowedOptions {
 }
 
 /** How long the page after Allow waits before it goes back to the app by itself. */
-export const ALLOWED_WAIT_SECONDS = 3;
+const ALLOWED_WAIT_SECONDS = 3;
 
 /**
  * The page after Allow: allowed, and back to the agent, by the button or by itself after a few seconds. It names the app

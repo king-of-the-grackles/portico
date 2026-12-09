@@ -1,6 +1,6 @@
 # Working in this repository
 
-Checks before a pull request: `bun run typecheck`, `bun run lint`, `bun test`, `bun run rules`, and `bun run typecheck` in `e2e/`.
+Checks before a pull request: `bun run typecheck`, `bun run lint`, `bun run deadcode`, `bun test`, `bun run rules`, and `bun run typecheck` in `e2e/`.
 
 ## Testing a branch, and who deploys
 

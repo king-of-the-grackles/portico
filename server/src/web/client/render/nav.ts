@@ -6,15 +6,15 @@ import type { AgentView, HomeState, WorkspaceView } from "./types.js";
 import { initials } from "./workspace.js";
 
 /** What needs a decision: held messages, what agents asked, coding agents with a question, and the input agents need. */
-export function decisionCount(s: HomeState): number {
+function decisionCount(s: HomeState): number {
   return s.held.length + s.consents.length + waitingAgents(s).length + s.questions.length;
 }
 
 /** How many agents an open Portico lists in the navigation before "Show all". */
-export const NAV_AGENTS = 8;
+const NAV_AGENTS = 8;
 
 /** A Portico's short name in the navigation: the person's own is "Personal", the one the person started with "Shared". */
-export function navName(w: WorkspaceView): string {
+function navName(w: WorkspaceView): string {
   if (!w.isOwner) return w.name;
   return w.kind === "personal" ? "Personal" : w.starter ? "Shared" : w.name;
 }

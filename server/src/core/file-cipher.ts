@@ -10,7 +10,7 @@ import { placeBytes, type SecretPlace } from "./secrets";
  * nonce is its number and whether it is the last, and the file's place is authenticated with every piece: pieces can't
  * be reordered, dropped from the end, or moved to another file, row or Portico without the read failing.
  */
-export const FILE_MAGIC = "PRTCOF1\n";
+const FILE_MAGIC = "PRTCOF1\n";
 const HEADER_BYTES = 32;
 const SALT_BYTES = 16;
 const PIECE_BYTES = 64 * 1024;

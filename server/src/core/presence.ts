@@ -82,10 +82,10 @@ export function parsePluginFacts(b: Record<string, unknown>): PluginFacts | unde
 }
 
 /** The plugin's version in the Portico release that is running: the newest one out, as far as this server knows. */
-export const LATEST_PLUGIN: string = pluginPackage.version;
+const LATEST_PLUGIN: string = pluginPackage.version;
 
 /** Semantic versioning's precedence, below zero when `a` comes first: build metadata ignored, a prerelease before its release. */
-export function compareVersions(a: string, b: string): number {
+function compareVersions(a: string, b: string): number {
   const parse = (v: string) => {
     const [core = "", pre] = v.split("+")[0]!.split(/-(.*)/s);
     return { core: core.split(".").map(Number), pre: pre ? pre.split(".") : [] };
@@ -116,7 +116,7 @@ export function newerPlugin(reported: string | null, latest: string = LATEST_PLU
 export const NOT_RESPONDING_AFTER_MS = 3 * 60_000;
 
 /** The run's plugin sent its typed fields, and nothing for longer than NOT_RESPONDING_AFTER_MS. */
-export function silent(report: Pick<Report, "facts" | "at">, now: number): boolean {
+function silent(report: Pick<Report, "facts" | "at">, now: number): boolean {
   return report.facts !== undefined && now - Date.parse(report.at) > NOT_RESPONDING_AFTER_MS;
 }
 

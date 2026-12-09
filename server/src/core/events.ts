@@ -8,7 +8,7 @@ import type { Agent } from "./types";
 import { cleanWebhookUrl, laterTimer, postWithRetry, signWebhook, webhookKey, type WebhookPost, type WebhookResult } from "./webhooks";
 
 /** A message arrived in the subscribing agent's inbox. */
-export const MESSAGE_RECEIVED = "message.received";
+const MESSAGE_RECEIVED = "message.received";
 /**
  * One of Portico's own notices waits for the subscribing agent, such as the answer to a question asked with
  * request_input. An event of its own: a message.received subscription never carries one, so a client that reads a
@@ -18,7 +18,7 @@ export const NOTICE_WAITING = "notice.waiting";
 const EVENT_NAMES = [MESSAGE_RECEIVED, NOTICE_WAITING];
 
 /** How long a subscription lasts when the client asks for no ttlMs. ChatGPT renews before the end, so this is a margin. */
-export const DEFAULT_TTL_MS = 30 * DAY_MS;
+const DEFAULT_TTL_MS = 30 * DAY_MS;
 const MIN_TTL_MS = HOUR_MS;
 const MAX_TTL_MS = 30 * DAY_MS;
 /**
@@ -34,7 +34,7 @@ export const NO_END = "9999-12-31T23:59:59.999Z";
  */
 export const ENDED_KEPT_MS = 30 * DAY_MS;
 /** last_status of a subscription its client stopped with events/unsubscribe: the person's choice in that app. */
-export const UNSUBSCRIBED = "unsubscribed";
+const UNSUBSCRIBED = "unsubscribed";
 /** A refresh with a new secret signs with both for this long, while the client switches over. */
 const ROTATION_MS = 10 * MINUTE_MS;
 /** A callback verified this recently for the same agent isn't challenged again. */

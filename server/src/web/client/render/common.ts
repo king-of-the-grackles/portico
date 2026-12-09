@@ -46,7 +46,7 @@ export function kindInfo(kind: string): KindInfo {
   return KINDS[kind as AgentKind] ?? KINDS.other;
 }
 
-export function iconUrl(kind: string): string {
+function iconUrl(kind: string): string {
   return `/assets/icons/${KINDS[kind as AgentKind] ? kind : "other"}.svg`;
 }
 
@@ -62,9 +62,6 @@ export function rowApp(a: { runsIn?: string | null }): string {
 export function logo(kind: string, cls = "", alt = ""): string {
   return `<img class="logo${cls ? ` ${cls}` : ""}" src="${iconUrl(kind)}" alt="${esc(alt)}">`;
 }
-
-/** A thread page's size, as the server's THREAD_PAGE. */
-export const THREAD_PAGE = 200;
 
 // ---- time: 12-hour clock, US dates ----
 
@@ -129,14 +126,6 @@ export function dayHeading(iso: string, now: number): string {
 /** Whether two times fall on the same local day. */
 export function sameDay(a: string, b: string): boolean {
   return startOfDay(Date.parse(a)) === startOfDay(Date.parse(b));
-}
-
-/** A list's time column: "10:42 AM" today, then "Yesterday", then "Oct 22". */
-export function shortWhen(iso: string, now: number): string {
-  const days = daysAgo(iso, now);
-  if (days === 0) return clock(iso);
-  if (days === 1) return "Yesterday";
-  return date(iso, now);
 }
 
 /** "just now", "4 min ago", "today at 9:12 AM", "yesterday at 6:04 PM", "Oct 22". */
@@ -236,11 +225,6 @@ export function agentState(agent: AgentView, now: number): AgentState {
   return { label: "Waiting to join", dot: "dot-pending", ink: OCHRE, online: true, seen: joined };
 }
 
-/** The navigation's second line: "Working", "Blocked", "Not running", with the computer when it helps. */
-export function agentSub(agent: AgentView, now: number): string {
-  return agentState(agent, now).label;
-}
-
 /** The agent page's status line: "Working", "Available. Last checked in at 5:21 PM", "Not running. Last seen yesterday at 6:04 PM". */
 export function agentStatusLine(agent: AgentView, now: number): string {
   const s = agentState(agent, now);
@@ -251,7 +235,7 @@ export function agentStatusLine(agent: AgentView, now: number): string {
 }
 
 /** "412,000": a count with thousands separators. */
-export function count(n: number): string {
+function count(n: number): string {
   return n.toLocaleString("en-US");
 }
 

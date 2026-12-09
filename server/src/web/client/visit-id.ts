@@ -1,8 +1,8 @@
 // The visit ID's rule, apart from the browser so it can be tested: which ID a page load uses, and what is kept.
 
-export const VISIT_ID = /^[A-Za-z0-9_.:-]{8,128}$/;
+const VISIT_ID = /^[A-Za-z0-9_.:-]{8,128}$/;
 /** A kept ID is used for this long after it was first kept, and never longer: using it again doesn't renew it. */
-export const VISIT_KEPT_MS = 30 * 60_000;
+const VISIT_KEPT_MS = 30 * 60_000;
 
 export interface KeptVisit {
   id: string;

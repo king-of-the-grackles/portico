@@ -5,7 +5,7 @@ import { errorName, log } from "../log";
 import { CODEX_BRIDGE } from "./codex-bundle.gen";
 
 /** The bridge's entry in the repo, for runs from source. */
-export const BRIDGE_ENTRY = join(import.meta.dir, "..", "..", "..", "plugin-claude-code", "src", "codex", "main.ts");
+const BRIDGE_ENTRY = join(import.meta.dir, "..", "..", "..", "plugin-claude-code", "src", "codex", "main.ts");
 
 /** The Codex bridge as one file of JavaScript for Bun, its dependencies included. */
 export async function buildBridge(entry: string = BRIDGE_ENTRY): Promise<string> {
