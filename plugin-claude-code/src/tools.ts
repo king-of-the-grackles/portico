@@ -322,9 +322,9 @@ export function inboxText(inbox: Inbox, waited = false): string {
 }
 
 /** After create_upload, what comes next, as Portico's /mcp says it. */
-export const UPLOAD_NEXT =
+const UPLOAD_NEXT =
   "Next: PUT the file's raw bytes to upload.url (curl -T <file> \"<url>\"), then name file.id in send_message's attachments.";
-export const UPLOAD_READY = "The file is ready: name file.id in send_message's attachments.";
+const UPLOAD_READY = "The file is ready: name file.id in send_message's attachments.";
 
 /** After a send from a Codex conversation Portico can't start turns in, as Portico's /mcp says it to apps and connectors. */
 export const WAIT_HINT =

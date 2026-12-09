@@ -18,8 +18,8 @@ export class ConfigError extends Error {
 }
 
 /** Not 8787 (Claude Code's fakechat channel demo) or 8788 (the Channels webhook example). */
-export const DEFAULT_PORT = 8790;
-export const DEFAULT_DATA_DIR = "./data";
+const DEFAULT_PORT = 8790;
+const DEFAULT_DATA_DIR = "./data";
 const DB_FILE = "portico.db";
 const SIGNING_KEY_FILE = "signing.key";
 
@@ -34,7 +34,7 @@ const RETIRED: Record<string, string> = {
 };
 
 /** The most PORTICO_JOIN_STARTS_PER_ADDRESS can raise the join limit to: still a limit, even on a test deployment. */
-export const JOIN_STARTS_MAX = 1000;
+const JOIN_STARTS_MAX = 1000;
 
 /**
  * Everything is optional: PORT, PORTICO_LISTEN_HOST (every interface unless set), PORTICO_DATA_DIR (default ./data), PORTICO_PUBLIC_URL, PORTICO_PLUGIN_SOURCE,
@@ -207,7 +207,7 @@ function bucketConfig(env: Env, problems: string[]): BucketConfig | null {
 }
 
 /** How to make a signing key, or move the data folder's one, said wherever a missing or unusable one is reported. */
-export const SIGNING_KEY_HELP =
+const SIGNING_KEY_HELP =
   "To move the key a Portico server already has, set PORTICO_SIGNING_KEY to the contents of signing.key in the data folder, " +
   "restart, then delete the file. For a new server, make one with `openssl rand -hex 32`. Keep it where the server's " +
   "settings are kept, never in the data folder.";
@@ -228,7 +228,7 @@ export function ensureSigningKey(dataDir: string): string {
   return made;
 }
 
-export function signingKeyPath(dataDir: string): string {
+function signingKeyPath(dataDir: string): string {
   return join(dataDir, SIGNING_KEY_FILE);
 }
 

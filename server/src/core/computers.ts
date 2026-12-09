@@ -28,8 +28,6 @@ function toComputer(row: ComputerRow): Computer {
 export const COMPUTER_KINDS: readonly AgentKind[] = ["claude-code", "codex"];
 /** App agents, which join over the HTTP API. */
 export const APP_KINDS: readonly AgentKind[] = ["muse", "grok-bot", "dots", "claude-duet", "other"];
-/** Kinds an MCP connector can be, signing in with OAuth from the server address. */
-export const CONNECTOR_KINDS: readonly AgentKind[] = ["dots", "claude-duet", "other"];
 
 const MAX_DEDUPE = 99;
 /** A computer's last_seen_at is written at most this often. */

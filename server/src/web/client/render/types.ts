@@ -6,7 +6,6 @@ import type {
   ActivityView,
   AgentRef,
   AgentView,
-  AllowEntry,
   ClaimView,
   ComputerView,
   FileView,
@@ -32,7 +31,6 @@ export type {
   AgentPageData,
   AgentRef,
   AgentView,
-  AllowEntry,
   ClaimView,
   ComputerView,
   FileView,
@@ -65,7 +63,7 @@ export interface TaskDetail {
 }
 
 /** The Activity page's filters. */
-export interface ActivityFilter {
+interface ActivityFilter {
   outcome: TaskOutcome | null;
   agent: string | null;
   project: string | null;
@@ -115,7 +113,7 @@ export interface AddState {
   joinedComputer: string | null;
 }
 
-export interface Notice {
+interface Notice {
   text: string;
   /** A decision's outcome shows a check mark. */
   check?: boolean;
@@ -123,14 +121,14 @@ export interface Notice {
   error?: boolean;
 }
 
-export interface EditState {
+interface EditState {
   name: string;
   description: string;
   error: string;
 }
 
 /** The wake URL form in an agent's Settings. */
-export interface WakeEditState {
+interface WakeEditState {
   url: string;
   key: string;
   error: string;

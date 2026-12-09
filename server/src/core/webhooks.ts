@@ -5,7 +5,7 @@ import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 
 /** The largest request body Portico sends to a webhook. */
-export const MAX_WEBHOOK_BYTES = 256 * 1024;
+const MAX_WEBHOOK_BYTES = 256 * 1024;
 /** How much of a webhook's answer Portico reads: enough for a verification echo. */
 const DEFAULT_ANSWER_BYTES = 16 * 1024;
 /** The whole post, answer included, gets this long. */
@@ -262,7 +262,7 @@ export function retryable(result: WebhookResult): boolean {
 }
 
 /** Pauses before each retry: about half a minute, then 2 and 10 minutes. */
-export const RETRY_DELAYS_MS = [30_000, 120_000, 600_000] as const;
+const RETRY_DELAYS_MS = [30_000, 120_000, 600_000] as const;
 
 /** Runs a retry later without keeping the process alive for it. */
 export const laterTimer = (fn: () => void, ms: number): void => {

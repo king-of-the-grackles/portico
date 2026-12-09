@@ -30,7 +30,7 @@ export function startBrowserSession(c: Context, core: Core, personId: string): v
 }
 
 /** Where a person goes after signing in: a claim still waiting for approval goes to the waiting page. */
-export function afterSignIn(person: Person, next: unknown): string {
+function afterSignIn(person: Person, next: unknown): string {
   return person.status === "pending" ? "/invite" : safeNext(next);
 }
 

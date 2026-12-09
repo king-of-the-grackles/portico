@@ -15,7 +15,7 @@ export interface StoredPerson {
   storage: any | null;
 }
 
-export interface StoredAgent {
+interface StoredAgent {
   owner: string;
   name: string;
   token: string;

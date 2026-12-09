@@ -19,7 +19,7 @@ import { localSignInCard } from "./sign-in";
  * The first step for an agent that isn't connected to Portico yet, one line per app: what a person does to start a
  * join of their own. Shown on a join's page, and when a request has run out.
  */
-export function connectSteps(publicUrl: string): Html {
+function connectSteps(publicUrl: string): Html {
   return html`<details class="stuck"><summary>How does an agent ask to join?</summary>
 <ul>
 <li><strong>Claude Code:</strong> say <code>Join Portico at ${publicUrl}</code> in a session. Claude Code follows the steps at <a href="/join">${publicUrl}/join</a>, then shows a link to a page like this one.</li>

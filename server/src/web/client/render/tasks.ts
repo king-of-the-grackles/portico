@@ -16,7 +16,7 @@ export const OUTCOME_ORDER: TaskOutcome[] = ["needs_approval", "in_progress", "d
 /** A task's window, as Portico's limits set it: held, unread and unanswered tasks end after this. */
 const TASK_WINDOW = "3 days";
 
-export function statusPill(outcome: TaskOutcome): string {
+function statusPill(outcome: TaskOutcome): string {
   return `<span class="pill pill-${outcome}">${OUTCOME_LABEL[outcome]}</span>`;
 }
 
@@ -114,7 +114,7 @@ function fileSize(bytes: number): string {
 }
 
 /** The files a message carries: each name downloads the file. Files come from an agent, so they never open in the page. */
-export function renderFiles(files: FileView[]): string {
+function renderFiles(files: FileView[]): string {
   if (files.length === 0) return "";
   return `<ul class="files" aria-label="Files">${files
     .map(
@@ -169,7 +169,7 @@ export function renderTaskRow(s: HomeState, t: TaskView, perspective: string | n
 }
 
 /** Why nothing new goes in a conversation: its Portico stopped joining the two agents. */
-export function readOnlyLine(t: TaskView): string {
+function readOnlyLine(t: TaskView): string {
   return `Read-only: ${t.portico || "a deleted Portico"} no longer joins ${t.from.display} and ${t.to.display}.`;
 }
 
@@ -204,7 +204,7 @@ function cardNote(s: HomeState, expiresAt: string, newAgent: { addedAt: string |
  * Allow lets this one message through. Always allow is a tick on the message's own page, where there is room to
  * say what it covers.
  */
-export function decideRow(s: HomeState, m: HeldCard): string {
+function decideRow(s: HomeState, m: HeldCard): string {
   const busy = s.busy === `decide:${m.id}`;
   const id = esc(m.id);
   return `<div class="actions actions-pair">

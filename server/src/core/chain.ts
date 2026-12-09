@@ -27,7 +27,7 @@ export interface Marks {
  * is signed names which chain it is of (`activity:` or `messages:` in the subject), so a note of a Portico's record
  * is no use as a note of its messages.
  */
-export type MarkKind = "removed" | "released" | "start" | "anchor";
+type MarkKind = "removed" | "released" | "start" | "anchor";
 
 /** The chain a mark of the server's own record is filed under, where a Portico's ID would be. */
 const SERVER_CHAIN = "server";
@@ -296,7 +296,7 @@ export function markFilesReleased(db: Database, messageId: string, at: string, s
   db.query("UPDATE message_sent_files SET released_at = $at, released_sig = $signature WHERE message_id = $id AND released_at IS NULL").run({ id: messageId, at, signature });
 }
 
-export function newChainSalt(): string {
+function newChainSalt(): string {
   return randomBytes(16).toString("base64url");
 }
 

@@ -8,10 +8,10 @@ import type { Agent } from "./types";
 
 /** What a feedback item is about. */
 export const FEEDBACK_KINDS = ["bug", "idea", "confusing", "setup", "performance", "security", "praise", "other"] as const;
-export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
+type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 
 /** Where an item stands. Portico only ever writes "new": whoever reviews the table keeps its own notes elsewhere. */
-export type FeedbackStatus = "new";
+type FeedbackStatus = "new";
 
 export interface FeedbackItem {
   id: string;

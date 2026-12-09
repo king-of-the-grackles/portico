@@ -53,7 +53,7 @@ interface ThreadRow {
 }
 
 /** The three columns of a message that are stored encrypted. */
-export const MESSAGE_SEALED = ["subject", "text", "summary"] as const;
+const MESSAGE_SEALED = ["subject", "text", "summary"] as const;
 
 /**
  * A row as a message of the workspace whose content database the row came from. A row stored encrypted is opened
@@ -116,8 +116,8 @@ function among(values: string[], prefix: string, bindings: Record<string, string
 export const DELIVERY_BATCH_MAX = 500;
 
 /** How many messages one page of a thread holds by default, and at most. */
-export const THREAD_PAGE = 200;
-export const THREAD_PAGE_MAX = 2000;
+const THREAD_PAGE = 200;
+const THREAD_PAGE_MAX = 2000;
 
 /**
  * What the sender hears about once: a held message that ended, a message that expired before it was picked up, and a
@@ -130,7 +130,7 @@ const UPDATE =
 const PENDING = "to_id = $agent AND status = 'pending' AND expires_at > $now";
 
 /** Anything that breaks a line, or that a frame would turn into a line break: CR, LF, NEL and the Unicode separators. */
-export const LINE_BREAK = /[\r\n\u0085\u2028\u2029]/;
+const LINE_BREAK = /[\r\n\u0085\u2028\u2029]/;
 
 /**
  * A subject as given: trimmed, one line, 1 to 120 characters. A longer one is cut to fit at a word boundary, and
@@ -226,7 +226,7 @@ export interface MessagesDeps {
 const NEVER_SENT_ELSEWHERE = "NOT (held_for IS 'outbound' AND status NOT IN ('pending', 'delivered')";
 
 /** Said with the answer to a send that came signed by a key its person has taken off. */
-export const KEY_REMOVED_NOTE =
+const KEY_REMOVED_NOTE =
   "This agent's signing key was removed on Portico, so the message was sent without a signature and shows as relayed, not verified. Send without signed from now on. To sign again, join again to register a key.";
 
 /** Said to a signed note handed in a second time. */

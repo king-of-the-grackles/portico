@@ -16,7 +16,7 @@ const B64U = /^[A-Za-z0-9_-]+$/;
 /** A public key as it travels: the 32 bytes of an Ed25519 public key, base64url (43 characters). */
 export const PUBLIC_KEY = /^[A-Za-z0-9_-]{43}$/;
 
-export function b64u(bytes: Uint8Array | string): string {
+function b64u(bytes: Uint8Array | string): string {
   return Buffer.from(bytes).toString("base64url");
 }
 
@@ -127,7 +127,7 @@ export function verifyJws(jws: unknown, key: KeyObject, allowed: readonly JwsAlg
 export const PROOF_WINDOW_SECONDS = 300;
 
 /** A URL as a proof names it: no query and no fragment. */
-export function proofUrl(url: string): string {
+function proofUrl(url: string): string {
   const parsed = new URL(url);
   return `${parsed.origin}${parsed.pathname}`;
 }

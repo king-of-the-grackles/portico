@@ -79,7 +79,7 @@ export class PersonStreams {
 }
 
 /** Below the server's 60-second idle timeout, so quiet streams stay open through proxies. */
-export const PERSON_HEARTBEAT_MS = 25_000;
+const PERSON_HEARTBEAT_MS = 25_000;
 
 /** GET /api/events: a signed-in page's live updates. A claimed invite's waiting page may listen too. */
 export function eventRoutes(core: Core, opts: { heartbeatMs?: number } = {}): Hono<PersonEnv> {

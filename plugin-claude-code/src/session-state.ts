@@ -137,7 +137,7 @@ export function readLine(dir: string, session: string): Line | null {
 }
 
 /** The plugin's side of the agent's status: Not responding and Not running are Portico's to say. */
-export type AgentState = "working" | "available" | "blocked" | "paused";
+type AgentState = "working" | "available" | "blocked" | "paused";
 
 export interface SessionFacts {
   state: AgentState;

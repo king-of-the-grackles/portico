@@ -59,7 +59,7 @@ export function downloadDisposition(name: string): string {
 }
 
 /** Any S3-compatible bucket, through Bun's own client. */
-export class BucketStore implements FileStore {
+class BucketStore implements FileStore {
   private readonly s3: Bun.S3Client;
 
   constructor(config: BucketConfig) {

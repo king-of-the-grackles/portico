@@ -81,7 +81,7 @@ function renderSharedPeople(s: SettingsState): string {
   </section>`;
 }
 
-export function renderPeople(s: SettingsState): string {
+function renderPeople(s: SettingsState): string {
   // A server with its own sign-in has invites, which its owner manages with claims and removing a person.
   if (!s.canInvite) return renderSharedPeople(s);
   const owner = s.me.role === "owner";
@@ -166,7 +166,7 @@ function keyPlace(storage: "keychain" | "file" | "unknown", where: string): stri
   return storage === "keychain" ? `in the keychain ${where}` : storage === "file" ? `in a private file ${where}` : where;
 }
 
-export function renderComputers(s: SettingsState): string {
+function renderComputers(s: SettingsState): string {
   const list = s.computers ?? [];
   // Agents on no computer: apps and connectors such as Muse, ChatGPT or Grok Bot.
   const onComputers = new Set(list.flatMap((c) => c.sessions.map((a) => a.id)));
@@ -195,7 +195,7 @@ function passkeyRow(s: SettingsState, k: PasskeyView): string {
   return `<div class="inner-row" data-key="k-${esc(k.id)}"><span class="row-text"><span class="strong">${esc(k.name)}</span><span class="row-help tnum">Added ${date(k.createdAt, s.now)}.${used}</span></span><span class="actions"><button type="button" class="btn btn-text" data-action="passkey-remove" data-id="${esc(k.id)}"${when(s.busy === `passkey:${k.id}`, " disabled")}>Remove</button></span></div>`;
 }
 
-export function renderAccount(s: SettingsState): string {
+function renderAccount(s: SettingsState): string {
   const nameRow = s.nameForm
     ? `<li class="srow srow-stack" data-key="acct-name"><form class="sform-inline" method="dialog" data-form="name-save" novalidate>
         <label for="acct-name" class="lbl">Name</label>

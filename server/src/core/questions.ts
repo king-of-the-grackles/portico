@@ -18,7 +18,6 @@ export type QuestionStatus = "waiting" | "answered" | "skipped" | "expired" | "w
 
 /** How an answer was given. `web` is Portico's own pages. `popup` is kept for a desktop prompt nothing offers yet. */
 export type AnswerVia = "web" | "popup";
-export const ANSWER_VIAS: readonly AnswerVia[] = ["web", "popup"];
 
 /**
  * How far Portico checked who answered. `checked`: the answer came with the signed-in browser session of the person
@@ -87,7 +86,7 @@ interface QuestionRow {
 }
 
 /** The columns of a question that are stored encrypted. */
-export const QUESTION_SEALED = ["question", "detail", "options", "answer_text"] as const;
+const QUESTION_SEALED = ["question", "detail", "options", "answer_text"] as const;
 
 function toQuestion(stored: QuestionRow, keys: ContentKeys): Question {
   const portico = stored.enc_workspace_id;
@@ -131,7 +130,7 @@ function toQuestion(stored: QuestionRow, keys: ContentKeys): Question {
 }
 
 /** The kinds of notice a question's end sends its agent: also what a wake for the notice names. */
-export type QuestionNoticeKind = "input_answered" | "input_skipped" | "input_expired" | "input_withdrawn";
+type QuestionNoticeKind = "input_answered" | "input_skipped" | "input_expired" | "input_withdrawn";
 
 const NOTICE_KIND: Record<Exclude<QuestionStatus, "waiting">, QuestionNoticeKind> = {
   answered: "input_answered",

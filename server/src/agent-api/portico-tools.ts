@@ -174,7 +174,7 @@ export interface PorticoToolDeps {
  * The one Portico of the person's that `named` means: an ID, or a name whatever its case. Any other answers the same as
  * one that doesn't exist.
  */
-export function findPortico(workspaces: Workspaces, personId: string, named: unknown): Workspace {
+function findPortico(workspaces: Workspaces, personId: string, named: unknown): Workspace {
   const wanted = typeof named === "string" ? named.trim() : "";
   if (wanted === "") throw new PorticoError("bad_request", "portico must be a Portico's ID or name, from list_porticos.");
   workspaces.personal(personId);

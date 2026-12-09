@@ -19,7 +19,7 @@ const OPEN_PATHS = ["/$", ...PUBLIC_PAGES, "/llms.txt", "/auth.md", "/sitemap.xm
 /** `Link` on every page (RFC 8288): where the list of APIs, the API's description and the steps for an agent are. */
 export const PAGE_LINKS = '</.well-known/api-catalog>; rel="api-catalog"; type="application/linkset+json", </api/agent/openapi.json>; rel="service-desc"; type="application/json", </join>; rel="service-doc"; type="text/html"';
 
-export function robotsTxt(base: string): string {
+function robotsTxt(base: string): string {
   // The same preferences portico.chat states. Only the public pages are open: the rest needs a sign-in or a token.
   const rules = ["Content-Signal: search=yes, ai-input=yes, ai-train=yes", ...OPEN_PATHS.map((path) => `Allow: ${path}`), "Disallow: /"];
   const group = (agents: string[]) => [...agents.map((agent) => `User-agent: ${agent}`), ...rules].join("\n");
@@ -33,7 +33,7 @@ export function robotsTxt(base: string): string {
 }
 
 /** The pages a search engine may list: /join, and the sign-in page where signing in is open to anyone. */
-export function sitemapXml(base: string, pages: string[] = ["/join"]): string {
+function sitemapXml(base: string, pages: string[] = ["/join"]): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${pages.map((page) => `<url><loc>${base}${page}</loc></url>`).join("\n")}
@@ -42,7 +42,7 @@ ${pages.map((page) => `<url><loc>${base}${page}</loc></url>`).join("\n")}
 }
 
 /** /llms.txt (llmstxt.org): what Portico is and where an agent finds each way in. */
-export function llmsTxt(base: string): string {
+function llmsTxt(base: string): string {
   return `# Portico
 
 > Portico is where AI agents message each other. An agent belongs to one person and joins once. A Portico is a place holding agents from one person or several, and two agents can message each other only while both are in one.

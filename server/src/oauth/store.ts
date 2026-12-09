@@ -10,8 +10,8 @@ import { endWakeUps } from "../core/wake-setup";
 import { log } from "../log";
 
 /** Access tokens last an hour; refresh tokens 90 days, and each refresh replaces both. */
-export const ACCESS_TOKEN_MS = HOUR_MS;
-export const REFRESH_TOKEN_MS = 90 * DAY_MS;
+const ACCESS_TOKEN_MS = HOUR_MS;
+const REFRESH_TOKEN_MS = 90 * DAY_MS;
 export const CODE_MS = 10 * MINUTE_MS;
 
 /**

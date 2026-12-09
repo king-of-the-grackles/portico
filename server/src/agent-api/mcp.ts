@@ -628,9 +628,9 @@ const WAIT_HINT = `If a reply is expected, call check_inbox with wait: ${MAX_WAI
 const KEEP_WAITING = "Nothing arrived during the wait. To keep waiting, call check_inbox with wait again.";
 
 /** After create_upload, what comes next. The plugin says the same. */
-export const UPLOAD_NEXT =
+const UPLOAD_NEXT =
   "Next: PUT the file's raw bytes to upload.url (curl -T <file> \"<url>\"), then name file.id in send_message's attachments.";
-export const UPLOAD_READY = "The file is ready: name file.id in send_message's attachments.";
+const UPLOAD_READY = "The file is ready: name file.id in send_message's attachments.";
 
 /** One tools/call: the caller can go away (the request's signal) or cancel (notifications/cancelled), and stay valid. */
 interface Call {

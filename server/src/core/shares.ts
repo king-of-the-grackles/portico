@@ -69,7 +69,7 @@ export const DEAD_LINK = "This share link doesn't work. Ask the person who sent 
 const KEEP_MS = 30 * DAY_MS;
 
 /** The secret in a share link or on its own: the part after `#`, when a whole link was pasted. */
-export function shareSecret(raw: unknown): string | null {
+function shareSecret(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const text = raw.trim();
   const secret = text.includes("#") ? text.slice(text.lastIndexOf("#") + 1) : text;

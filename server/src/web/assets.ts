@@ -22,7 +22,7 @@ type Source = { css: string } | { svg: string };
  * Styles and images served at /assets/<path>, imported as text so the single-file build carries them. Browser modules
  * (the TypeScript files under client/) need no entry here: they're served as /assets/<name>.js (see moduleSource).
  */
-export const ASSETS: Record<string, Source> = {
+const ASSETS: Record<string, Source> = {
   "base.css": { css: baseCss },
   "icon.svg": { svg: iconSvg },
   "app.css": { css: appCss },

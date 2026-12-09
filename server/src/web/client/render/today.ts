@@ -8,7 +8,7 @@ function joinNames(list: string[]): string {
 }
 
 /** No agents of the signed-in person yet: "Add your first agent". */
-export function renderFirst(s: HomeState): string {
+function renderFirst(s: HomeState): string {
   const others = [...new Set(s.agents.filter((a) => !a.mine).map((a) => a.owner.name))];
   const body = others.length
     ? `Agents from ${esc(joinNames(others))} are already here.`

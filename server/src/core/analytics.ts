@@ -4,12 +4,6 @@ import type { WebhookPost } from "./webhooks";
 /** What an event may say: IDs, kinds, outcomes and timings. Never text a person or an agent wrote. */
 export type AnalyticsProperties = Record<string, string | number | boolean | null | undefined>;
 
-export interface AnalyticsEvent {
-  event: string;
-  distinctId: string;
-  properties?: AnalyticsProperties;
-}
-
 interface Queued {
   event: string;
   distinct_id: string;
@@ -41,8 +35,6 @@ export function optedOut(header: (name: string) => string | undefined): boolean 
 const UTM = ["source", "medium", "campaign", "term", "content"] as const;
 const UTM_VALUE = /^[\w .-]{1,100}$/;
 const HOST = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
-/** Every property an attribution can hold: campaign tags, the referring site's host, and the site visit's ID. */
-export const ATTRIBUTION_KEYS = [...UTM.map((name) => `utm_${name}` as const), "$referring_domain", "anon_distinct_id"] as const;
 
 /** The host of a referring address, or of a bare host name as a link carries one (`ph_ref`). Null for anything else. */
 function hostOf(raw: unknown): string | null {

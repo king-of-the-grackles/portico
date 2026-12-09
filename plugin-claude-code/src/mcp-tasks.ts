@@ -12,7 +12,7 @@ import type { DeliveryTier, MessageView, PorticoClient } from "./portico-client"
 
 export const TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
 export const CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
-export const TASK_METHODS = ["tasks/get", "tasks/update", "tasks/cancel"];
+const TASK_METHODS = ["tasks/get", "tasks/update", "tasks/cancel"];
 /** Portico's own flag in a tasks/get's _meta: look at the task without picking its answer up. */
 export const PEEK_META = "chat.portico/peek";
 
@@ -28,7 +28,7 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 
 /** A JSON-RPC error the SDK sends as is: its message isn't prefixed, as McpError's would be. */
-export function rpcError(code: number, message: string, data?: unknown): Error {
+function rpcError(code: number, message: string, data?: unknown): Error {
   return Object.assign(new Error(message), { code, ...(data === undefined ? {} : { data }) });
 }
 

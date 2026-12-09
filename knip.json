@@ -1,0 +1,42 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/*.ts"],
+      "project": ["scripts/**/*.ts"]
+    },
+    "server": {
+      "entry": [
+        "scripts/*.ts",
+        "test/**/*.test.ts",
+        "src/web/client/{analytics,app,base-sign-in,code-wait,forms,invite,join-link,local-time,passkey,share-link,welcome}.ts"
+      ],
+      "project": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts"]
+    },
+    "plugin-claude-code": {
+      "entry": [
+        "src/cli.ts",
+        "src/hook.ts",
+        "src/status-line.ts",
+        "src/codex/main.ts",
+        "test/**/*.test.ts"
+      ],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "e2e": {
+      "entry": [
+        "playwright.config.ts",
+        "smoke/playwright.config.ts",
+        "tests/**/*.spec.ts",
+        "smoke/flows/*.flow.ts",
+        "smoke/boards/*.board.ts",
+        "smoke/render.ts",
+        "shots.ts",
+        "lib/teardown.ts"
+      ],
+      "project": ["**/*.ts"],
+      "ignoreBinaries": ["ffmpeg", "fc-match"],
+      "playwright": false
+    }
+  }
+}

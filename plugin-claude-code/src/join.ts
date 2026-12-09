@@ -138,7 +138,7 @@ function readPending(path: string): PendingJoin | null {
  * The lines a person acts on: the page to open, what to do there, and where the code the page shows goes. `atPrompt`:
  * the command runs in a terminal and asks for the code itself; otherwise an agent runs the command and asks.
  */
-export function joinInstructions(pending: Pick<PendingJoin, "link" | "expiresAt">, atPrompt = false): string[] {
+function joinInstructions(pending: Pick<PendingJoin, "link" | "expiresAt">, atPrompt = false): string[] {
   return [
     "A person allows this computer on one Portico page:",
     `  1. Open ${pending.link} in a browser, sign in and press Allow.`,

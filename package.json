@@ -8,11 +8,13 @@
     "rules": "bun scripts/check-rules.ts",
     "build": "bun scripts/build.ts",
     "typecheck": "bun run --cwd server typecheck && tsc --noEmit -p plugin-claude-code",
-    "lint": "biome lint --error-on-warnings ."
+    "lint": "biome lint --error-on-warnings .",
+    "deadcode": "knip"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@types/bun": "^1.4.3",
+    "knip": "^6.55.0",
     "typescript": "^7.0.2"
   }
 }

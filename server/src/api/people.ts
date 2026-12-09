@@ -12,7 +12,7 @@ import { type ClaimView, type InviteView, type PersonView, personViews } from ".
 /** A row in the People list: the person view plus when the person joined, for "Joined Oct 23. 2 agents." */
 export type PeopleEntry = PersonView & { joinedAt: string };
 
-export function inviteView(invite: Invite, link: string | null = null): InviteView {
+function inviteView(invite: Invite, link: string | null = null): InviteView {
   return {
     id: invite.id,
     name: invite.name,
@@ -44,7 +44,7 @@ export function peopleListing(core: Core, me: Person): { people: PeopleEntry[]; 
   };
 }
 
-export function claimView(claim: Claim): ClaimView {
+function claimView(claim: Claim): ClaimView {
   return { personId: claim.personId, name: claim.name, inviteName: claim.inviteName, claimedAt: claim.claimedAt };
 }
 

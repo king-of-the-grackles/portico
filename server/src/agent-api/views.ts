@@ -63,7 +63,7 @@ export interface PluginReportView {
 }
 
 /** One of several sessions open in an agent's folder: the state word for everyone, the rest for its own person's agents. */
-export interface SessionView {
+interface SessionView {
   state: AgentStateWord;
   started_at?: string | null;
   reported_by_plugin?: PluginReportView;

@@ -12,7 +12,7 @@ export interface Board {
   steps: BoardStep[];
 }
 
-export interface BoardStep {
+interface BoardStep {
   /** Names the screenshots, as a smoke flow's steps are named: lower-case words joined by hyphens. */
   name: string;
   /** Who is signed in: a handle the target has a cookie for, or null for a visitor who isn't signed in. */
@@ -42,13 +42,13 @@ export interface Target {
 
 export const DESKTOP = { width: 1280, height: 800 };
 export const PHONE_SIZE = { width: PHONE.width, height: PHONE.height };
-export const MAX_STEPS = 20;
+const MAX_STEPS = 20;
 /** The same rule as a smoke flow's step names (smoke/lib/recorder.ts). */
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 /** As in e2e/lib/env.ts: the live app. A board's clicks are a person's clicks, so it is never made there. */
 const PRODUCTION_HOSTS = ["portico.chat", "www.portico.chat", "app.portico.chat"];
 /** `app.portico.chat.` (a trailing dot) is the same host. */
-export const isProduction = (url: URL) => PRODUCTION_HOSTS.includes(url.hostname.toLowerCase().replace(/\.+$/, ""));
+const isProduction = (url: URL) => PRODUCTION_HOSTS.includes(url.hostname.toLowerCase().replace(/\.+$/, ""));
 /** Chromium's switch that makes the production hosts unknown to it, so no link, redirect or request gets there. */
 export const BLOCK_PRODUCTION = `--host-resolver-rules=${PRODUCTION_HOSTS.flatMap((h) => [`MAP ${h} ~NOTFOUND`, `MAP ${h}. ~NOTFOUND`]).join(", ")}`;
 

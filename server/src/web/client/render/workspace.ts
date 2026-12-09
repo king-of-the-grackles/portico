@@ -149,7 +149,7 @@ function personRow(s: HomeState, w: WorkspaceView, p: PersonRef): string {
 }
 
 /** How an email went, in plain words. */
-export function mailNote(mail: string, email: string): string {
+function mailNote(mail: string, email: string): string {
   switch (mail) {
     case "sent":
       return `Emailed to ${email}.`;

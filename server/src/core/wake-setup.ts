@@ -40,7 +40,7 @@ export interface WakeState {
 export const SCHEDULE_MINUTES = { min: 5, max: 24 * 60 } as const;
 
 /** A schedule counts as stopped once this many of its checks are missed in a row. */
-export const SCHEDULE_MISSED_CHECKS = 3;
+const SCHEDULE_MISSED_CHECKS = 3;
 
 /**
  * The last moment an agent's stated schedule still counts as running, in ms: counted from the agent's last call, or
@@ -88,7 +88,7 @@ export function wakeRecheckAt(
 }
 
 /** What Portico holds about an app's or connector's wake-ups, read in one place. */
-export interface WakeFacts {
+interface WakeFacts {
   wake: WakeUrlView | null;
   events: EventsView | null;
   /** How the last subscription to message.received ended, while none is live. */
@@ -108,7 +108,7 @@ const failed = (status: string | null) => status !== null && status !== "ok";
  * so the agent and its person hear about it. A schedule is measured from the agent's last call: checking the inbox and
  * stating the schedule both count.
  */
-export function wakeState(agent: Pick<Agent, "type" | "checkMinutes" | "lastSeenAt" | "createdAt">, facts: WakeFacts): WakeState {
+function wakeState(agent: Pick<Agent, "type" | "checkMinutes" | "lastSeenAt" | "createdAt">, facts: WakeFacts): WakeState {
   const scheduleMinutes = agent.type === "session" ? null : agent.checkMinutes;
   const off = { on: false, tested: false, scheduleMinutes, problem: null, stopped: null, turnedOff: null };
   const { wake, events, ended } = facts;

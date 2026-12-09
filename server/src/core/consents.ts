@@ -38,7 +38,7 @@ export type Change =
  * `allowed` is only for a join: a person pressed Allow and the page shows that person a code, but nothing has joined.
  * The join happens (`approved`) once the asker hands that code back.
  */
-export type ConsentStatus = "pending" | "allowed" | "approved" | "denied" | "expired";
+type ConsentStatus = "pending" | "allowed" | "approved" | "denied" | "expired";
 /** The kinds anyone can start, with no token: whoever signs in, presses Allow and gives the asker the code becomes the owner. */
 export type JoinKind = "computer" | "agent";
 /** The kinds an agent asks about a workspace of its person's. */

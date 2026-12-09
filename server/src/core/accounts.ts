@@ -504,7 +504,7 @@ export const PASSKEY_CHALLENGE_MS = 5 * MINUTE_MS;
 const MAX_PASSKEY_NAME = 60;
 
 /** A passkey's label as typed, e.g. "MacBook Touch ID". Empty becomes "Passkey". */
-export function cleanPasskeyName(value: unknown): string {
+function cleanPasskeyName(value: unknown): string {
   const name = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
   if (name === "") return "Passkey";
   if (Array.from(name).length > MAX_PASSKEY_NAME || /[\u0000-\u001f\u007f]/.test(name)) {

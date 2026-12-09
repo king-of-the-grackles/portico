@@ -95,7 +95,7 @@ export const ChannelNotification = z.object({
 
 export const ToolListChanged = z.object({ method: z.literal("notifications/tools/list_changed") });
 
-export interface ChannelMessage {
+interface ChannelMessage {
   content: string;
   meta: Record<string, string>;
 }

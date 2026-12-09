@@ -32,7 +32,7 @@ export interface PorticoRef {
   name: string;
 }
 
-export type MessageStatus = "held" | "pending" | "delivered" | "declined" | "expired";
+type MessageStatus = "held" | "pending" | "delivered" | "declined" | "expired";
 
 /** A file a message carries. `url` answers this agent's token with the file. */
 export interface FileView {
@@ -93,7 +93,7 @@ export interface UpdateDelivery {
  * Portico's own notice: who came into or left a Portico this agent is in, or how a question this agent asked its
  * person ended. Never from another agent.
  */
-export interface NoticeDelivery {
+interface NoticeDelivery {
   id: string;
   at: string;
   text: string;
@@ -130,7 +130,7 @@ export interface AskedQuestion {
 export type DeliveryTier = "pushed" | "queued" | "offline" | "held";
 
 /** Where a task stands, as `GET /api/agent/tasks` reports it. */
-export type TaskOutcome = "needs_approval" | "in_progress" | "done" | "failed";
+type TaskOutcome = "needs_approval" | "in_progress" | "done" | "failed";
 
 /** One of this agent's tasks: a conversation with another agent, sent or received. */
 export interface AgentTask {

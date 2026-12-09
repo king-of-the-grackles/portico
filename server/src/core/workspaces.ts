@@ -47,14 +47,14 @@ export function porticoKey(name: string): string {
  * What the directory stores as the name of a person's own Portico. Never shown: everyone sees "Chris's Portico", and
  * its owner sees "Personal Portico" on the pages.
  */
-export const PERSONAL_NAME = "Personal";
+const PERSONAL_NAME = "Personal";
 /**
  * What the directory stores as the name of the shared Portico every person starts with, until its owner renames it.
  * Never shown: its owner sees "Shared Portico" on the pages, and everyone else "Chris's shared Portico", so two
  * people's starting Porticos never read the same. Nobody can give a Portico this name (`posesAsOwnPortico`).
  */
-export const STARTER_NAME = "Shared";
-export const MAX_WORKSPACE_NAME = LIMITS.maxWorkspaceNameChars;
+const STARTER_NAME = "Shared";
+const MAX_WORKSPACE_NAME = LIMITS.maxWorkspaceNameChars;
 
 /**
  * A Portico's name as typed: trimmed, on one line, at most 60 characters. A name is optional: without one ("" here)
@@ -70,7 +70,7 @@ export function cleanWorkspaceName(value: unknown): string {
 }
 
 /** "Chris", "Chris and Robert", "Chris, Robert and Bill". */
-export function listNames(names: string[]): string {
+function listNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }

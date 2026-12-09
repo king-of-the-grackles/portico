@@ -11,7 +11,7 @@ import { nameKey } from "./names";
 import { archiveWorkspaces } from "./workspaces";
 import { slugify } from "./words";
 
-export type InviteStatus = "open" | "claimed" | "revoked" | "expired";
+type InviteStatus = "open" | "claimed" | "revoked" | "expired";
 
 /**
  * A link the owner made for one person. Portico finds an invite by its secret's hash, and keeps the secret sealed with
