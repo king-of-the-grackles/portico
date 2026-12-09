@@ -4,26 +4,7 @@ import { openApiDocument } from "../src/agent-api/openapi";
 import { agentViews } from "../src/agent-api/views";
 import { frameMessage } from "../src/core/framing";
 import { FINAL } from "../src/core/types";
-import {
-  addAppAgent,
-  addComputer,
-  addMember,
-  addOwner,
-  addSession,
-  callAs,
-  callPerson,
-  copyProblems,
-  DAY,
-  errorCode,
-  HOUR,
-  makePortico,
-  MINUTE,
-  PUBLIC_URL,
-  signIn,
-  together,
-  type TestPortico,
-  visibleCopy,
-} from "./helpers";
+import { addAppAgent, addComputer, addMember, addOwner, addSession, callAs, callPerson, copyProblems, DAY, errorCode, HOUR, makePortico, MINUTE, PUBLIC_URL, signIn, together, type TestPortico, visibleCopy } from "./helpers";
 
 async function setup() {
   const p = makePortico();
@@ -47,8 +28,7 @@ const note = (p: TestPortico, from: { agent: Parameters<TestPortico["messages"][
 
 const rpc = (method: string, params: unknown = {}) => ({ jsonrpc: "2.0", id: 1, method, params });
 type McpResult = { result: { isError?: boolean; content: { text: string }[] } };
-const mcp = async (p: TestPortico, token: string, name: string, args: Record<string, unknown> = {}) =>
-  ((await (await callAs(p, { token }, "POST", "/mcp", rpc("tools/call", { name, arguments: args }))).json()) as McpResult).result;
+const mcp = async (p: TestPortico, token: string, name: string, args: Record<string, unknown> = {}) => ((await (await callAs(p, { token }, "POST", "/mcp", rpc("tools/call", { name, arguments: args }))).json()) as McpResult).result;
 
 const WAIT_HINT = "If a reply is expected, call check_inbox with wait: 40 to wait for the reply.";
 
@@ -206,9 +186,7 @@ describe("sending with no_reply_needed", () => {
     const first = note(p, pm, "builder", { key: "note-1" });
     const again = note(p, pm, "builder", { key: "note-1" });
     expect(again.message.id).toBe(first.message.id);
-    expect(again.note).toBe(
-      "Already sent with this key, so nothing new was sent. This is the first message. No reply is expected. The task shows as done once `builder` picks the message up.",
-    );
+    expect(again.note).toBe("Already sent with this key, so nothing new was sent. This is the first message. No reply is expected. The task shows as done once `builder` picks the message up.");
     expect(errorCode(() => note(p, pm, "builder", { key: "note-1", noReplyNeeded: false }))).toBe("conflict");
     expect(errorCode(() => p.messages.send(pm.agent, { to: "builder", subject: "Deploy window moved", text: "Thursday 10:00.", key: "note-1" }))).toBe("conflict");
     const plain = p.messages.send(pm.agent, { to: "builder", subject: "Plain", text: "t", key: "plain-1" });
@@ -281,7 +259,10 @@ describe("the frame of a message that needs no reply", () => {
     const plain = p.messages.send(pm.agent, { to: "builder", subject: "Which port?", text: "?" }).message;
     const inbox = await mcp(p, builder.token, "check_inbox");
     const delivered = JSON.parse(inbox.content[1]!.text) as { messages: { id: string; no_reply_needed: boolean; framed_message: string }[] };
-    expect(delivered.messages.map((m) => [m.id, m.no_reply_needed])).toEqual([[flagged.id, true], [plain.id, false]]);
+    expect(delivered.messages.map((m) => [m.id, m.no_reply_needed])).toEqual([
+      [flagged.id, true],
+      [plain.id, false],
+    ]);
     const [first, second] = delivered.messages.map((m) => m.framed_message);
     expect(first).toStartWith(`<portico-message id="${flagged.id}" from="pm" no_reply_needed="true">`);
     expect(first).toContain("The sender `pm` is managed by the same person who manages this agent, named “Chris”.");
@@ -307,7 +288,10 @@ describe("list_tasks and get_task", () => {
     const flagged = note(p, pm, "builder").message;
     const plain = p.messages.send(pm.agent, { to: "builder", subject: "Which port?", text: "?" }).message;
     const open = await tool<{ tasks: AgentTask[] }>(p, pm.token, "list_tasks");
-    expect(open.tasks.map((t) => [t.id, t.outcome, t.no_reply_needed])).toEqual([[plain.id, "in_progress", false], [flagged.id, "in_progress", true]]);
+    expect(open.tasks.map((t) => [t.id, t.outcome, t.no_reply_needed])).toEqual([
+      [plain.id, "in_progress", false],
+      [flagged.id, "in_progress", true],
+    ]);
     p.clock.advance(MINUTE);
     const pickup = p.now().toISOString();
     p.messages.inbox(builder.agent);
@@ -323,7 +307,10 @@ describe("list_tasks and get_task", () => {
     expect(mineDetail.messages).toMatchObject([{ id: flagged.id, done: true, no_reply_needed: true, text: "Thursday 10:00." }]);
     const rest = (await (await callAs(p, { token: pm.token }, "GET", `/api/agent/tasks/${plain.id}`)).json()) as Detail;
     expect(rest.task.no_reply_needed).toBe(false);
-    expect(rest.messages.map((m) => [m.id, m.no_reply_needed])).toEqual([[plain.id, false], [reply.id, true]]);
+    expect(rest.messages.map((m) => [m.id, m.no_reply_needed])).toEqual([
+      [plain.id, false],
+      [reply.id, true],
+    ]);
     const listed = (await (await callAs(p, { token: pm.token }, "GET", "/api/agent/tasks?outcome=all")).json()) as { tasks: AgentTask[] };
     expect(listed.tasks.map((t) => t.no_reply_needed)).toEqual([false, true]);
   });
@@ -429,7 +416,10 @@ describe("what people are told", () => {
     const reply = p.messages.send(builder.agent, { replyTo: flagged.id, subject: "Which room?", text: "?" }).message;
     const detail = (await (await callPerson(p, owner, "GET", `/api/tasks/${flagged.id}`)).json()) as { task: { noReplyNeeded: boolean }; messages: { id: string; noReplyNeeded: boolean }[] };
     expect(detail.task.noReplyNeeded).toBe(true);
-    expect(detail.messages.map((m) => [m.id, m.noReplyNeeded])).toEqual([[flagged.id, true], [reply.id, false]]);
+    expect(detail.messages.map((m) => [m.id, m.noReplyNeeded])).toEqual([
+      [flagged.id, true],
+      [reply.id, false],
+    ]);
   });
 
   test("a held message's card and page say that no reply is needed, and a plain one's say nothing of it", async () => {
@@ -438,7 +428,10 @@ describe("what people are told", () => {
     const flagged = note(p, pm, "muse").message;
     const plain = p.messages.send(pm.agent, { to: "muse", subject: "Post this", text: "Now" }).message;
     const today = (await (await callPerson(p, owner, "GET", "/api/today")).json()) as { decisions: { held: { id: string; noReplyNeeded: boolean }[] } };
-    expect(today.decisions.held.map((m) => [m.id, m.noReplyNeeded])).toEqual([[flagged.id, true], [plain.id, false]]);
+    expect(today.decisions.held.map((m) => [m.id, m.noReplyNeeded])).toEqual([
+      [flagged.id, true],
+      [plain.id, false],
+    ]);
     const page = async (id: string) => visibleCopy(await (await p.app.request(`/held/${id}`, { headers: { cookie: owner } })).text());
     const copy = await page(flagged.id);
     expect(copy).toContain("Let pm message muse?");

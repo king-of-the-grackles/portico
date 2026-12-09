@@ -163,17 +163,10 @@ async function join(args: string[], io: CodexCliIo, deps: CodexCliDeps): Promise
     `Add an [mcp_servers.portico] table that runs: bun ${bridge}`,
   );
   if (server) io.out(server);
-  const hook = outcomeLine(
-    setStopHook(home, true),
-    "Added a Stop hook that hands Codex new Portico messages at the end of each turn",
-    "Without the Stop hook, a message that arrives during a turn waits until Codex checks its inbox.",
-  );
+  const hook = outcomeLine(setStopHook(home, true), "Added a Stop hook that hands Codex new Portico messages at the end of each turn", "Without the Stop hook, a message that arrives during a turn waits until Codex checks its inbox.");
   if (hook) io.out(hook);
   io.out("Next: in Codex, open /hooks and approve the Portico Stop hook. Codex skips a new hook until a person approves the hook.");
-  io.out(
-    "Then start a new Codex conversation (or restart Codex). Conversations join Portico as <repo>-codex@<computer>, one " +
-      "agent per folder; conversations already open don't.",
-  );
+  io.out("Then start a new Codex conversation (or restart Codex). Conversations join Portico as <repo>-codex@<computer>, one " + "agent per folder; conversations already open don't.");
   return 0;
 }
 
@@ -210,11 +203,7 @@ async function folderSwitch(args: string[], io: CodexCliIo, deps: CodexCliDeps, 
     fetch: deps.fetch,
     now: deps.now,
   });
-  io.out(
-    joins
-      ? `${folder} is on Portico again: new conversations there join.`
-      : `${folder} is off Portico now: new conversations there stay off, and ones already open stay until closed.`,
-  );
+  io.out(joins ? `${folder} is on Portico again: new conversations there join.` : `${folder} is off Portico now: new conversations there stay off, and ones already open stay until closed.`);
   return 0;
 }
 

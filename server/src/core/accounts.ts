@@ -224,9 +224,7 @@ export class Accounts {
   /** The person signed in with this cookie token, or null when it's unknown or expired. */
   personForSession(token: string | undefined): Person | null {
     if (!token) return null;
-    const row = this.db
-      .query("SELECT id, person_id, expires_at, last_used_at FROM web_sessions WHERE token_hash = $hash")
-      .get({ hash: hashSecret(token) }) as WebSessionRow | null;
+    const row = this.db.query("SELECT id, person_id, expires_at, last_used_at FROM web_sessions WHERE token_hash = $hash").get({ hash: hashSecret(token) }) as WebSessionRow | null;
     const now = this.now();
     if (!row || Date.parse(row.expires_at) <= now.getTime()) return null;
     if (now.getTime() - Date.parse(row.last_used_at) >= TOUCH_INTERVAL_MS) {
@@ -249,9 +247,7 @@ export class Accounts {
 
   /** Signs the person out everywhere, except the session with `keepToken`. */
   endSessionsFor(personId: string, keepToken?: string): void {
-    this.db
-      .query("DELETE FROM web_sessions WHERE person_id = $personId AND token_hash != $keep")
-      .run({ personId, keep: keepToken ? hashSecret(keepToken) : "" });
+    this.db.query("DELETE FROM web_sessions WHERE person_id = $personId AND token_hash != $keep").run({ personId, keep: keepToken ? hashSecret(keepToken) : "" });
   }
 
   // ---- sign in and passwords ----
@@ -348,9 +344,7 @@ export class Accounts {
     const expiresAt = new Date(at.getTime() + LIMITS.setupLinkHours * HOUR_MS).toISOString();
     this.db.transaction(() => {
       if (opts.reset) this.db.query("DELETE FROM setup_links WHERE used_at IS NULL").run();
-      this.db
-        .query("INSERT INTO setup_links (id, token_hash, created_at, expires_at) VALUES ($id, $hash, $at, $expiresAt)")
-        .run({ id: this.newId(), hash: hashSecret(token), at: at.toISOString(), expiresAt });
+      this.db.query("INSERT INTO setup_links (id, token_hash, created_at, expires_at) VALUES ($id, $hash, $at, $expiresAt)").run({ id: this.newId(), hash: hashSecret(token), at: at.toISOString(), expiresAt });
     })();
     return { token, expiresAt };
   }
@@ -380,10 +374,7 @@ export class Accounts {
     }
     const publicUrl = typeof input.publicUrl === "string" ? cleanPublicUrl(input.publicUrl) : null;
     if (!publicUrl) {
-      throw new PorticoError(
-        "bad_request",
-        "Enter the public URL as an https:// address. http:// works only for localhost and 127.0.0.1.",
-      );
+      throw new PorticoError("bad_request", "Enter the public URL as an https:// address. http:// works only for localhost and 127.0.0.1.");
     }
     const name = cleanPersonName(input.name);
     const hash = await hashPassword(password);
@@ -412,7 +403,11 @@ export class Accounts {
     this.db.query("UPDATE computers SET token_hash = 'revoked:' || id WHERE owner_id = $personId").run(owner);
     this.db.query(`DELETE FROM agent_tokens WHERE agent_id IN (${ownerAgents})`).run(owner);
     this.db.query(`DELETE FROM oauth_codes WHERE used_at IS NULL AND agent_id IN (${ownerAgents})`).run(owner);
-    endWakeUps(this.db, (this.db.query(ownerAgents).all(owner) as { id: string }[]).map((agent) => agent.id), { wakeUrls: "all" });
+    endWakeUps(
+      this.db,
+      (this.db.query(ownerAgents).all(owner) as { id: string }[]).map((agent) => agent.id),
+      { wakeUrls: "all" },
+    );
     this.db.query("UPDATE consent_requests SET status = 'expired' WHERE status = 'pending' AND person_id = $personId").run(owner);
     // A join the owner's session allowed, still waiting for its code: the code dies, so nothing joins with it.
     this.db.query("UPDATE consent_requests SET status = 'expired', code = NULL WHERE status = 'allowed' AND decided_by = $personId").run(owner);
@@ -420,11 +415,7 @@ export class Accounts {
 
   /** The usable link with this secret. Throws not_found for an unknown one, wrong_status for one used or expired. */
   private setupLink(token: string): SetupLinkRow {
-    const row = LINK_SECRET.test(token)
-      ? (this.db
-          .query("SELECT id, expires_at, used_at FROM setup_links WHERE token_hash = $hash")
-          .get({ hash: hashSecret(token) }) as SetupLinkRow | null)
-      : null;
+    const row = LINK_SECRET.test(token) ? (this.db.query("SELECT id, expires_at, used_at FROM setup_links WHERE token_hash = $hash").get({ hash: hashSecret(token) }) as SetupLinkRow | null) : null;
     if (!row) {
       throw new PorticoError("not_found", "This setup link doesn't work. Run portico setup on the host for a new link.");
     }
@@ -514,11 +505,7 @@ function cleanPasskeyName(value: unknown): string {
 }
 
 function credentialJson(value: unknown): { id: string } & Record<string, unknown> {
-  const ok =
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { id?: unknown }).id === "string" &&
-    typeof (value as { response?: unknown }).response === "object";
+  const ok = typeof value === "object" && value !== null && typeof (value as { id?: unknown }).id === "string" && typeof (value as { response?: unknown }).response === "object";
   if (!ok) throw new PorticoError("bad_request", "credential must be a passkey response.");
   return value as { id: string } & Record<string, unknown>;
 }
@@ -544,17 +531,13 @@ export class Passkeys {
   }
 
   list(personId: string): Passkey[] {
-    const rows = this.db
-      .query("SELECT * FROM passkeys WHERE person_id = $personId ORDER BY created_at, id")
-      .all({ personId }) as PasskeyRow[];
+    const rows = this.db.query("SELECT * FROM passkeys WHERE person_id = $personId ORDER BY created_at, id").all({ personId }) as PasskeyRow[];
     return rows.map(toPasskey);
   }
 
   /** Options for navigator.credentials.create(): a discoverable credential, so sign in needs no name. */
   registrationOptions(person: Person, rp: PasskeyRp): Promise<PublicKeyCredentialCreationOptionsJSON> {
-    const existing = this.db
-      .query("SELECT * FROM passkeys WHERE person_id = $personId")
-      .all({ personId: person.id }) as PasskeyRow[];
+    const existing = this.db.query("SELECT * FROM passkeys WHERE person_id = $personId").all({ personId: person.id }) as PasskeyRow[];
     return generateRegistrationOptions({
       rpName: "Portico",
       rpID: rp.id,
@@ -648,9 +631,7 @@ export class Passkeys {
       throw new PorticoError("unauthorized", "The passkey couldn't be checked. Try again.");
     }
     if (!result.verified) throw new PorticoError("unauthorized", "The passkey couldn't be checked. Try again.");
-    this.db
-      .query("UPDATE passkeys SET counter = $counter, last_used_at = $at WHERE id = $id")
-      .run({ id: row.id, counter: result.authenticationInfo.newCounter, at: this.now().toISOString() });
+    this.db.query("UPDATE passkeys SET counter = $counter, last_used_at = $at WHERE id = $id").run({ id: row.id, counter: result.authenticationInfo.newCounter, at: this.now().toISOString() });
     return this.people.require(row.person_id);
   }
 

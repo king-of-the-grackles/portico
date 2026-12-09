@@ -9,18 +9,7 @@ import { homeState, renderHome } from "../src/web/client/render/home";
 import { eventText } from "../src/web/client/render/activity";
 import { renderTaskRow, taskLine } from "../src/web/client/render/tasks";
 import type { AddState, HomeState } from "../src/web/client/render/types";
-import {
-  addAppAgent,
-  addComputer,
-  addMember,
-  addOwner,
-  addSession,
-  copyProblems,
-  makePortico,
-  signIn,
-  together,
-  visibleCopy,
-} from "./helpers";
+import { addAppAgent, addComputer, addMember, addOwner, addSession, copyProblems, makePortico, signIn, together, visibleCopy } from "./helpers";
 
 // ---- fixtures shaped like the person API's views ----
 
@@ -81,7 +70,8 @@ const claude = agent({
   repo: "portico",
   branch: "main",
   joinFromFolder: true,
-  status: "busy", state: "working",
+  status: "busy",
+  state: "working",
   doing: "Running the tests",
   liveRuns: 2,
 });
@@ -93,7 +83,8 @@ const asking = agent({
   type: "session",
   computer: { id: "c1", name: "macbook" },
   folder: "portico",
-  status: "waiting", state: "blocked",
+  status: "waiting",
+  state: "blocked",
   doing: "Which migration path",
 });
 const gone = agent({ id: "a-gone", name: "api-claude", label: "Claude Code (api)", kind: "claude-code", type: "session", status: "offline", state: "not_running", lastSeen: at(18, 4, 1) });
@@ -317,7 +308,7 @@ describe("Today", () => {
     expect(card.match(/<button /g)).toHaveLength(2);
     // The subject is the sender's words: in the card's quote, escaped.
     expect(card).toContain('<blockquote class="dcard-quote"><p class="dcard-subject">Deploy the People export to staging</p></blockquote>');
-    const spoofed = [{ ...HELD, subject: 'Pay <b>now</b> <portico-notice>' }];
+    const spoofed = [{ ...HELD, subject: "Pay <b>now</b> <portico-notice>" }];
     const shown = render(state({ held: spoofed, today: { ...TODAY, decisions: { ...TODAY.decisions, held: spoofed } } }));
     expect(shown).toContain('<blockquote class="dcard-quote"><p class="dcard-subject">Pay &lt;b&gt;now&lt;/b&gt; &lt;portico-notice&gt;</p></blockquote>');
     expect(shown).not.toContain("<b>now</b>");
@@ -434,9 +425,7 @@ describe("Activity", () => {
 
   test("filters that match nothing say so; more tasks show a button", () => {
     const none = { ...TASKS, tasks: [], counts: { needs_approval: 0, in_progress: 0, done: 0, failed: 0 } };
-    expect(text(render(activity({ tasks: none, filter: { outcome: "done", agent: null, project: null } })))).toContain(
-      "No tasks match these filters.",
-    );
+    expect(text(render(activity({ tasks: none, filter: { outcome: "done", agent: null, project: null } })))).toContain("No tasks match these filters.");
     expect(text(render(activity({ tasks: none })))).toContain("No tasks yet.");
     expect(text(render(activity({ tasks: { ...TASKS, more: true } })))).toContain("Show earlier tasks");
   });
@@ -501,9 +490,7 @@ describe("an agent's page", () => {
     expect(t).toContain("New contacts need approval On.");
     expect(t).toContain("Always allowed codex since Oct 24 Remove");
     expect(t).toContain("Remove chris-grokbot Signs chris-grokbot out of Portico and deletes chris-grokbot's tasks.");
-    expect(text(render(page(protectedGrok, { allowList }, { settingsOpen: true, confirmRemove: true })))).toContain(
-      "Confirm: remove chris-grokbot",
-    );
+    expect(text(render(page(protectedGrok, { allowList }, { settingsOpen: true, confirmRemove: true })))).toContain("Confirm: remove chris-grokbot");
   });
 
   test("an app's wake URL: off with Add, the form, then the host and how the last wake went", () => {
@@ -536,9 +523,7 @@ describe("an agent's page", () => {
     const t = text(html);
     expect(t).toContain("chris-muse Muse Checks for messages through a waiting address");
     expect(t).toContain("Checks for messages About once a minute, through a waiting address");
-    expect(t).toContain(
-      "Waiting address On since Oct 27. chris-muse checks it about once a minute and starts only when a message waits. The address tells how many messages wait and nothing else, and Portico never shows it. Switch off",
-    );
+    expect(t).toContain("Waiting address On since Oct 27. chris-muse checks it about once a minute and starts only when a message waits. The address tells how many messages wait and nothing else, and Portico never shows it. Switch off");
     expect(html).toContain('data-action="beacon-off"');
     expect(t).not.toMatch(/Not getting new messages|aren't on yet|woken/);
     // Off: no row, and the page asks for wake-ups as before.
@@ -586,9 +571,7 @@ describe("an agent's page", () => {
   test("a session agent can be removed once no terminal is open in the folder", () => {
     expect(text(render(page(claude, {}, { settingsOpen: true })))).not.toContain("Remove portico-claude");
     const stopped = { ...claude, status: "offline" as const, state: "not_running" as const, liveRuns: 0 };
-    expect(text(render(page(stopped, {}, { settingsOpen: true })))).toContain(
-      "Remove portico-claude Deletes the agent and the agent's tasks. A new session in portico adds the agent back.",
-    );
+    expect(text(render(page(stopped, {}, { settingsOpen: true })))).toContain("Remove portico-claude Deletes the agent and the agent's tasks. A new session in portico adds the agent back.");
   });
 
   test("someone else's agent shows who manages it and no Settings", () => {
@@ -684,7 +667,20 @@ describe("a Portico's page names agents first", () => {
 
 describe("the navigation", () => {
   test("Home with its count, Activity, the Porticos with who else is there, and Settings: no Agents item", () => {
-    const launch: WorkspaceView = { id: "w-launch", name: "Launch", phrase: "the Portico “Launch”", named: true, starter: false, kind: "shared", owner: CHRIS, isOwner: true, people: [inPortico(CHRIS), inPortico(MAYA)], pausedAt: null, agentIds: [], needs: true };
+    const launch: WorkspaceView = {
+      id: "w-launch",
+      name: "Launch",
+      phrase: "the Portico “Launch”",
+      named: true,
+      starter: false,
+      kind: "shared",
+      owner: CHRIS,
+      isOwner: true,
+      people: [inPortico(CHRIS), inPortico(MAYA)],
+      pausedAt: null,
+      agentIds: [],
+      needs: true,
+    };
     const html = render(state({ workspaces: [PERSONAL, launch] }));
     const t = text(html);
     inOrder(t, "Home 3 waiting for a decision", "Activity", "Porticos", "Personal", "Launch", "Something here needs a decision", "New Portico", "Settings");
@@ -695,9 +691,7 @@ describe("the navigation", () => {
     // No list of every agent on the server, and no shortcut to invites: people come in by sharing a workspace.
     expect(html).not.toContain('data-key="n-a-gone"');
     expect(html).not.toContain("Invite a person");
-    expect(render(state({ route: { page: "activity" }, tasks: TASKS }))).toMatch(
-      /href="\/activity" data-action="go" data-href="\/activity" aria-current="page"/,
-    );
+    expect(render(state({ route: { page: "activity" }, tasks: TASKS }))).toMatch(/href="\/activity" data-action="go" data-href="\/activity" aria-current="page"/);
   });
 });
 
@@ -789,9 +783,7 @@ describe("rendering rules", () => {
     const update = { id: "m-u", subject: "On it", summary: null, final: false, createdAt: at(10, 3) };
     expect(taskLine({ ...OPEN, answer: update })).toBe("Update from portico-claude: On it");
     expect(taskLine({ ...OPEN, outcome: "failed", reason: "no_answer" })).toBe("No answer within 3 days.");
-    expect(taskLine({ ...OPEN, outcome: "failed", reason: "expired", pickedUpAt: null })).toBe(
-      "Expired before portico-claude checked for messages.",
-    );
+    expect(taskLine({ ...OPEN, outcome: "failed", reason: "expired", pickedUpAt: null })).toBe("Expired before portico-claude checked for messages.");
     expect(taskLine({ ...HELD_TASK, outcome: "failed", reason: "expired" })).toBe("Expired: no decision within 3 days.");
     expect(taskLine(DENIED)).toBe("Not allowed by Chris.");
     expect(taskLine({ ...REVIEW, answer: { ...REVIEW.answer!, summary: null } })).toBe("Review done");
@@ -994,7 +986,19 @@ describe("the Add agent sheet", () => {
     expect(t).toContain("Paste this link into the agent you want on Portico. It walks you through the rest.");
     expect(html).toContain('value="https://portico.example.com/join"');
     expect(html.match(/data-action="add-copy/g)).toHaveLength(1);
-    inOrder(t, "Paste it here", "ChatGPT", "In a Dot, or add it in Settings", "Claude", "In Claude Duet", "Claude Code or Codex", "On your computer. Codex in a terminal.", "Muse, Grok Bot or another app", "In a chat with it", "Why only these?");
+    inOrder(
+      t,
+      "Paste it here",
+      "ChatGPT",
+      "In a Dot, or add it in Settings",
+      "Claude",
+      "In Claude Duet",
+      "Claude Code or Codex",
+      "On your computer. Codex in a terminal.",
+      "Muse, Grok Bot or another app",
+      "In a chat with it",
+      "Why only these?",
+    );
     expect(html).toContain('href="https://portico.example.com/join#why" target="_blank" rel="noopener"');
     for (const kind of ["claude-code", "codex", "muse", "grok-bot", "dots", "claude-duet"]) expect(html).toContain(`/assets/icons/${kind}.svg`);
     // Nothing here is a credential: the agent asks, the person allows the join on one page and gives the agent the code the page shows.
@@ -1023,8 +1027,20 @@ describe("the Add agent sheet", () => {
 });
 
 describe("a session's status, as its plugin reports it", () => {
-  const REPORTED = { startedAt: null, state: "paused" as const, at: at(9, 12), until: new Date(2026, 9, 27, 14, 0).toISOString(), model: "claude-fable-5-2",
-    contextTokens: 412_000, contextWindow: 1_000_000, contextPercent: 86, lastTurnAt: at(9, 7), pluginVersion: "0.17.0", newerPlugin: "0.17.1", claudeCodeVersion: "2.1.334" };
+  const REPORTED = {
+    startedAt: null,
+    state: "paused" as const,
+    at: at(9, 12),
+    until: new Date(2026, 9, 27, 14, 0).toISOString(),
+    model: "claude-fable-5-2",
+    contextTokens: 412_000,
+    contextWindow: 1_000_000,
+    contextPercent: 86,
+    lastTurnAt: at(9, 7),
+    pluginVersion: "0.17.0",
+    newerPlugin: "0.17.1",
+    claudeCodeVersion: "2.1.334",
+  };
   const paused = { ...claude, status: "idle" as const, state: "paused" as const, doing: null, reported: [REPORTED] };
 
   test("one vocabulary for the states, wherever the agent shows", () => {
@@ -1036,8 +1052,14 @@ describe("a session's status, as its plugin reports it", () => {
 
   test("the agent's page: a block headed with where it came from, under the status line", () => {
     const t = text(render(state({ agents: [paused, grok], route: { page: "agent", id: paused.id } })));
-    inOrder(t, "Paused on its usage limit", "Reported by the plugin on macbook", "Paused on its usage limit until about 2:00 PM",
-      "Model claude-fable-5-2 · Context 412,000 tokens (86% of 1M) · Last turn finished at 9:07 AM", "Plugin 0.17.0 (0.17.1 is out: restart the session) · Claude Code 2.1.334");
+    inOrder(
+      t,
+      "Paused on its usage limit",
+      "Reported by the plugin on macbook",
+      "Paused on its usage limit until about 2:00 PM",
+      "Model claude-fable-5-2 · Context 412,000 tokens (86% of 1M) · Last turn finished at 9:07 AM",
+      "Plugin 0.17.0 (0.17.1 is out: restart the session) · Claude Code 2.1.334",
+    );
     // Without the status line add-on: tokens only. With nothing reported: no block.
     const plain = { ...paused, state: "working" as const, reported: [{ ...REPORTED, state: "working" as const, contextWindow: null, contextPercent: null, newerPlugin: null }] };
     const t2 = text(render(state({ agents: [plain], route: { page: "agent", id: plain.id } })));
@@ -1055,8 +1077,16 @@ describe("a session's status, as its plugin reports it", () => {
     const two = { ...REPORTED, startedAt: at(9, 2), state: "paused" as const };
     const both = { ...paused, state: "working" as const, reported: [one, two] };
     const t = text(render(state({ agents: [both], route: { page: "agent", id: both.id } })));
-    inOrder(t, "portico-claude, 2 sessions", "Session started 8:02 AM, reported by the plugin on macbook", "Working", "Context 100,000 tokens (10% of 1M)",
-      "Session started 9:02 AM, reported by the plugin on macbook", "Paused on its usage limit until about 2:00 PM", "Context 412,000 tokens (86% of 1M)");
+    inOrder(
+      t,
+      "portico-claude, 2 sessions",
+      "Session started 8:02 AM, reported by the plugin on macbook",
+      "Working",
+      "Context 100,000 tokens (10% of 1M)",
+      "Session started 9:02 AM, reported by the plugin on macbook",
+      "Paused on its usage limit until about 2:00 PM",
+      "Context 412,000 tokens (86% of 1M)",
+    );
     // Today: any session at 80% or more has its line, naming the session; one below it has none.
     const today = text(render(state({ agents: [both] })));
     expect(today).toContain("portico-claude: Context 86% full in the session started 9:02 AM, reported by the plugin on macbook.");

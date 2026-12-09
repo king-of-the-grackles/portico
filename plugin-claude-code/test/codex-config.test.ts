@@ -44,7 +44,7 @@ describe("config.toml", () => {
     expect(out).toContain("# Fast profile, keep\n[profiles.fast]");
     expect(Bun.TOML.parse(out)).toEqual({ model: "x", profiles: { fast: { model: "y" } } });
     // Nothing of Portico's: nothing changes.
-    expect(withoutServer('a = 1\n\n\n\nb = 2\n')).toBe('a = 1\n\n\n\nb = 2\n');
+    expect(withoutServer("a = 1\n\n\n\nb = 2\n")).toBe("a = 1\n\n\n\nb = 2\n");
   });
 
   test("Bun's full path and the join's settings go into the table, since Codex passes the bridge only a few variables", () => {

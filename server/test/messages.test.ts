@@ -88,9 +88,7 @@ describe("sending", () => {
     // A different message under the same key is refused, not dropped: an update and its final answer need two keys.
     expect(errorCode(() => p.messages.send(grok, { to: "muse", subject: "Job 7 (retry)", text: "Run it", key: "job-7" }))).toBe("conflict");
     const update = p.messages.send(muse, { replyTo: first.message.id, subject: "Running", text: "…", done: false, key: "r-7" });
-    expect(
-      errorCode(() => p.messages.send(muse, { replyTo: first.message.id, subject: "Running", text: "…", key: "r-7" })),
-    ).toBe("conflict");
+    expect(errorCode(() => p.messages.send(muse, { replyTo: first.message.id, subject: "Running", text: "…", key: "r-7" }))).toBe("conflict");
     expect(update.message.final).toBe(false);
     // Keys are per sender, and a new key sends.
     expect(p.messages.send(muse, { to: "grok", subject: "Mine", text: "x", key: "job-7" }).message.id).not.toBe(first.message.id);

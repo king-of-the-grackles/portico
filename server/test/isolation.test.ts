@@ -204,8 +204,7 @@ describe("isolation sweep: routes", () => {
       for (const swept of params) {
         // The other places in the path: once with Bob's own IDs, so the swept check is reached, and once with nothing real.
         for (const fill of ["own", "unknown"] as const) {
-          const pathFor = (id: string) =>
-            route.path.replace(/:([A-Za-z]+)/g, (_all, param: string) => encodeURIComponent(param === swept ? id : fill === "own" ? ownFor(route.path, param, w.own) : UNKNOWN));
+          const pathFor = (id: string) => route.path.replace(/:([A-Za-z]+)/g, (_all, param: string) => encodeURIComponent(param === swept ? id : fill === "own" ? ownFor(route.path, param, w.own) : UNKNOWN));
           if (fill === "unknown" && params.length === 1) continue;
           for (const [kind, id] of Object.entries(w.theirs)) {
             if (skip?.(route.path, kind)) continue;
@@ -267,8 +266,8 @@ describe("isolation sweep: routes", () => {
     expect(normalised(hidden, w.theirs.agent!)).toBe(normalised(unknown, UNKNOWN));
     // And the sweep's own check for content finds it where it really is: Zara's own view.
     const zara = signIn(w.p, w.zara);
-    expect((await (await callPerson(w.p, zara, "GET", `/api/porticos/${w.theirs.portico}`)).text())).toMatch(SECRET);
-    expect((await (await callPerson(w.p, zara, "GET", `/api/threads/${w.theirs.thread}`)).text())).toMatch(SECRET);
+    expect(await (await callPerson(w.p, zara, "GET", `/api/porticos/${w.theirs.portico}`)).text()).toMatch(SECRET);
+    expect(await (await callPerson(w.p, zara, "GET", `/api/threads/${w.theirs.thread}`)).text()).toMatch(SECRET);
   });
 
   test("the pages of someone else's Portico, agent, request and held message are the page for nothing at all", async () => {
@@ -295,7 +294,11 @@ describe("isolation sweep: routes", () => {
       }
     }
     for (const path of [`/api/join/${w.theirs.allowedJoin}`, `/api/join/${w.theirs.allowedJoin}/code`]) {
-      const res = await w.p.app.request(path, { method: path.endsWith("/code") ? "POST" : "GET", headers: { authorization: `Bearer ${w.b1.token}`, "content-type": "application/json" }, body: path.endsWith("/code") ? JSON.stringify({ code: w.joinCode }) : undefined });
+      const res = await w.p.app.request(path, {
+        method: path.endsWith("/code") ? "POST" : "GET",
+        headers: { authorization: `Bearer ${w.b1.token}`, "content-type": "application/json" },
+        body: path.endsWith("/code") ? JSON.stringify({ code: w.joinCode }) : undefined,
+      });
       expect(res.status).toBe(401);
     }
     expect(w.p.computers.list(w.alice.id).map((computer) => computer.name)).toEqual(["zebra-box"]);
@@ -304,8 +307,7 @@ describe("isolation sweep: routes", () => {
 
 describe("isolation sweep: tools", () => {
   const tools = [...appTools(), ...porticoTools()] as { name: string; inputSchema: { properties?: Record<string, { type?: string }> } }[];
-  const mcp = async (w: World, name: string, args: Record<string, unknown>): Promise<Answer> =>
-    answerOf(await callAs(w.p, w.b1, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }));
+  const mcp = async (w: World, name: string, args: Record<string, unknown>): Promise<Answer> => answerOf(await callAs(w.p, w.b1, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }));
   /** What every tool needs besides the argument being swept, so the call gets as far as looking the swept value up. */
   const base = (w: World, name: string, swept: string): Record<string, unknown> => {
     const filled: Record<string, Record<string, unknown>> = {
@@ -329,8 +331,28 @@ describe("isolation sweep: tools", () => {
   test("the sweep covers every tool an agent has", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual(
       [
-        "add_to_portico", "check_inbox", "create_portico", "create_upload", "delete_portico", "get_task", "join_portico", "list_agents", "list_porticos",
-        "list_tasks", "portico_status", "remove_from_portico", "rename_portico", "request_input", "send_message", "set_inbox_schedule", "set_wake_url", "share_portico", "submit_feedback", "update_profile", "waiting_address", "whoami",
+        "add_to_portico",
+        "check_inbox",
+        "create_portico",
+        "create_upload",
+        "delete_portico",
+        "get_task",
+        "join_portico",
+        "list_agents",
+        "list_porticos",
+        "list_tasks",
+        "portico_status",
+        "remove_from_portico",
+        "rename_portico",
+        "request_input",
+        "send_message",
+        "set_inbox_schedule",
+        "set_wake_url",
+        "share_portico",
+        "submit_feedback",
+        "update_profile",
+        "waiting_address",
+        "whoami",
       ].sort(),
     );
   });
@@ -342,7 +364,8 @@ describe("isolation sweep: tools", () => {
       for (const [swept, schema] of Object.entries(tool.inputSchema.properties ?? {})) {
         if (schema.type !== "string" && schema.type !== "array") continue;
         // Free text is stored or matched as given (a new name, a description, a subject): nothing is looked up by it.
-        if (["name", "description", "doing", "subject", "text", "summary", "key", "url", "type", "email", "outcome", "since", "before", "agents", "title", "details", "question", "detail"].includes(swept) && schema.type === "string") continue;
+        if (["name", "description", "doing", "subject", "text", "summary", "key", "url", "type", "email", "outcome", "since", "before", "agents", "title", "details", "question", "detail"].includes(swept) && schema.type === "string")
+          continue;
         // A fresh world for each argument: a call that goes through (a send to Bob's own contact, say) changes nothing for the next.
         const w = await world();
         const value = (id: string) => (schema.type === "array" ? [id] : id);

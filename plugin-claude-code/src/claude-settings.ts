@@ -9,17 +9,14 @@ export const PORTICO_ALLOW_RULE = "mcp__plugin_portico_portico";
 
 export type AllowOutcome =
   /** `backup`: the `.portico.bak` written by this run, or null (no original, or an older backup kept). */
-  | { kind: "added"; path: string; backup: string | null }
-  | { kind: "present"; path: string }
-  | { kind: "manual"; path: string; why: string };
+  { kind: "added"; path: string; backup: string | null } | { kind: "present"; path: string } | { kind: "manual"; path: string; why: string };
 
 export function claudeSettingsPath(env: Record<string, string | undefined>): string {
   return join(claudeHome(env), "settings.json");
 }
 
 const code = (err: unknown) => (err as NodeJS.ErrnoException).code ?? "error";
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
  * Adds Portico's allow rule to Claude Code's user settings, once. Other keys and their order are kept. The file is
@@ -73,24 +70,15 @@ export function allowPorticoTools(path: string): AllowOutcome {
 export function allowLine(outcome: AllowOutcome): string | null {
   switch (outcome.kind) {
     case "added":
-      return (
-        `Added ${PORTICO_ALLOW_RULE} to permissions.allow in ${outcome.path}, so Claude Code runs the Portico tools ` +
-        "without asking. To skip this step, join with --no-allow."
-      );
+      return `Added ${PORTICO_ALLOW_RULE} to permissions.allow in ${outcome.path}, so Claude Code runs the Portico tools ` + "without asking. To skip this step, join with --no-allow.";
     case "present":
       return null;
     case "manual":
-      return (
-        `${outcome.path} was left unchanged (${outcome.why}). To let Claude Code run the Portico tools without asking, ` +
-        `add "${PORTICO_ALLOW_RULE}" to permissions.allow in that file.`
-      );
+      return `${outcome.path} was left unchanged (${outcome.why}). To let Claude Code run the Portico tools without asking, ` + `add "${PORTICO_ALLOW_RULE}" to permissions.allow in that file.`;
   }
 }
 
-export type RemoveOutcome =
-  | { kind: "removed"; path: string }
-  | { kind: "absent"; path: string }
-  | { kind: "manual"; path: string; why: string };
+export type RemoveOutcome = { kind: "removed"; path: string } | { kind: "absent"; path: string } | { kind: "manual"; path: string; why: string };
 
 /**
  * Takes Portico's allow rule back out of Claude Code's user settings, keeping everything else. Written atomically,
@@ -172,10 +160,7 @@ export type SettingsOutcome = { kind: "written" | "unchanged" } | { kind: "manua
  * the file has to be changed by hand. Written as the allow rule is: atomically, through a symlink to its target, after
  * the one-time backup. A missing file counts as empty settings.
  */
-export function updateClaudeSettings(
-  path: string,
-  change: (settings: Record<string, unknown>) => Record<string, unknown> | string | null,
-): SettingsOutcome {
+export function updateClaudeSettings(path: string, change: (settings: Record<string, unknown>) => Record<string, unknown> | string | null): SettingsOutcome {
   let target = path;
   let text: string | null = null;
   try {

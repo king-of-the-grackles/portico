@@ -6,7 +6,9 @@ import { expect, test } from "../lib/recorder";
 
 test("Status cards: joined, a held message, a waiting request, and the same answer as text", async ({ world, rec }) => {
   const { page } = rec;
-  rec.cannotShow("ChatGPT itself. These are the cards as Portico serves them, drawn in a stand-in host: a sandboxed frame that gets the real answer the way an app that draws cards hands it over. How ChatGPT frames and places a card is not shown.");
+  rec.cannotShow(
+    "ChatGPT itself. These are the cards as Portico serves them, drawn in a stand-in host: a sandboxed frame that gets the real answer the way an app that draws cards hands it over. How ChatGPT frames and places a card is not shown.",
+  );
   rec.cannotShow("The agents' side. They ask Portico for each status over the network, off screen.");
   rec.cannotShow("The button opening a browser tab. In the stand-in host a press only asks the host to open the link, so the video goes to that page itself.");
 

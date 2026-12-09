@@ -160,10 +160,7 @@ export function frameNotice(text: string): string {
 /** What the session is told when live delivery stops for good. A folder that's off stops quietly, with no notice. */
 export function stopNotice(stop: StreamStop): string {
   if (stop.reason === "replaced") {
-    return (
-      "Portico delivery stopped: another connection took over this session's live stream. Restart this session to take " +
-      "delivery back. The Portico tools still work."
-    );
+    return "Portico delivery stopped: another connection took over this session's live stream. Restart this session to take " + "delivery back. The Portico tools still work.";
   }
   if (stop.status === 401 && stop.code === "key_required") {
     // Not the token: Portico still has this computer and refused the stream for the key alone.
@@ -174,16 +171,10 @@ export function stopNotice(stop: StreamStop): string {
     );
   }
   if (stop.status === 401) {
-    return (
-      "Portico delivery is off: Portico no longer accepts this computer's token (the computer may have been removed in " +
-      "Settings). Join again with /portico:join and the server's address, then restart this session."
-    );
+    return "Portico delivery is off: Portico no longer accepts this computer's token (the computer may have been removed in " + "Settings). Join again with /portico:join and the server's address, then restart this session.";
   }
   if (stop.status === 404) {
-    return (
-      "Portico delivery is off: the Portico address in computer.json has no live stream (404). Join again with " +
-      "/portico:join and the server's address, then restart this session."
-    );
+    return "Portico delivery is off: the Portico address in computer.json has no live stream (404). Join again with " + "/portico:join and the server's address, then restart this session.";
   }
   return `Portico delivery is off: Portico refused the live stream (${stop.message}). Restart this session to try again.`;
 }

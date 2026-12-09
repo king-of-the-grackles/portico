@@ -8,22 +8,7 @@ import { sessionBaseName } from "../../server/src/core/agents";
 import { T0 } from "../../server/test/helpers";
 import { joinComputer } from "../src/join";
 import { folderId, readComputerFile, writeComputerFile } from "../src/computer";
-import {
-  agentAt,
-  appAgent,
-  ChannelNotification,
-  codeFromPage,
-  ToolListChanged,
-  connected,
-  fakeInboxSocket,
-  type FakeInboxSocket,
-  joinTestComputer,
-  startPortico,
-  type TestPortico,
-  waitFor,
-  writeSessionFile,
-  computerNamed,
-} from "./helpers";
+import { agentAt, appAgent, ChannelNotification, codeFromPage, ToolListChanged, connected, fakeInboxSocket, type FakeInboxSocket, joinTestComputer, startPortico, type TestPortico, waitFor, writeSessionFile, computerNamed } from "./helpers";
 
 const MAIN = join(import.meta.dir, "../src/main.ts");
 
@@ -162,7 +147,26 @@ describe("the plugin over stdio", () => {
     registerSession(env, { sessionId: "s-stdio", cwd: project, status: "busy" });
     const { host, channel, errors, stderr } = await launch(env);
     try {
-      expect((await host.listTools()).tools.map((tool) => tool.name)).toEqual(["list_agents", "send_message", "create_upload", "check_inbox", "list_tasks", "get_task", "update_profile", "submit_feedback", "request_input", "whoami", "list_porticos", "create_portico", "add_to_portico", "remove_from_portico", "rename_portico", "delete_portico", "share_portico", "join_portico"]);
+      expect((await host.listTools()).tools.map((tool) => tool.name)).toEqual([
+        "list_agents",
+        "send_message",
+        "create_upload",
+        "check_inbox",
+        "list_tasks",
+        "get_task",
+        "update_profile",
+        "submit_feedback",
+        "request_input",
+        "whoami",
+        "list_porticos",
+        "create_portico",
+        "add_to_portico",
+        "remove_from_portico",
+        "rename_portico",
+        "delete_portico",
+        "share_portico",
+        "join_portico",
+      ]);
       await waitFor(() => connected(p, address), 5000);
       await waitFor(() => p.presence.get(agentAt(p, address)!.id)?.status === "busy", 5000);
       // Outside git, the repo is the folder's basename; never the path.
@@ -271,7 +275,10 @@ describe("the plugin over stdio", () => {
     const proc = Bun.spawn(["bun", MAIN], { cwd: tempFolder("portico-plugin-"), env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
     expect(await proc.exited).toBe(1);
     const stderr = await new Response(proc.stderr).text();
-    const lines = stderr.trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+    const lines = stderr
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
     expect(lines).toContainEqual(expect.objectContaining({ level: "error", msg: "computer_file_invalid", error: "ComputerFileError" }));
     expect(stderr).not.toContain(env.PORTICO_COMPUTER_CONFIG!);
     expect(await new Response(proc.stdout).text()).toBe("");

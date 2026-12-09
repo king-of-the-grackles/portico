@@ -118,9 +118,7 @@ describe("join", () => {
     expect(asked.code).toBe(0);
     expect(asked.out).toHaveLength(5);
     expect(asked.out[1]).toBe(`  1. Open ${server.url}/c/r1 in a browser, sign in and press Allow.`);
-    expect(asked.out[4]).toMatch(
-      /^Waiting for a person to press Allow on Portico's page, which then shows a 4-digit code\. To finish the join, run: bun "\/plugin\/src\/cli\.ts" join --code <the 4 digits>\. The request runs out at .*\.$/,
-    );
+    expect(asked.out[4]).toMatch(/^Waiting for a person to press Allow on Portico's page, which then shows a 4-digit code\. To finish the join, run: bun "\/plugin\/src\/cli\.ts" join --code <the 4 digits>\. The request runs out at .*\.$/);
     expect(existsSync(path)).toBe(false);
     // Nothing is allowed in Claude Code's settings before the computer has joined.
     expect(existsSync(settingsOf(path))).toBe(false);
@@ -151,9 +149,7 @@ describe("join", () => {
     const settings = settingsOf(path);
     const first = await cli(["join", server.url], { path, cwd: dir, deps });
     expect(first.code).toBe(0);
-    expect(first.out).toContain(
-      `Added mcp__plugin_portico_portico to permissions.allow in ${settings}, so Claude Code runs the Portico tools without asking. To skip this step, join with --no-allow.`,
-    );
+    expect(first.out).toContain(`Added mcp__plugin_portico_portico to permissions.allow in ${settings}, so Claude Code runs the Portico tools without asking. To skip this step, join with --no-allow.`);
     expect(JSON.parse(readFileSync(settings, "utf8"))).toEqual({ permissions: { allow: ["mcp__plugin_portico_portico"] } });
     const again = await cli(["join", server.url, "--replace"], { path, cwd: dir, deps });
     expect(again.code).toBe(0);
@@ -185,9 +181,7 @@ describe("join", () => {
     const run = await cli(["join", server.url], { path, cwd: dir, deps: { hostname: () => "macbook" } });
     expect(run.code).toBe(0);
     expect(readFileSync(settings, "utf8")).toBe("{ broken");
-    expect(run.out).toContain(
-      `${settings} was left unchanged (not valid JSON). To let Claude Code run the Portico tools without asking, add "mcp__plugin_portico_portico" to permissions.allow in that file.`,
-    );
+    expect(run.out).toContain(`${settings} was left unchanged (not valid JSON). To let Claude Code run the Portico tools without asking, add "mcp__plugin_portico_portico" to permissions.allow in that file.`);
   });
 
   test("a join that isn't allowed never touches the settings", async () => {
@@ -228,11 +222,7 @@ describe("off and on", () => {
     const { server, path, work, token } = await joined();
     const id = folderId(token, work);
     let result = await cli(["off"], { path, cwd: work });
-    expect([result.code, result.out, result.err]).toEqual([
-      0,
-      [`${work} is off Portico now: new sessions there stay off, and sessions already open there stay until closed.`],
-      [],
-    ]);
+    expect([result.code, result.out, result.err]).toEqual([0, [`${work} is off Portico now: new sessions there stay off, and sessions already open there stay until closed.`], []]);
     expect(server.requests.at(-1)).toEqual({
       method: "PUT",
       path: `/api/computer/folders/${id}`,
@@ -242,10 +232,7 @@ describe("off and on", () => {
     expect(readComputerFile(path)?.off).toEqual([work]);
 
     result = await cli(["on"], { path, cwd: work });
-    expect([result.code, result.out]).toEqual([
-      0,
-      [`${work} is on Portico again: new sessions there join, and sessions already open there join after a restart.`],
-    ]);
+    expect([result.code, result.out]).toEqual([0, [`${work} is on Portico again: new sessions there join, and sessions already open there join after a restart.`]]);
     expect(server.requests.at(-1)).toMatchObject({ method: "PUT", body: { joins: true, name: "work" } });
     expect(readComputerFile(path)?.off).toEqual([]);
   });
@@ -272,9 +259,7 @@ describe("off and on", () => {
     writeComputerFile(otherPath, { url: live.url, computer: "macbook", token: "pc_removed", off: [] });
     const refused = await cli(["off"], { path: otherPath, cwd: otherDir });
     expect(refused.code).toBe(1);
-    expect(refused.err).toEqual([
-      "Portico no longer accepts this computer's token (the computer may have been removed in Settings). Join again with the join command and the server's address.",
-    ]);
+    expect(refused.err).toEqual(["Portico no longer accepts this computer's token (the computer may have been removed in Settings). Join again with the join command and the server's address."]);
   });
 
   test("before joining, off, on and status say the computer hasn't joined, and exit 1", async () => {
@@ -300,13 +285,7 @@ describe("status", () => {
 
     writeComputerFile(path, { ...file, off: ["/work/a", "/work/b"] });
     result = await cli(["status"], { path, cwd: dir });
-    expect(result.out).toEqual([
-      'Computer "macbook" on https://portico.example.com.',
-      `Computer file: ${path}`,
-      "Folders off Portico:",
-      "  /work/a",
-      "  /work/b",
-    ]);
+    expect(result.out).toEqual(['Computer "macbook" on https://portico.example.com.', `Computer file: ${path}`, "Folders off Portico:", "  /work/a", "  /work/b"]);
     expect(result.lines.join("\n")).not.toContain(file.token);
   });
 });
@@ -361,9 +340,7 @@ describe("leave", () => {
     const gone = await cli(["leave"], { path, cwd: dir, deps: { findClaude: () => "/bin/claude", uninstall: () => 1 } });
     expect(gone.code).toBe(0);
     expect(gone.out).toContain('Computer "macbook" was already gone from Portico.');
-    expect(gone.out).toContain(
-      "The plugin uninstall didn't finish (claude exited with 1). To remove the plugin, run: claude plugin uninstall portico@portico",
-    );
+    expect(gone.out).toContain("The plugin uninstall didn't finish (claude exited with 1). To remove the plugin, run: claude plugin uninstall portico@portico");
 
     const again = await cli(["leave"], { path, cwd: dir });
     expect(again.code).toBe(0);
@@ -428,14 +405,7 @@ describe("copy", () => {
       await cli(["leave"], { path, cwd: work, deps: { findClaude: () => "/bin/claude", uninstall: () => null } }),
     ];
     const other = computerDir();
-    for (const line of [
-      "no address here",
-      "https://[bad",
-      "http://portico.example.com",
-      "https://u:p@portico.example.com",
-      "https://portico.example.com/join#T4mWq8Zr2LpX6Kd1",
-      "http://127.0.0.1:1",
-    ]) {
+    for (const line of ["no address here", "https://[bad", "http://portico.example.com", "https://u:p@portico.example.com", "https://portico.example.com/join#T4mWq8Zr2LpX6Kd1", "http://127.0.0.1:1"]) {
       runs.push(await cli(["join", line], { path: other.path, cwd: other.dir }));
     }
     // The person turns the join down, lets the request run out, or hasn't answered when the wait ends; then a code
@@ -501,9 +471,7 @@ describe("copy", () => {
       stderr: "pipe",
     });
     expect(await proc.exited).toBe(0);
-    expect(await new Response(proc.stdout).text()).toBe(
-      `Computer "macbook" on https://portico.example.com.\nComputer file: ${path}\nFolders off Portico: none.\n`,
-    );
+    expect(await new Response(proc.stdout).text()).toBe(`Computer "macbook" on https://portico.example.com.\nComputer file: ${path}\nFolders off Portico: none.\n`);
 
     const missing = Bun.spawn(["bun", CLI, "off"], {
       cwd: dir,
@@ -563,7 +531,10 @@ describe("question", () => {
   test("no such question, a refusal, a redirect, a server without the read and no Portico at all: exit 1 and nothing on stdout", async () => {
     const { path, work } = joined();
     const cases: [Response | null, RegExp][] = [
-      [Response.json({ error: "not_found", message: "No such question among the ones this agent asked." }, { status: 404 }), /has no such question asked by the claude-code agent of .*orchestrator\. Nothing was read: this is not an answer\.$/],
+      [
+        Response.json({ error: "not_found", message: "No such question among the ones this agent asked." }, { status: 404 }),
+        /has no such question asked by the claude-code agent of .*orchestrator\. Nothing was read: this is not an answer\.$/,
+      ],
       [Response.json({ error: "unauthorized", message: "Missing or invalid computer token." }, { status: 401 }), /no longer accepts this computer's token/],
       [Response.json({ error: "key_required", message: "A proof is needed." }, { status: 401 }), /didn't prove this computer's signing key.* Nothing was read\./],
       [new Response("Not Found", { status: 404 }), /answered HTTP 404\. Nothing was read\.$/],

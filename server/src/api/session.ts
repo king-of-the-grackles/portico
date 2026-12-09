@@ -84,7 +84,10 @@ export function sessionRoutes(core: Core): Hono<PersonEnv> {
   const signedIn = (c: Context<PersonEnv>, person: Person, next: unknown) => {
     startBrowserSession(c, core, person.id);
     // What this browser says about being counted holds for the person from here on.
-    core.analytics.setOptOut(person.id, optedOut((name) => c.req.header(name)));
+    core.analytics.setOptOut(
+      person.id,
+      optedOut((name) => c.req.header(name)),
+    );
     return c.json({ person: personViews(core, person).person(person), next: afterSignIn(person, next) });
   };
 

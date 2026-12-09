@@ -27,12 +27,7 @@ export async function addMember(p: Portico, name = "Maya", status: "active" | "p
 }
 
 /** An app agent with its API token. */
-export function addAppAgent(
-  p: Portico,
-  owner: Person,
-  name: string,
-  opts: { kind?: AgentKind; approvalRequired?: boolean } = {},
-): { agent: Agent; token: string } {
+export function addAppAgent(p: Portico, owner: Person, name: string, opts: { kind?: AgentKind; approvalRequired?: boolean } = {}): { agent: Agent; token: string } {
   let agent = p.agents.create({ ownerId: owner.id, name, kind: opts.kind ?? "muse", type: "app" });
   if (opts.approvalRequired) agent = p.agents.update(owner.id, agent.id, { approvalRequired: true });
   return { agent, token: p.agents.issueToken(agent.id, "api") };
@@ -53,8 +48,7 @@ export function acquaint(p: Portico, ...personIds: string[]): void {
  * robert/dots, bill/scout, dana/muse).
  */
 export async function workedExample(p: Portico) {
-  const person = async (name: string, owner = false) =>
-    p.people.setHandle((owner ? await addOwner(p, name) : await addMember(p, name)).id, name.toLowerCase());
+  const person = async (name: string, owner = false) => p.people.setHandle((owner ? await addOwner(p, name) : await addMember(p, name)).id, name.toLowerCase());
   const chris = await person("Chris", true);
   const robert = await person("Robert");
   const bill = await person("Bill");

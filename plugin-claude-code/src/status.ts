@@ -32,10 +32,7 @@ function runGit(args: string[]): Promise<string | null> {
  * The repo's basename (the git top-level folder's, or the folder's own outside git) and the branch (null outside
  * git or on a detached HEAD). Only basenames leave the computer.
  */
-export async function gitInfo(
-  cwd: string,
-  run: (args: string[]) => Promise<string | null> = runGit,
-): Promise<{ repo: string | null; branch: string | null }> {
+export async function gitInfo(cwd: string, run: (args: string[]) => Promise<string | null> = runGit): Promise<{ repo: string | null; branch: string | null }> {
   const out = await run(["-C", cwd, "rev-parse", "--show-toplevel", "--abbrev-ref", "HEAD"]);
   const [top = "", branch = ""] = (out ?? "").split("\n").map((line) => line.trim());
   if (!top) return { repo: basename(resolve(cwd)) || null, branch: null };
@@ -73,8 +70,7 @@ const VERSION = /^\d{1,5}\.\d{1,5}\.\d{1,5}(?:[-+][0-9A-Za-z.-]{1,40})?$/;
 const MAX_TOKENS = 10_000_000;
 
 const iso = (ms: number | null) => (ms !== null && Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null);
-const within = (n: number | null, min: number, max: number, whole = true) =>
-  n !== null && Number.isFinite(n) && n >= min && n <= max && (!whole || Number.isInteger(n)) ? n : null;
+const within = (n: number | null, min: number, max: number, whole = true) => (n !== null && Number.isFinite(n) && n >= min && n <= max && (!whole || Number.isInteger(n)) ? n : null);
 const version = (v: string | null | undefined) => (v && VERSION.test(v) ? v : null);
 
 /** The typed fields of a status report: what the plugin knows of the session, in Portico's bounds. Never any text. */

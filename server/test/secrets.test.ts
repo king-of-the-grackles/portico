@@ -20,24 +20,7 @@ import { openDb } from "../src/db";
 import { captureLogs } from "../src/log";
 import { createPortico } from "../src/portico";
 import { startServer } from "../src/server";
-import {
-  addAppAgent,
-  addComputer,
-  addOwner,
-  addSession,
-  callAs,
-  copyProblems,
-  fakeWebhooks,
-  flush,
-  makePortico,
-  PUBLIC_URL,
-  signIn,
-  T0,
-  TEST_SECRETS_KEY,
-  testClock,
-  testConfig,
-  visibleCopy,
-} from "./helpers";
+import { addAppAgent, addComputer, addOwner, addSession, callAs, copyProblems, fakeWebhooks, flush, makePortico, PUBLIC_URL, signIn, T0, TEST_SECRETS_KEY, testClock, testConfig, visibleCopy } from "./helpers";
 
 const HOOK = "https://api.x.ai/v1/routines/rt_1/trigger";
 const CALLBACK = "https://chatgpt.com/mcp-events/callback_123";
@@ -63,8 +46,7 @@ async function mcp(p: P, token: string, method: string, params: Record<string, u
   return (await res.json()) as { result?: Record<string, any>; error?: { code: number; message: string; data?: unknown } };
 }
 
-const subscribe = (p: P, token: string, secret = EVENT_SECRET) =>
-  mcp(p, token, "events/subscribe", { name: "message.received", arguments: {}, delivery: { mode: "webhook", url: CALLBACK, secret } });
+const subscribe = (p: P, token: string, secret = EVENT_SECRET) => mcp(p, token, "events/subscribe", { name: "message.received", arguments: {}, delivery: { mode: "webhook", url: CALLBACK, secret } });
 
 const dirs: string[] = [];
 const folder = () => {
@@ -128,8 +110,7 @@ const stored = (p: P) => ({
 });
 
 /** Every invite's and share link's stored secret, as the rows hold them. */
-const boxes = (p: P) =>
-  (p.db.query("SELECT secret_box FROM invites UNION ALL SELECT secret_box FROM shares").all() as { secret_box: string | null }[]).map((row) => row.secret_box ?? "");
+const boxes = (p: P) => (p.db.query("SELECT secret_box FROM invites UNION ALL SELECT secret_box FROM shares").all() as { secret_box: string | null }[]).map((row) => row.secret_box ?? "");
 
 /** Every file under the folder, as bytes. */
 function filesIn(dir: string): { path: string; bytes: Buffer }[] {

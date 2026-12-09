@@ -3,16 +3,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import {
-  claudeHome,
-  type ComputerFile,
-  ComputerFileError,
-  computerConfigPath,
-  folderId,
-  isOff,
-  readComputerFile,
-  setFolderOff,
-} from "./computer";
+import { claudeHome, type ComputerFile, ComputerFileError, computerConfigPath, folderId, isOff, readComputerFile, setFolderOff } from "./computer";
 import { type PluginConfig, PluginConfigError, parsePluginConfig } from "./config";
 import { errorName, stderrLog as log } from "./log";
 import { createPorticoPlugin, createWaitingServer, type PorticoPlugin, SERVER_VERSION } from "./plugin";
@@ -97,8 +88,7 @@ function joinedPlugin(config: PluginConfig, file: ComputerFile, opts: { server?:
     },
     socket,
     skills: new PorticoSkills({ url: config.url, log }),
-    registration: () =>
-      (registration ??= gitInfo(cwd).then(({ repo }) => ({ repo: repo ?? basename(cwd), folderId: folderId(token, cwd) }))),
+    registration: () => (registration ??= gitInfo(cwd).then(({ repo }) => ({ repo: repo ?? basename(cwd), folderId: folderId(token, cwd) }))),
   });
   // A folder that is off Portico hears nothing, this included.
   if (!startsOff) {

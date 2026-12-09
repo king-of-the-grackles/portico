@@ -2,18 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { AgentView, ComputerView, InviteView, PasskeyView, PersonView } from "../src/api/views";
 import { renderSettings, settingsState } from "../src/web/client/render/settings";
 import type { PersonRow, SettingsState } from "../src/web/client/render/types";
-import {
-  addAppAgent,
-  addComputer,
-  addMember,
-  addOwner,
-  addSession,
-  callPerson,
-  copyProblems,
-  makePortico,
-  signIn,
-  visibleCopy,
-} from "./helpers";
+import { addAppAgent, addComputer, addMember, addOwner, addSession, callPerson, copyProblems, makePortico, signIn, visibleCopy } from "./helpers";
 
 // ---- fixtures shaped like GET /api/people, /api/computers and /api/passkeys, after the canvas's sample data ----
 
@@ -93,7 +82,11 @@ function render(state: SettingsState): string {
 }
 
 function text(html: string): string {
-  return html.replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ");
 }
 
 function inOrder(html: string, ...parts: string[]): void {
@@ -284,7 +277,15 @@ describe("Settings renders every board state", () => {
 
   test("a member sees people but can't invite or remove", () => {
     const maya: PersonView = { ...PEOPLE[1]!, isMe: true };
-    const html = render(settings({ me: maya, people: [{ ...PEOPLE[0]!, isMe: false }, { ...maya, joinedAt: at(9, 0, 4) }] }));
+    const html = render(
+      settings({
+        me: maya,
+        people: [
+          { ...PEOPLE[0]!, isMe: false },
+          { ...maya, joinedAt: at(9, 0, 4) },
+        ],
+      }),
+    );
     expect(html).not.toContain("Invite a person");
     expect(html).not.toContain('data-action="member-remove"');
     expect(text(html)).toContain("Maya Okafor Joined Oct 23. 2 agents.");

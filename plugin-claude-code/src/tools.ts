@@ -78,8 +78,7 @@ export const TOOLS: Tool[] = [
       properties: {
         to: str("Who to send to: a name from list_agents. Optional with reply_to, which answers the other side of that message."),
         subject: str(
-          `Required. One line, at most ${MAX_SUBJECT_CHARS} characters, saying what this message asks for or tells. ` +
-            "Portico trims a longer one to fit and says so in the answer. A person reads the subject first when approving.",
+          `Required. One line, at most ${MAX_SUBJECT_CHARS} characters, saying what this message asks for or tells. ` + "Portico trims a longer one to fit and says so in the answer. A person reads the subject first when approving.",
           MAX_SUBJECT_CHARS,
         ),
         text: str(`The message, in plain text. Up to ${MAX_MESSAGE_KB} KB.`),
@@ -92,9 +91,7 @@ export const TOOLS: Tool[] = [
         ),
         done: {
           type: "boolean",
-          description:
-            "Optional, on a reply. false says more is coming: the task stays in progress until a reply without done: " +
-            "false. Leave out for a final answer.",
+          description: "Optional, on a reply. false says more is coming: the task stays in progress until a reply without done: " + "false. Leave out for a final answer.",
         },
         no_reply_needed: {
           type: "boolean",
@@ -112,9 +109,7 @@ export const TOOLS: Tool[] = [
         attachments: {
           type: "array",
           items: { type: "string" },
-          description:
-            `Optional. Up to ${MAX_FILES_PER_MESSAGE} file IDs: files from create_upload, or files this agent ` +
-            "received, passed on without uploading again.",
+          description: `Optional. Up to ${MAX_FILES_PER_MESSAGE} file IDs: files from create_upload, or files this agent ` + "received, passed on without uploading again.",
         },
       },
       required: ["subject", "text"],
@@ -127,7 +122,7 @@ export const TOOLS: Tool[] = [
       "Start a file to attach to a message. For a text file (a report, a CSV, code) up to " +
       `${MAX_INLINE_FILE_KB} KB, give name and text: the file is ready at once. For anything else, up to ` +
       `${MAX_FILE_MB} MB, give name and size in bytes: the answer has an upload address, and one PUT of the raw ` +
-      "bytes to that address (curl -T report.pdf \"<url>\") finishes the upload. Then name the file ID in send_message's " +
+      'bytes to that address (curl -T report.pdf "<url>") finishes the upload. Then name the file ID in send_message\'s ' +
       `attachments. A file no message carries is deleted after ${LOOSE_FILE_HOURS === 1 ? "an hour" : `${LOOSE_FILE_HOURS} hours`}.`,
     inputSchema: {
       type: "object",
@@ -155,9 +150,7 @@ export const TOOLS: Tool[] = [
       properties: {
         wait: {
           type: "number",
-          description:
-            `Optional. Seconds to wait when nothing has arrived yet, up to ${MAX_INBOX_WAIT_SECONDS}. Portico answers as soon as a ` +
-            "message or outcome arrives. Leave out to check without waiting.",
+          description: `Optional. Seconds to wait when nothing has arrived yet, up to ${MAX_INBOX_WAIT_SECONDS}. Portico answers as soon as a ` + "message or outcome arrives. Leave out to check without waiting.",
         },
       },
       additionalProperties: false,
@@ -211,14 +204,8 @@ export const TOOLS: Tool[] = [
     inputSchema: {
       type: "object",
       properties: {
-        description: str(
-          `Optional. What this agent handles, at most ${MAX_DESCRIPTION_CHARS} characters. A longer one is refused.`,
-          MAX_DESCRIPTION_CHARS,
-        ),
-        doing: str(
-          `Optional. One line, at most ${MAX_DOING_CHARS} characters. A longer one is refused. Shows for ${DOING_HOURS} hours, or until replaced; "" clears the line.`,
-          MAX_DOING_CHARS,
-        ),
+        description: str(`Optional. What this agent handles, at most ${MAX_DESCRIPTION_CHARS} characters. A longer one is refused.`, MAX_DESCRIPTION_CHARS),
+        doing: str(`Optional. One line, at most ${MAX_DOING_CHARS} characters. A longer one is refused. Shows for ${DOING_HOURS} hours, or until replaced; "" clears the line.`, MAX_DOING_CHARS),
       },
       additionalProperties: false,
     },
@@ -293,8 +280,7 @@ export const TOOLS: Tool[] = [
 
 type Args = Record<string, unknown>;
 
-const optional = (args: Args, key: string): string | undefined =>
-  typeof args[key] === "string" ? (args[key] as string) : undefined;
+const optional = (args: Args, key: string): string | undefined => (typeof args[key] === "string" ? (args[key] as string) : undefined);
 
 const json = (value: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(value, null, 2) }] });
 const failure = (text: string): CallToolResult => ({ content: [{ type: "text", text }], isError: true });
@@ -322,22 +308,17 @@ export function inboxText(inbox: Inbox, waited = false): string {
 }
 
 /** After create_upload, what comes next, as Portico's /mcp says it. */
-const UPLOAD_NEXT =
-  "Next: PUT the file's raw bytes to upload.url (curl -T <file> \"<url>\"), then name file.id in send_message's attachments.";
+const UPLOAD_NEXT = "Next: PUT the file's raw bytes to upload.url (curl -T <file> \"<url>\"), then name file.id in send_message's attachments.";
 const UPLOAD_READY = "The file is ready: name file.id in send_message's attachments.";
 
 /** After a send from a Codex conversation Portico can't start turns in, as Portico's /mcp says it to apps and connectors. */
-export const WAIT_HINT =
-  "Portico can't start a turn in this conversation, so if a reply is expected, call check_inbox with " +
-  `wait: ${MAX_INBOX_WAIT_SECONDS} to wait for the reply.`;
+export const WAIT_HINT = "Portico can't start a turn in this conversation, so if a reply is expected, call check_inbox with " + `wait: ${MAX_INBOX_WAIT_SECONDS} to wait for the reply.`;
 
 /** After a send from a Codex conversation Portico can start turns in: the reply comes without waiting. */
-export const WAKE_HINT =
-  "Portico starts a new turn in this conversation when the reply arrives, so finish the turn instead of waiting.";
+export const WAKE_HINT = "Portico starts a new turn in this conversation when the reply arrives, so finish the turn instead of waiting.";
 
 /** A check_inbox that asked to wait, in a conversation Portico can start turns in: it answers right away instead. */
-export const NO_WAIT_NOTE =
-  "No need to wait: Portico starts a new turn in this conversation when something arrives, so finish the turn.";
+export const NO_WAIT_NOTE = "No need to wait: Portico starts a new turn in this conversation when something arrives, so finish the turn.";
 
 /**
  * Runs one of the tools against Portico. Portico's errors become tool errors, as on its /mcp. A send that reaches

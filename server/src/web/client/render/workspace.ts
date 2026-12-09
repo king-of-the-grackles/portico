@@ -100,9 +100,7 @@ function renderAgentsForm(s: HomeState, w: WorkspaceView, f: Extract<WorkspaceFo
 function agentRow(s: HomeState, w: WorkspaceView, a: AgentView): string {
   const st = agentState(a, s.now);
   const href = `/a/${encodeURIComponent(a.id)}`;
-  const sub = a.mine
-    ? `<span class="row-help"><span class="dot ${st.dot}"></span> ${esc(st.label)}</span>`
-    : `<span class="row-help">${esc(a.owner.name)}${a.owner.handle ? `, <code>${esc(a.address)}</code>` : ""}</span>`;
+  const sub = a.mine ? `<span class="row-help"><span class="dot ${st.dot}"></span> ${esc(st.label)}</span>` : `<span class="row-help">${esc(a.owner.name)}${a.owner.handle ? `, <code>${esc(a.address)}</code>` : ""}</span>`;
   // Out of any Portico: the person who manages the agent, or the Portico's owner. Out of the person's own, the agent
   // is reached only through its other Porticos.
   const removable = a.mine || w.isOwner;
@@ -133,10 +131,7 @@ function personRow(s: HomeState, w: WorkspaceView, p: PersonRef): string {
     w.isOwner && !owner && !me
       ? `<button type="button" class="btn btn-text" data-action="ws-person-policy" data-id="${esc(p.id)}" data-policy="${full?.agents === "ask" ? "self" : "ask"}"${when(s.busy === `ws-policy:${p.id}`, " disabled")}>${full?.agents === "ask" ? "Stop asking" : "Ask for each agent"}</button>`
       : "";
-  const allowedButton =
-    !me && full?.allowed
-      ? `<button type="button" class="btn btn-text" data-action="ws-contact-remove" data-id="${esc(p.id)}"${when(s.busy === `ws-contact:${p.id}`, " disabled")}>Ask about messages again</button>`
-      : "";
+  const allowedButton = !me && full?.allowed ? `<button type="button" class="btn btn-text" data-action="ws-contact-remove" data-id="${esc(p.id)}"${when(s.busy === `ws-contact:${p.id}`, " disabled")}>Ask about messages again</button>` : "";
   const contact = me ? "" : full?.allowed ? ` Messages from ${esc(p.name)}'s agents get through.` : ` The first message from ${esc(p.name)}'s agents waits for a decision.`;
   const verb = me ? "Leave" : "Remove";
   const actions = !can
@@ -256,9 +251,7 @@ export function renderWorkspace(s: HomeState, id: string): string {
     </section>`,
     )}
     <section aria-labelledby="h-ws-mine" class="block">
-      <div class="block-head"><h2 id="h-ws-mine" class="h-section">${esc(s.me.name)}'s agents</h2>${
-        `<button type="button" class="linkbtn" data-action="ws-add-agent" data-id="${esc(w.id)}" aria-haspopup="dialog">${ICON.plus()}Add agent</button>`
-      }</div>
+      <div class="block-head"><h2 id="h-ws-mine" class="h-section">${esc(s.me.name)}'s agents</h2>${`<button type="button" class="linkbtn" data-action="ws-add-agent" data-id="${esc(w.id)}" aria-haspopup="dialog">${ICON.plus()}Add agent</button>`}</div>
       ${when(f?.kind === "agents", () => renderAgentsForm(s, w, f as Extract<WorkspaceForm, { kind: "agents" }>))}
       ${mine.length === 0 ? `<p class="empty">${shared ? `None of ${esc(s.me.name)}'s agents are in ${esc(w.phrase)} yet.` : "No agents here yet."}</p>` : `<ul class="rows card-list">${mine.map((a) => agentRow(s, w, a)).join("")}</ul>`}
     </section>

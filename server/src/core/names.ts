@@ -31,9 +31,33 @@ export function requireUnreservedName(name: string): void {
  * name. Not every confusable there is, only the letters that pass at a glance in an ordinary font.
  */
 const LATIN_TWINS: Record<string, string> = {
-  "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", "\u0443": "y", "\u0445": "x", "\u0456": "i", "\u0458": "j",
-  "\u0455": "s", "\u04bb": "h", "\u0501": "d", "\u043a": "k", "\u043c": "m", "\u0442": "t", "\u043d": "h", "\u0432": "b",
-  "\u03b1": "a", "\u03bf": "o", "\u03bd": "v", "\u03c1": "p", "\u03b9": "i", "\u03ba": "k", "\u03c4": "t", "\u03c5": "u", "\u03b5": "e", "\u03c7": "x",
+  "\u0430": "a",
+  "\u0435": "e",
+  "\u043e": "o",
+  "\u0440": "p",
+  "\u0441": "c",
+  "\u0443": "y",
+  "\u0445": "x",
+  "\u0456": "i",
+  "\u0458": "j",
+  "\u0455": "s",
+  "\u04bb": "h",
+  "\u0501": "d",
+  "\u043a": "k",
+  "\u043c": "m",
+  "\u0442": "t",
+  "\u043d": "h",
+  "\u0432": "b",
+  "\u03b1": "a",
+  "\u03bf": "o",
+  "\u03bd": "v",
+  "\u03c1": "p",
+  "\u03b9": "i",
+  "\u03ba": "k",
+  "\u03c4": "t",
+  "\u03c5": "u",
+  "\u03b5": "e",
+  "\u03c7": "x",
 };
 
 /**
@@ -89,15 +113,47 @@ export function posesAsOwnPortico(name: string): boolean {
  * the agent. A person may still type any of them: the list only filters what is offered.
  */
 const GENERIC_AGENT_NAMES = [
-  "agent", "ai", "ai-agent", "ai-assistant", "anthropic", "app", "assistant", "bot", "chatbot", "chatgpt", "claude", "claude-code",
-  "claude-duet", "client", "codex", "connector", "cursor", "dot", "dots", "gpt", "grok", "grok-bot", "llm", "mcp", "mcp-client",
-  "mcp-server", "model", "muse", "openai", "other", "xai",
+  "agent",
+  "ai",
+  "ai-agent",
+  "ai-assistant",
+  "anthropic",
+  "app",
+  "assistant",
+  "bot",
+  "chatbot",
+  "chatgpt",
+  "claude",
+  "claude-code",
+  "claude-duet",
+  "client",
+  "codex",
+  "connector",
+  "cursor",
+  "dot",
+  "dots",
+  "gpt",
+  "grok",
+  "grok-bot",
+  "llm",
+  "mcp",
+  "mcp-client",
+  "mcp-server",
+  "model",
+  "muse",
+  "openai",
+  "other",
+  "xai",
 ];
 const GENERIC_AGENT_NAME_KEYS = new Set(GENERIC_AGENT_NAMES.map(nameKey));
 
 /** Whether a name only says which app or what kind of thing this is: "cursor", "grok-bot", "cursor-com", "agent-2". */
 export function isGenericAgentName(name: string): boolean {
-  const plain = name.trim().toLowerCase().replace(/-\d+$/, "").replace(/-(com|ai|app|io|dev)$/, "");
+  const plain = name
+    .trim()
+    .toLowerCase()
+    .replace(/-\d+$/, "")
+    .replace(/-(com|ai|app|io|dev)$/, "");
   return GENERIC_AGENT_NAME_KEYS.has(nameKey(plain));
 }
 

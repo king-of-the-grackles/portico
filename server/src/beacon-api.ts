@@ -16,7 +16,7 @@ export function beaconRoute(core: Pick<Core, "beacons" | "now">): (c: Context) =
   const perClient = new WindowLimiter(core.now, POLLS_PER_MINUTE, MINUTE_MS);
   const perAddress = new WindowLimiter(core.now, POLLS_PER_MINUTE, MINUTE_MS);
   const allowed = (c: Context, limiter: WindowLimiter, key: string): Response | null => {
-    if (!limiter.blocked(key)) return limiter.record(key), null;
+    if (!limiter.blocked(key)) return (limiter.record(key), null);
     c.header("Retry-After", String(limiter.retryAfter(key)));
     return c.json({ error: "rate_limited", message: `Too many polls. At most ${POLLS_PER_MINUTE} a minute.` }, 429);
   };

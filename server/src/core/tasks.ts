@@ -39,19 +39,7 @@ export const NO_ANSWER_AFTER_MS = LIMITS.messageExpiryHours * HOUR_MS;
  * The steps of a task. The `input_` steps are about a question one of the two agents asked its own person with
  * request_input: asked, then answered, skipped, lapsed or withdrawn. They say who and when, never the text.
  */
-export type TaskStepKind =
-  | "asked"
-  | "allowed"
-  | "denied"
-  | "picked_up"
-  | "answered"
-  | "expired"
-  | "withdrawn"
-  | "input_asked"
-  | "input_answered"
-  | "input_skipped"
-  | "input_expired"
-  | "input_withdrawn";
+export type TaskStepKind = "asked" | "allowed" | "denied" | "picked_up" | "answered" | "expired" | "withdrawn" | "input_asked" | "input_answered" | "input_skipped" | "input_expired" | "input_withdrawn";
 
 interface TaskStep {
   kind: TaskStepKind;
@@ -146,7 +134,10 @@ function readable(m: Pick<Message, "status" | "heldFor" | "fromId">, mine: strin
 }
 
 function latest(...times: (string | null)[]): string {
-  return times.filter((t): t is string => t !== null).sort().at(-1)!;
+  return times
+    .filter((t): t is string => t !== null)
+    .sort()
+    .at(-1)!;
 }
 
 /**
@@ -296,7 +287,7 @@ function toTaskMessage(row: TaskRow, workspaceId: string, keys: ContentKeys): Ta
   const lazy = <T extends string | null>(column: "subject" | "summary", stored: T): { get: () => T; enumerable: true; configurable: true } => {
     let opened: T | undefined;
     return {
-      get: () => (opened ??= (stored === null || !row.enc ? stored : (keys.open({ portico: workspaceId, table: "messages", column, row: row.id }, stored) as T))),
+      get: () => (opened ??= stored === null || !row.enc ? stored : (keys.open({ portico: workspaceId, table: "messages", column, row: row.id }, stored) as T)),
       enumerable: true,
       configurable: true,
     };
@@ -382,12 +373,7 @@ export class Tasks {
     for (const task of all) counts[task.outcome]++;
     const limit = Math.min(Math.max(filter.limit ?? 50, 1), 200);
     const outcomes = filter.outcome === undefined ? null : typeof filter.outcome === "string" ? [filter.outcome] : filter.outcome;
-    const matching = all.filter(
-      (task) =>
-        (!outcomes || outcomes.includes(task.outcome)) &&
-        (!filter.before || task.startedAt < filter.before) &&
-        (!filter.since || task.updatedAt >= filter.since),
-    );
+    const matching = all.filter((task) => (!outcomes || outcomes.includes(task.outcome)) && (!filter.before || task.startedAt < filter.before) && (!filter.since || task.updatedAt >= filter.since));
     return { tasks: matching.slice(0, limit), counts, more: matching.length > limit };
   }
 
@@ -399,9 +385,7 @@ export class Tasks {
   /** One task and its messages, oldest first. Null when none of its messages are left, or none are in the scope. */
   get(scope: Scope, rootId: string, mine: string[] | null = null): { task: Task; messageIds: string[] } | null {
     for (const { db, workspaceId } of this.content.of(scope)) {
-      const chain = (db.query(`SELECT ${COLUMNS} FROM messages WHERE root_id = $rootId ORDER BY created_at, rowid`).all({ rootId }) as TaskRow[])
-        .map((row) => toTaskMessage(row, workspaceId, this.keys))
-        .filter((m) => readable(m, mine));
+      const chain = (db.query(`SELECT ${COLUMNS} FROM messages WHERE root_id = $rootId ORDER BY created_at, rowid`).all({ rootId }) as TaskRow[]).map((row) => toTaskMessage(row, workspaceId, this.keys)).filter((m) => readable(m, mine));
       if (chain.length > 0) return { task: taskOf(rootId, chain, this.now(), this.questions?.ofTask(rootId) ?? []), messageIds: chain.map((m) => m.id) };
     }
     return null;
@@ -409,10 +393,13 @@ export class Tasks {
 
   /** How the task's MCP handle ended, as stored (agent-api/mcp-tasks.ts), or null while nothing is. */
   handleEnd(task: Pick<Task, "id" | "workspaceId">): HandleEnd | null {
-    const row = this.content
-      .find(task.workspaceId)
-      ?.db.query("SELECT status, reason, answer_id, ended_at, newest_at FROM mcp_task_ends WHERE task_id = $id")
-      .get({ id: task.id }) as { status: HandleEnd["status"]; reason: TaskReason | null; answer_id: string | null; ended_at: string; newest_at: string } | null;
+    const row = this.content.find(task.workspaceId)?.db.query("SELECT status, reason, answer_id, ended_at, newest_at FROM mcp_task_ends WHERE task_id = $id").get({ id: task.id }) as {
+      status: HandleEnd["status"];
+      reason: TaskReason | null;
+      answer_id: string | null;
+      ended_at: string;
+      newest_at: string;
+    } | null;
     return row ? { status: row.status, reason: row.reason, answerId: row.answer_id, endedAt: row.ended_at, newestAt: row.newest_at } : null;
   }
 

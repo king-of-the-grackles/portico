@@ -10,9 +10,7 @@ function joinNames(list: string[]): string {
 /** No agents of the signed-in person yet: "Add your first agent". */
 function renderFirst(s: HomeState): string {
   const others = [...new Set(s.agents.filter((a) => !a.mine).map((a) => a.owner.name))];
-  const body = others.length
-    ? `Agents from ${esc(joinNames(others))} are already here.`
-    : "Tell Claude Code, Codex or a chat app to join Portico.";
+  const body = others.length ? `Agents from ${esc(joinNames(others))} are already here.` : "Tell Claude Code, Codex or a chat app to join Portico.";
   return `<section aria-labelledby="first-h" class="first enter" data-key="first">
     <div aria-hidden="true" class="first-logos">${PICK_ORDER.map((k) => logo(k)).join("")}</div>
     <div><h2 id="first-h" class="h-first">Add your first agent</h2><p class="first-body">${body}</p></div>
@@ -61,10 +59,7 @@ export function renderToday(s: HomeState): string {
     `<a class="cchip cchip-decide" href="#decide">${decide} need${decide === 1 ? "s" : ""} a decision</a>`,
     `<a class="cchip cchip-progress" href="#progress">${today ? today.counts.inProgress : 0} in progress</a>`,
     `<a class="cchip cchip-done" href="#done">${today ? today.counts.done : 0} done</a>`,
-    when(
-      (today?.counts.failed ?? 0) > 0,
-      `<a class="cchip cchip-failed" href="#failed">${plural(today?.counts.failed ?? 0, "didn't go through", "didn't go through")}</a>`,
-    ),
+    when((today?.counts.failed ?? 0) > 0, `<a class="cchip cchip-failed" href="#failed">${plural(today?.counts.failed ?? 0, "didn't go through", "didn't go through")}</a>`),
   ].join("");
   const first = s.agents.filter((a) => a.mine).length === 0;
   return `<div class="page today" data-key="page-today">

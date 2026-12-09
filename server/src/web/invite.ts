@@ -9,8 +9,7 @@ import { narrowPage, utcClock } from "./layout";
 /** First data for the invite page's browser module. */
 type InvitePageData = { view: "claim" } | { view: "waiting" };
 
-const heading = (title: string, lead: ReturnType<typeof html>) =>
-  html`<div><h1>${title}</h1><p class="lead">${lead}</p></div>`;
+const heading = (title: string, lead: ReturnType<typeof html>) => html`<div><h1>${title}</h1><p class="lead">${lead}</p></div>`;
 
 /**
  * The claim form and the clear pages for links that can't be used. The secret is in the link's fragment, which never

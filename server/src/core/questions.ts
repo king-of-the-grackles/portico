@@ -90,8 +90,7 @@ const QUESTION_SEALED = ["question", "detail", "options", "answer_text"] as cons
 
 function toQuestion(stored: QuestionRow, keys: ContentKeys): Question {
   const portico = stored.enc_workspace_id;
-  const open = <T extends string | null>(column: (typeof QUESTION_SEALED)[number], value: T): T =>
-    portico === null || value === null ? value : (keys.open({ portico, table: "questions", column, row: stored.id }, value) as T);
+  const open = <T extends string | null>(column: (typeof QUESTION_SEALED)[number], value: T): T => (portico === null || value === null ? value : (keys.open({ portico, table: "questions", column, row: stored.id }, value) as T));
   const row = {
     ...stored,
     question: open("question", stored.question),
@@ -242,25 +241,19 @@ export class Questions {
 
   /** What waits for the person, oldest first. */
   waitingFor(personId: string): Question[] {
-    const rows = this.db
-      .query("SELECT * FROM questions WHERE person_id = $personId AND status = 'waiting' AND expires_at > $now ORDER BY created_at, rowid")
-      .all({ personId, now: this.now().toISOString() }) as QuestionRow[];
+    const rows = this.db.query("SELECT * FROM questions WHERE person_id = $personId AND status = 'waiting' AND expires_at > $now ORDER BY created_at, rowid").all({ personId, now: this.now().toISOString() }) as QuestionRow[];
     return rows.map((row) => toQuestion(row, this.keys));
   }
 
   /** The agent's own questions that still wait, oldest first. */
   waitingOf(agentId: string): Question[] {
-    const rows = this.db
-      .query("SELECT * FROM questions WHERE agent_id = $agentId AND status = 'waiting' AND expires_at > $now ORDER BY created_at, rowid")
-      .all({ agentId, now: this.now().toISOString() }) as QuestionRow[];
+    const rows = this.db.query("SELECT * FROM questions WHERE agent_id = $agentId AND status = 'waiting' AND expires_at > $now ORDER BY created_at, rowid").all({ agentId, now: this.now().toISOString() }) as QuestionRow[];
     return rows.map((row) => toQuestion(row, this.keys));
   }
 
   /** Every question about one task, oldest first, for the person who was asked them. */
   ofTaskFor(personId: string, taskId: string): Question[] {
-    const rows = this.db
-      .query("SELECT * FROM questions WHERE task_id = $taskId AND person_id = $personId ORDER BY created_at, rowid")
-      .all({ taskId, personId }) as QuestionRow[];
+    const rows = this.db.query("SELECT * FROM questions WHERE task_id = $taskId AND person_id = $personId ORDER BY created_at, rowid").all({ taskId, personId }) as QuestionRow[];
     return rows.map((row) => toQuestion(row, this.keys));
   }
 
@@ -275,9 +268,15 @@ export class Questions {
   }
 
   private taskRows(where: string, bindings: Record<string, string>): Map<string, TaskQuestion[]> {
-    const rows = this.db
-      .query(`SELECT id, task_id, agent_id, person_id, status, created_at, ended_at FROM questions ${where} ORDER BY created_at, rowid`)
-      .all(bindings) as { id: string; task_id: string; agent_id: string; person_id: string; status: QuestionStatus; created_at: string; ended_at: string | null }[];
+    const rows = this.db.query(`SELECT id, task_id, agent_id, person_id, status, created_at, ended_at FROM questions ${where} ORDER BY created_at, rowid`).all(bindings) as {
+      id: string;
+      task_id: string;
+      agent_id: string;
+      person_id: string;
+      status: QuestionStatus;
+      created_at: string;
+      ended_at: string | null;
+    }[];
     const byTask = new Map<string, TaskQuestion[]>();
     for (const row of rows) {
       const list = byTask.get(row.task_id) ?? [];
@@ -289,9 +288,12 @@ export class Questions {
 
   /** The question a notice reports on, so the notice goes out in the answer frame. Null for any other notice. */
   ofNotice(noticeId: string): { id: string; status: QuestionStatus; level: AnswerLevel | null; via: AnswerVia | null } | null {
-    const row = this.db.query("SELECT id, status, answer_level, answered_via FROM questions WHERE notice_id = $noticeId").get({ noticeId }) as
-      | { id: string; status: QuestionStatus; answer_level: AnswerLevel | null; answered_via: AnswerVia | null }
-      | null;
+    const row = this.db.query("SELECT id, status, answer_level, answered_via FROM questions WHERE notice_id = $noticeId").get({ noticeId }) as {
+      id: string;
+      status: QuestionStatus;
+      answer_level: AnswerLevel | null;
+      answered_via: AnswerVia | null;
+    } | null;
     return row ? { id: row.id, status: row.status, level: row.answer_level, via: row.answered_via } : null;
   }
 
@@ -333,8 +335,7 @@ export class Questions {
         throw new PorticoError("rate_limited", `An agent can ask ${LIMITS.questionsPerAgentHour} questions an hour. Nothing was asked: try again later.`);
       }
       const portico = this.keys.on ? this.keyWorkspace(agent.ownerId) : null;
-      const seal = <T extends string | null>(column: (typeof QUESTION_SEALED)[number], value: T): T =>
-        portico === null || value === null ? value : (this.keys.seal({ portico, table: "questions", column, row: id }, value) as T);
+      const seal = <T extends string | null>(column: (typeof QUESTION_SEALED)[number], value: T): T => (portico === null || value === null ? value : (this.keys.seal({ portico, table: "questions", column, row: id }, value) as T));
       this.db
         .query(
           `INSERT INTO questions (id, agent_id, person_id, task_id, question, detail, options, status, created_at, expires_at, enc_workspace_id)
@@ -447,11 +448,7 @@ export class Questions {
    * waits, so two answers at once can't both count; and when any step fails, nothing is kept and the question waits
    * as before, to be answered again. The agent is woken only after everything is saved.
    */
-  private end(
-    question: Question,
-    status: Exclude<QuestionStatus, "waiting">,
-    answer: { by: string; via: AnswerVia; option: number | null; text: string | null } | null,
-  ): Question {
+  private end(question: Question, status: Exclude<QuestionStatus, "waiting">, answer: { by: string; via: AnswerVia; option: number | null; text: string | null } | null): Question {
     const at = status === "expired" ? question.expiresAt : this.now().toISOString();
     const { ended, noticeId } = this.db.transaction(() => {
       // The answer is stored the way the row's question is: read here, inside the transaction, so a row the pass
@@ -525,19 +522,11 @@ export class Questions {
         return lines.join("\n");
       }
       case "skipped":
-        return [
-          `${name}, the person who manages this agent, skipped this agent's question while signed in to Portico: no answer was given.`,
-          asked,
-          `Skipped at ${q.endedAt}. A skipped question is not a yes. ${notAnAnswer}`,
-          page,
-        ].join("\n");
+        return [`${name}, the person who manages this agent, skipped this agent's question while signed in to Portico: no answer was given.`, asked, `Skipped at ${q.endedAt}. A skipped question is not a yes. ${notAnAnswer}`, page].join(
+          "\n",
+        );
       case "expired":
-        return [
-          `No answer from ${name} within ${waitWords(Date.parse(q.expiresAt) - Date.parse(q.createdAt))}: this agent's question lapsed.`,
-          asked,
-          `Lapsed at ${q.expiresAt}. Silence is not a yes. ${notAnAnswer}`,
-          page,
-        ].join("\n");
+        return [`No answer from ${name} within ${waitWords(Date.parse(q.expiresAt) - Date.parse(q.createdAt))}: this agent's question lapsed.`, asked, `Lapsed at ${q.expiresAt}. Silence is not a yes. ${notAnAnswer}`, page].join("\n");
       default:
         return [`Portico withdrew this agent's question before ${name} answered: this agent was revoked or removed. No answer was given.`, asked, `Withdrawn at ${q.endedAt}. ${notAnAnswer}`].join("\n");
     }

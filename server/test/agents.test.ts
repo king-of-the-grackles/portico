@@ -36,12 +36,8 @@ describe("addresses and the agent list", () => {
     addSession(p, addComputer(p, chris, "studio").computer, { repo: "dialog" });
     const { agent: muse } = addAppAgent(p, chris, "muse");
     expect(errorCode(() => p.agents.resolve("*", muse.id))).toBe("bad_request");
-    expect(() => p.agents.resolve("dialog-claude", muse.id)).toThrow(
-      '"dialog-claude" is on 2 computers. Use one of: dialog-claude@macbook, dialog-claude@studio.',
-    );
-    expect(() => p.agents.resolve("nobody", muse.id)).toThrow(
-      'No agent named "nobody". Valid agents: dialog-claude@macbook, dialog-claude@studio.',
-    );
+    expect(() => p.agents.resolve("dialog-claude", muse.id)).toThrow('"dialog-claude" is on 2 computers. Use one of: dialog-claude@macbook, dialog-claude@studio.');
+    expect(() => p.agents.resolve("nobody", muse.id)).toThrow('No agent named "nobody". Valid agents: dialog-claude@macbook, dialog-claude@studio.');
     expect(p.agents.resolve("dialog-claude@studio", muse.id).computer).toBe("studio");
   });
 
@@ -268,9 +264,7 @@ describe("what an agent's manager can change", () => {
     const chris = await addOwner(p);
     const maya = await addMember(p);
     addSession(p, addComputer(p, chris).computer, { repo: "portico" });
-    expect(() => p.agents.create({ ownerId: chris.id, name: "portico-claude", kind: "muse", type: "app" })).toThrow(
-      "The name portico-claude is already in use.",
-    );
+    expect(() => p.agents.create({ ownerId: chris.id, name: "portico-claude", kind: "muse", type: "app" })).toThrow("The name portico-claude is already in use.");
     const { agent } = addAppAgent(p, chris, "chris-muse");
     expect(errorCode(() => p.agents.update(chris.id, agent.id, { name: "portico-claude" }))).toBe("conflict");
     // Another person's names sit behind that person's handle, so the same name is free there and reaches nobody else.

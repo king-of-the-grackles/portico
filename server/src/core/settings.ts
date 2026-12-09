@@ -38,9 +38,7 @@ export class Settings {
   }
 
   set(key: Key, value: string): void {
-    this.db
-      .query("INSERT INTO settings (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = $value")
-      .run({ key, value });
+    this.db.query("INSERT INTO settings (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = $value").run({ key, value });
   }
 
   /** Sets a value only where there is none yet. */

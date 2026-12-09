@@ -63,8 +63,7 @@ const subscribeParams = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-const send = (p: ReturnType<typeof makePortico>, from: { agent: { id: string } }, to: string) =>
-  p.messages.send(p.agents.require(from.agent.id), { to, subject: "Book the review", text: "Secret details" });
+const send = (p: ReturnType<typeof makePortico>, from: { agent: { id: string } }, to: string) => p.messages.send(p.agents.require(from.agent.id), { to, subject: "Book the review", text: "Secret details" });
 
 describe("MCP 2026-07-28", () => {
   test("server/discover names the versions, the events capability both ways, and who answered", async () => {
@@ -161,7 +160,10 @@ describe("MCP Events", () => {
     const { p, dot } = await setup();
     const { body } = await call(p, dot.token, "events/list");
     const events = body.result!.events as Record<string, unknown>[];
-    expect(events.map((e) => [e.name, e.delivery])).toEqual([["message.received", ["webhook"]], ["notice.waiting", ["webhook"]]]);
+    expect(events.map((e) => [e.name, e.delivery])).toEqual([
+      ["message.received", ["webhook"]],
+      ["notice.waiting", ["webhook"]],
+    ]);
     expect(events[0]!.payloadSchema).toMatchObject({ required: ["agent", "message_id", "from", "waiting"] });
   });
 
@@ -268,8 +270,7 @@ describe("MCP Events", () => {
     try {
       const at = (ms: number) => new Date(p.clock.now().getTime() + ms).toISOString();
       const grant = async (ttlMs: unknown, url: string) =>
-        ((await call(p, dot.token, "events/subscribe", subscribeParams({ ...(ttlMs === undefined ? {} : { ttlMs }), delivery: { mode: "webhook", url, secret: SECRET } })))
-          .body.result as { refreshBefore: string | null }).refreshBefore;
+        ((await call(p, dot.token, "events/subscribe", subscribeParams({ ...(ttlMs === undefined ? {} : { ttlMs }), delivery: { mode: "webhook", url, secret: SECRET } }))).body.result as { refreshBefore: string | null }).refreshBefore;
       expect(await grant(1000, `${CALLBACK}/a`)).toBe(at(HOUR));
       expect(await grant(2 * DAY, `${CALLBACK}/b`)).toBe(at(2 * DAY));
       expect(await grant(90 * DAY, `${CALLBACK}/c`)).toBe(at(30 * DAY));
@@ -324,9 +325,7 @@ describe("MCP Events", () => {
     send(p, muse, "dot");
     await flush();
     expect(hooks.sent).toHaveLength(1);
-    expect(p.db.query("SELECT secret, previous_secret, url, last_status FROM event_subscriptions").all()).toEqual([
-      { secret: "", previous_secret: null, url: "", last_status: "unsubscribed" },
-    ]);
+    expect(p.db.query("SELECT secret, previous_secret, url, last_status FROM event_subscriptions").all()).toEqual([{ secret: "", previous_secret: null, url: "", last_status: "unsubscribed" }]);
     const stoppedAt = p.clock.now().toISOString();
     expect(p.events.ended(dot.agent.id)).toEqual({ at: stoppedAt, why: "unsubscribed" });
     // The person's choice outlives the sweep, and only the latest opt-out for the event is kept.
@@ -371,8 +370,7 @@ describe("MCP Events", () => {
 
   test("kept subscriptions never count as live: not toward the limit, and one subscribed again counts once", async () => {
     const { p, dot } = await setup();
-    const sub = (n: number, ttlMs: number | undefined = undefined) =>
-      call(p, dot.token, "events/subscribe", subscribeParams({ ...(ttlMs ? { ttlMs } : {}), delivery: { mode: "webhook", url: `${CALLBACK}/${n}`, secret: SECRET } }));
+    const sub = (n: number, ttlMs: number | undefined = undefined) => call(p, dot.token, "events/subscribe", subscribeParams({ ...(ttlMs ? { ttlMs } : {}), delivery: { mode: "webhook", url: `${CALLBACK}/${n}`, secret: SECRET } }));
     await sub(0, HOUR);
     for (let n = 1; n < 10; n++) await sub(n);
     p.clock.advance(HOUR);

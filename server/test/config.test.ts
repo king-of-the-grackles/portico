@@ -239,7 +239,9 @@ describe("PORTICO_SIGNING_KEY", () => {
     const before = makePortico({ config: { signingKey: FILE_KEY } });
     const stop = new URL(before.mail.stopUrl("robert@example.com")).searchParams.get("t")!;
     const until = String(T0.getTime() + 10 * 60_000);
-    const sig = createHmac("sha256", FILE_KEY).update(`file:get:w1:f1:${new Date(Number(until)).toISOString()}`).digest("hex");
+    const sig = createHmac("sha256", FILE_KEY)
+      .update(`file:get:w1:f1:${new Date(Number(until)).toISOString()}`)
+      .digest("hex");
     expect(before.files.signed("get", "w1", "f1", until, sig)).toBe(true);
 
     const after = makePortico({ config: moved });

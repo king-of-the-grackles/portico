@@ -10,8 +10,7 @@ const ROOT = join(import.meta.dir, "../..");
 const PLUGIN = join(ROOT, "plugin-claude-code");
 const json = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 /** Every source file under src/, Codex's bridge included, as paths relative to src/. */
-const srcFiles = () =>
-  (readdirSync(join(PLUGIN, "src"), { recursive: true }) as string[]).filter((name) => name.endsWith(".ts") && !name.includes("logs/"));
+const srcFiles = () => (readdirSync(join(PLUGIN, "src"), { recursive: true }) as string[]).filter((name) => name.endsWith(".ts") && !name.includes("logs/"));
 
 test("marketplace, manifest, package and server agree on the name and version", () => {
   const marketplace = json(join(ROOT, ".claude-plugin/marketplace.json"));
@@ -84,14 +83,7 @@ test("plugin source imports nothing from outside the plugin folder, which is all
 });
 
 test("no file name, source line or doc in the plugin says hub", () => {
-  const files = [
-    ...srcFiles().map((name) => join("src", name)),
-    ...readdirSync(join(PLUGIN, "commands")).map((name) => join("commands", name)),
-    "README.md",
-    ".mcp.json",
-    ".claude-plugin/plugin.json",
-    "package.json",
-  ];
+  const files = [...srcFiles().map((name) => join("src", name)), ...readdirSync(join(PLUGIN, "commands")).map((name) => join("commands", name)), "README.md", ".mcp.json", ".claude-plugin/plugin.json", "package.json"];
   for (const file of files) {
     expect(file).not.toMatch(HUB);
     expect(readFileSync(join(PLUGIN, file), "utf8")).not.toMatch(HUB);

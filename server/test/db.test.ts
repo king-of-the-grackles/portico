@@ -10,8 +10,7 @@ import { CONTENT_MIGRATIONS, DIRECTORY_MIGRATIONS, type Migration } from "../src
 const BASE_VERSION = DIRECTORY.baseVersion;
 const versionOf = (db: Database) => (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
 const kindOf = (db: Database) => (db.query("PRAGMA application_id").get() as { application_id: number }).application_id;
-const tablesOf = (db: Database) =>
-  (db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((row) => row.name);
+const tablesOf = (db: Database) => (db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((row) => row.name);
 
 function tempPath(name: string): string {
   return join(mkdtempSync(join(tmpdir(), "portico-db-")), name);
@@ -257,7 +256,10 @@ describe("migrations, for both kinds", () => {
     prepare(db);
     expect(versionOf(db)).toBe(SCHEMA_VERSION);
     const starters = db.query("SELECT w.owner_id AS owner, (SELECT count(*) FROM workspace_people p WHERE p.workspace_id = w.id) AS people FROM workspaces w WHERE w.name = 'Shared' ORDER BY owner").all();
-    expect(starters).toEqual([{ owner: "p1", people: 1 }, { owner: "p2", people: 0 }]);
+    expect(starters).toEqual([
+      { owner: "p1", people: 1 },
+      { owner: "p2", people: 0 },
+    ]);
   });
 
   test("a directory at version 204 opens at 205 with its data intact, and gains the questions table and nothing else", () => {
@@ -270,9 +272,7 @@ describe("migrations, for both kinds", () => {
     before.query("INSERT INTO people (id, name, role, status, password_hash, created_at) VALUES ('p1', 'Maya', 'owner', 'active', 'h', $at)").run({ at });
     before.query("INSERT INTO agents (id, owner_id, name, kind, type, description, created_at) VALUES ('a1', 'p1', 'muse', 'muse', 'app', '', $at)").run({ at });
     before.query("INSERT INTO agent_notices (id, agent_id, at, text) VALUES ('n1', 'a1', $at, 'hello')").run({ at });
-    before
-      .query("INSERT INTO feedback (id, kind, title, details, agent_id, agent_name, person_id, created_at) VALUES ('f1', 'idea', 't', 'd', 'a1', 'muse', 'p1', $at)")
-      .run({ at });
+    before.query("INSERT INTO feedback (id, kind, title, details, agent_id, agent_name, person_id, created_at) VALUES ('f1', 'idea', 't', 'd', 'a1', 'muse', 'p1', $at)").run({ at });
     const schemaBefore = before.query("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string; sql: string }[];
     const rowsBefore = Object.fromEntries(["people", "agents", "agent_notices", "feedback", "workspaces"].map((table) => [table, before.query(`SELECT * FROM ${table} ORDER BY 1`).all()]));
     before.close();
@@ -286,25 +286,17 @@ describe("migrations, for both kinds", () => {
     // Every table and index that was there has the same definition: the migration only adds.
     const schemaAfter = db.query("SELECT name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string; sql: string }[];
     expect(schemaAfter.filter((item) => !item.name.startsWith("questions"))).toEqual(schemaBefore);
-    expect(schemaAfter.filter((item) => item.name.startsWith("questions")).map((item) => item.name)).toEqual([
-      "questions",
-      "questions_agent",
-      "questions_person",
-      "questions_status_expires",
-      "questions_task",
-    ]);
+    expect(schemaAfter.filter((item) => item.name.startsWith("questions")).map((item) => item.name)).toEqual(["questions", "questions_agent", "questions_person", "questions_status_expires", "questions_task"]);
     // The new table takes a question, both answer paths, and no other; no foreign key leaves it.
     const insert = (id: string, via: string | null) =>
-      db
-        .query("INSERT INTO questions (id, agent_id, person_id, question, status, answered_via, created_at, expires_at) VALUES ($id, 'gone-agent', 'gone-person', 'q', 'answered', $via, $at, $at)")
-        .run({ id, via, at });
+      db.query("INSERT INTO questions (id, agent_id, person_id, question, status, answered_via, created_at, expires_at) VALUES ($id, 'gone-agent', 'gone-person', 'q', 'answered', $via, $at, $at)").run({ id, via, at });
     insert("q1", "web");
     insert("q2", "popup");
     insert("q3", null);
     expect(() => insert("q4", "email")).toThrow();
     expect(() => db.run("INSERT INTO questions (id, agent_id, person_id, question, status, created_at, expires_at) VALUES ('q5', 'a', 'p', 'q', 'open', 't', 't')")).toThrow();
     expect(db.query("PRAGMA foreign_key_list(questions)").all()).toEqual([]);
-    expect((db.query("SELECT stakes, answer_level FROM questions WHERE id = 'q1'").get() as Record<string, unknown>)).toEqual({ stakes: null, answer_level: null });
+    expect(db.query("SELECT stakes, answer_level FROM questions WHERE id = 'q1'").get() as Record<string, unknown>).toEqual({ stakes: null, answer_level: null });
     db.close();
     // The copy made before the upgrade is the database as it was.
     const backups = readdirSync(join(path, "..")).filter((file) => file.endsWith(".bak"));

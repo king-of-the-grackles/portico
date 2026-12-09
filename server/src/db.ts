@@ -512,9 +512,7 @@ export const ENCRYPTION_VERSION = {
 };
 
 /** What every refusal of an earlier Portico's data says. */
-export const FRESH_FOLDER =
-  "The data folder was made by an earlier Portico that this version can't open. Start with a fresh data folder: set " +
-  "PORTICO_DATA_DIR to an empty folder. The old folder stays as it was.";
+export const FRESH_FOLDER = "The data folder was made by an earlier Portico that this version can't open. Start with a fresh data folder: set " + "PORTICO_DATA_DIR to an empty folder. The old folder stays as it was.";
 
 /**
  * The database isn't one this Portico can use: made by an earlier Portico (`older`), written by a newer one (`newer`),

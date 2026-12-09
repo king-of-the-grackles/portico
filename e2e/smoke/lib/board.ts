@@ -134,7 +134,9 @@ export function resolveBoard(board: unknown, target: Target): { title: string; s
     const actions = (step.do ?? []).map((action, j): Action => {
       const a = action as Record<string, unknown>;
       const what = `action ${j + 1}`;
-      const keys = Object.keys(a ?? {}).sort().join(",");
+      const keys = Object.keys(a ?? {})
+        .sort()
+        .join(",");
       if (keys === "click") return { click: fill(a.click, what) };
       if (keys === "waitFor") return { waitFor: fill(a.waitFor, what) };
       if (keys === "fill,with" && typeof a.with === "string") return { fill: fill(a.fill, what), with: words(a.with) };

@@ -100,14 +100,12 @@ function rekeyWords(view: ConsentView): string[] {
  */
 const unproved = (view: ConsentView) => view.request.detail.rekey?.proved === false && view.hasKey;
 const UNPROVED = "This request came with the token alone, without proof of the key registered now. That is expected when the key was lost.";
-const rekeyWarning = (name: string, what: "computer" | "agent") =>
-  what === "computer" ? `Only allow if you're at ${name} and just ran the join there.` : `Only allow if you just asked ${name} for a new key.`;
+const rekeyWarning = (name: string, what: "computer" | "agent") => (what === "computer" ? `Only allow if you're at ${name} and just ran the join there.` : `Only allow if you just asked ${name} for a new key.`);
 /** "Give studio a new signing key?", or for one that has none yet, "its first". */
 const rekeyTitle = (view: ConsentView, name: string) => `Give ${name} ${view.hasKey ? "a new" : "its first"} signing key?`;
 
 /** The Today card's line and the email's for a request for a new key: what is asked, and the one question. */
-const rekeyAsks = (view: ConsentView, name: string) =>
-  `${name} asks ${view.hasKey ? "to replace its signing key" : "for its first signing key"}. Did you just start this?`;
+const rekeyAsks = (view: ConsentView, name: string) => `${name} asks ${view.hasKey ? "to replace its signing key" : "for its first signing key"}. Did you just start this?`;
 
 function wordsFor(view: ConsentView, me: string, agentName: (agent: Agent) => string): ConsentWords {
   const { request, workspace, sharedBy, target } = view;
@@ -162,9 +160,7 @@ function wordsFor(view: ConsentView, me: string, agentName: (agent: Agent) => st
         asks: `${asker} asks to join ${place}, shared by ${by}.`,
         then: [
           `Once allowed, ${me} joins that Portico with the agents ticked below. Everyone in that Portico can message those agents, and those agents can message the agents there.`,
-          view.share?.agentsPolicy === "ask"
-            ? `${by} asked to allow each agent ${me} adds there later.`
-            : `${me} can add more agents there later, with no further question.`,
+          view.share?.agentsPolicy === "ask" ? `${by} asked to allow each agent ${me} adds there later.` : `${me} can add more agents there later, with no further question.`,
           "The share link works once: afterwards the link lets nobody else in.",
         ],
         allow: "Allow",
@@ -198,9 +194,7 @@ function wordsFor(view: ConsentView, me: string, agentName: (agent: Agent) => st
         asks: `${asker} asks to share ${place} with ${email ? quote(email) : "one more person"}.`,
         then: [
           `Once allowed, Portico makes a link that lets one person into that Portico, once, within ${LIMITS.shareDays} days, with the agents that person chooses. Those agents and the agents already there can then message each other.`,
-          request.detail.agents === "ask"
-            ? `That person asks ${me} for each agent added there afterwards.`
-            : `That person can add more of that person's own agents there afterwards, with no further question.`,
+          request.detail.agents === "ask" ? `That person asks ${me} for each agent added there afterwards.` : `That person can add more of that person's own agents there afterwards, with no further question.`,
           email ? "Portico emails the link to that address, and only an account with that address can use the link." : "The link shows here next, to hand to that person.",
           `${me} is told who came in, and can take that person out in one step.`,
         ],

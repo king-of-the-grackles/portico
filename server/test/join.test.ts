@@ -4,20 +4,7 @@ import { LIMITS } from "../src/core/limits";
 import { joinSkill } from "../src/skills";
 import { PASTE_HERE } from "../src/web/client/render/common";
 import { INVITES, PITCH, WHY_ONLY_THESE } from "../src/web/join-page";
-import {
-  addComputer,
-  addMember,
-  addOwner,
-  addSession,
-  callAs,
-  callPerson,
-  copyProblems,
-  makePortico,
-  openSessionStream,
-  PUBLIC_URL,
-  signIn,
-  visibleCopy,
-} from "./helpers";
+import { addComputer, addMember, addOwner, addSession, callAs, callPerson, copyProblems, makePortico, openSessionStream, PUBLIC_URL, signIn, visibleCopy } from "./helpers";
 
 const json = async <T>(res: Response | Promise<Response>) => (await (await res).json()) as T;
 
@@ -78,9 +65,7 @@ describe("computers in the person API", () => {
     addSession(p, macbook, { repo: "api" });
     addSession(p, macbook, { repo: "web" });
     addComputer(p, maya, "maya-linux");
-    const mine = await json<{ computers: { name: string; lastSeen: string | null; sessions: { name: string }[] }[] }>(
-      callPerson(p, owner, "GET", "/api/computers"),
-    );
+    const mine = await json<{ computers: { name: string; lastSeen: string | null; sessions: { name: string }[] }[] }>(callPerson(p, owner, "GET", "/api/computers"));
     expect(mine.computers.map((c) => [c.name, c.sessions.map((s) => s.name)])).toEqual([["macbook", ["api-claude", "web-claude"]]]);
     const theirs = await json<{ computers: { name: string }[] }>(callPerson(p, member, "GET", "/api/computers"));
     expect(theirs.computers.map((c) => c.name)).toEqual(["maya-linux"]);
@@ -268,7 +253,13 @@ describe("ChatGPT Plus and Dots join through one custom-connector path", () => {
     const invites = INVITES.map((i) => i.say).join("\n");
     const why = WHY_ONLY_THESE.join("\n");
     const paste = PASTE_HERE.map((r) => r.where).join("\n");
-    for (const [name, text] of [["join page", page], ["skill", skill], ["invites", invites], ["why", why], ["paste", paste]] as const) {
+    for (const [name, text] of [
+      ["join page", page],
+      ["skill", skill],
+      ["invites", invites],
+      ["why", why],
+      ["paste", paste],
+    ] as const) {
       for (const bad of DEAD_END) expect({ name, bad: bad.source, found: bad.test(text) }).toEqual({ name, bad: bad.source, found: false });
     }
     for (const text of [page, skill]) {

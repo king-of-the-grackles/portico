@@ -2,29 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { copyProblems } from "../../server/test/helpers";
-import {
-  createPorticoPlugin,
-  createWaitingServer,
-  FOLDER_OFF_NOTE,
-  JOINING_NOTE,
-  joinedNotice,
-  NOT_JOINED_NOTE,
-} from "../src/plugin";
+import { createPorticoPlugin, createWaitingServer, FOLDER_OFF_NOTE, JOINING_NOTE, joinedNotice, NOT_JOINED_NOTE } from "../src/plugin";
 import { PorticoClient } from "../src/portico-client";
-import {
-  agentAt,
-  appAgent,
-  captureLog,
-  connected,
-  fakeHost,
-  fakeInboxSocket,
-  joinTestComputer,
-  startPortico,
-  startSession,
-  type TestPortico,
-  waitFor,
-  computerNamed,
-} from "./helpers";
+import { agentAt, appAgent, captureLog, connected, fakeHost, fakeInboxSocket, joinTestComputer, startPortico, startSession, type TestPortico, waitFor, computerNamed } from "./helpers";
 
 let p: TestPortico;
 let token: string;
@@ -98,7 +78,26 @@ describe("the plugin's MCP server", () => {
   test("lists the agent tools and the Portico tools", async () => {
     const { host } = await session();
     const { tools } = await host.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["list_agents", "send_message", "create_upload", "check_inbox", "list_tasks", "get_task", "update_profile", "submit_feedback", "request_input", "whoami", "list_porticos", "create_portico", "add_to_portico", "remove_from_portico", "rename_portico", "delete_portico", "share_portico", "join_portico"]);
+    expect(tools.map((t) => t.name)).toEqual([
+      "list_agents",
+      "send_message",
+      "create_upload",
+      "check_inbox",
+      "list_tasks",
+      "get_task",
+      "update_profile",
+      "submit_feedback",
+      "request_input",
+      "whoami",
+      "list_porticos",
+      "create_portico",
+      "add_to_portico",
+      "remove_from_portico",
+      "rename_portico",
+      "delete_portico",
+      "share_portico",
+      "join_portico",
+    ]);
   });
 
   test("list_agents shows the other agents", async () => {
@@ -204,9 +203,7 @@ describe("the plugin's MCP server", () => {
     });
     // The repeat comes back with the first message, and a note that nothing new was sent.
     const firstBlock = (result: unknown) => (result as { content: { text: string }[] }).content.at(-1)!.text;
-    expect((JSON.parse(firstBlock(again)) as { message: { id: string } }).message.id).toBe(
-      (JSON.parse(firstBlock(update)) as { message: { id: string } }).message.id,
-    );
+    expect((JSON.parse(firstBlock(again)) as { message: { id: string } }).message.id).toBe((JSON.parse(firstBlock(update)) as { message: { id: string } }).message.id);
     expect(text(again)).toContain("Already sent with this key");
 
     const listed = JSON.parse(text(await host.callTool({ name: "list_tasks", arguments: {} }))) as {
@@ -266,9 +263,7 @@ describe("a folder that is off Portico", () => {
     await Bun.sleep(150);
     expect(opens).toBe(1);
     expect(s.sock.posts).toEqual([]);
-    expect(s.logs.lines.filter((line) => line.level !== "info" || line.msg === "stream_refused")).toEqual([
-      { level: "info", msg: "stream_refused", fields: { status: 403, code: "folder_off" } },
-    ]);
+    expect(s.logs.lines.filter((line) => line.level !== "info" || line.msg === "stream_refused")).toEqual([{ level: "info", msg: "stream_refused", fields: { status: 403, code: "folder_off" } }]);
     expect(agentAt(p, ADDRESS)).toBeNull();
   });
 

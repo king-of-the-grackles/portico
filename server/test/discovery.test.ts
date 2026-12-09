@@ -105,13 +105,23 @@ describe("a public page as Markdown", () => {
     expect(text).not.toMatch(/<\/?(p|li|code|h2|svg|main)\b/);
     // Every sentence of the page is in the Markdown: the text is the same once the marks are taken out.
     const html = await (await p.app.request("/join")).text();
-    const words = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, "");
+    const words = (s: string) =>
+      s
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&amp;/g, "&")
+        .replace(/\s+/g, "");
     // The link's field and its Copy button are for a person: nothing to read.
     const main = html
       .slice(html.indexOf("<main"), html.indexOf("</main>"))
       .replace(/<(label|button)\b[^>]*>[^<]*<\/\1>/g, "")
       .replace(/<[a-z/][^>]*>/g, "");
-    const plain = text.replace(/\[([^\]]+)\]\(https:[^)]+\)/g, "$1").replace(/^(#+ |\s*\d+\. |\s*- |\s*```)/gm, "").replace(/[*`]/g, "");
+    const plain = text
+      .replace(/\[([^\]]+)\]\(https:[^)]+\)/g, "$1")
+      .replace(/^(#+ |\s*\d+\. |\s*- |\s*```)/gm, "")
+      .replace(/[*`]/g, "");
     expect(words(plain)).toBe(words(main.replace(/[*`]/g, "")));
   });
 

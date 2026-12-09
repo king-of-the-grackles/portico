@@ -31,25 +31,15 @@ describe("portico doctor", () => {
     const { io, out } = testIo(env);
     expect(await doctorCommand([], io, { fetch: fetchFrom(p, asked) })).toBe(0);
     expect(asked).toEqual([`${PUBLIC_URL}/healthz`, `${PUBLIC_URL}/api/me`]);
-    expect(out).toEqual([
-      `Checking Portico at ${PUBLIC_URL}.`,
-      `✓ Portico answers at ${PUBLIC_URL}.`,
-      `  Schema ${SCHEMA_VERSION}, content schema ${CONTENT_VERSION}.`,
-      "✓ Setup is done.",
-    ]);
+    expect(out).toEqual([`Checking Portico at ${PUBLIC_URL}.`, `✓ Portico answers at ${PUBLIC_URL}.`, `  Schema ${SCHEMA_VERSION}, content schema ${CONTENT_VERSION}.`, "✓ Setup is done."]);
   });
 
   test("the start's warnings are named under the answer; a Portico without the schema fields adds no lines", async () => {
     const warned = makePortico({ config: { startWarnings: ["signing_key_in_data_folder"] } });
     const { io, out } = testIo(env);
     expect(await doctorCommand([], io, { fetch: fetchFrom(warned) })).toBe(0);
-    expect(out.slice(1, 4)).toEqual([
-      `✓ Portico answers at ${PUBLIC_URL}.`,
-      `  Schema ${SCHEMA_VERSION}, content schema ${CONTENT_VERSION}.`,
-      "  Warnings at start: signing_key_in_data_folder. The server's log says what to do about each.",
-    ]);
-    const older = async (url: string) =>
-      url.endsWith("/healthz") ? Response.json({ ok: true, commit: "abc", warnings: ["\u001b[2Jx", 7] }) : Response.json({ error: "unauthorized" }, { status: 401 });
+    expect(out.slice(1, 4)).toEqual([`✓ Portico answers at ${PUBLIC_URL}.`, `  Schema ${SCHEMA_VERSION}, content schema ${CONTENT_VERSION}.`, "  Warnings at start: signing_key_in_data_folder. The server's log says what to do about each."]);
+    const older = async (url: string) => (url.endsWith("/healthz") ? Response.json({ ok: true, commit: "abc", warnings: ["\u001b[2Jx", 7] }) : Response.json({ error: "unauthorized" }, { status: 401 }));
     const second = testIo(env);
     expect(await doctorCommand([], second.io, { fetch: older })).toBe(0);
     expect(second.out).toEqual([`Checking Portico at ${PUBLIC_URL}.`, `✓ Portico answers at ${PUBLIC_URL}.`, "✓ Setup is done."]);
@@ -81,10 +71,7 @@ describe("portico doctor", () => {
     const healthyButOdd = async (url: string) => (url.endsWith("/healthz") ? Response.json({ ok: true }) : new Response("", { status: 200 }));
     const second = testIo(env);
     expect(await doctorCommand([], second.io, { fetch: healthyButOdd })).toBe(1);
-    expect(second.out.slice(2)).toEqual([
-      `✗ ${PUBLIC_URL}/api/me gave an unexpected answer (HTTP 200).`,
-      `  Next: check that ${PUBLIC_URL} leads to Portico and not to another server.`,
-    ]);
+    expect(second.out.slice(2)).toEqual([`✗ ${PUBLIC_URL}/api/me gave an unexpected answer (HTTP 200).`, `  Next: check that ${PUBLIC_URL} leads to Portico and not to another server.`]);
   });
 
   test("without PORTICO_PUBLIC_URL, the URL saved at setup is checked", async () => {

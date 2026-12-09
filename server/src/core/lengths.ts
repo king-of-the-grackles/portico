@@ -64,8 +64,7 @@ export function trimField(field: string, text: string, limit: number, warnings?:
   const lost = text.slice(trimmed.text.length - ELLIPSIS.length).trim();
   const quoted = charCount(lost) > MAX_QUOTED_TAIL ? `${Array.from(lost).slice(0, MAX_QUOTED_TAIL).join("")}…` : lost;
   warnings?.push(
-    `Warning: the ${field} was ${trimmed.originalLength} characters and the limit is ${limit}, so Portico cut the end off ` +
-      `and saved ${charCount(trimmed.text)} characters. Lost: "${quoted}". Put what matters first in the ${field}.`,
+    `Warning: the ${field} was ${trimmed.originalLength} characters and the limit is ${limit}, so Portico cut the end off ` + `and saved ${charCount(trimmed.text)} characters. Lost: "${quoted}". Put what matters first in the ${field}.`,
   );
   return trimmed.text;
 }

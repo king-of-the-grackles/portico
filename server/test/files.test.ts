@@ -255,9 +255,7 @@ describe("files in the data folder", () => {
   test("create_upload and attachments work over MCP", async () => {
     const { p, grok, muse } = await setup();
     const call = async (who: { token: string }, name: string, args: unknown) =>
-      (await (
-        await callAs(p, who, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })
-      ).json()) as { result: { content: { text: string }[]; isError: boolean } };
+      (await (await callAs(p, who, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })).json()) as { result: { content: { text: string }[]; isError: boolean } };
     const made = await call(grok, "create_upload", { name: "r.csv", type: "text/csv", text: "a,b\n1,2\n" });
     expect(made.result.isError).toBe(false);
     expect(made.result.content[1]!.text).toContain("ready");

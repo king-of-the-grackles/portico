@@ -53,11 +53,7 @@ export function computerNamed(p: TestPortico, name: string): Computer | null {
 }
 
 /** An app agent of the owner's, with its API token. */
-export function appAgent(
-  p: TestPortico,
-  name: string,
-  opts: { kind?: AgentKind; approvalRequired?: boolean } = {},
-): { agent: Agent; token: string } {
+export function appAgent(p: TestPortico, name: string, opts: { kind?: AgentKind; approvalRequired?: boolean } = {}): { agent: Agent; token: string } {
   return addAppAgent(p, p.owner, name, opts);
 }
 
@@ -173,11 +169,7 @@ export function tempDir(prefix = "po-"): string {
 }
 
 /** Writes `<dir>/<pid>.json` the way Claude Code's session registry does. */
-export function writeSessionFile(
-  dir: string,
-  pid: number,
-  fields: Partial<{ sessionId: string; cwd: string; status: string; name: string; messagingSocketPath: string }>,
-): string {
+export function writeSessionFile(dir: string, pid: number, fields: Partial<{ sessionId: string; cwd: string; status: string; name: string; messagingSocketPath: string }>): string {
   const path = join(dir, `${pid}.json`);
   const record = {
     pid,

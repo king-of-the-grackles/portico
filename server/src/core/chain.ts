@@ -196,9 +196,7 @@ export function checkActivityChain(db: Database, workspaceId: string | null, mar
   if (!startOk || !anchorOk || (anchor && links[0] && anchor.seq >= links[0].seq)) check.anchorAhead = true;
   const start = Math.max(startOk ? began!.seq : 0, anchor && anchorOk ? anchor.seq : 0);
   check.unlinked = (
-    db
-      .query(`SELECT COUNT(*) AS n FROM activity a WHERE a.${chainWhere(workspaceId)} AND a.seq > $start AND NOT EXISTS (SELECT 1 FROM activity_chain c WHERE c.seq = a.seq)`)
-      .get({ ...chainBind(workspaceId), start }) as { n: number }
+    db.query(`SELECT COUNT(*) AS n FROM activity a WHERE a.${chainWhere(workspaceId)} AND a.seq > $start AND NOT EXISTS (SELECT 1 FROM activity_chain c WHERE c.seq = a.seq)`).get({ ...chainBind(workspaceId), start }) as { n: number }
   ).n;
   let prev = anchor?.hash ?? GENESIS;
   const entry = db.query("SELECT seq, id, at, kind, agent_id, other_id, person_id, workspace_id, subject_id, detail FROM activity WHERE seq = $seq");
@@ -261,13 +259,7 @@ export interface ChainedMessage {
  * Portico itself let the message's files go (the record is marked then), any of the ones sent. A message with no
  * record was sent with none.
  */
-export function sentFiles(
-  db: Database,
-  messageId: string,
-  now: string[],
-  status?: string,
-  released?: (at: string, signature: string | null) => boolean,
-): { files: string[]; fit: boolean } {
+export function sentFiles(db: Database, messageId: string, now: string[], status?: string, released?: (at: string, signature: string | null) => boolean): { files: string[]; fit: boolean } {
   const row = db.query("SELECT files, released_at, released_sig FROM message_sent_files WHERE message_id = $id").get({ id: messageId }) as { files: string; released_at: string | null; released_sig: string | null } | null;
   if (!row) return { files: [], fit: now.length === 0 };
   let files: string[];

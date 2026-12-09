@@ -278,9 +278,7 @@ describe("inbox socket delivery", () => {
     await waitFor(() => connected(p, ADDRESS));
     p.agents.update(p.owner.id, p.agents.byAddress(ADDRESS)!.id, { name: "billing-claude" });
     await waitFor(() => sock.posts.length === 1);
-    expect(sock.posts[0]!.content).toBe(
-      "<portico-notice>\nThis session is now `billing-claude` on Portico (address `billing-claude@macbook`). Other agents send messages to that name.\n</portico-notice>",
-    );
+    expect(sock.posts[0]!.content).toBe("<portico-notice>\nThis session is now `billing-claude` on Portico (address `billing-claude@macbook`). Other agents send messages to that name.\n</portico-notice>");
     expect(logs.lines).toContainEqual({ level: "info", msg: "session_renamed", fields: { address: "billing-claude@macbook" } });
   });
 

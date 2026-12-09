@@ -62,9 +62,10 @@ export function switchStatusLine(settingsPath: string, folder: string, on: boole
   if (on) {
     return {
       ok: true,
-      text: outcome.kind === "unchanged"
-        ? "Portico's status line add-on was on already. Its copy in Portico's folder is up to date."
-        : "Portico's status line add-on is on. The status line shows as before, and the plugin now reads the context window's size and the percent used, and the 5-hour and 7-day usage. /portico:status-line off puts the status line back.",
+      text:
+        outcome.kind === "unchanged"
+          ? "Portico's status line add-on was on already. Its copy in Portico's folder is up to date."
+          : "Portico's status line add-on is on. The status line shows as before, and the plugin now reads the context window's size and the percent used, and the 5-hour and 7-day usage. /portico:status-line off puts the status line back.",
     };
   }
   // The lines the add-on saved go, even when another status line replaced it already: nothing updates them now, and a

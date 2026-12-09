@@ -94,11 +94,7 @@ describe("machine-readable descriptions of what is here", () => {
     const catalog = (await res.json()) as { specVersion: string; host: Record<string, string>; entries: Record<string, any>[] };
     expect(catalog.specVersion).toBe("1.0");
     expect(catalog.host).toEqual({ displayName: "Portico", identifier: PUBLIC_URL });
-    expect(catalog.entries.map((entry) => entry.identifier)).toEqual([
-      "urn:air:portico.example.com:mcp:portico",
-      "urn:air:portico.example.com:api:agent",
-      "urn:air:portico.example.com:skill:join-portico",
-    ]);
+    expect(catalog.entries.map((entry) => entry.identifier)).toEqual(["urn:air:portico.example.com:mcp:portico", "urn:air:portico.example.com:api:agent", "urn:air:portico.example.com:skill:join-portico"]);
     for (const entry of catalog.entries) {
       expect(entry.data).toBeUndefined();
       expect(entry.representativeQueries.length).toBeGreaterThanOrEqual(2);

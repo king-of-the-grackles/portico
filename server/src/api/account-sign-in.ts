@@ -76,7 +76,10 @@ export function accountSignInRoutes(core: Core, signIn: AccountSignIn): Hono<Per
     const personId = person.id;
     core.analytics.track((a) => {
       // A browser that says Do Not Track or Global Privacy Control leaves the person out from here on, sign-up included.
-      a.setOptOut(personId, optedOut((name) => c.req.header(name)));
+      a.setOptOut(
+        personId,
+        optedOut((name) => c.req.header(name)),
+      );
       // The browser's anonymous ID, when the page sent one: the visit before sign-in becomes this person's.
       const anonId = body.anon_id;
       if (typeof anonId === "string" && ANON_ID.test(anonId)) a.identify(personId, anonId);

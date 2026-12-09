@@ -39,9 +39,7 @@ function successor(refreshToken: string, salt: string): { access: string; refres
 
 /** Minute sweep: swaps past the grace minute forget their salt, so nothing can make their tokens again. Returns how many. */
 export function endRefreshGrace(db: Database, now: Date): number {
-  return db
-    .query("UPDATE agent_tokens SET grace_salt = NULL WHERE grace_salt IS NOT NULL AND rotated_at < $cutoff")
-    .run({ cutoff: new Date(now.getTime() - REFRESH_GRACE_MS).toISOString() }).changes;
+  return db.query("UPDATE agent_tokens SET grace_salt = NULL WHERE grace_salt IS NOT NULL AND rotated_at < $cutoff").run({ cutoff: new Date(now.getTime() - REFRESH_GRACE_MS).toISOString() }).changes;
 }
 
 interface RefreshRow {
@@ -477,9 +475,7 @@ export class OAuthStore {
   }
 
   private refreshRow(hash: string): RefreshRow | null {
-    return this.deps.db
-      .query("SELECT agent_id, client_id, key_thumbprint, expires_at, rotated_at, grace_salt FROM agent_tokens WHERE token_hash = $hash AND kind = 'refresh'")
-      .get({ hash }) as RefreshRow | null;
+    return this.deps.db.query("SELECT agent_id, client_id, key_thumbprint, expires_at, rotated_at, grace_salt FROM agent_tokens WHERE token_hash = $hash AND kind = 'refresh'").get({ hash }) as RefreshRow | null;
   }
 
   /**
@@ -496,9 +492,7 @@ export class OAuthStore {
     // The swap bound its tokens to a key: only a request that proves that same key is that client retrying. (Tokens
     // the swap left unbound come back as they are, whatever the retry proves: the same pair, never another binding.)
     if (head.key_thumbprint !== null && head.key_thumbprint !== proved) return null;
-    const access = this.deps.db
-      .query("SELECT expires_at FROM agent_tokens WHERE token_hash = $hash AND kind = 'access' AND client_id = $clientId")
-      .get({ hash: hashSecret(next.access), clientId }) as { expires_at: string } | null;
+    const access = this.deps.db.query("SELECT expires_at FROM agent_tokens WHERE token_hash = $hash AND kind = 'access' AND client_id = $clientId").get({ hash: hashSecret(next.access), clientId }) as { expires_at: string } | null;
     const agent = this.deps.agents.get(row.agent_id);
     if (!access || Date.parse(access.expires_at) <= now || !agent || agent.revokedAt !== null) return null;
     const left = Math.max(1, Math.floor((Date.parse(access.expires_at) - now) / 1000));
@@ -530,9 +524,7 @@ export class OAuthStore {
    * up again. A wake URL the person set on the agent's page stays.
    */
   private revokeClientTokens(agentId: string, clientId: string): void {
-    this.deps.db
-      .query("DELETE FROM agent_tokens WHERE agent_id = $agentId AND client_id IN ($clientId, $rotated)")
-      .run({ agentId, clientId, rotated: ROTATED + clientId });
+    this.deps.db.query("DELETE FROM agent_tokens WHERE agent_id = $agentId AND client_id IN ($clientId, $rotated)").run({ agentId, clientId, rotated: ROTATED + clientId });
     endWakeUps(this.deps.db, [agentId], { wakeUrls: "agent_set" });
     this.deps.changes?.about({ agents: [agentId] }, "agents");
   }

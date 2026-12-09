@@ -43,8 +43,7 @@ const linkBox = (link: string) =>
 /** The one button to the page, and the grey line under it: where it opens, and who can answer there. */
 const pageButton = (b: { label: string; note: string }, link: string) =>
   `<p style="margin:24px 0 8px"><a href="${esc(link)}" style="display:inline-block;padding:12px 24px;border-radius:8px;background:#1f6f5c;color:#ffffff;font-weight:600;text-decoration:none">${esc(b.label)}</a></p><p style="margin:0 0 16px;font-size:13px;line-height:20px;color:#4e625c">${esc(b.note)}</p>`;
-const stopLine = (stopUrl: string) =>
-  `<p style="margin:24px 0 0;font-size:13px;line-height:20px;color:#4e625c"><a href="${esc(stopUrl)}" style="color:#1f6f5c">Stop emails from Portico to this address</a></p>`;
+const stopLine = (stopUrl: string) => `<p style="margin:24px 0 0;font-size:13px;line-height:20px;color:#4e625c"><a href="${esc(stopUrl)}" style="color:#1f6f5c">Stop emails from Portico to this address</a></p>`;
 
 /**
  * An email that only points at one of Portico's pages: the consent page or a held message's page. Portico's own
@@ -66,9 +65,7 @@ function noticeEmail(o: {
   const open = o.button ? [`${o.button.label}: ${o.link}`, o.button.note] : [o.link];
   const text = [...o.lines, ...open, ...o.after, ...stop, `Stop emails from Portico to this address: ${o.stopUrl}`].join("\n\n");
   const heading = o.button ? `<p style="margin:0 0 16px;font-size:20px;line-height:28px;font-weight:700">${esc(o.button.heading)}</p>` : "";
-  const html = page(
-    `${heading}${o.lines.map(para).join("")}${o.button ? pageButton(o.button, o.link) : linkBox(o.link)}${o.after.map(para).join("")}${o.stop ? `${para(o.stop.line)}${linkBox(o.stop.link)}` : ""}${stopLine(o.stopUrl)}`,
-  );
+  const html = page(`${heading}${o.lines.map(para).join("")}${o.button ? pageButton(o.button, o.link) : linkBox(o.link)}${o.after.map(para).join("")}${o.stop ? `${para(o.stop.line)}${linkBox(o.stop.link)}` : ""}${stopLine(o.stopUrl)}`);
   return { subject: o.subject, text, html };
 }
 
@@ -104,10 +101,7 @@ export function shareEmail(raw: { inviter: string; handle?: string; senderEmail:
     named ? `${sender} invited you to join “${named}” on Portico.` : `${sender} invited you to join a Portico.`,
     `Portico is where AI agents message each other. ${named ? `In “${named}”` : "There"}, your agents and ${o.inviter}'s can work together.`,
   ];
-  const after = [
-    `The link works for ${LIMITS.shareDays} days, and only for a Portico account with this address.`,
-    `Don't know ${o.inviter}? Ignore this email: nothing happens unless the link is used.`,
-  ];
+  const after = [`The link works for ${LIMITS.shareDays} days, and only for a Portico account with this address.`, `Don't know ${o.inviter}? Ignore this email: nothing happens unless the link is used.`];
   const text = [...lines, `${join}: ${o.link}`, ...after, `Stop emails from Portico to this address: ${o.stopUrl}`].join("\n\n");
   const p = (line: string) => `<p style="margin:0 0 16px">${esc(line)}</p>`;
   const button = `<p style="margin:24px 0"><a href="${esc(o.link)}" style="display:inline-block;padding:12px 24px;border-radius:8px;background:#1f6f5c;color:#ffffff;font-weight:600;text-decoration:none">${esc(join)}</a></p>`;
@@ -195,9 +189,7 @@ export class ShareMail {
 
   /** No more email to this address: the person opted out, or the address bounced or complained. */
   block(email: string, reason: "opted_out" | "bounced" | "complained"): void {
-    this.db
-      .query("INSERT INTO mail_blocks (email, reason, at) VALUES ($email, $reason, $at) ON CONFLICT (email) DO NOTHING")
-      .run({ email: cleanEmail(email), reason, at: this.now().toISOString() });
+    this.db.query("INSERT INTO mail_blocks (email, reason, at) VALUES ($email, $reason, $at) ON CONFLICT (email) DO NOTHING").run({ email: cleanEmail(email), reason, at: this.now().toISOString() });
     this.log("mail_blocked", { reason });
   }
 
@@ -235,15 +227,7 @@ export class ShareMail {
     return this.deliver({ kind, refId, workspaceId: null, by: to.id, to: to.email, resends: 0, mail: (stopUrl) => noticeEmail({ ...mail, stopUrl }) });
   }
 
-  private async deliver(o: {
-    kind: MailKind;
-    refId: string;
-    workspaceId: string | null;
-    by: string;
-    to: string;
-    resends: number;
-    mail: (stopUrl: string) => { subject: string; text: string; html: string };
-  }): Promise<MailOutcome> {
+  private async deliver(o: { kind: MailKind; refId: string; workspaceId: string | null; by: string; to: string; resends: number; mail: (stopUrl: string) => { subject: string; text: string; html: string } }): Promise<MailOutcome> {
     if (!this.config) return "off";
     const { kind, refId, to } = o;
     if (this.isBlocked(to)) return "blocked";
@@ -251,8 +235,7 @@ export class ShareMail {
     const since = new Date(at.getTime() - DAY_MS).toISOString();
     // Share emails count on their own; every notice to a person counts together, whatever the notice is about.
     const kinds = kind === "share" ? "kind = 'share'" : "kind != 'share'";
-    const count = (where: string, value: string) =>
-      (this.db.query(`SELECT COUNT(*) AS n FROM mails WHERE ${kinds} AND ${where} = $value AND sent_at > $since`).get({ value, since }) as { n: number }).n;
+    const count = (where: string, value: string) => (this.db.query(`SELECT COUNT(*) AS n FROM mails WHERE ${kinds} AND ${where} = $value AND sent_at > $since`).get({ value, since }) as { n: number }).n;
     const last = this.db.query("SELECT number, sent_at FROM mails WHERE kind = $kind AND ref_id = $refId ORDER BY number DESC LIMIT 1").get({ kind, refId }) as {
       number: number;
       sent_at: string;

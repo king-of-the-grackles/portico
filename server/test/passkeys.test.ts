@@ -17,15 +17,16 @@ function u32(n: number): Buffer {
  */
 function softAuthenticator(opts: { origin?: string; rpId?: string } = {}) {
   const origin = opts.origin ?? PUBLIC_URL;
-  const rpIdHash = createHash("sha256").update(opts.rpId ?? RP_ID).digest();
+  const rpIdHash = createHash("sha256")
+    .update(opts.rpId ?? RP_ID)
+    .digest();
   const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const jwk = publicKey.export({ format: "jwk" }) as { x: string; y: string };
   const rawId = randomBytes(16);
   const id = rawId.toString("base64url");
   let counter = 0;
   let userHandle = "";
-  const clientData = (type: string, challenge: string) =>
-    Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false })).toString("base64url");
+  const clientData = (type: string, challenge: string) => Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false })).toString("base64url");
 
   return {
     id,
@@ -311,11 +312,15 @@ describe("signing in with a passkey", () => {
     const priya = await addMember(p, "Priya", "pending");
     const key = softAuthenticator();
     const options = await p.accounts.passkeys.registrationOptions(priya, { id: RP_ID, origin: PUBLIC_URL });
-    await p.accounts.passkeys.add(priya, { id: RP_ID, origin: PUBLIC_URL }, {
-      challenge: options.challenge,
-      credential: key.register(options as unknown as Options),
-      name: "",
-    });
+    await p.accounts.passkeys.add(
+      priya,
+      { id: RP_ID, origin: PUBLIC_URL },
+      {
+        challenge: options.challenge,
+        credential: key.register(options as unknown as Options),
+        name: "",
+      },
+    );
     expect(p.accounts.passkeys.list(priya.id)[0]!.name).toBe("Passkey");
     const visitor = browser(p);
     const { options: signInOptions } = (await (await visitor.call("POST", "/api/session/passkey/options")).json()) as { options: Options };

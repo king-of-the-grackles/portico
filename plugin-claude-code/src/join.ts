@@ -254,7 +254,9 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
         } catch (err) {
           // The waiting join and its key stay: Portico now expects that key, and the next run takes it up from here.
           const reason = (err as NodeJS.ErrnoException).code ?? "error";
-          throw new CommandError(`${path} could not be written (${reason}). Portico now expects the new key, which is kept on this computer: run the join again once the file can be written, and it takes the key up with nothing more to allow.`);
+          throw new CommandError(
+            `${path} could not be written (${reason}). Portico now expects the new key, which is kept on this computer: run the join again once the file can be written, and it takes the key up with nothing more to allow.`,
+          );
         }
         rmSync(pendingPath, { force: true });
         if (existing.key && existing.key.thumbprint !== key.thumbprint) dropKey(existing.key);
@@ -351,15 +353,11 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
     // Refused, with a token that may simply be gone. Only a Portico that takes signing keys is asked for one: a server
     // from before keys would read the request as a new computer asking to join.
     if (!answer.ok && !(await takesKeys(url, deps.fetch))) {
-      throw new CommandError(
-        "Portico no longer accepts this computer's token (the computer may have been removed in Settings). Run again with --replace to join as a new computer.",
-      );
+      throw new CommandError("Portico no longer accepts this computer's token (the computer may have been removed in Settings). Run again with --replace to join as a new computer.");
     }
     rekey = { existing, proof: proofOf("POST", "/api/join")?.dpop };
   } else if (existing && !opts.replace) {
-    throw new CommandError(
-      `${path} already exists (computer "${existing.computer}" on ${existing.url}). Nothing was written. Run again with --replace to join again.`,
-    );
+    throw new CommandError(`${path} already exists (computer "${existing.computer}" on ${existing.url}). Nothing was written. Run again with --replace to join again.`);
   }
   const earlier = readPending(pendingPath);
   let pending = earlier && earlier.url === url && Date.parse(earlier.expiresAt) > now() ? earlier : null;
@@ -389,9 +387,7 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
     if (!answer.ok) {
       removeKey(path, key, deps.keys);
       if (rekey && answer.status === 401) {
-        throw new CommandError(
-          "Portico no longer accepts this computer's token (the computer may have been removed in Settings). Run again with --replace to join as a new computer.",
-        );
+        throw new CommandError("Portico no longer accepts this computer's token (the computer may have been removed in Settings). Run again with --replace to join as a new computer.");
       }
       throw new CommandError(refusal(url, answer));
     }

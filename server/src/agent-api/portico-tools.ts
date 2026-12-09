@@ -132,9 +132,7 @@ export function porticoTools() {
           agents: {
             type: "string",
             enum: ["self", "ask"],
-            description:
-              "Optional. What the person coming in may do afterwards. self (the default): add more of that person's own " +
-              "agents with no further question. ask: each agent that person adds later waits for the owner's Allow.",
+            description: "Optional. What the person coming in may do afterwards. self (the default): add more of that person's own " + "agents with no further question. ask: each agent that person adds later waits for the owner's Allow.",
           },
         },
         required: ["portico"],
@@ -218,8 +216,7 @@ export function runPorticoTool(deps: PorticoToolDeps, agent: Agent, name: string
     if (workspaces.hasAgent(home.id, a.id)) return;
     throw new PorticoError(
       "not_allowed",
-      `${me} took \`${addr(a)}\` out of ${home.phrase}, so only ${me} can put \`${addr(a)}\` into ${into?.phrase ?? "a Portico"}: ` +
-        `on Portico's pages, ${deps.publicUrl()}/${into ? `p/${into.id}` : "agents"}.`,
+      `${me} took \`${addr(a)}\` out of ${home.phrase}, so only ${me} can put \`${addr(a)}\` into ${into?.phrase ?? "a Portico"}: ` + `on Portico's pages, ${deps.publicUrl()}/${into ? `p/${into.id}` : "agents"}.`,
     );
   };
   /** A person's name as a sentence carries it: a quote, since a person typed it. */
@@ -290,9 +287,7 @@ export function runPorticoTool(deps: PorticoToolDeps, agent: Agent, name: string
    */
   const waiting = (what: string, request: ConsentRequest) => ({
     status: "waiting_for_person",
-    show:
-      `Waiting for ${me}: ${what} happens only once ${me} opens ${pageFor(request)} in a browser, signs in ` +
-      `and presses Allow. Only ${me} can open that page. The request runs out at ${request.expiresAt}.`,
+    show: `Waiting for ${me}: ${what} happens only once ${me} opens ${pageFor(request)} in a browser, signs in ` + `and presses Allow. Only ${me} can open that page. The request runs out at ${request.expiresAt}.`,
     request: requestView(request),
     note: "Nothing has changed yet. Show the sentence in show as it is: the link and the time. list_porticos shows the outcome; the same call again gives a fresh link once this one has run out.",
     // Only for a connector, whose app may draw cards.
@@ -340,9 +335,7 @@ export function runPorticoTool(deps: PorticoToolDeps, agent: Agent, name: string
       // else's, the person confirms, or the owner does where the owner asked to.
       if (w.ownerId !== ownerId) {
         const ask = consents.askToAdd(agent, w.id, a);
-        return ask.kind === "admit_agent"
-          ? { portico: ref(w), ...waitingForOwner(w, a, ask) }
-          : { portico: ref(w), ...waiting(`\`${addr(a)}\` coming into ${w.phrase}`, ask) };
+        return ask.kind === "admit_agent" ? { portico: ref(w), ...waitingForOwner(w, a, ask) } : { portico: ref(w), ...waiting(`\`${addr(a)}\` coming into ${w.phrase}`, ask) };
       }
       if (agent.unproven) return { portico: ref(w), ...waiting(`\`${addr(a)}\` coming into ${w.phrase}`, consents.askChange(agent, { kind: "add_agent", workspaceId: w.id, subject: a })) };
       workspaces.addAgent(ownerId, w.id, a.id);
@@ -360,8 +353,7 @@ export function runPorticoTool(deps: PorticoToolDeps, agent: Agent, name: string
       if (which.includes("/") && !agents.ownedBy(ownerId).some((a) => addr(a) === which || agents.addressFor(a, ownerId) === which)) {
         throw new PorticoError(
           "not_allowed",
-          `\`${which}\` is another person's agent. ${me} can take the agent out on the Portico's page, ${deps.publicUrl()}/p/${w.id}, ` +
-            "or remove_from_portico with person takes that person out with every agent that person has there.",
+          `\`${which}\` is another person's agent. ${me} can take the agent out on the Portico's page, ${deps.publicUrl()}/p/${w.id}, ` + "or remove_from_portico with person takes that person out with every agent that person has there.",
         );
       }
       const a = own(which);

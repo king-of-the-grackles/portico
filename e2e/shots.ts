@@ -134,7 +134,10 @@ try {
     console.error(`shots: ${step.number} of ${steps.length}: ${step.name} (${step.as ?? "not signed in"}, ${step.path})`);
     await shoot(page, step, staging).catch(async (err: unknown) => {
       const failed = path.join(out, `failed-${step.desktop.replace(/-\d+\.png$/, ".png")}`);
-      const saved = await page.screenshot({ path: failed }).then(() => `\nThe page as it was: ${failed}`, () => "");
+      const saved = await page.screenshot({ path: failed }).then(
+        () => `\nThe page as it was: ${failed}`,
+        () => "",
+      );
       throw new Error(`step ${step.number} "${step.name}" failed: ${err instanceof Error ? err.message : String(err)}${saved}`);
     });
   }
@@ -199,9 +202,13 @@ async function act(page: Page, action: Action): Promise<void> {
       .filter({ visible: true });
     const text = page.getByText(action.click, { exact: true }).filter({ visible: true });
     const missing = () => new Error(`no button, link, radio, checkbox, tab or text named "${action.click}" to click within ${ACTION_MS / 1000} s.`);
-    await control.or(text).first().waitFor({ timeout: ACTION_MS }).catch(() => {
-      throw missing();
-    });
+    await control
+      .or(text)
+      .first()
+      .waitFor({ timeout: ACTION_MS })
+      .catch(() => {
+        throw missing();
+      });
     const target = (await control.count()) > 0 ? control.first() : text.first();
     await finished(page, () =>
       target.click({ timeout: ACTION_MS }).catch(() => {
@@ -209,13 +216,23 @@ async function act(page: Page, action: Action): Promise<void> {
       }),
     );
   } else if ("fill" in action) {
-    await page.getByLabel(action.fill, { exact: true }).filter({ visible: true }).first().fill(action.with, { timeout: ACTION_MS }).catch(() => {
-      throw new Error(`no box labelled "${action.fill}" to fill within ${ACTION_MS / 1000} s.`);
-    });
+    await page
+      .getByLabel(action.fill, { exact: true })
+      .filter({ visible: true })
+      .first()
+      .fill(action.with, { timeout: ACTION_MS })
+      .catch(() => {
+        throw new Error(`no box labelled "${action.fill}" to fill within ${ACTION_MS / 1000} s.`);
+      });
   } else {
-    await page.getByText(action.waitFor).filter({ visible: true }).first().waitFor({ timeout: ACTION_MS }).catch(() => {
-      throw new Error(`the text "${action.waitFor}" did not show within ${ACTION_MS / 1000} s.`);
-    });
+    await page
+      .getByText(action.waitFor)
+      .filter({ visible: true })
+      .first()
+      .waitFor({ timeout: ACTION_MS })
+      .catch(() => {
+        throw new Error(`the text "${action.waitFor}" did not show within ${ACTION_MS / 1000} s.`);
+      });
   }
 }
 

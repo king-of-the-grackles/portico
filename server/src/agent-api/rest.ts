@@ -239,9 +239,7 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
   api.get("/tasks", (c) => {
     const agent = c.get("agent");
     const q = (name: string) => c.req.query(name);
-    return c.json(
-      listAgentTasks(deps, agent, { outcome: q("outcome"), with: q("with"), since: q("since"), before: q("before"), limit: q("limit") }),
-    );
+    return c.json(listAgentTasks(deps, agent, { outcome: q("outcome"), with: q("with"), since: q("since"), before: q("before"), limit: q("limit") }));
   });
 
   api.get("/tasks/:id", async (c) => c.json(await getAgentTask(deps, c.get("agent"), c.req.param("id"), shortFrames(c))));

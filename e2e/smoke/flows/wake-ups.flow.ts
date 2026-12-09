@@ -43,7 +43,10 @@ test("Wake-ups: on with nothing pasted; not on yet: the page states the next ste
   expect(Object.keys(tested.wake ?? {})).not.toContain("signing_secret");
   // The default stand-in exists only where analytics is on. Where it doesn't answer, the part that needs a receiver is
   // left out, and said so: registering the wake URL worked, and nothing here says otherwise.
-  const answers = await fetch(TRIGGER, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(15_000) }).then((res) => res.ok, () => false);
+  const answers = await fetch(TRIGGER, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(15_000) }).then(
+    (res) => res.ok,
+    () => false,
+  );
   if (!answers && !process.env.SMOKE_WAKE_URL) {
     const why = `Wake-ups turning on. The stand-in trigger ${TRIGGER} doesn't answer here (analytics is off), so no test wake could get through: set SMOKE_WAKE_URL to show it.`;
     console.log(`wake-ups flow: skipped the receiver part. ${why}`);

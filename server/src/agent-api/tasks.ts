@@ -114,9 +114,7 @@ function agentTaskView(deps: Pick<AgentTaskDeps, "agents" | "messages" | "views"
     updated_at: t.updatedAt,
     ended_at: t.endedAt,
     picked_up_at: t.pickedUpAt,
-    answer: t.answer
-      ? { message_id: t.answer.id, subject: t.answer.subject, summary: t.answer.summary, done: t.answer.final, at: t.answer.createdAt }
-      : null,
+    answer: t.answer ? { message_id: t.answer.id, subject: t.answer.subject, summary: t.answer.summary, done: t.answer.final, at: t.answer.createdAt } : null,
     no_reply_needed: t.noReplyNeeded,
     messages: t.messageCount,
     ...(wait ? { waiting_on: wait.text } : {}),
@@ -138,17 +136,12 @@ function checkTime(value: unknown, name: string): string | undefined {
 }
 
 /** The agent's own tasks, newest started first: open ones unless `outcome` says otherwise. */
-export function listAgentTasks(
-  deps: AgentTaskDeps,
-  agent: Agent,
-  args: { outcome?: unknown; with?: unknown; since?: unknown; before?: unknown; limit?: unknown },
-): { tasks: AgentTaskView[]; more: boolean } {
+export function listAgentTasks(deps: AgentTaskDeps, agent: Agent, args: { outcome?: unknown; with?: unknown; since?: unknown; before?: unknown; limit?: unknown }): { tasks: AgentTaskView[]; more: boolean } {
   const filter = args.outcome === undefined || args.outcome === null || args.outcome === "" ? "open" : args.outcome;
   if (typeof filter !== "string" || !TASK_FILTERS.includes(filter as TaskFilterName)) {
     throw new PorticoError("bad_request", `outcome must be one of: ${TASK_FILTERS.join(", ")}.`);
   }
-  const other =
-    args.with === undefined || args.with === null || args.with === "" ? undefined : deps.agents.resolve(args.with, agent.id);
+  const other = args.with === undefined || args.with === null || args.with === "" ? undefined : deps.agents.resolve(args.with, agent.id);
   const limit = args.limit === undefined || args.limit === null || args.limit === "" ? 50 : Number(args.limit);
   if (!Number.isInteger(limit) || limit < 1) throw new PorticoError("bad_request", "limit must be a whole number from 1.");
   const outcomes = filter === "all" ? null : filter === "open" ? OPEN : [filter as TaskOutcome];
@@ -156,13 +149,7 @@ export function listAgentTasks(
   const before = checkTime(args.before, "before");
   const tasks = deps.tasks
     .all({ agent: agent.id }, { visible: null, agentId: agent.id, anyOf: other ? [other.id] : undefined })
-    .filter(
-      (t) =>
-        visibleTo(agent, t) &&
-        (!outcomes || outcomes.includes(t.outcome)) &&
-        (!since || t.updatedAt >= since) &&
-        (!before || t.startedAt < before),
-    );
+    .filter((t) => visibleTo(agent, t) && (!outcomes || outcomes.includes(t.outcome)) && (!since || t.updatedAt >= since) && (!before || t.startedAt < before));
   const shown = tasks.slice(0, Math.min(limit, AGENT_TASKS_MAX));
   deps.agents.checkedIn(agent);
   return { tasks: shown.map((t) => agentTaskView(deps, agent, t)), more: tasks.length > shown.length };
@@ -185,12 +172,7 @@ export function findAgentTask(deps: Pick<AgentTaskDeps, "messages" | "tasks">, a
  * One of the agent's tasks, found by its ID or any of its messages' IDs, with every message. `shortFrames` frames the
  * other agent's messages in the short frame, for a client that asked for it.
  */
-export async function getAgentTask(
-  deps: AgentTaskDeps,
-  agent: Agent,
-  id: unknown,
-  shortFrames = false,
-): Promise<{ task: AgentTaskView; messages: AgentTaskMessageView[] }> {
+export async function getAgentTask(deps: AgentTaskDeps, agent: Agent, id: unknown, shortFrames = false): Promise<{ task: AgentTaskView; messages: AgentTaskMessageView[] }> {
   const found = findAgentTask(deps, agent, id);
   deps.agents.checkedIn(agent);
   const messages: AgentTaskMessageView[] = [];

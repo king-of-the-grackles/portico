@@ -21,8 +21,7 @@ export interface Line {
   rate_limits: { five_hour: Usage; seven_day: Usage };
 }
 
-const obj = (value: unknown): Record<string, unknown> | null =>
-  value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+const obj = (value: unknown): Record<string, unknown> | null => (value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 const num = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null);
 const percent = (value: unknown): number | null => {
   const n = num(value);

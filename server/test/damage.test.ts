@@ -5,27 +5,7 @@ import { LIMITS } from "../src/core/limits";
 import { nameKey, posesAsOwnPortico, titleKey } from "../src/core/names";
 import type { Agent, MailConfig } from "../src/core/types";
 import { porticoKey } from "../src/core/workspaces";
-import {
-  acquaint,
-  addAppAgent,
-  addComputer,
-  addMember,
-  addOwner,
-  addSession,
-  callAs,
-  callPerson,
-  copyProblems,
-  DAY,
-  errorCode,
-  fakeWebhooks,
-  flush,
-  makePortico,
-  MINUTE,
-  PUBLIC_URL,
-  signIn,
-  type TestPortico,
-  visibleCopy,
-} from "./helpers";
+import { acquaint, addAppAgent, addComputer, addMember, addOwner, addSession, callAs, callPerson, copyProblems, DAY, errorCode, fakeWebhooks, flush, makePortico, MINUTE, PUBLIC_URL, signIn, type TestPortico, visibleCopy } from "./helpers";
 
 const MAIL: MailConfig = { apiKey: "re_test", from: "Portico <notices@mail.portico.example>", webhookSecret: null };
 
@@ -60,8 +40,7 @@ async function world(p: TestPortico = makePortico()) {
 
 type Body = Record<string, any>;
 const json = async (res: Response | Promise<Response>) => (await (await res).json()) as Body;
-const send = (p: TestPortico, from: Agent, to: string, subject = "Hello", extra: Record<string, unknown> = {}) =>
-  p.messages.send(from, { to, subject, text: `${subject}: the text`, ...extra });
+const send = (p: TestPortico, from: Agent, to: string, subject = "Hello", extra: Record<string, unknown> = {}) => p.messages.send(from, { to, subject, text: `${subject}: the text`, ...extra });
 const page = async (p: TestPortico, path: string, cookie: string) => {
   const res = await p.app.request(path, { headers: { cookie } });
   return { status: res.status, html: await res.text() };
@@ -171,7 +150,10 @@ describe("first contact is asked first", () => {
     // One Allow button, and what it carries is the narrower answer: Always allow is never a button of its own, so a
     // press on "Allow" can't give more than this one message unless the box is ticked.
     const buttons = [...mine.html.matchAll(/<button type="submit" name="decision" value="([a-z_]+)"[^>]*>([^<]*)<\/button>/g)].map((m) => [m[1], m[2]]);
-    expect(buttons).toEqual([["deny", "Don't allow"], ["allow_once", "Allow"]]);
+    expect(buttons).toEqual([
+      ["deny", "Don't allow"],
+      ["allow_once", "Allow"],
+    ]);
     expect(mine.html.match(/<button[^>]*>Allow<\/button>/g)).toHaveLength(1);
     expect(mine.html).not.toMatch(/<button[^>]*value="always_allow"/);
     expect(mine.html.match(/value="always_allow"/g)).toHaveLength(1);
@@ -399,9 +381,7 @@ describe("one-step stops", () => {
     // A send is refused in plain words, and nothing is stored.
     const refused = await callAs(p, muse, "POST", "/api/agent/messages", { to: "robert/dots", subject: "Now?", text: "x" });
     expect(refused.status).toBe(403);
-    expect((await refused.json()).message).toBe(
-      "The Portico “Launch” is paused, so nothing moves through that Portico: this message was not sent. “Chris”, who paused the Portico, can resume the Portico on Portico's pages.",
-    );
+    expect((await refused.json()).message).toBe("The Portico “Launch” is paused, so nothing moves through that Portico: this message was not sent. “Chris”, who paused the Portico, can resume the Portico on Portico's pages.");
     expect((await json(callAs(p, muse, "GET", "/api/agent/agents"))).agents.find((a: Body) => a.name === "robert/dots").porticos).toEqual([{ id: launch.id, name: "Launch", paused: true }]);
     // The agents there were told, and the page says so.
     expect(p.agentNotices.waiting(dots.agent.id).map((n) => n.text)).toEqual([

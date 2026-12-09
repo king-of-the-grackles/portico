@@ -88,8 +88,7 @@ export function makeResolver(agents: Agents, computers: Computers, publicUrl: ()
 export type AgentEnv = { Variables: { agent: Agent; runId: string | null; signedIn: () => boolean } };
 
 /** For a computer token whose session key isn't registered: before the first hello, or after a refused registration. */
-const NOT_REGISTERED =
-  "This session isn't registered with Portico yet. The session registers when its live stream connects; check the plugin log.";
+const NOT_REGISTERED = "This session isn't registered with Portico yet. The session registers when its live stream connects; check the plugin log.";
 
 /**
  * The 401 every agent route answers, with where a connector finds how to sign in. Built from the public URL: behind a

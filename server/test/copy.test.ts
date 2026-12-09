@@ -67,9 +67,7 @@ describe("copy sweeps", () => {
   test("tool names, arguments and OpenAPI paths never say workspace", () => {
     const everything = JSON.stringify([mcpTools(), porticoTools(), openApiDocument(PUBLIC_URL)]);
     expect(everything).not.toMatch(/workspace|personal/i);
-    expect(porticoTools().map((tool) => tool.name)).toEqual([
-      "list_porticos", "create_portico", "add_to_portico", "remove_from_portico", "rename_portico", "delete_portico", "share_portico", "join_portico",
-    ]);
+    expect(porticoTools().map((tool) => tool.name)).toEqual(["list_porticos", "create_portico", "add_to_portico", "remove_from_portico", "rename_portico", "delete_portico", "share_portico", "join_portico"]);
     const paths = Object.keys(openApiDocument(PUBLIC_URL).paths);
     for (const tool of porticoTools()) expect(paths).toContain(`/api/agent/portico-tools/${tool.name}`);
     const ids = Object.values(openApiDocument(PUBLIC_URL).paths).flatMap((path) => Object.values(path).map((op) => (op as { operationId: string }).operationId));
@@ -158,7 +156,11 @@ describe("copy sweeps", () => {
     const files = [...filesUnder(join(REPO, "server", "src"), [".ts"]), ...filesUnder(join(REPO, "plugin-claude-code", "src"), [".ts"])];
     expect(files.length).toBeGreaterThan(100);
     const lately = /joined (Portico )?lately/i;
-    const said = files.flatMap((path) => stringPieces(readFileSync(path, "utf8")).filter((piece) => lately.test(piece.text)).map((piece) => `${path}:${piece.line}`));
+    const said = files.flatMap((path) =>
+      stringPieces(readFileSync(path, "utf8"))
+        .filter((piece) => lately.test(piece.text))
+        .map((piece) => `${path}:${piece.line}`),
+    );
     expect(said).toEqual([]);
     // The rule sees such words in a string, so the sweep above is not empty by accident.
     expect(stringPieces('const note = "this agent joined Portico lately";').some((piece) => lately.test(piece.text))).toBe(true);

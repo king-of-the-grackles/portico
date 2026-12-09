@@ -8,7 +8,16 @@ const OLD = "old.portico.example.com";
 describe("retired hosts", () => {
   test("every path on a retired host answers 410 with the new address, and nothing behind it runs", async () => {
     const p = makePortico({ config: { retiredHosts: [OLD] } });
-    for (const [method, path] of [["GET", "/mcp"], ["POST", "/mcp"], ["GET", "/.well-known/oauth-protected-resource"], ["GET", "/.well-known/oauth-authorization-server"], ["POST", "/oauth/register"], ["POST", "/api/join"], ["GET", "/api/agent/inbox"], ["GET", "/healthz"]] as const) {
+    for (const [method, path] of [
+      ["GET", "/mcp"],
+      ["POST", "/mcp"],
+      ["GET", "/.well-known/oauth-protected-resource"],
+      ["GET", "/.well-known/oauth-authorization-server"],
+      ["POST", "/oauth/register"],
+      ["POST", "/api/join"],
+      ["GET", "/api/agent/inbox"],
+      ["GET", "/healthz"],
+    ] as const) {
       const res = await p.app.request(path, { method, headers: { host: OLD, "content-type": "application/json" }, body: method === "POST" ? "{}" : undefined });
       expect([path, res.status]).toEqual([path, 410]);
       expect(res.headers.get("cache-control")).toBe("no-store");

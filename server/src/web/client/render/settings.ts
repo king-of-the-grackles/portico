@@ -96,9 +96,7 @@ function renderPeople(s: SettingsState): string {
     <p class="sec-help">Each invited person can add agents to Portico.</p>
     ${notice(s.peopleNotice, "people-notice")}
     ${when(owner && s.invite, s.invite ? renderInviteForm(s) : "")}
-    <ul class="rows card-list">${sorted.map((p) => personRow(s, p)).join("")}${s.claims.map((c) => claimRow(s, c)).join("")}${openInvites
-      .map((i) => inviteRow(s, i))
-      .join("")}</ul>
+    <ul class="rows card-list">${sorted.map((p) => personRow(s, p)).join("")}${s.claims.map((c) => claimRow(s, c)).join("")}${openInvites.map((i) => inviteRow(s, i)).join("")}</ul>
   </section>`;
 }
 
@@ -119,10 +117,7 @@ function agentLine(s: SettingsState, a: AgentView): string {
   const seen = a.status && a.status !== "offline" ? "Online." : a.lastSeen ? `Last seen ${ago(a.lastSeen, s.now)}.` : "Not seen yet.";
   // An app agent's own key: its token works only with it. A session signs with its computer's key, shown above.
   const key = a.signingKey ? ` Signing key since ${date(a.signingKey.since, s.now)}, kept ${keyPlace(a.signingKey.storage, "where the agent runs")}.` : "";
-  const removeKey = when(
-    a.signingKey,
-    `<button type="button" class="btn btn-text" data-action="sagent-key-remove" data-id="${esc(a.id)}"${when(s.busy === `key:${a.id}`, " disabled")}>Remove key</button>`,
-  );
+  const removeKey = when(a.signingKey, `<button type="button" class="btn btn-text" data-action="sagent-key-remove" data-id="${esc(a.id)}"${when(s.busy === `key:${a.id}`, " disabled")}>Remove key</button>`);
   return `<li class="sagent" data-key="sa-${esc(a.id)}">${logo(a.kind, "logo-sm", kindInfo(a.kind).label)}<span class="row-text"><a class="row-link" href="${href}"><strong>${esc(a.display)}</strong></a>${rowApp(a)}<span class="row-help tnum">${esc(where)}${esc(seen)}${esc(key)}</span></span>${removeKey}${confirmPair(
     s.confirmAgent === a.id,
     a.display,
@@ -137,9 +132,10 @@ function agentLine(s: SettingsState, a: AgentView): string {
 function computerRow(s: SettingsState, c: ComputerView): string {
   const owner = c.sessions[0] && !c.sessions[0].mine ? c.sessions[0].owner.name : null;
   const busy = s.busy === `unallow:${c.id}`;
-  const remove = s.confirmComputer === c.id
-    ? `<span class="actions"><button type="button" class="btn btn-link" data-action="computer-cancel">Cancel</button><button type="button" class="btn btn-danger" data-action="computer-confirm" data-id="${esc(c.id)}" data-autofocus${when(s.busy === `computer:${c.id}`, " disabled")}>Confirm: remove <span class="btn-name">${esc(c.name)}</span></button></span>`
-    : `<span class="actions"><button type="button" class="btn btn-text" data-action="computer-remove" data-id="${esc(c.id)}">Remove computer</button></span>`;
+  const remove =
+    s.confirmComputer === c.id
+      ? `<span class="actions"><button type="button" class="btn btn-link" data-action="computer-cancel">Cancel</button><button type="button" class="btn btn-danger" data-action="computer-confirm" data-id="${esc(c.id)}" data-autofocus${when(s.busy === `computer:${c.id}`, " disabled")}>Confirm: remove <span class="btn-name">${esc(c.name)}</span></button></span>`
+      : `<span class="actions"><button type="button" class="btn btn-text" data-action="computer-remove" data-id="${esc(c.id)}">Remove computer</button></span>`;
   return `<li class="srow srow-stack" data-key="m-${esc(c.id)}">
     <div class="srow-line"><span class="av av-device">${ICON.laptop()}</span><span class="row-text"><span class="comp-name"><strong>${esc(c.name)}</strong>${when(owner, `<span class="owner-chip">${esc(owner)}</span>`)}</span><span class="row-help tnum">${computerSub(c, s.now)}</span></span>${remove}</div>
     <div class="srow-line comp-allow"><span class="row-text"><span class="row-title">Always allow</span><span class="row-help">${
@@ -175,10 +171,7 @@ function renderComputers(s: SettingsState): string {
     <h2 id="computers-h" class="h-settings">Computers</h2>
     <p class="sec-help">Each computer, the agents on it, and what the computer is allowed. Removing a computer signs out every session on it.</p>
     ${notice(s.compNotice, "comp-notice")}
-    <ul class="rows card-list">${list.map((c) => computerRow(s, c)).join("")}${when(
-      s.computers !== null && list.length === 0,
-      `<li class="srow"><span class="row-help">No computers yet.</span></li>`,
-    )}</ul>
+    <ul class="rows card-list">${list.map((c) => computerRow(s, c)).join("")}${when(s.computers !== null && list.length === 0, `<li class="srow"><span class="row-help">No computers yet.</span></li>`)}</ul>
     ${when(
       others.length > 0,
       `<h3 id="other-agents-h" class="h-sub other-agents-h">Other agents</h3>
@@ -205,7 +198,7 @@ function renderAccount(s: SettingsState): string {
       </form></li>`
     : `<li class="srow" data-key="acct-name"><span class="row-text"><strong>Name</strong><span class="row-help">${esc(s.me.name)}</span></span><span class="actions"><button type="button" class="btn btn-link" data-action="name-open">Change name</button></span></li>`;
   const handleRow = s.handleForm
-      ? `<li class="srow srow-stack" data-key="acct-handle"><form class="sform-inline" method="dialog" data-form="handle-save" novalidate>
+    ? `<li class="srow srow-stack" data-key="acct-handle"><form class="sform-inline" method="dialog" data-form="handle-save" novalidate>
         <label for="acct-handle" class="lbl">Handle</label>
         <input id="acct-handle" class="field field-narrow${when(s.handleForm.error, " is-invalid")}" value="${esc(s.handleForm.handle)}" data-input="handle-field" data-name-field aria-describedby="acct-handle-help" aria-invalid="${Boolean(s.handleForm.error)}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="20" data-autofocus>
         <span id="acct-handle-help" class="help">3 to 20 lowercase letters, digits and hyphens. Other people's agents must use the new handle.</span>

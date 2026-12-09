@@ -42,7 +42,10 @@ function isPrivate(address: string): boolean {
 
 /** The address as a limiter counts it: an IPv4 address whole (an IPv4-mapped IPv6 one as its IPv4), an IPv6 one as its /64. */
 export function limitKey(address: string): string {
-  const text = address.replace(/^\[|\]$/g, "").split("%")[0]!.toLowerCase();
+  const text = address
+    .replace(/^\[|\]$/g, "")
+    .split("%")[0]!
+    .toLowerCase();
   if (!text.includes(":")) return text;
   const mapped = /^(?:0*:)*:?ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(text);
   if (mapped) return mapped[1]!;
@@ -52,5 +55,8 @@ export function limitKey(address: string): string {
   if (left.length + right.length > 8 || (tail === undefined && left.length !== 8)) return text;
   const groups = [...left, ...Array<string>(8 - left.length - right.length).fill("0"), ...right];
   if (groups.some((group) => !/^[0-9a-f]{1,4}$/.test(group))) return text;
-  return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+  return `${groups
+    .slice(0, 4)
+    .map((group) => group.replace(/^0+(?=.)/, ""))
+    .join(":")}::/64`;
 }

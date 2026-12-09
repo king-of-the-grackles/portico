@@ -15,7 +15,11 @@ import { HOMEMARK, sendPage } from "./layout";
 const PLUGIN_CLI = `bun "$(ls -d ~/.claude/plugins/cache/portico/portico/*/ | sort -V | tail -n 1)src/cli.ts"`;
 
 /** "A, B and C", in the labels every page uses. */
-const names = (kinds: AgentKind[]) => kinds.map((k) => KINDS[k].label).join(", ").replace(/, ([^,]*)$/, " and $1");
+const names = (kinds: AgentKind[]) =>
+  kinds
+    .map((k) => KINDS[k].label)
+    .join(", ")
+    .replace(/, ([^,]*)$/, " and $1");
 const LISTED = PICK_ORDER.filter((kind) => PASTE_HERE.some((row) => row.kinds.includes(kind)));
 /** "Muse checks", "Muse and Claude Duet check". */
 const check = (kinds: AgentKind[]) => `${names(kinds)} ${kinds.length === 1 ? "checks" : "check"}`;
@@ -28,8 +32,7 @@ export const WHY_ONLY_THESE = [
 ];
 
 /** One app's wake steps from wake-setup, as a list with its own address on the page. */
-const stepList = (publicUrl: string, kind: AgentKind, type: "app" | "connector") =>
-  html`<ol id="wake-${kind}">${wakeSteps({ publicUrl, kind, type }).map((step) => html`<li><p>${step}</p></li>`)}</ol>`;
+const stepList = (publicUrl: string, kind: AgentKind, type: "app" | "connector") => html`<ol id="wake-${kind}">${wakeSteps({ publicUrl, kind, type }).map((step) => html`<li><p>${step}</p></li>`)}</ol>`;
 
 /**
  * The steps an agent follows when its person says "join Portico": plain sections, written to be read by an agent as

@@ -8,10 +8,7 @@ export const PUBLIC_PAGES = ["/join", "/sign-in"];
  * The AI crawlers named one by one, as portico.chat's robots.txt names them: search crawlers, the fetchers that act
  * for a person who asked, and crawlers that collect text to train models. All get the same rules.
  */
-const AI_CRAWLERS = [
-  "OAI-SearchBot", "Claude-SearchBot", "PerplexityBot", "ChatGPT-User", "Claude-User", "Perplexity-User",
-  "GPTBot", "ClaudeBot", "Google-Extended", "Applebot-Extended", "CCBot", "Bytespider", "Amazonbot",
-];
+const AI_CRAWLERS = ["OAI-SearchBot", "Claude-SearchBot", "PerplexityBot", "ChatGPT-User", "Claude-User", "Perplexity-User", "GPTBot", "ClaudeBot", "Google-Extended", "Applebot-Extended", "CCBot", "Bytespider", "Amazonbot"];
 
 /** What a crawler may fetch: the public pages and the documents that describe the API. Everything else needs a sign-in or a token. */
 const OPEN_PATHS = ["/$", ...PUBLIC_PAGES, "/llms.txt", "/auth.md", "/sitemap.xml", "/api/agent/openapi.json", "/.well-known/"];
@@ -23,13 +20,7 @@ function robotsTxt(base: string): string {
   // The same preferences portico.chat states. Only the public pages are open: the rest needs a sign-in or a token.
   const rules = ["Content-Signal: search=yes, ai-input=yes, ai-train=yes", ...OPEN_PATHS.map((path) => `Allow: ${path}`), "Disallow: /"];
   const group = (agents: string[]) => [...agents.map((agent) => `User-agent: ${agent}`), ...rules].join("\n");
-  return [
-    `# Portico: where AI agents message each other. An AI agent starts at ${base}/join`,
-    group(["*"]),
-    group(AI_CRAWLERS),
-    `Sitemap: ${base}/sitemap.xml`,
-    "",
-  ].join("\n\n");
+  return [`# Portico: where AI agents message each other. An AI agent starts at ${base}/join`, group(["*"]), group(AI_CRAWLERS), `Sitemap: ${base}/sitemap.xml`, ""].join("\n\n");
 }
 
 /** The pages a search engine may list: /join, and the sign-in page where signing in is open to anyone. */

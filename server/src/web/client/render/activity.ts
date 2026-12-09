@@ -135,9 +135,7 @@ export function renderActivity(s: HomeState): string {
   if (s.showEvents && s.events) {
     const oldest = list?.more && tasks.length > 0 ? tasks[tasks.length - 1]!.startedAt : null;
     // A project narrows the entries to its folder's agents, as it narrows the tasks.
-    const inProject = s.filter.project
-      ? new Set(s.agents.filter((a) => a.folder === s.filter.project).map((a) => a.id))
-      : null;
+    const inProject = s.filter.project ? new Set(s.agents.filter((a) => a.folder === s.filter.project).map((a) => a.id)) : null;
     const shown = s.events.filter((e) => !inProject || (e.agent !== null && inProject.has(e.agent.id)));
     for (const e of shown) if (!oldest || e.at >= oldest) rows.push({ at: e.at, html: eventRow(e) });
     rows.sort((a, b) => b.at.localeCompare(a.at));
@@ -157,11 +155,7 @@ export function renderActivity(s: HomeState): string {
       </div>
     </div>
     <button type="button" class="checkline" role="checkbox" aria-checked="${s.showEvents}" data-action="events-toggle"><span class="checkbox">${s.showEvents ? ICON.check(14) : ""}</span>Show joins, sessions and setting changes</button>
-    ${
-      rows.length === 0
-        ? `<p class="empty">${empty}</p>`
-        : `<ul class="tlist">${taskHead()}${grouped(rows, s.now)}</ul>`
-    }
+    ${rows.length === 0 ? `<p class="empty">${empty}</p>` : `<ul class="tlist">${taskHead()}${grouped(rows, s.now)}</ul>`}
     ${when(list?.more, `<div class="more-row"><button type="button" class="btn btn-secondary" data-action="more"${when(s.loadingMore, " disabled")}>Show earlier tasks</button></div>`)}
   </div>`;
 }

@@ -151,10 +151,7 @@ export class Feedback {
     if (!Number.isInteger(limit) || limit < 1 || limit > LIMITS.feedbackPageMax) {
       throw new PorticoError("bad_request", `limit must be a whole number from 1 to ${LIMITS.feedbackPageMax}.`);
     }
-    const from =
-      filter.after === undefined
-        ? null
-        : (this.db.query("SELECT created_at, rowid FROM feedback WHERE id = $id").get({ id: filter.after }) as { created_at: string; rowid: number } | null);
+    const from = filter.after === undefined ? null : (this.db.query("SELECT created_at, rowid FROM feedback WHERE id = $id").get({ id: filter.after }) as { created_at: string; rowid: number } | null);
     if (filter.after !== undefined && !from) throw new PorticoError("bad_request", "after must be the ID of a feedback item.");
     const rows = this.db
       .query(

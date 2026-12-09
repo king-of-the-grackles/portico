@@ -5,7 +5,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { frameMessage } from "../src/core/framing";
 import { captureLogs } from "../src/log";
-import { addAppAgent, addComputer, addOwner, addSession, answerConsent, askToJoin, callAs, callPerson, copyProblems, fakeWebhooks, flush, joinCodeOn, makePortico, PUBLIC_URL, signIn, type TestPortico, together, visibleCopy } from "./helpers";
+import {
+  addAppAgent,
+  addComputer,
+  addOwner,
+  addSession,
+  answerConsent,
+  askToJoin,
+  callAs,
+  callPerson,
+  copyProblems,
+  fakeWebhooks,
+  flush,
+  joinCodeOn,
+  makePortico,
+  PUBLIC_URL,
+  signIn,
+  type TestPortico,
+  together,
+  visibleCopy,
+} from "./helpers";
 
 type Json = Record<string, any>;
 
@@ -56,7 +75,19 @@ function signedBody(p: TestPortico, pair: KeyPair, m: { to?: string; subject: st
   const sender = holder ? p.agents.all().find((a) => (holder.computerId ? a.computerId === holder.computerId : a.id === holder.agentId)) : null;
   const signed = signMessage(
     pair,
-    { server: PUBLIC_URL, from: sender ? p.agents.address(sender) : "nobody", to: m.to ?? null, replyTo: m.reply_to ?? null, subject: m.subject, text: m.text, summary: m.summary ?? null, done: true, noReplyNeeded: false, files: [], key: m.key ?? null },
+    {
+      server: PUBLIC_URL,
+      from: sender ? p.agents.address(sender) : "nobody",
+      to: m.to ?? null,
+      replyTo: m.reply_to ?? null,
+      subject: m.subject,
+      text: m.text,
+      summary: m.summary ?? null,
+      done: true,
+      noReplyNeeded: false,
+      files: [],
+      key: m.key ?? null,
+    },
     p.clock.now().getTime(),
   );
   return { ...m, signed };
@@ -80,8 +111,7 @@ describe("a signing key registered at join", () => {
     await answerConsent(p, cookie, asked.id, { decision: "approve", mine: true });
     const code = await joinCodeOn(p, cookie, asked.id);
     const path = `/api/join/${asked.id}/code`;
-    const hand = (dpop?: string) =>
-      p.app.request(path, { method: "POST", headers: { authorization: `Bearer ${asked.poll_secret}`, "content-type": "application/json", ...(dpop ? { dpop } : {}) }, body: JSON.stringify({ code }) });
+    const hand = (dpop?: string) => p.app.request(path, { method: "POST", headers: { authorization: `Bearer ${asked.poll_secret}`, "content-type": "application/json", ...(dpop ? { dpop } : {}) }, body: JSON.stringify({ code }) });
     expect((await hand()).status).toBe(401);
     expect((await hand(makeProof(newKeyPair(), { method: "POST", url: `${PUBLIC_URL}${path}`, now: p.clock.now().getTime() }))).status).toBe(401);
     expect(p.computers.list()).toHaveLength(0);
@@ -210,7 +240,11 @@ describe("signed messages", () => {
     expect((await refused({ ...good, to: "chris/other" }))[0]).toBe(400);
     expect((await refused({ ...good, signed: signedBody(p, newKeyPair(), good).signed }))[1]).toContain("a key other than the one this agent registered");
     expect((await refused({ ...good, signed: "junk" }))[0]).toBe(400);
-    const elsewhere = signMessage(pair, { server: "https://other.example.com", from: p.agents.address(session.agent), to: "muse", replyTo: null, subject: good.subject, text: good.text, summary: null, done: true, noReplyNeeded: false, files: [], key: null }, p.clock.now().getTime());
+    const elsewhere = signMessage(
+      pair,
+      { server: "https://other.example.com", from: p.agents.address(session.agent), to: "muse", replyTo: null, subject: good.subject, text: good.text, summary: null, done: true, noReplyNeeded: false, files: [], key: null },
+      p.clock.now().getTime(),
+    );
     expect((await refused({ ...good, signed: elsewhere }))[1]).toContain("another server");
     const long = "word ".repeat(40).trim();
     expect((await refused(signedBody(p, pair, { to: "muse", subject: long, text: "x" })))[1]).toContain("must fit");
@@ -286,7 +320,10 @@ describe("a new key for a computer that already joined", () => {
     expect((await keyed(p, pair, { token, key: session.key }, "GET", "/api/agent/agents")).status).toBe(401);
     expect((await keyed(p, fresh, { token, key: session.key }, "GET", "/api/agent/agents")).status).toBe(200);
     const keys = p.signingKeys.history({ computerId: computer.id });
-    expect(keys.map((k) => [k.thumbprint, k.retiredReason])).toEqual([[thumbprint(fresh.x), null], [thumbprint(pair.x), "replaced"]]);
+    expect(keys.map((k) => [k.thumbprint, k.retiredReason])).toEqual([
+      [thumbprint(fresh.x), null],
+      [thumbprint(pair.x), "replaced"],
+    ]);
     expect(p.activity.list().some((e) => e.kind === "key_replaced")).toBe(true);
     const inbox = (await (await callAs(p, { token: other.token }, "GET", "/api/agent/inbox")).json()) as Json;
     expect(inbox.messages[0].signature.state).toBe("verified");
@@ -367,7 +404,20 @@ describe("taking a signed message in: every signed field is exactly the one subm
     const sign = (b: Body, over: Record<string, unknown> = {}, at = p.clock.now().getTime()) =>
       signMessage(
         pair,
-        { server: PUBLIC_URL, from, to: b.to ?? null, replyTo: b.reply_to ?? null, subject: b.subject, text: b.text, summary: b.summary ?? null, done: b.done !== false, noReplyNeeded: b.no_reply_needed === true, files: b.attachments ?? [], key: b.key ?? null, ...over } as Parameters<typeof signMessage>[1],
+        {
+          server: PUBLIC_URL,
+          from,
+          to: b.to ?? null,
+          replyTo: b.reply_to ?? null,
+          subject: b.subject,
+          text: b.text,
+          summary: b.summary ?? null,
+          done: b.done !== false,
+          noReplyNeeded: b.no_reply_needed === true,
+          files: b.attachments ?? [],
+          key: b.key ?? null,
+          ...over,
+        } as Parameters<typeof signMessage>[1],
         at,
       );
     const submit = async (body: Record<string, unknown>) => {
@@ -419,7 +469,17 @@ describe("taking a signed message in: every signed field is exactly the one subm
       ["signed for another server", { ...full, signed: w.sign(full, { server: "https://other.example.com" }) }],
       ["signed too long ago", { ...full, signed: w.sign(full, {}, w.p.clock.now().getTime() - 11 * 60_000) }],
       ["signed in the future", { ...full, signed: w.sign(full, {}, w.p.clock.now().getTime() + 11 * 60_000) }],
-      ["signed with another key", { ...full, signed: signMessage(newKeyPair(), { server: PUBLIC_URL, from: w.from, to: full.to, replyTo: full.reply_to, subject: full.subject, text: full.text, summary: full.summary, done: false, noReplyNeeded: false, files: [one], key: full.key }, w.p.clock.now().getTime()) }],
+      [
+        "signed with another key",
+        {
+          ...full,
+          signed: signMessage(
+            newKeyPair(),
+            { server: PUBLIC_URL, from: w.from, to: full.to, replyTo: full.reply_to, subject: full.subject, text: full.text, summary: full.summary, done: false, noReplyNeeded: false, files: [one], key: full.key },
+            w.p.clock.now().getTime(),
+          ),
+        },
+      ],
       ["the signature cut", { ...full, signed: w.sign(full).slice(0, -4) }],
     ];
     for (const [what, body] of tries) {
@@ -606,7 +666,11 @@ describe("taking a key off in Settings", () => {
     // Nothing of the dropped signature was stored, and a key that was never this computer's is still refused.
     expect((p.content.find(inbox.messages[0].portico.id)!.db.query("SELECT COUNT(*) AS n FROM message_signatures").get() as { n: number }).n).toBe(1);
     const stranger = newKeyPair();
-    const forged = signMessage(stranger, { server: PUBLIC_URL, from: p.agents.address(session.agent), to: "muse", replyTo: null, subject: "Forged", text: "x", summary: null, done: true, noReplyNeeded: false, files: [], key: null }, p.clock.now().getTime());
+    const forged = signMessage(
+      stranger,
+      { server: PUBLIC_URL, from: p.agents.address(session.agent), to: "muse", replyTo: null, subject: "Forged", text: "x", summary: null, done: true, noReplyNeeded: false, files: [], key: null },
+      p.clock.now().getTime(),
+    );
     expect((await callAs(p, { token, key: session.key }, "POST", "/api/agent/messages", { to: "muse", subject: "Forged", text: "x", signed: forged })).status).toBe(400);
     expect(p.activity.list().some((e) => e.kind === "key_removed")).toBe(true);
     // Someone else's computer answers as one that isn't there.

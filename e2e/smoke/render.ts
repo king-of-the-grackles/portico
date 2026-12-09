@@ -29,7 +29,31 @@ try {
   // H.264 High with yuv420p and the index up front: what an iPhone plays, in a chat or from Files.
   execFileSync(
     "ffmpeg",
-    ["-y", "-loglevel", "error", "-i", rec.video, "-vf", videoFilter(caps, capDir, font), "-c:v", "libx264", "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p", "-r", "30", "-crf", "23", "-movflags", "+faststart", "-an", path.join(out, "smoke.mp4")],
+    [
+      "-y",
+      "-loglevel",
+      "error",
+      "-i",
+      rec.video,
+      "-vf",
+      videoFilter(caps, capDir, font),
+      "-c:v",
+      "libx264",
+      "-profile:v",
+      "high",
+      "-level",
+      "4.2",
+      "-pix_fmt",
+      "yuv420p",
+      "-r",
+      "30",
+      "-crf",
+      "23",
+      "-movflags",
+      "+faststart",
+      "-an",
+      path.join(out, "smoke.mp4"),
+    ],
     { stdio: "inherit" },
   );
 } finally {

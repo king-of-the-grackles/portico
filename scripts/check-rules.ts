@@ -114,9 +114,7 @@ function modulesNamed(file: Parsed): Import[] {
   };
   file.forEachChild(visit);
   for (const ref of file.referencedFiles) names.set(ref.pos, ref.fileName);
-  return [...names]
-    .sort(([a], [b]) => a - b)
-    .map(([start, specifier]) => ({ line: file.getLineAndCharacterOfPosition(start).line + 1, specifier }));
+  return [...names].sort(([a], [b]) => a - b).map(([start, specifier]) => ({ line: file.getLineAndCharacterOfPosition(start).line + 1, specifier }));
 }
 
 /** The folders around server/src/core. They import core; core imports none of them. */
@@ -161,7 +159,7 @@ export async function importBoundaries(files: SourceFile[], known = KNOWN_CROSSI
       if (!specifier.startsWith(".")) return [];
       const target = posix.normalize(posix.join(posix.dirname(path), specifier));
       const crossing = `${path} -> ${target.replace(CODE, "")}`;
-      if (known.includes(crossing)) return seen.add(crossing), [];
+      if (known.includes(crossing)) return (seen.add(crossing), []);
       return BOUNDARIES.filter((b) => path.startsWith(b.from) && b.to.some((dir) => inside(target, dir))).map((b) => ({
         path,
         line,

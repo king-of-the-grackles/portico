@@ -30,8 +30,7 @@ const recover = async (p: P) => {
   await p.accounts.setUp(p.settings, { token, password: NEW_PASSWORD });
 };
 
-const subscribe = (p: P, agentId: string) =>
-  p.events.subscribe(p.agents.require(agentId), { name: "message.received", arguments: {}, delivery: { mode: "webhook", url: CALLBACK, secret: SECRET }, ttlMs: null });
+const subscribe = (p: P, agentId: string) => p.events.subscribe(p.agents.require(agentId), { name: "message.received", arguments: {}, delivery: { mode: "webhook", url: CALLBACK, secret: SECRET }, ttlMs: null });
 
 const send = (p: P, from: { agent: { id: string } }, to: string) => p.messages.send(p.agents.require(from.agent.id), { to, subject: "Ping", text: "Secret details" });
 
@@ -208,7 +207,12 @@ describe("wake URLs end with the credentials", () => {
     const setting = p.wakeUrls.set(p.agents.require(grok.agent.id), null, { url: HOOK, key: "k_1" }, () => signedIn);
     // The key is being encrypted; the credential is revoked before the row is written.
     signedIn = false;
-    expect(await setting.then(() => "stored", (err: { code?: string }) => err.code)).toBe("unauthorized");
+    expect(
+      await setting.then(
+        () => "stored",
+        (err: { code?: string }) => err.code,
+      ),
+    ).toBe("unauthorized");
     expect(p.wakeUrls.has(grok.agent.id)).toBe(false);
   });
 });

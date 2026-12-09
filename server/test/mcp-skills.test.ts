@@ -28,8 +28,7 @@ async function post(p: P, token: string, body: Record<string, unknown>, headers:
 }
 
 /** An initialize-based request: no _meta, nothing remembered between requests. */
-const legacy = (p: P, token: string, method: string, params: Record<string, unknown> = {}) =>
-  post(p, token, { jsonrpc: "2.0", id: 1, method, params });
+const legacy = (p: P, token: string, method: string, params: Record<string, unknown> = {}) => post(p, token, { jsonrpc: "2.0", id: 1, method, params });
 
 /** A 2026-07-28 request, with the client's capabilities in _meta. */
 function modern(p: P, token: string, method: string, params: Record<string, unknown> = {}, caps: Record<string, unknown> = {}) {
@@ -149,10 +148,7 @@ describe("the instructions", () => {
       await modern(p, dot.token, "server/discover", {}, { extensions: { "io.modelcontextprotocol/events": {} } }),
     ];
     for (const answer of undeclared) expect(answer.body.result!.instructions).toBe(SERVER_INSTRUCTIONS);
-    const declared = [
-      await legacy(p, dot.token, "initialize", { protocolVersion: "2025-11-25", capabilities: SKILLS_CAPS }),
-      await modern(p, dot.token, "server/discover", {}, SKILLS_CAPS),
-    ];
+    const declared = [await legacy(p, dot.token, "initialize", { protocolVersion: "2025-11-25", capabilities: SKILLS_CAPS }), await modern(p, dot.token, "server/discover", {}, SKILLS_CAPS)];
     for (const answer of declared) expect(answer.body.result!.instructions).toBe(SKILLS_INSTRUCTIONS);
   });
 

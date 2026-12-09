@@ -11,24 +11,7 @@ import type { Workspaces } from "../core/workspaces";
 import { newerPlugin, NOT_RESPONDING_AFTER_MS } from "../core/presence";
 import type { SigningKey, SigningKeys } from "../core/signing-keys";
 import { bannerDue, type WakeHow, type WakeSources, wakeRecheckAt, wakeStateOf } from "../core/wake-setup";
-import type {
-  Agent,
-  AgentKind,
-  AgentStateWord,
-  AgentType,
-  PluginFacts,
-  SessionReport,
-  Decision,
-  HeldFor,
-  LiveStatus,
-  Message,
-  MessageStatus,
-  Person,
-  PersonStatus,
-  Role,
-  Thread,
-  Workspace,
-} from "../core/types";
+import type { Agent, AgentKind, AgentStateWord, AgentType, PluginFacts, SessionReport, Decision, HeldFor, LiveStatus, Message, MessageStatus, Person, PersonStatus, Role, Thread, Workspace } from "../core/types";
 
 // The person API's shapes, camelCase. Home, Settings and any later client render from these and nothing else.
 
@@ -406,9 +389,7 @@ export function personViews(deps: ViewDeps, me: Person) {
     const known = refs.get(id);
     if (known) return known;
     const agent = agents.get(id);
-    const ref: AgentRef = agent
-      ? { id, display: agents.nameFor(agent, me.id), label: agents.label(agent), runsIn: agents.runsIn(agent), kind: agent.kind }
-      : { id, display: id, label: id, runsIn: null, kind: "other" };
+    const ref: AgentRef = agent ? { id, display: agents.nameFor(agent, me.id), label: agents.label(agent), runsIn: agents.runsIn(agent), kind: agent.kind } : { id, display: id, label: id, runsIn: null, kind: "other" };
     refs.set(id, ref);
     return ref;
   };
@@ -440,7 +421,11 @@ export function personViews(deps: ViewDeps, me: Person) {
             })
           : [],
       // The first session that would go silent, unless a report comes first.
-      stateRecheckAt: entry.sessions.filter((t) => t.facts && t.state !== "not_responding").map((t) => new Date(Date.parse(t.at) + NOT_RESPONDING_AFTER_MS).toISOString()).sort()[0] ?? null,
+      stateRecheckAt:
+        entry.sessions
+          .filter((t) => t.facts && t.state !== "not_responding")
+          .map((t) => new Date(Date.parse(t.at) + NOT_RESPONDING_AFTER_MS).toISOString())
+          .sort()[0] ?? null,
       doing: entry.doing,
       site: agents.connectorSite(a),
       app: a.app,
@@ -526,9 +511,7 @@ export function personViews(deps: ViewDeps, me: Person) {
 
   const threadAgent = (id: string): ThreadAgent => {
     const agent = agents.get(id);
-    return agent
-      ? { id, display: agents.nameFor(agent, me.id), label: agents.label(agent), kind: agent.kind, owner: personRef(agent.ownerId) }
-      : { id, display: id, label: id, kind: "other", owner: personRef("") };
+    return agent ? { id, display: agents.nameFor(agent, me.id), label: agents.label(agent), kind: agent.kind, owner: personRef(agent.ownerId) } : { id, display: id, label: id, kind: "other", owner: personRef("") };
   };
 
   /** A message held on its way out is its sender's person's to see first: the other side reads it once it is let go. */
@@ -536,7 +519,10 @@ export function personViews(deps: ViewDeps, me: Person) {
 
   const thread = (t: Thread): ThreadView => {
     // What never left someone else's side is neither the newest message nor counted, wherever in the thread it is.
-    const summary = messages.threadSummary(t, agents.ownedBy(me.id).map((a) => a.id));
+    const summary = messages.threadSummary(
+      t,
+      agents.ownedBy(me.id).map((a) => a.id),
+    );
     return {
       id: t.id,
       ...place(t.workspaceId, t.aId, t.bId),
@@ -579,10 +565,7 @@ export function personViews(deps: ViewDeps, me: Person) {
   });
 
   /** A page of a thread's messages, the newest by default: what the thread panel shows. */
-  const threadData = (
-    t: Thread,
-    range: { before?: string; limit?: number } = {},
-  ): { thread: ThreadView; messages: MessageView[]; more: boolean } => {
+  const threadData = (t: Thread, range: { before?: string; limit?: number } = {}): { thread: ThreadView; messages: MessageView[]; more: boolean } => {
     const page = messages.inThread(t, range);
     const shown = page.messages.filter((m) => !notYetSent(m));
     return { thread: thread(t), messages: shown.map(message), more: page.more };
@@ -599,7 +582,16 @@ export function personViews(deps: ViewDeps, me: Person) {
    */
   const question = (q: Question, subject?: string): QuestionCard => {
     const asker = agents.get(q.agentId);
-    const taskSubject = q.taskId === null ? null : (subject ?? deps.tasks.get({ person: me.id }, q.taskId, agents.ownedBy(me.id).map((a) => a.id))?.task.subject ?? null);
+    const taskSubject =
+      q.taskId === null
+        ? null
+        : (subject ??
+          deps.tasks.get(
+            { person: me.id },
+            q.taskId,
+            agents.ownedBy(me.id).map((a) => a.id),
+          )?.task.subject ??
+          null);
     const choice = q.answerOption !== null ? (q.options?.[q.answerOption] ?? null) : null;
     return {
       id: q.id,
@@ -689,8 +681,5 @@ export function canSeeThread(core: Pick<Core, "agents">, me: Person, thread: Thr
  */
 export function agentsInOrder(agents: Agents, me: Person): Agent[] {
   const entries = agents.entriesForPerson(me.id);
-  return [
-    ...entries.filter((e) => e.agent.ownerId === me.id),
-    ...entries.filter((e) => e.agent.ownerId !== me.id),
-  ].map((e) => e.agent);
+  return [...entries.filter((e) => e.agent.ownerId === me.id), ...entries.filter((e) => e.agent.ownerId !== me.id)].map((e) => e.agent);
 }

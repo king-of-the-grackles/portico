@@ -7,21 +7,7 @@ import { hashSecret } from "../src/core/tokens";
 import { DIRECTORY_MIGRATIONS } from "../src/migrations";
 import { prepare } from "../src/db";
 import { captureLogs } from "../src/log";
-import {
-  addAppAgent,
-  addComputer,
-  addOwner,
-  addSession,
-  askToJoin,
-  callAs,
-  DAY,
-  fakeWebhooks,
-  finishJoin,
-  flush,
-  HOUR,
-  makePortico,
-  signIn,
-} from "./helpers";
+import { addAppAgent, addComputer, addOwner, addSession, askToJoin, callAs, DAY, fakeWebhooks, finishJoin, flush, HOUR, makePortico, signIn } from "./helpers";
 
 type P = ReturnType<typeof makePortico>;
 
@@ -80,9 +66,7 @@ describe("an app's key", () => {
     before.query("INSERT INTO people (id, name, handle, role, status, password_hash, created_at) VALUES ('p1', 'Maya', 'maya', 'owner', 'active', 'h', $made)").run({ made });
     before.query("INSERT INTO agents (id, owner_id, name, kind, type, description, created_at) VALUES ('a1', 'p1', 'muse', 'muse', 'app', '', $made)").run({ made });
     const old = "pa_an-app-key-from-before-the-upgrade-0000000000000";
-    before
-      .query("INSERT INTO agent_tokens (id, agent_id, kind, token_hash, created_at, expires_at) VALUES ('t1', 'a1', 'api', $hash, $made, NULL)")
-      .run({ hash: hashSecret(old), made });
+    before.query("INSERT INTO agent_tokens (id, agent_id, kind, token_hash, created_at, expires_at) VALUES ('t1', 'a1', 'api', $hash, $made, NULL)").run({ hash: hashSecret(old), made });
     before.close();
 
     const upgradeStarted = Date.now();

@@ -1,23 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { checkSummary } from "../src/core/messages";
 import type { Task } from "../src/core/tasks";
-import {
-  addAppAgent,
-  addComputer,
-  addMember,
-  addOwner,
-  addSession,
-  callAs,
-  callPerson,
-  DAY,
-  errorCode,
-  HOUR,
-  makePortico,
-  MINUTE,
-  signIn,
-  together,
-  type TestPortico,
-} from "./helpers";
+import { addAppAgent, addComputer, addMember, addOwner, addSession, callAs, callPerson, DAY, errorCode, HOUR, makePortico, MINUTE, signIn, together, type TestPortico } from "./helpers";
 
 async function setup() {
   const p = makePortico();
@@ -243,7 +227,12 @@ describe("the activity record", () => {
     p.agents.update(chris.id, grok.id, { description: "Research" });
     p.agents.updateOwn(grok, { description: "Research and summaries" });
     const kinds = p.activity.list().map((e) => e.kind);
-    expect(p.activity.list().slice(0, 2).map((e) => [e.kind, e.detail.by, e.personId])).toEqual([
+    expect(
+      p.activity
+        .list()
+        .slice(0, 2)
+        .map((e) => [e.kind, e.detail.by, e.personId]),
+    ).toEqual([
       ["description_changed", "agent", null],
       ["description_changed", "person", chris.id],
     ]);
@@ -302,9 +291,7 @@ describe("the control plane's person API", () => {
     expect(today.inProgress.map((t) => t.id)).toEqual([open.id]);
     expect(today.done[0]).toMatchObject({ id: ask.id, answer: { summary: "All good" } });
     const later = new Date(p.now().getTime() + HOUR).toISOString();
-    const tomorrow = await json<{ counts: Record<string, number> }>(
-      callPerson(p, owner, "GET", `/api/today?since=${encodeURIComponent(later)}`),
-    );
+    const tomorrow = await json<{ counts: Record<string, number> }>(callPerson(p, owner, "GET", `/api/today?since=${encodeURIComponent(later)}`));
     expect(tomorrow.counts.done).toBe(0);
   });
 
@@ -314,9 +301,7 @@ describe("the control plane's person API", () => {
     const member = signIn(p, maya);
     const mine = p.messages.send(grok, { to: claude.name, subject: "Review", text: "Full text" }).message;
     const theirs = p.messages.send(grok, { to: "maya/maya-dot", subject: "Churn", text: "t" }).message;
-    const list = await json<{ tasks: { id: string; project: string | null; to: { label: string } }[]; projects: string[] }>(
-      callPerson(p, owner, "GET", "/api/tasks?project=portico"),
-    );
+    const list = await json<{ tasks: { id: string; project: string | null; to: { label: string } }[]; projects: string[] }>(callPerson(p, owner, "GET", "/api/tasks?project=portico"));
     expect(list.tasks.map((t) => t.id)).toEqual([mine.id]);
     expect(list.tasks[0]).toMatchObject({ project: "portico", to: { label: "Claude Code (portico)" } });
     expect(list.projects).toEqual(["portico"]);
@@ -357,9 +342,7 @@ describe("the control plane's person API", () => {
     p.agents.seen(claude.id, run.runId);
     p.messages.send(grok, { to: claude.name, subject: "One", text: "t" });
     p.messages.send(claude, { to: "grok", subject: "Two", text: "t" });
-    const activity = await json<{ entries: { kind: string; agent: { label: string } | null }[] }>(
-      callPerson(p, owner, "GET", `/api/activity?agent=${claude.id}`),
-    );
+    const activity = await json<{ entries: { kind: string; agent: { label: string } | null }[] }>(callPerson(p, owner, "GET", `/api/activity?agent=${claude.id}`));
     expect(activity.entries.map((e) => e.kind)).toEqual(["session_ended", "session_started", "session_started", "agent_joined"]);
     expect(activity.entries[0]!.agent?.label).toBe("Claude Code (portico)");
     const page = await json<{

@@ -71,8 +71,12 @@ export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?
       const message = `Portico no longer answers at ${host}. Portico is at ${now}. An agent or connector set up for ${host} joins again there: ${now}/join`;
       c.header("Cache-Control", "no-store");
       return /\btext\/html\b/.test(c.req.header("accept") ?? "") && c.req.method === "GET"
-        ? narrowPage(c, { title: "This address is retired", status: 410, main: html`<div><h1>This address is retired</h1><p class="lead">Portico no longer answers at ${host}. Portico is at <a href="${now}">${now}</a>.</p></div>
-<p class="help">An agent or connector set up for ${host} joins again at <a href="${now}/join">${now}/join</a>.</p>` })
+        ? narrowPage(c, {
+            title: "This address is retired",
+            status: 410,
+            main: html`<div><h1>This address is retired</h1><p class="lead">Portico no longer answers at ${host}. Portico is at <a href="${now}">${now}</a>.</p></div>
+<p class="help">An agent or connector set up for ${host} joins again at <a href="${now}/join">${now}/join</a>.</p>`,
+          })
         : c.json({ error: "gone", message }, 410);
     });
   }
@@ -84,7 +88,17 @@ export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?
     });
   }
   const resolver = makeResolver(core.agents, core.computers, () => core.settings.publicUrl(), core.signingKeys);
-  const views = agentViews(core.agents, core.people, core.files, core.workspaces, () => core.settings.publicUrl(), (personId) => core.approvals.heldFor(personId).length, (agent) => wakeStateOf(core, agent), core.questions, (message) => core.messages.signatureOf(message));
+  const views = agentViews(
+    core.agents,
+    core.people,
+    core.files,
+    core.workspaces,
+    () => core.settings.publicUrl(),
+    (personId) => core.approvals.heldFor(personId).length,
+    (agent) => wakeStateOf(core, agent),
+    core.questions,
+    (message) => core.messages.signatureOf(message),
+  );
   const { agents, messages, files } = core;
   const toolDeps = { agents, people: core.people, workspaces: core.workspaces, shares: core.shares, consents: core.consents, publicUrl: () => core.settings.publicUrl() };
   const notices = core.agentNotices;
@@ -100,15 +114,31 @@ export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?
   // No sign-in: the commit says which build answers, so a deploy can be checked from outside. The schema numbers say
   // whether its migrations ran, and the warnings name what the start warned about, by the log line's name only.
   const schema = (core.db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
-  app.get("/healthz", (c) =>
-    c.json({ ok: true, commit: opts.commit ?? "unknown", schema, content_schema: CONTENT_VERSION, warnings: core.config.startWarnings }),
-  );
+  app.get("/healthz", (c) => c.json({ ok: true, commit: opts.commit ?? "unknown", schema, content_schema: CONTENT_VERSION, warnings: core.config.startWarnings }));
   app.all("/b/*", beaconRoute(core));
   app.get("/api/agent/openapi.json", (c) => c.json(openApiDocument(core.settings.publicUrl())));
   app.route("/api/agent/stream", streamRoutes({ agents, messages, streams: core.agentStreams, resolver, heartbeatMs: opts.heartbeatMs }));
   app.route(
     "/api/agent",
-    agentRestRoutes({ agents, messages, tasks: core.tasks, files, presence: core.presence, wakeUrls: core.wakeUrls, beacons: core.beacons, feedback: core.feedback, views, resolver, changes: core.changes, now: core.now, porticoTools: toolDeps, notices, questions: core.questions, people: core.people, analytics: core.analytics }),
+    agentRestRoutes({
+      agents,
+      messages,
+      tasks: core.tasks,
+      files,
+      presence: core.presence,
+      wakeUrls: core.wakeUrls,
+      beacons: core.beacons,
+      feedback: core.feedback,
+      views,
+      resolver,
+      changes: core.changes,
+      now: core.now,
+      porticoTools: toolDeps,
+      notices,
+      questions: core.questions,
+      people: core.people,
+      analytics: core.analytics,
+    }),
   );
   app.route("/api/feedback", feedbackReviewRoutes(core.feedback));
   app.route("/files", fileRoutes(core));
@@ -116,23 +146,34 @@ export function buildApp(core: Core, opts: { heartbeatMs?: number; retiredHosts?
   app.route("/api/join", joinApi(core));
   // Before /mcp: the server's card is at /mcp/server-card.
   app.route("/", catalogRoutes(core));
-  app.route("/mcp", mcpRoutes({ agents, messages, tasks: core.tasks, files, events: core.events, wakeUrls: core.wakeUrls, beacons: core.beacons, feedback: core.feedback, views, resolver, porticoTools: toolDeps, notices, questions: core.questions, now: core.now, analytics: core.analytics, pluginSource: () => core.config.pluginSource }));
+  app.route(
+    "/mcp",
+    mcpRoutes({
+      agents,
+      messages,
+      tasks: core.tasks,
+      files,
+      events: core.events,
+      wakeUrls: core.wakeUrls,
+      beacons: core.beacons,
+      feedback: core.feedback,
+      views,
+      resolver,
+      porticoTools: toolDeps,
+      notices,
+      questions: core.questions,
+      now: core.now,
+      analytics: core.analytics,
+      pluginSource: () => core.config.pluginSource,
+    }),
+  );
   // Resend reports bounces and complaints here. The signature is the only credential; the body is read as sent.
   app.post("/api/mail/resend", async (c) => {
-    const ok = core.mail.webhook(
-      { id: c.req.header("svix-id"), timestamp: c.req.header("svix-timestamp"), signature: c.req.header("svix-signature") },
-      await c.req.text(),
-    );
+    const ok = core.mail.webhook({ id: c.req.header("svix-id"), timestamp: c.req.header("svix-timestamp"), signature: c.req.header("svix-signature") }, await c.req.text());
     return ok ? c.json({ ok: true }) : c.json({ error: "unauthorized", message: "The signature doesn't check out." }, 401);
   });
   app.route("/", discoveryRoutes(core));
-  app.route(
-    "/",
-    oauthRoutes(
-      core,
-      opts.documentGet ? { documents: new ClientDocuments({ db: core.db, get: opts.documentGet, issuer: () => core.settings.publicUrl(), now: core.now, newId: core.newId }) } : {},
-    ),
-  );
+  app.route("/", oauthRoutes(core, opts.documentGet ? { documents: new ClientDocuments({ db: core.db, get: opts.documentGet, issuer: () => core.settings.publicUrl(), now: core.now, newId: core.newId }) } : {}));
   app.route("/api", personApi(core, opts));
   app.route("/", webRoutes(core));
 

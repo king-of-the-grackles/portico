@@ -90,12 +90,7 @@ export class Descope implements AccountCheck {
     if (!header || !claims || header.alg !== "RS256" || typeof header.kid !== "string") throw refused();
     const key = await this.key(header.kid);
     if (!key) throw refused();
-    const valid = await crypto.subtle.verify(
-      "RSASSA-PKCS1-v1_5",
-      key,
-      Buffer.from(signature, "base64url"),
-      Buffer.from(`${head}.${body}`),
-    );
+    const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, Buffer.from(signature, "base64url"), Buffer.from(`${head}.${body}`));
     if (!valid) throw refused();
 
     const seconds = this.now().getTime() / 1000;
@@ -143,13 +138,7 @@ export class Descope implements AccountCheck {
       if (jwk.kty !== "RSA" || typeof jwk.kid !== "string") continue;
       try {
         // Only what an RSA public key needs: the rest of what Descope sends (use, alg) can't change what the key does.
-        const key = await crypto.subtle.importKey(
-          "jwk",
-          { kty: "RSA", n: jwk.n, e: jwk.e },
-          { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-          false,
-          ["verify"],
-        );
+        const key = await crypto.subtle.importKey("jwk", { kty: "RSA", n: jwk.n, e: jwk.e }, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
         keys.set(jwk.kid, key);
       } catch {
         // A key Portico can't read is skipped; tokens signed with that key are refused.

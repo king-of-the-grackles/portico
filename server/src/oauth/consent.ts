@@ -90,9 +90,7 @@ const HELP = html`<p><a href="/help/apps" target="_blank" rel="noopener">How Por
 
 /** The app's logo, for a site Portico knows; otherwise the first letter of what names it. */
 function appIcon(known: { kind: AgentKind } | undefined, letterOf: string) {
-  return known
-    ? html`<img class="logo logo-lg" src="/assets/icons/${known.kind}.svg" alt="">`
-    : html`<span class="logo logo-lg logo-tile" aria-hidden="true">${initial(letterOf)}</span>`;
+  return known ? html`<img class="logo logo-lg" src="/assets/icons/${known.kind}.svg" alt="">` : html`<span class="logo logo-lg logo-tile" aria-hidden="true">${initial(letterOf)}</span>`;
 }
 
 function personChip(person: Person) {
@@ -111,8 +109,7 @@ function personChip(person: Person) {
  * where access goes, in the warning colour.
  */
 export async function consentPage(c: Context, o: ConsentOptions): Promise<Response> {
-  const hidden = (name: string, value: string | null) =>
-    value === null ? "" : html`<input type="hidden" name="${name}" value="${value}">`;
+  const hidden = (name: string, value: string | null) => (value === null ? "" : html`<input type="hidden" name="${name}" value="${value}">`);
   const site = o.client.documentHost;
   const known = knownSite(site);
   const accessHost = redirectHost(o.request.redirectUri);

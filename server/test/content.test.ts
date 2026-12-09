@@ -63,10 +63,8 @@ async function world(opts: Opts = {}) {
   return { p, chris, robert, bill, dana, grok, code, muse, dots, scout, dmuse, personal, launch, pair, later };
 }
 
-const say = (p: TestPortico, from: { agent: Agent }, to: string, subject = "Hello", extra: Record<string, unknown> = {}) =>
-  p.messages.send(from.agent, { to, subject, text: `${subject} text`, ...extra }).message;
-const reply = (p: TestPortico, from: { agent: Agent }, to: string, subject = "Re", extra: Record<string, unknown> = {}) =>
-  p.messages.send(from.agent, { replyTo: to, subject, text: `${subject} text`, ...extra });
+const say = (p: TestPortico, from: { agent: Agent }, to: string, subject = "Hello", extra: Record<string, unknown> = {}) => p.messages.send(from.agent, { to, subject, text: `${subject} text`, ...extra }).message;
+const reply = (p: TestPortico, from: { agent: Agent }, to: string, subject = "Re", extra: Record<string, unknown> = {}) => p.messages.send(from.agent, { replyTo: to, subject, text: `${subject} text`, ...extra });
 
 /** What one content database holds, read straight from it. */
 function held(db: Database) {
@@ -343,7 +341,12 @@ describe("a caller's content is a small set of workspaces", () => {
     expect([inLaunch.status, inPair.status, inLaunch.workspaceId, inPair.workspaceId]).toEqual(["held", "held", launch.id, pair.id]);
     expect(p.approvals.heldFor(chris.id).map((m) => m.subject)).toEqual(["Held in Launch", "Held in the pair"]);
     const cards = (await (await callPerson(p, signIn(p, chris), "GET", "/api/porticos")).json()) as { workspaces: { name: string; needs: boolean }[] };
-    expect(cards.workspaces.filter((w) => w.needs).map((w) => w.name).sort()).toEqual(["Chris and Robert", "Launch"]);
+    expect(
+      cards.workspaces
+        .filter((w) => w.needs)
+        .map((w) => w.name)
+        .sort(),
+    ).toEqual(["Chris and Robert", "Launch"]);
 
     p.approvals.decide(chris.id, inPair.id, "always_allow");
     expect(p.approvals.heldFor(chris.id)).toEqual([]);
@@ -534,7 +537,9 @@ describe("on disk: a real data folder", () => {
     expect(Object.keys(sentIn).sort()).toEqual([personal.id, pair.id, launch.id].sort());
 
     // The layout: one directory, and a folder per workspace that has content. Later has none, and no folder.
-    const top = readdirSync(dataDir).filter((name) => !name.includes("-wal") && !name.includes("-shm")).sort();
+    const top = readdirSync(dataDir)
+      .filter((name) => !name.includes("-wal") && !name.includes("-shm"))
+      .sort();
     expect(top).toEqual(["portico.db", "porticos", "uploads"]);
     expect(readdirSync(join(dataDir, "porticos")).sort()).toEqual(Object.keys(sentIn).sort());
     expect(existsSync(join(dataDir, "porticos", later.id))).toBe(false);

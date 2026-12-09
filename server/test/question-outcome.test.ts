@@ -21,8 +21,7 @@ const call = async (p: TestPortico, who: Who, method: string, path: string, body
 };
 
 const read = (p: TestPortico, who: Who, id: string) => call(p, who, "GET", `/api/agent/questions/${id}`);
-const ask = async (p: TestPortico, who: Who, body: Record<string, unknown> = { question: QUESTION, detail: DETAIL, options: OPTIONS }) =>
-  (await call(p, who, "POST", "/api/agent/questions", body)).body.question.id as string;
+const ask = async (p: TestPortico, who: Who, body: Record<string, unknown> = { question: QUESTION, detail: DETAIL, options: OPTIONS }) => (await call(p, who, "POST", "/api/agent/questions", body)).body.question.id as string;
 const decide = async (p: TestPortico, cookie: string, id: string, body: Record<string, unknown>) => (await callPerson(p, cookie, "POST", `/api/questions/${id}`, body)).status;
 
 /** Chris with two app agents and a session; Bob with an app agent of his own. */

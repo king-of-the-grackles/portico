@@ -8,7 +8,8 @@
     "rules": "bun scripts/check-rules.ts",
     "build": "bun scripts/build.ts",
     "typecheck": "bun run --cwd server typecheck && tsc --noEmit -p plugin-claude-code",
-    "lint": "biome lint --error-on-warnings .",
+    "lint": "biome ci --error-on-warnings .",
+    "format": "biome format --write .",
     "deadcode": "knip"
   },
   "devDependencies": {

@@ -37,9 +37,7 @@ export function recordWords(entry: ActivityEntry, names: RecordNames): string | 
       return `${who}${email ? `, ${quote(email)},` : ""} came in with a share link, with ${count(d.agents, "agent", "agents")}.`;
     }
     case "portico_person_left":
-      return entry.personId === entry.subjectId
-        ? `${who} left, with ${count(d.agents, "agent", "agents")}.`
-        : `${by} took ${who} out, with ${count(d.agents, "agent", "agents")}.`;
+      return entry.personId === entry.subjectId ? `${who} left, with ${count(d.agents, "agent", "agents")}.` : `${by} took ${who} out, with ${count(d.agents, "agent", "agents")}.`;
     case "portico_agent_joined":
       return d.allowed === true ? `${agent} came in, allowed by the owner.` : `${by} put ${agent} in.`;
     case "portico_agent_left":
@@ -59,7 +57,7 @@ export function recordWords(entry: ActivityEntry, names: RecordNames): string | 
           ? `A first message from ${other} to ${agent} was held for a decision.`
           : d.for === "new_agent"
             ? `The first message from ${other}, newly joined, to ${agent} was held for a decision.`
-          : `A message from ${other} to ${agent} was held for a decision.`;
+            : `A message from ${other} to ${agent} was held for a decision.`;
     case "decision":
       return `${by} ${d.decision === "deny" ? "turned down" : d.decision === "always_allow" ? "allowed, for good," : "allowed"} a held message from ${other} to ${agent}.`;
     case "portico_refused":

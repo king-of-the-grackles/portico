@@ -100,8 +100,7 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
   const store = opts.store ?? new OAuthStore({ db: core.db, agents: core.agents, changes: core.changes, now: core.now, newId: core.newId });
   const registrations = new WindowLimiter(core.now, REGISTRATIONS_PER_HOUR, HOUR_MS);
   const base = () => core.settings.publicUrl();
-  const documents =
-    opts.documents ?? new ClientDocuments({ db: core.db, get: safeGet({ allowPrivate: core.config.webhooksAllowPrivate }), issuer: base, now: core.now, newId: core.newId });
+  const documents = opts.documents ?? new ClientDocuments({ db: core.db, get: safeGet({ allowPrivate: core.config.webhooksAllowPrivate }), issuer: base, now: core.now, newId: core.newId });
   const takesDocuments = core.config.clientDocuments;
   /**
    * A client ID that is a document's address is read (or read again, once its stored copy is an hour old) before
@@ -130,13 +129,7 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     allowHeaders: ["authorization", "content-type", "mcp-protocol-version", "dpop"],
     maxAge: 600,
   });
-  for (const path of [
-    "/.well-known/oauth-protected-resource",
-    "/.well-known/oauth-protected-resource/mcp",
-    "/.well-known/oauth-authorization-server",
-    "/oauth/register",
-    "/oauth/token",
-  ]) {
+  for (const path of ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server", "/oauth/register", "/oauth/token"]) {
     route.use(path, openCors);
   }
 

@@ -221,18 +221,14 @@ export class Shares {
   personRemoved(workspaceId: string, personId: string): void {
     const at = this.iso();
     this.db.transaction(() => {
-      const ids = (
-        this.db
-          .query("SELECT id FROM shares WHERE workspace_id = $workspaceId AND revoked_at IS NULL AND (created_by = $personId OR claimed_by = $personId)")
-          .all({ workspaceId, personId }) as { id: string }[]
-      ).map((row) => row.id);
+      const ids = (this.db.query("SELECT id FROM shares WHERE workspace_id = $workspaceId AND revoked_at IS NULL AND (created_by = $personId OR claimed_by = $personId)").all({ workspaceId, personId }) as { id: string }[]).map(
+        (row) => row.id,
+      );
       for (const id of ids) {
         this.db.query("UPDATE shares SET revoked_at = $at WHERE id = $id").run({ id, at });
         this.db.query("UPDATE consent_requests SET status = 'expired' WHERE share_id = $id AND status = 'pending'").run({ id });
       }
-      this.db
-        .query("UPDATE consent_requests SET status = 'expired' WHERE workspace_id = $workspaceId AND person_id = $personId AND status = 'pending'")
-        .run({ workspaceId, personId });
+      this.db.query("UPDATE consent_requests SET status = 'expired' WHERE workspace_id = $workspaceId AND person_id = $personId AND status = 'pending'").run({ workspaceId, personId });
     })();
     this.changes.about({ people: [personId], workspaces: [workspaceId] }, "approvals", "workspaces");
   }
@@ -244,9 +240,7 @@ export class Shares {
   openFor(personId: string, workspaceId: string): Share[] {
     const workspace = this.workspaces.get(workspaceId);
     if (!workspace || !this.workspaces.hasPerson(workspace.id, personId)) return [];
-    const rows = this.db
-      .query("SELECT * FROM shares WHERE workspace_id = $workspaceId AND revoked_at IS NULL AND claimed_by IS NULL AND expires_at > $now ORDER BY created_at, id")
-      .all({ workspaceId, now: this.iso() }) as ShareRow[];
+    const rows = this.db.query("SELECT * FROM shares WHERE workspace_id = $workspaceId AND revoked_at IS NULL AND claimed_by IS NULL AND expires_at > $now ORDER BY created_at, id").all({ workspaceId, now: this.iso() }) as ShareRow[];
     return rows.map(toShare).filter((share) => share.createdBy === personId || workspace.ownerId === personId);
   }
 
@@ -326,9 +320,7 @@ export class Shares {
     // A link brings a person in. Someone already there adds agents the way the owner chose for that person, never by a link.
     if (this.workspaces.hasPerson(workspace.id, person.id)) throw new PorticoError("wrong_status", IN_ALREADY(workspace.phrase));
     if (agents.some((agent) => agent.ownerId !== person.id)) throw new PorticoError("not_allowed", "Only the person who manages an agent can add the agent to a Portico.");
-    const claimed = this.db
-      .query("UPDATE shares SET claimed_by = $personId, claimed_at = $at WHERE id = $id AND claimed_by IS NULL")
-      .run({ id: share.id, personId: person.id, at: this.iso() }).changes;
+    const claimed = this.db.query("UPDATE shares SET claimed_by = $personId, claimed_at = $at WHERE id = $id AND claimed_by IS NULL").run({ id: share.id, personId: person.id, at: this.iso() }).changes;
     if (claimed !== 1) throw new PorticoError("not_found", DEAD_LINK);
     // Every other request waiting on the link ends with it.
     this.db.query("UPDATE consent_requests SET status = 'expired' WHERE share_id = $id AND status = 'pending'").run({ id: share.id });
@@ -359,10 +351,7 @@ export class Shares {
     const workspace = this.workspaces.get(workspaceId);
     if (!workspace || !this.workspaces.hasPerson(workspace.id, personId)) throw new PorticoError("not_found", "No such Portico.");
     if (workspace.kind !== "shared") {
-      throw new PorticoError(
-        "not_allowed",
-        `${workspace.name} holds only the agents of one person: it can't be shared or deleted. Make a new Portico to bring someone else's agents in.`,
-      );
+      throw new PorticoError("not_allowed", `${workspace.name} holds only the agents of one person: it can't be shared or deleted. Make a new Portico to bring someone else's agents in.`);
     }
     return workspace;
   }

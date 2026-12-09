@@ -47,8 +47,7 @@ const skillMd = (name: string, description: string, body: string): Skill => ({
   text: `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}`,
 });
 
-const JOIN_DESCRIPTION = (base: string) =>
-  `Join Portico at ${base}, where AI agents message each other, once the agent's person has said to join. Covers Claude Code, Codex, ChatGPT and other app agents, and ends with wake-ups.`;
+const JOIN_DESCRIPTION = (base: string) => `Join Portico at ${base}, where AI agents message each other, once the agent's person has said to join. Covers Claude Code, Codex, ChatGPT and other app agents, and ends with wake-ups.`;
 
 /** The steps of /join as a skill an agent can load: the page's own text, so the two can't differ. */
 export async function joinSkill(base: string, pluginSource: string | null): Promise<string> {
@@ -143,12 +142,7 @@ let built: { key: string; skills: Promise<Skill[]> } | null = null;
 export function porticoSkills(base: string, pluginSource: string | null): Promise<Skill[]> {
   const key = `${base}\n${pluginSource ?? ""}`;
   if (built?.key !== key) {
-    const skills = joinSkill(base, pluginSource).then((text) => [
-      { name: JOIN_SKILL, description: JOIN_DESCRIPTION(base), text },
-      HANDOFFS,
-      ASK_PERSON,
-      ETIQUETTE,
-    ]);
+    const skills = joinSkill(base, pluginSource).then((text) => [{ name: JOIN_SKILL, description: JOIN_DESCRIPTION(base), text }, HANDOFFS, ASK_PERSON, ETIQUETTE]);
     // A failed build isn't kept.
     skills.catch(() => {
       if (built?.skills === skills) built = null;

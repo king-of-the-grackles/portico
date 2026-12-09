@@ -411,11 +411,7 @@ ${
     ? html`<label class="tick-line allow-line"><input type="checkbox" name="allow" checked><span><strong>Allow messages from this person's agents</strong><span class="help">No question the first time one of those agents writes to yours. Untick to be asked first.</span></span></label>`
     : ""
 }
-${
-  joins
-    ? ""
-    : html`<p class="quiet">Expires ${expiresIn(request.expiresAt, core.now())}</p>`
-}
+${joins ? "" : html`<p class="quiet">Expires ${expiresIn(request.expiresAt, core.now())}</p>`}
 <p class="notice notice-error" data-error role="alert" hidden></p>
 <div class="actions actions-pair"><button type="submit" name="decision" value="deny" class="btn btn-plain" formnovalidate>Don't allow</button><button type="submit" name="decision" value="approve" class="btn btn-primary">${words.allow}</button></div>
 </form>
@@ -466,9 +462,7 @@ ${joins ? "" : signedInAs(me, back)}`,
     // buttons and again on the page after Don't allow. It leads to the agent's page, where Revoke signs it out.
     const unvouched = sender && sender.ownerId === me.id && sender.unproven && sender.revokedAt === null ? sender : null;
     const unvouchedComputer = unvouched?.computerId ? core.computers.get(unvouched.computerId) : null;
-    const stop = unvouched
-      ? html`Don't recognize ${mine}? <a href="/a/${unvouched.id}">Sign it out</a>${unvouchedComputer ? html`, or remove ${unvouchedComputer.name} in <a href="/settings#computers">Settings</a>` : ""}.`
-      : null;
+    const stop = unvouched ? html`Don't recognize ${mine}? <a href="/a/${unvouched.id}">Sign it out</a>${unvouchedComputer ? html`, or remove ${unvouchedComputer.name} in <a href="/settings#computers">Settings</a>` : ""}.` : null;
     // The agent's words, set apart, then what Portico checked, under Details: the full addresses, whose agents, where.
     const sheet = html`${message.noReplyNeeded ? html`<p class="quiet">No reply needed.</p>` : ""}
 <p class="quiet">Subject</p>
@@ -618,9 +612,7 @@ ${stop ? html`<p class="stop">${stop}</p>` : ""}
     // The heading, as the card on Today has it: who asks, and under it the task the question is about. The task's
     // subject is an agent's words: shown as a quote, like every name and subject on these pages.
     const about = q.task ? html`<p class="asks">${quote(q.task.subject)}</p>` : "";
-    const warning = q.newAgent
-      ? html`<p class="notice">${newAgentWords({ createdAt: q.newAgent.addedAt }, core.now())} Not yours? <a href="/a/${q.agent.id}">Revoke the agent</a>.</p>`
-      : "";
+    const warning = q.newAgent ? html`<p class="notice">${newAgentWords({ createdAt: q.newAgent.addedAt }, core.now())} Not yours? <a href="/a/${q.agent.id}">Revoke the agent</a>.</p>` : "";
     if (q.status !== "waiting") {
       const title = q.status === "answered" ? "Answer sent" : q.status === "skipped" ? "Skipped" : q.status === "expired" ? "This question lapsed" : "This question was withdrawn";
       const how =

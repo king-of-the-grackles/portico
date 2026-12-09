@@ -217,10 +217,7 @@ export function unreadableWords(configPath: string, storage: KeyStorage, why: st
     );
   }
   const path = keyFilePath(configPath);
-  const fix =
-    why === "damaged"
-      ? `The file is there but isn't a key file any more. Put back a copy of it if there is one.`
-      : `The file is there but can't be opened (${why}). Give its owner back the right to read it: chmod 600 ${path}`;
+  const fix = why === "damaged" ? `The file is there but isn't a key file any more. Put back a copy of it if there is one.` : `The file is there but can't be opened (${why}). Give its owner back the right to read it: chmod 600 ${path}`;
   return (
     `This computer's signing key is kept in ${path}. ${fix} Then try again: nothing else is needed. Nothing was changed, and no new key was made. ` +
     `Only if the key is gone for good: move that file away yourself, then run ${join} to register a new key.`
@@ -253,13 +250,7 @@ export function storageWords(storage: KeyStorage, configPath: string): string {
  * with no key (a join from before keys): its token works alone. Nothing either when the key can't be read: Portico
  * then refuses the request and says why.
  */
-export function proofHeaders(
-  configPath: string,
-  file: { url: string; token: string; key?: KeyRef },
-  method: string,
-  path: string,
-  deps: KeyStoreDeps & { now?: () => number } = {},
-): Record<string, string> | undefined {
+export function proofHeaders(configPath: string, file: { url: string; token: string; key?: KeyRef }, method: string, path: string, deps: KeyStoreDeps & { now?: () => number } = {}): Record<string, string> | undefined {
   const pair = file.key ? loadKey(configPath, file.key, deps) : null;
   return pair ? { dpop: makeProof(pair, { method, url: `${file.url}${path}`, token: file.token, now: deps.now?.() }) } : undefined;
 }

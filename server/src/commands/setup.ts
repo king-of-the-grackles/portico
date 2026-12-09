@@ -12,8 +12,7 @@ import { SETUP_LINK_LINE, startupProblem } from "./serve";
 
 const USAGE = "Usage: portico setup [--reset]";
 
-const RESET_LINK_LINE =
-  "Open this link in a browser to set a new owner password. Every browser signed in as the owner is signed out, and the owner's computers and agents have to join again. The link works once and expires in 1 hour.";
+const RESET_LINK_LINE = "Open this link in a browser to set a new owner password. Every browser signed in as the owner is signed out, and the owner's computers and agents have to join again. The link works once and expires in 1 hour.";
 
 /**
  * `portico setup [--reset]`, run on the host with the same settings as `portico serve`: prints a one-time link (1 h,
@@ -41,9 +40,7 @@ export async function setupCommand(args: string[], io: CliIo): Promise<number> {
   }
   // A missing database means a different folder or PORTICO_DATA_DIR than serve's: a link made here wouldn't work there.
   if (!existsSync(resolve(io.cwd, config.dbPath))) {
-    io.err(
-      `No Portico database at ${config.dbPath}. Start Portico with portico serve first, or set PORTICO_DATA_DIR to the data folder Portico uses.`,
-    );
+    io.err(`No Portico database at ${config.dbPath}. Start Portico with portico serve first, or set PORTICO_DATA_DIR to the data folder Portico uses.`);
     return 1;
   }
   // This command makes a link and nothing else: a data folder from before this version is upgraded by portico serve,

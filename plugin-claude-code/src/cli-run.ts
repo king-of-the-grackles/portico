@@ -217,9 +217,7 @@ async function folderSwitch(args: string[], io: CliIo, deps: CliDeps, joins: boo
     now: deps.now,
   });
   io.out(
-    joins
-      ? `${folder} is on Portico again: new sessions there join, and sessions already open there join after a restart.`
-      : `${folder} is off Portico now: new sessions there stay off, and sessions already open there stay until closed.`,
+    joins ? `${folder} is on Portico again: new sessions there join, and sessions already open there join after a restart.` : `${folder} is off Portico now: new sessions there stay off, and sessions already open there stay until closed.`,
   );
   return 0;
 }

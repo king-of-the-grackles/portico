@@ -1,8 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
 /** How to make a key, said wherever a missing or unusable one is reported. */
-export const SECRETS_KEY_HELP =
-  "Make a key with `openssl rand -base64 32` (or `portico key`), and set the key as PORTICO_SECRETS_KEY where the server's settings are kept, never in the data folder.";
+export const SECRETS_KEY_HELP = "Make a key with `openssl rand -base64 32` (or `portico key`), and set the key as PORTICO_SECRETS_KEY where the server's settings are kept, never in the data folder.";
 
 /** What starting without a key says. */
 export const SECRETS_KEY_MISSING = `PORTICO_SECRETS_KEY isn't set. Portico needs that key to encrypt the keys and secrets Portico stores (wake URL keys, event secrets). ${SECRETS_KEY_HELP}`;
@@ -156,11 +155,7 @@ export class Secrets {
 
   async seal(place: SecretPlace, value: string): Promise<string> {
     const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
-    const sealed = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv: nonce, additionalData: this.aad(place) },
-      await this.current.key,
-      new TextEncoder().encode(value),
-    );
+    const sealed = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: this.aad(place) }, await this.current.key, new TextEncoder().encode(value));
     return `${PREFIX}${this.current.id}:${b64(nonce)}:${b64(new Uint8Array(sealed))}`;
   }
 
@@ -174,11 +169,7 @@ export class Secrets {
     const parts = this.parts(stored);
     if ("reason" in parts) return { ok: false, reason: parts.reason };
     try {
-      const plain = await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv: parts.nonce as BufferSource, additionalData: this.aad(place) },
-        await parts.held.key,
-        parts.sealed as BufferSource,
-      );
+      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: parts.nonce as BufferSource, additionalData: this.aad(place) }, await parts.held.key, parts.sealed as BufferSource);
       return { ok: true, value: new TextDecoder().decode(plain), current: parts.held === this.current };
     } catch {
       return { ok: false, reason: "damaged" };

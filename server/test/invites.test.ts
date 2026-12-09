@@ -1,22 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  addAppAgent,
-  addComputer,
-  addMember,
-  addOwner,
-  callPerson,
-  copyProblems,
-  DAY,
-  flush,
-  makePortico,
-  openSessionStream,
-  PASSWORD,
-  PUBLIC_URL,
-  signIn,
-  sseReader,
-  T0,
-  visibleCopy,
-} from "./helpers";
+import { addAppAgent, addComputer, addMember, addOwner, callPerson, copyProblems, DAY, flush, makePortico, openSessionStream, PASSWORD, PUBLIC_URL, signIn, sseReader, T0, visibleCopy } from "./helpers";
 
 const json = async <T>(res: Response | Promise<Response>) => (await (await res).json()) as T;
 
@@ -31,9 +14,7 @@ async function setup() {
 async function invite(p: ReturnType<typeof makePortico>, owner: string, name = "Priya") {
   const res = await callPerson(p, owner, "POST", "/api/invites", { name });
   expect(res.status).toBe(201);
-  const body = await json<{ invite: { id: string; name: string; status: string; createdAt: string; expiresAt: string; link: string | null }; link: string }>(
-    res,
-  );
+  const body = await json<{ invite: { id: string; name: string; status: string; createdAt: string; expiresAt: string; link: string | null }; link: string }>(res);
   return { ...body, secret: body.link.split("#")[1]! };
 }
 
@@ -95,7 +76,10 @@ describe("creating and listing invites", () => {
     expect(alone.people).toEqual([{ ...everyone[1]!, isMe: true }]);
     p.workspaces.admit(p.workspaces.create(chris.id, "Launch").id, maya.id);
     const shared = await json<{ people: Record<string, unknown>[] }>(callPerson(p, member, "GET", "/api/people"));
-    expect(shared.people).toEqual([{ ...everyone[0]!, isMe: false }, { ...everyone[1]!, isMe: true }]);
+    expect(shared.people).toEqual([
+      { ...everyone[0]!, isMe: false },
+      { ...everyone[1]!, isMe: true },
+    ]);
   });
 });
 
@@ -154,12 +138,8 @@ describe("claiming", () => {
     p.clock.advance(60_000);
     const { res } = await claim(p, { secret, name: "Priya Shah", password: PASSWORD });
     const { person } = await json<{ person: { id: string } }>(res);
-    const listed = await json<{ claims: unknown[]; invites: unknown[]; people: { name: string }[] }>(
-      callPerson(p, owner, "GET", "/api/people"),
-    );
-    expect(listed.claims).toEqual([
-      { personId: person.id, name: "Priya Shah", inviteName: "Priya", claimedAt: new Date(T0.getTime() + 60_000).toISOString() },
-    ]);
+    const listed = await json<{ claims: unknown[]; invites: unknown[]; people: { name: string }[] }>(callPerson(p, owner, "GET", "/api/people"));
+    expect(listed.claims).toEqual([{ personId: person.id, name: "Priya Shah", inviteName: "Priya", claimedAt: new Date(T0.getTime() + 60_000).toISOString() }]);
     expect(listed.invites).toEqual([]);
     expect(listed.people.map((x) => x.name)).toEqual(["Chris", "Maya Okafor"]);
   });
@@ -300,8 +280,7 @@ describe("removing a member", () => {
 });
 
 describe("the invite page", () => {
-  const page = async (p: ReturnType<typeof makePortico>, cookie?: string) =>
-    await p.app.request("/invite", { headers: cookie ? { cookie } : {} });
+  const page = async (p: ReturnType<typeof makePortico>, cookie?: string) => await p.app.request("/invite", { headers: cookie ? { cookie } : {} });
 
   test("signed out: the claim form, which posts the link's secret from the fragment; nothing is used up", async () => {
     const { p, owner } = await setup();

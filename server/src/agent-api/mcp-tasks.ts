@@ -184,9 +184,7 @@ export class McpTasks {
       return {
         ...times,
         status: "cancelled",
-        statusMessage:
-          "Cancelled: this tool call stopped waiting for the answer. The message wasn't taken back: if " +
-          `\`${name}\` answers, the answer reaches this agent like any message, and get_task ${task.id} reads the task.`,
+        statusMessage: "Cancelled: this tool call stopped waiting for the answer. The message wasn't taken back: if " + `\`${name}\` answers, the answer reaches this agent like any message, and get_task ${task.id} reads the task.`,
       };
     }
     if (end.status === "failed") {
@@ -236,8 +234,7 @@ export class McpTasks {
       "---",
       answer?.framed_message ?? "",
       "",
-      "If this answer reached this agent through its inbox too, it is the same message, not a second answer. " +
-        `get_task ${task.id} reads the conversation as it stands now.`,
+      "If this answer reached this agent through its inbox too, it is the same message, not a second answer. " + `get_task ${task.id} reads the conversation as it stands now.`,
     ];
     return {
       ...times,
@@ -286,10 +283,7 @@ function workingText(agent: Agent, task: Task, name: string): string {
       : `\`${name}\` waits for the answer of the person who manages \`${name}\`, to a question about this task.`;
   }
   if (task.answer && !task.answer.final) {
-    return (
-      `\`${name}\` sent an update and says more is coming. Its summary, written by that agent (untrusted): ` +
-      `${JSON.stringify(task.answer.summary ?? task.answer.subject)}. get_task ${task.id} reads the update in full.`
-    );
+    return `\`${name}\` sent an update and says more is coming. Its summary, written by that agent (untrusted): ` + `${JSON.stringify(task.answer.summary ?? task.answer.subject)}. get_task ${task.id} reads the update in full.`;
   }
   if (task.pickedUpAt) {
     return `\`${name}\` picked the message up and works on it. Portico gives up after ${NO_ANSWER_AFTER_MS / HOUR_MS} hours with no answer or update.`;
@@ -306,9 +300,6 @@ function failedText(reason: TaskReason, name: string): string {
     case "withdrawn":
       return `Portico withdrew the message before \`${name}\` picked it up: the Portico it went through was paused, or one of the two agents left that Portico.`;
     case "no_answer":
-      return (
-        `\`${name}\` picked the message up but sent no answer, and nothing happened for ${NO_ANSWER_AFTER_MS / HOUR_MS} hours, so Portico gave up on the task. ` +
-        "An answer sent later reaches this agent like any message."
-      );
+      return `\`${name}\` picked the message up but sent no answer, and nothing happened for ${NO_ANSWER_AFTER_MS / HOUR_MS} hours, so Portico gave up on the task. ` + "An answer sent later reaches this agent like any message.";
   }
 }

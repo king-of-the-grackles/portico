@@ -58,7 +58,15 @@ function workspacesNav(s: HomeState): string {
     const current = route.page === "workspace" && route.id === w.id;
     const open = porticoOpen(s, w);
     return `<li data-key="nw-${esc(w.id)}">
-        <div class="nfold"><button type="button" class="nfold-tog" data-action="nav-fold" data-id="${esc(w.id)}" aria-expanded="${open}" aria-controls="nav-agents-${esc(w.id)}" aria-label="${open ? "Hide" : "Show"} the agents in ${esc(w.name)}">${ICON.caret(open ? "" : "is-shut")}</button><a class="npage" href="${href}" data-action="go" data-href="${href}"${when(current, ` aria-current="page"`)}><span class="nrow-name">${esc(navName(w))}</span>${when(who, `<span class="nws-who" aria-label="With ${esc(w.people.filter((p) => p.id !== s.me.id).map((p) => p.name).join(", "))}">${esc(who)}</span>`)}${when(w.needs, `<span class="ndot"><span class="sr">Something here needs a decision</span></span>`)}</a></div>
+        <div class="nfold"><button type="button" class="nfold-tog" data-action="nav-fold" data-id="${esc(w.id)}" aria-expanded="${open}" aria-controls="nav-agents-${esc(w.id)}" aria-label="${open ? "Hide" : "Show"} the agents in ${esc(w.name)}">${ICON.caret(open ? "" : "is-shut")}</button><a class="npage" href="${href}" data-action="go" data-href="${href}"${when(current, ` aria-current="page"`)}><span class="nrow-name">${esc(navName(w))}</span>${when(
+          who,
+          `<span class="nws-who" aria-label="With ${esc(
+            w.people
+              .filter((p) => p.id !== s.me.id)
+              .map((p) => p.name)
+              .join(", "),
+          )}">${esc(who)}</span>`,
+        )}${when(w.needs, `<span class="ndot"><span class="sr">Something here needs a decision</span></span>`)}</a></div>
         ${when(open, () => navAgents(s, w))}
       </li>`;
   };

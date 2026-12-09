@@ -28,8 +28,7 @@ type Env = Record<string, string | undefined>;
 /** Settings from before Portico had one data folder, and what replaces each. */
 const RETIRED: Record<string, string> = {
   PORTICO_DB_PATH: "PORTICO_DB_PATH is no longer read. Set PORTICO_DATA_DIR to the data folder: the database is portico.db inside it.",
-  PORTICO_HOSTED_DOMAIN:
-    "PORTICO_HOSTED_DOMAIN is no longer read. Set PORTICO_PUBLIC_URL to the address people open, and PORTICO_DATA_DIR to the data folder.",
+  PORTICO_HOSTED_DOMAIN: "PORTICO_HOSTED_DOMAIN is no longer read. Set PORTICO_PUBLIC_URL to the address people open, and PORTICO_DATA_DIR to the data folder.",
   PORTICO_HOSTED_DATA: "PORTICO_HOSTED_DATA is no longer read. Set PORTICO_DATA_DIR to the data folder.",
 };
 
@@ -55,9 +54,7 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
   if (rawUrl) {
     publicUrl = cleanPublicUrl(rawUrl);
     if (!publicUrl) {
-      problems.push(
-        `PORTICO_PUBLIC_URL "${rawUrl}" must be an https:// address (http:// is allowed only for localhost and 127.0.0.1)`,
-      );
+      problems.push(`PORTICO_PUBLIC_URL "${rawUrl}" must be an https:// address (http:// is allowed only for localhost and 127.0.0.1)`);
     }
   }
   const retiredHosts = (env.PORTICO_RETIRED_HOSTS ?? "")
@@ -78,7 +75,10 @@ export function parseEnv(env: Env, signingKey: string): PorticoConfig {
   const secretsKey = env.PORTICO_SECRETS_KEY?.trim() || null;
   const secretsKeyOld = env.PORTICO_SECRETS_KEY_OLD?.trim() || null;
   // Never the value itself in a message: a key that is nearly right is still most of a key.
-  for (const [name, value] of [["PORTICO_SECRETS_KEY", secretsKey], ["PORTICO_SECRETS_KEY_OLD", secretsKeyOld]] as const) {
+  for (const [name, value] of [
+    ["PORTICO_SECRETS_KEY", secretsKey],
+    ["PORTICO_SECRETS_KEY_OLD", secretsKeyOld],
+  ] as const) {
     if (value !== null && !secretsKeyBytes(value)) problems.push(`${name} must be 32 random bytes as base64. ${SECRETS_KEY_HELP}`);
   }
   if (secretsKey !== null && secretsKey === secretsKeyOld) {
@@ -192,9 +192,7 @@ function bucketConfig(env: Env, problems: string[]): BucketConfig | null {
   const accessKeyId = pick("PORTICO_FILES_ACCESS_KEY_ID", "AWS_ACCESS_KEY_ID");
   const secretAccessKey = pick("PORTICO_FILES_SECRET_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY");
   if (!accessKeyId || !secretAccessKey) {
-    problems.push(
-      `The bucket "${bucket}" needs a key: PORTICO_FILES_ACCESS_KEY_ID and PORTICO_FILES_SECRET_ACCESS_KEY (or the AWS_ names)`,
-    );
+    problems.push(`The bucket "${bucket}" needs a key: PORTICO_FILES_ACCESS_KEY_ID and PORTICO_FILES_SECRET_ACCESS_KEY (or the AWS_ names)`);
     return null;
   }
   return {
@@ -253,11 +251,7 @@ export type SigningKeyNotice = (msg: string, fields: Record<string, unknown>) =>
  * key can take over without cutting off the links sent before. Deleting the file ends that at once, without a
  * restart: each check reads the file again (oldKeyStillHeld).
  */
-export function resolveSigningKey(
-  dataDir: string,
-  setting: string | null,
-  notice: SigningKeyNotice,
-): { signingKey: string; signingKeyOld: OldSigningKey | null } {
+export function resolveSigningKey(dataDir: string, setting: string | null, notice: SigningKeyNotice): { signingKey: string; signingKeyOld: OldSigningKey | null } {
   const path = signingKeyPath(dataDir);
   if (setting === null) {
     const key = ensureSigningKey(dataDir);

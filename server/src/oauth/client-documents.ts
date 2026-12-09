@@ -47,7 +47,10 @@ export function isDocumentClientId(clientId: unknown): clientId is string {
     return false;
   }
   if (url.href !== clientId || url.username || url.password || url.hash || url.pathname === "/" || url.pathname === "") return false;
-  return !clientId.slice(url.origin.length).split(/[/?]/).some((segment) => segment === "." || segment === "..");
+  return !clientId
+    .slice(url.origin.length)
+    .split(/[/?]/)
+    .some((segment) => segment === "." || segment === "..");
 }
 
 interface DocumentRow {

@@ -277,10 +277,7 @@ export class Files {
    * Starts a file. With `text`, the file is that text and is ready at once. Otherwise the answer carries an upload
    * address for `size` bytes, and the file is ready once they arrive.
    */
-  async createUpload(
-    agent: Agent,
-    input: { name: unknown; type?: unknown; size?: unknown; text?: unknown },
-  ): Promise<{ file: StoredFile; upload: UploadSlot | null }> {
+  async createUpload(agent: Agent, input: { name: unknown; type?: unknown; size?: unknown; text?: unknown }): Promise<{ file: StoredFile; upload: UploadSlot | null }> {
     const name = checkName(input.name);
     const inline = input.text !== undefined && input.text !== null;
     const type = checkType(input.type, inline ? "text/plain" : "application/octet-stream");
@@ -290,10 +287,7 @@ export class Files {
       if (typeof input.text !== "string" || input.text === "") throw new PorticoError("bad_request", "text must be a non-empty string.");
       bytes = new TextEncoder().encode(input.text);
       if (bytes.length > MAX_INLINE_BYTES) {
-        throw new PorticoError(
-          "too_large",
-          `text is larger than ${LIMITS.maxInlineFileKb} KB. Leave out text, give size in bytes, and PUT the bytes to the upload address.`,
-        );
+        throw new PorticoError("too_large", `text is larger than ${LIMITS.maxInlineFileKb} KB. Leave out text, give size in bytes, and PUT the bytes to the upload address.`);
       }
       size = bytes.length;
     } else {
@@ -303,9 +297,7 @@ export class Files {
       if (input.size > MAX_FILE_BYTES) throw new PorticoError("too_large", `A file can be at most ${LIMITS.maxFileMb} MB.`);
       size = input.size;
     }
-    const loose = this.db
-      .query("SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM uploads WHERE uploader_id = $agent AND attached_at IS NULL")
-      .get({ agent: agent.id }) as { n: number; bytes: number };
+    const loose = this.db.query("SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM uploads WHERE uploader_id = $agent AND attached_at IS NULL").get({ agent: agent.id }) as { n: number; bytes: number };
     if (loose.n >= LIMITS.maxLooseFiles || loose.bytes + size > LIMITS.maxLooseGb * 1024 * 1024 * 1024) {
       throw new PorticoError(
         "rate_limited",
@@ -316,11 +308,7 @@ export class Files {
     // Every upload no message carries yet, together: a safety cap, counted from the sizes agents state.
     const waiting = (this.db.query("SELECT COALESCE(SUM(size), 0) AS n FROM uploads WHERE attached_at IS NULL").get() as { n: number }).n;
     if (waiting + size > MAX_STORED_BYTES) {
-      throw new PorticoError(
-        "too_large",
-        `Portico is holding ${LIMITS.maxStoredGb} GB of files that no message carries yet. Try again later: an unsent file is ` +
-          `deleted after ${LIMITS.looseFileHours} hour.`,
-      );
+      throw new PorticoError("too_large", `Portico is holding ${LIMITS.maxStoredGb} GB of files that no message carries yet. Try again later: an unsent file is ` + `deleted after ${LIMITS.looseFileHours} hour.`);
     }
     // Uploads that have started but not arrived will land on the same disk.
     const arriving = (this.db.query("SELECT COALESCE(SUM(size), 0) AS n FROM uploads WHERE status = 'uploading'").get() as { n: number }).n;
@@ -402,10 +390,7 @@ export class Files {
       if (!stat) continue;
       if (stat.size !== file.size) {
         await this.removeUpload(id);
-        throw new PorticoError(
-          "bad_request",
-          `The upload of ${file.name} was ${stat.size} bytes, not the ${file.size} stated, so the file was dropped. Start a new upload.`,
-        );
+        throw new PorticoError("bad_request", `The upload of ${file.name} was ${stat.size} bytes, not the ${file.size} stated, so the file was dropped. Start a new upload.`);
       }
       this.db.query("UPDATE uploads SET status = 'ready', checksum = $etag WHERE id = $id AND status = 'uploading'").run({ id, etag: stat.etag });
       this.log("file_ready", { file_id: id });
@@ -423,10 +408,7 @@ export class Files {
       const file = this.forAgent(agent, id);
       if (!file) throw new PorticoError("bad_request", `No file ${id} that this agent can attach. Start one with create_upload.`);
       if (file.status !== "ready") {
-        throw new PorticoError(
-          "bad_request",
-          `The upload of ${file.name} hasn't finished. PUT the bytes to the upload address, then send again.`,
-        );
+        throw new PorticoError("bad_request", `The upload of ${file.name} hasn't finished. PUT the bytes to the upload address, then send again.`);
       }
       return { id, file, key: this.location(file)?.key ?? this.own(file).key };
     });
@@ -445,10 +427,7 @@ export class Files {
       if (db.query("SELECT 1 FROM files WHERE id = $id").get({ id }) === null) {
         const stored = (db.query("SELECT COALESCE(SUM(size), 0) AS n FROM files").get() as { n: number }).n;
         if (stored + file.size > MAX_STORED_BYTES) {
-          throw new PorticoError(
-            "too_large",
-            `File storage for the Portico this message goes through is full (${LIMITS.maxStoredGb} GB). Files leave with the ${LIMITS.historyDays}-day history.`,
-          );
+          throw new PorticoError("too_large", `File storage for the Portico this message goes through is full (${LIMITS.maxStoredGb} GB). Files leave with the ${LIMITS.historyDays}-day history.`);
         }
         db.query(
           `INSERT INTO files (id, uploader_id, name, type, size, checksum, created_at, source)
@@ -547,9 +526,7 @@ export class Files {
   of(message: Pick<Message, "id" | "workspaceId">): StoredFile[] {
     const content = this.content.find(message.workspaceId);
     if (!content) return [];
-    const rows = content.db
-      .query("SELECT f.* FROM files f JOIN message_files mf ON mf.file_id = f.id WHERE mf.message_id = $messageId ORDER BY mf.position")
-      .all({ messageId: message.id }) as FileRow[];
+    const rows = content.db.query("SELECT f.* FROM files f JOIN message_files mf ON mf.file_id = f.id WHERE mf.message_id = $messageId ORDER BY mf.position").all({ messageId: message.id }) as FileRow[];
     return rows.map((row) => toFile(row, content.workspaceId));
   }
 
@@ -656,8 +633,7 @@ export class Files {
     // Encrypted bytes are read through Portico, which opens them: a bucket's own address would hand out what is stored.
     // So are bytes still plain while files are being encrypted: the pass may encrypt them and remove the plain object
     // a moment from now, and an address into the bucket would then lead nowhere. Portico's own finds them either way.
-    const url =
-      (at.place || this.encrypt ? null : this.store.downloadUrl(at.key, file.name, LIMITS.fileLinkMinutes * 60)) ?? this.signedUrl("get", file.workspaceId, file.id, expiresAt);
+    const url = (at.place || this.encrypt ? null : this.store.downloadUrl(at.key, file.name, LIMITS.fileLinkMinutes * 60)) ?? this.signedUrl("get", file.workspaceId, file.id, expiresAt);
     return { url, expiresAt };
   }
 
@@ -728,9 +704,7 @@ export class Files {
     });
     const at = this.now().getTime();
     const rows = this.db
-      .query(
-        `SELECT id FROM uploads WHERE (attached_at IS NULL AND created_at < $loose) OR (attached_at IS NOT NULL AND created_at < $carried)`,
-      )
+      .query(`SELECT id FROM uploads WHERE (attached_at IS NULL AND created_at < $loose) OR (attached_at IS NOT NULL AND created_at < $carried)`)
       .all({ loose: new Date(at - LIMITS.looseFileHours * HOUR_MS).toISOString(), carried: new Date(at - ATTACHED_UPLOAD_MS).toISOString() }) as {
       id: string;
     }[];
@@ -782,7 +756,10 @@ export class Files {
       this.log("file_bytes_left", { file_id: id, error: err instanceof Error ? err.name : "unknown" });
       if (workspaceId === null) return;
       try {
-        this.content.stored(workspaceId)?.db.query("INSERT INTO meta (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING").run({ key: `${OLD_BYTES}${id}` });
+        this.content
+          .stored(workspaceId)
+          ?.db.query("INSERT INTO meta (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING")
+          .run({ key: `${OLD_BYTES}${id}` });
       } catch {
         // The workspace went meanwhile, and its bytes with it.
       }
@@ -803,7 +780,9 @@ export class Files {
 
   /** The signature names the use, the workspace whose copy is read (none for an upload), the file and the time. */
   private signature(op: "put" | "get", workspaceId: string | null, id: string, expiresAt: string, key = this.signingKey): string {
-    return createHmac("sha256", key).update(`file:${op}:${workspaceId ?? ""}:${id}:${expiresAt}`).digest("hex");
+    return createHmac("sha256", key)
+      .update(`file:${op}:${workspaceId ?? ""}:${id}:${expiresAt}`)
+      .digest("hex");
   }
 
   private signedUrl(op: "put" | "get", workspaceId: string | null, id: string, expiresAt: string): string {
@@ -862,9 +841,7 @@ export class Files {
         }
       };
       await this.store.writeFrom(to.key, to.place ? encryptStream(this.keys.fileKey(to.place.portico, true)!, to.place, counted()) : counted());
-      this.db
-        .query("UPDATE uploads SET status = 'ready', checksum = $checksum, enc_workspace_id = $enc WHERE id = $id")
-        .run({ id, checksum: hash.digest("hex"), enc: to.place?.portico ?? null });
+      this.db.query("UPDATE uploads SET status = 'ready', checksum = $checksum, enc_workspace_id = $enc WHERE id = $id").run({ id, checksum: hash.digest("hex"), enc: to.place?.portico ?? null });
       // An earlier try at this upload, stopped under the other setting, may have left the bytes in the other form.
       await this.removeOtherForm(uploadKey(id), to.place !== null, id, null);
       this.log("file_ready", { file_id: id });

@@ -157,8 +157,18 @@ describe("scripts/deploy/dev-busy.sh", () => {
     const notPast = [
       ...[undefined, { jobs: [] }, { message: "Not Found" }],
       { jobs: [{ name: DEV_JOB, status: "in_progress" }] },
-      { jobs: [{ name: DEV_JOB, status: "queued" }, { name: "Wait for the approval", status: "completed" }] },
-      { jobs: [{ name: "Deploy to dev", status: "completed" }, { name: "Deploy to production", status: "waiting" }] },
+      {
+        jobs: [
+          { name: DEV_JOB, status: "queued" },
+          { name: "Wait for the approval", status: "completed" },
+        ],
+      },
+      {
+        jobs: [
+          { name: "Deploy to dev", status: "completed" },
+          { name: "Deploy to production", status: "waiting" },
+        ],
+      },
     ];
     for (const status of STATUSES) {
       for (const jobs of notPast) {
@@ -171,7 +181,12 @@ describe("scripts/deploy/dev-busy.sh", () => {
   });
 
   test("a Deploy run that is past dev does not keep it: one waiting for its approval, or deploying to production", () => {
-    const past = { jobs: [{ name: DEV_JOB, status: "completed" }, { name: "Wait for the approval", status: "waiting" }] };
+    const past = {
+      jobs: [
+        { name: DEV_JOB, status: "completed" },
+        { name: "Wait for the approval", status: "waiting" },
+      ],
+    };
     for (const status of ["waiting", "in_progress"]) {
       const r = busy({ [status]: [run(41, ".github/workflows/deploy.yml")] }, { 41: past });
       expect(r.code).toBe(0);
@@ -235,7 +250,10 @@ describe("the workflow that puts a branch on dev", () => {
     expect(workflow).toContain('if [ "$GITHUB_REF" != "refs/heads/main" ]; then');
     expect(workflow).toContain('[[ "$BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$ ]] || [[ "$BRANCH" == *..* ]] || [[ "$BRANCH" == refs/* ]]');
     // No expression is pasted into a script: every ${{ }} sits on a key's own line (with:, env:, if:).
-    const inRun = workflow.split(/\n\s+run: \|\n/).slice(1).map((part) => part.split(/\n\s+- (?:name|uses):|\n  [a-z-]+:\n/)[0]!);
+    const inRun = workflow
+      .split(/\n\s+run: \|\n/)
+      .slice(1)
+      .map((part) => part.split(/\n\s+- (?:name|uses):|\n  [a-z-]+:\n/)[0]!);
     expect(inRun.length).toBeGreaterThan(5);
     for (const body of inRun) expect(body).not.toContain("${{");
     for (const line of lines.filter((l) => /^\s+run: [^|]/.test(l))) expect(line).not.toContain("${{");
@@ -250,7 +268,10 @@ describe("the workflow that puts a branch on dev", () => {
     expect(workflow).toContain("cp fly.dev.toml branch/fly.dev.toml");
     // No step runs anything out of the branch's folder. The two that work inside it call main's scripts on it, and
     // hold dev's Fly token at most; the steps that hold dev's sign-in keys run main's copy of the browser suite.
-    const steps = workflow.slice(workflow.indexOf("\n  deploy:\n")).split(/\n      - /).slice(1);
+    const steps = workflow
+      .slice(workflow.indexOf("\n  deploy:\n"))
+      .split(/\n      - /)
+      .slice(1);
     const inBranch = steps.filter((step) => /working-directory: branch/.test(step));
     expect(inBranch.map((step) => step.split("\n")[0])).toEqual(["name: Plan", "name: Build the image"]);
     for (const step of inBranch) expect(step).toMatch(/run: \|\n\s+"\$GITHUB_WORKSPACE\/scripts\/deploy\/[a-z-]+\.sh" /);
@@ -266,7 +287,16 @@ describe("the workflow that puts a branch on dev", () => {
 
   test("dev's data is never deleted or reset: the only volume command that writes adds a snapshot", () => {
     // Every flyctl command in the file: reading the image and the volumes, adding a snapshot, and deploying an image.
-    const commands = [...new Set([...lines.filter((l) => !l.trim().startsWith("#")).join("\n").matchAll(/flyctl ((?:image show|volumes list|volumes snapshots [a-z]+|[a-z]+))/g)].map((m) => m[1]))].sort();
+    const commands = [
+      ...new Set(
+        [
+          ...lines
+            .filter((l) => !l.trim().startsWith("#"))
+            .join("\n")
+            .matchAll(/flyctl ((?:image show|volumes list|volumes snapshots [a-z]+|[a-z]+))/g),
+        ].map((m) => m[1]),
+      ),
+    ].sort();
     expect(commands).toEqual(["deploy", "image show", "volumes list", "volumes snapshots create", "volumes snapshots list"]);
     for (const word of ["destroy", "delete", "volumes fork", "secrets set", "rm -"]) expect(workflow).not.toContain(word);
     expect(workflow).toContain("if: steps.plan.outputs.migration == 'true'");
@@ -325,7 +355,7 @@ describe("the workflow that puts a branch on dev", () => {
 
   test("the run's summary says which commit dev runs now, read from dev itself", () => {
     expect(workflow).toContain('curl -fsS --max-time 10 --retry 2 "$DEV_URL/healthz"');
-    expect(workflow).toContain("echo \"- **Commit on dev now: \\`$now\\`** ($DEV_URL)\"");
+    expect(workflow).toContain('echo "- **Commit on dev now: \\`$now\\`** ($DEV_URL)"');
     const summary = workflow.slice(workflow.lastIndexOf("- name: Summary"));
     expect(summary).toContain("if: always()");
   });

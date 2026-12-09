@@ -60,8 +60,7 @@ const MESSAGE_SEALED = ["subject", "text", "summary"] as const;
  * here, the one place a stored row becomes a message: everything past this point holds the text as it was sent.
  */
 function toMessage(row: MessageRow, workspaceId: string, keys: ContentKeys): Message {
-  const open = (column: (typeof MESSAGE_SEALED)[number], stored: string) =>
-    row.enc ? keys.open({ portico: workspaceId, table: "messages", column, row: row.id }, stored) : stored;
+  const open = (column: (typeof MESSAGE_SEALED)[number], stored: string) => (row.enc ? keys.open({ portico: workspaceId, table: "messages", column, row: row.id }, stored) : stored);
   return {
     id: row.id,
     workspaceId,
@@ -123,9 +122,7 @@ const THREAD_PAGE_MAX = 2000;
  * What the sender hears about once: a held message that ended, a message that expired before it was picked up, and a
  * message that was withdrawn.
  */
-const UPDATE =
-  "from_id = $agent AND sender_notified_at IS NULL AND " +
-  "((held_at IS NOT NULL AND status IN ('delivered', 'declined', 'expired')) OR (held_at IS NULL AND status = 'expired') OR status = 'withdrawn')";
+const UPDATE = "from_id = $agent AND sender_notified_at IS NULL AND " + "((held_at IS NOT NULL AND status IN ('delivered', 'declined', 'expired')) OR (held_at IS NULL AND status = 'expired') OR status = 'withdrawn')";
 /** A message the agent can pick up now. */
 const PENDING = "to_id = $agent AND status = 'pending' AND expires_at > $now";
 
@@ -226,8 +223,7 @@ export interface MessagesDeps {
 const NEVER_SENT_ELSEWHERE = "NOT (held_for IS 'outbound' AND status NOT IN ('pending', 'delivered')";
 
 /** Said with the answer to a send that came signed by a key its person has taken off. */
-const KEY_REMOVED_NOTE =
-  "This agent's signing key was removed on Portico, so the message was sent without a signature and shows as relayed, not verified. Send without signed from now on. To sign again, join again to register a key.";
+const KEY_REMOVED_NOTE = "This agent's signing key was removed on Portico, so the message was sent without a signature and shows as relayed, not verified. Send without signed from now on. To sign again, join again to register a key.";
 
 /** Said to a signed note handed in a second time. */
 const SIGNED_TWICE = "This signed message was sent already: one signed message makes one message. To send again, sign again.";
@@ -241,10 +237,7 @@ const SIGNED_WINDOW_MS = 10 * 60_000;
  * with no key): Portico relayed it, and that is all Portico can say. `failed`: there is a signature and the stored
  * message no longer matches it, or its key is gone.
  */
-export type MessageSignature =
-  | { state: "verified"; keyId: string; publicKey: string; envelope: string; holder: "computer" | "agent"; moved: boolean }
-  | { state: "unsigned" }
-  | { state: "failed"; keyId: string };
+export type MessageSignature = { state: "verified"; keyId: string; publicKey: string; envelope: string; holder: "computer" | "agent"; moved: boolean } | { state: "unsigned" } | { state: "failed"; keyId: string };
 
 /**
  * Messages between agents, the threads they form, holds for approval, and what each agent picks up. Every thread and
@@ -365,27 +358,13 @@ export class Messages {
         // (a declined message drops them), and then there is nothing left to compare.
         const namedFiles = this.files?.ids(input.attachments) ?? [];
         const firstFiles = (this.files?.of(first) ?? []).map((file) => file.id);
-        const sameFiles =
-          (first.status === "declined" && firstFiles.length === 0) ||
-          (firstFiles.length === namedFiles.length && firstFiles.every((id, i) => id === namedFiles[i]));
+        const sameFiles = (first.status === "declined" && firstFiles.length === 0) || (firstFiles.length === namedFiles.length && firstFiles.every((id, i) => id === namedFiles[i]));
         // A reply that started a new conversation, because its workspace stopped joining the two, was stored with no
         // reply_to: the message the retry names is then in another workspace than the first message.
         const named = (id: string) => this.get({ agent: caller.id }, id);
         const sameReply = first.replyTo === replyTo || (first.replyTo === null && replyTo !== null && (named(replyTo)?.workspaceId ?? first.workspaceId) !== first.workspaceId);
-        if (
-          first.subject !== subject ||
-          first.text !== text ||
-          first.final !== final ||
-          first.noReplyNeeded !== noReplyNeeded ||
-          !sameReply ||
-          first.toId !== to ||
-          !sameFiles
-        ) {
-          throw new PorticoError(
-            "conflict",
-            `The key ${sendKey} already sent message ${first.id} (${first.subject}), which differs from this one. A retry ` +
-              "already went through; for a new message, use a new key.",
-          );
+        if (first.subject !== subject || first.text !== text || first.final !== final || first.noReplyNeeded !== noReplyNeeded || !sameReply || first.toId !== to || !sameFiles) {
+          throw new PorticoError("conflict", `The key ${sendKey} already sent message ${first.id} (${first.subject}), which differs from this one. A retry ` + "already went through; for a new message, use a new key.");
         }
         const receiver = this.agents.get(first.toId);
         // The first answer may never have arrived: the retry repeats its warnings.
@@ -444,11 +423,7 @@ export class Messages {
     const everyShared = this.workspaces.shared(caller.id, receiver.id);
     if (everyShared.length === 0) {
       this.onRefused({ caller, receiver, workspace: null, code: "not_allowed" });
-      throw new PorticoError(
-        "not_allowed",
-        `You and \`${this.agents.nameFor(receiver, caller.ownerId)}\` no longer share a Portico, so the conversation is ` +
-          "read-only. list_agents shows who can be reached now.",
-      );
+      throw new PorticoError("not_allowed", `You and \`${this.agents.nameFor(receiver, caller.ownerId)}\` no longer share a Portico, so the conversation is ` + "read-only. list_agents shows who can be reached now.");
     }
     // Nothing moves through a paused workspace. The two may still share another.
     const shared = everyShared.filter((w) => w.pausedAt === null);
@@ -481,8 +456,7 @@ export class Messages {
       const thread = this.threadIn(content, caller.id, receiver.id) ?? this.startThread(content, caller.id, receiver.id, at);
       // A newly joined agent nobody vouched for is held on its way out too, whatever its switch says: its own person
       // sees what it sends to other people's agents before anyone on the receiving side is asked anything.
-      const heldFor: HeldFor | null =
-        (caller.outboundHold || caller.unproven) && caller.ownerId !== receiver.ownerId ? "outbound" : this.arrivalHold(content.db, caller, receiver, replyTo);
+      const heldFor: HeldFor | null = (caller.outboundHold || caller.unproven) && caller.ownerId !== receiver.ownerId ? "outbound" : this.arrivalHold(content.db, caller, receiver, replyTo);
       const held = heldFor !== null;
       const id = this.newId();
       const m: Message = {
@@ -514,7 +488,11 @@ export class Messages {
       this.insert(content.db, m);
       if (attachments.length > 0) this.files!.attach(content, id, attachments);
       // What the message is sent with, kept beside it for as long as it is kept: the one list a check ever reads.
-      recordSentFiles(content.db, id, attachments.map((file) => file.id));
+      recordSentFiles(
+        content.db,
+        id,
+        attachments.map((file) => file.id),
+      );
       // The signed note and the salt of the message's link are stored the way its words are.
       const enc = this.keys.on;
       const seal = (table: string, column: string, value: string) => (enc ? this.keys.seal({ portico: workspace.id, table, column, row: id }, value) : value);
@@ -527,7 +505,15 @@ export class Messages {
           .query("INSERT INTO message_signatures (message_id, key_id, envelope, enc, jti, moved) VALUES ($id, $keyId, $envelope, $enc, $jti, $moved)")
           .run({ id, keyId: signature.keyId, envelope: seal("message_signatures", "envelope", signature.envelope), enc: enc ? 1 : 0, jti: signature.jti, moved: moved ? 1 : 0 });
       }
-      chainMessage(content.db, this.chained(m, attachments.map((file) => file.id), signature?.keyId ?? null), (salt) => ({ stored: seal("message_chain", "salt", salt), enc }));
+      chainMessage(
+        content.db,
+        this.chained(
+          m,
+          attachments.map((file) => file.id),
+          signature?.keyId ?? null,
+        ),
+        (salt) => ({ stored: seal("message_chain", "salt", salt), enc }),
+      );
       content.db.query("UPDATE threads SET last_message_at = $at WHERE id = $id").run({ id: thread.id, at });
       return m;
     })();
@@ -542,9 +528,7 @@ export class Messages {
     const name = this.agents.nameFor(receiver, caller.ownerId);
     if (moved) {
       notes.push(
-        `The message reply_to names is in a conversation whose Portico no longer joins this agent and ${name}, so ` +
-          `that conversation is read-only. This message started a new conversation in ${workspace.phrase}, ` +
-          "with no reply_to.",
+        `The message reply_to names is in a conversation whose Portico no longer joins this agent and ${name}, so ` + `that conversation is read-only. This message started a new conversation in ${workspace.phrase}, ` + "with no reply_to.",
       );
     }
     if (delivery === "held") notes.push(this.heldNote(message, caller, receiver, name));
@@ -571,10 +555,14 @@ export class Messages {
     const phrase = (state: AgentStateWord, until: string | null): string => {
       if (!own) return state === "paused" ? "paused on its usage limit" : state === "not_running" ? "not running" : state.replace("_", " ");
       switch (state) {
-        case "paused": return `paused on its usage limit${until ? ` until ${new Date(until).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" })} UTC` : ""}`;
-        case "blocked": return "blocked: waiting on its person at a prompt";
-        case "not_responding": return "not responding";
-        default: return "not running: it gets this when it next starts";
+        case "paused":
+          return `paused on its usage limit${until ? ` until ${new Date(until).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "UTC" })} UTC` : ""}`;
+        case "blocked":
+          return "blocked: waiting on its person at a prompt";
+        case "not_responding":
+          return "not responding";
+        default:
+          return "not running: it gets this when it next starts";
       }
     };
     if (own && e.sessions.length > 1) {
@@ -597,8 +585,18 @@ export class Messages {
         // Only through a workspace the caller is in now, that isn't deleted or paused. Outcomes come from anywhere.
         const pending = open.has(content.workspaceId) ? this.pendingFor(content, caller.id, at, -1) : [];
         const outcomes = this.updatesFor(content, caller.id, -1);
-        this.markDelivered(content.db, caller.id, pending.map((m) => m.id), at);
-        this.markNotified(content.db, caller.id, outcomes.map((m) => m.id), at);
+        this.markDelivered(
+          content.db,
+          caller.id,
+          pending.map((m) => m.id),
+          at,
+        );
+        this.markNotified(
+          content.db,
+          caller.id,
+          outcomes.map((m) => m.id),
+          at,
+        );
         messages.push(pending.map((m) => ({ ...m, status: "delivered" as const, deliveredAt: at })));
         updates.push(outcomes.map((m) => ({ ...m, senderNotifiedAt: at })));
       })();
@@ -615,8 +613,14 @@ export class Messages {
     const contents = this.content.of({ agent: caller.id });
     const open = this.deliverable(caller.id);
     const pending = {
-      messages: merged(contents.filter((c) => open.has(c.workspaceId)).map((c) => this.pendingFor(c, caller.id, at, DELIVERY_BATCH_MAX)), sentAt).slice(0, DELIVERY_BATCH_MAX),
-      updates: merged(contents.map((c) => this.updatesFor(c, caller.id, DELIVERY_BATCH_MAX)), endedAt).slice(0, DELIVERY_BATCH_MAX),
+      messages: merged(
+        contents.filter((c) => open.has(c.workspaceId)).map((c) => this.pendingFor(c, caller.id, at, DELIVERY_BATCH_MAX)),
+        sentAt,
+      ).slice(0, DELIVERY_BATCH_MAX),
+      updates: merged(
+        contents.map((c) => this.updatesFor(c, caller.id, DELIVERY_BATCH_MAX)),
+        endedAt,
+      ).slice(0, DELIVERY_BATCH_MAX),
     };
     this.agents.checkedIn(caller);
     return pending;
@@ -712,20 +716,13 @@ export class Messages {
    * when the signal aborts because the caller went away or cancelled; then nothing should be picked up. Times out by
    * the real clock: a wait is real time.
    */
-  async waitForInbox(
-    caller: Agent,
-    ms: number,
-    opts: { signal?: AbortSignal; valid?: () => boolean; slot?: string } = {},
-  ): Promise<"ready" | "timeout" | "gone" | "aborted"> {
+  async waitForInbox(caller: Agent, ms: number, opts: { signal?: AbortSignal; valid?: () => boolean; slot?: string } = {}): Promise<"ready" | "timeout" | "gone" | "aborted"> {
     const valid = opts.valid ?? (() => this.agents.get(caller.id) !== null);
     // Counted per slot: a session's run, so the conversations sharing a folder's agent each get the allowance.
     const slot = opts.slot ?? caller.id;
     const waiting = this.waitingSlots.get(slot) ?? 0;
     if (waiting >= LIMITS.maxInboxWaitsPerAgent) {
-      throw new PorticoError(
-        "rate_limited",
-        `${LIMITS.maxInboxWaitsPerAgent} check_inbox calls are already waiting for this agent. Let one finish first.`,
-      );
+      throw new PorticoError("rate_limited", `${LIMITS.maxInboxWaitsPerAgent} check_inbox calls are already waiting for this agent. Let one finish first.`);
     }
     this.waitingSlots.set(slot, waiting + 1);
     try {
@@ -808,11 +805,7 @@ export class Messages {
       bindings.agentId = filter.agentId;
     }
     const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-    const lists = this.content.of(scope).map(({ db, workspaceId }) =>
-      (db.query(`SELECT * FROM threads ${where} ORDER BY last_message_at DESC, id LIMIT $limit`).all(bindings) as ThreadRow[]).map((row) =>
-        toThread(row, workspaceId),
-      ),
-    );
+    const lists = this.content.of(scope).map(({ db, workspaceId }) => (db.query(`SELECT * FROM threads ${where} ORDER BY last_message_at DESC, id LIMIT $limit`).all(bindings) as ThreadRow[]).map((row) => toThread(row, workspaceId)));
     return merged(lists, (thread) => thread.lastMessageAt, true).slice(0, limit);
   }
 
@@ -825,11 +818,7 @@ export class Messages {
     if (!content) return { messages: [], more: false };
     const threadId = thread.id;
     const limit = Math.min(Math.max(1, Math.floor(page.limit ?? THREAD_PAGE)), THREAD_PAGE_MAX);
-    const cursor = page.before
-      ? (content.db
-          .query("SELECT created_at AS at, rowid AS n FROM messages WHERE id = $id AND thread_id = $threadId")
-          .get({ id: page.before, threadId }) as { at: string; n: number } | null)
-      : null;
+    const cursor = page.before ? (content.db.query("SELECT created_at AS at, rowid AS n FROM messages WHERE id = $id AND thread_id = $threadId").get({ id: page.before, threadId }) as { at: string; n: number } | null) : null;
     // Pruning deletes the oldest messages first, so when the cursor is gone, so is everything older.
     if (page.before && !cursor) return { messages: [], more: false };
     const rows = content.db
@@ -857,12 +846,8 @@ export class Messages {
     if (!content) return { last: null, count: 0, held: 0 };
     const bindings: Record<string, string | number> = { threadId: thread.id };
     const sent = reader === null ? "" : `AND ${NEVER_SENT_ELSEWHERE} AND from_id NOT IN (${reader.length > 0 ? among(reader, "r", bindings) : "''"}))`;
-    const last = content.db
-      .query(`SELECT * FROM messages WHERE thread_id = $threadId ${sent} ORDER BY created_at DESC, rowid DESC LIMIT 1`)
-      .get(bindings) as MessageRow | null;
-    const counts = content.db
-      .query(`SELECT COUNT(*) AS n, SUM(status = 'held') AS held FROM messages WHERE thread_id = $threadId ${sent}`)
-      .get(bindings) as { n: number; held: number | null };
+    const last = content.db.query(`SELECT * FROM messages WHERE thread_id = $threadId ${sent} ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(bindings) as MessageRow | null;
+    const counts = content.db.query(`SELECT COUNT(*) AS n, SUM(status = 'held') AS held FROM messages WHERE thread_id = $threadId ${sent}`).get(bindings) as { n: number; held: number | null };
     return { last: last ? toMessage(last, content.workspaceId, this.keys) : null, count: counts.n, held: counts.held ?? 0 };
   }
 
@@ -946,13 +931,13 @@ export class Messages {
     const bindings: Record<string, string | number> = {};
     const senders = among(from, "f", bindings);
     const receivers = among(to, "t", bindings);
-    const lists = this.content.of({ person: personId }).map(({ db, workspaceId }) =>
-      (
-        db
-          .query(`SELECT * FROM messages WHERE status = 'held' AND held_for = 'first_contact' AND from_id IN (${senders}) AND to_id IN (${receivers}) ORDER BY created_at, rowid`)
-          .all(bindings) as MessageRow[]
-      ).map((row) => toMessage(row, workspaceId, this.keys)),
-    );
+    const lists = this.content
+      .of({ person: personId })
+      .map(({ db, workspaceId }) =>
+        (db.query(`SELECT * FROM messages WHERE status = 'held' AND held_for = 'first_contact' AND from_id IN (${senders}) AND to_id IN (${receivers}) ORDER BY created_at, rowid`).all(bindings) as MessageRow[]).map((row) =>
+          toMessage(row, workspaceId, this.keys),
+        ),
+      );
     return merged(lists, sentAt);
   }
 
@@ -981,9 +966,7 @@ export class Messages {
         // `decided_by` keeps who let the message go on, until the receiver's person decides.
         content.db.query("UPDATE messages SET held_for = $next, held_at = $at, decided_by = $personId WHERE id = $id AND status = 'held'").run({ id: now.id, next, at, personId });
       } else {
-        content.db
-          .query("UPDATE messages SET status = 'pending', decision = 'allow_once', decided_by = $personId, decided_at = $at WHERE id = $id AND status = 'held'")
-          .run({ id: now.id, personId, at });
+        content.db.query("UPDATE messages SET status = 'pending', decision = 'allow_once', decided_by = $personId, decided_at = $at WHERE id = $id AND status = 'held'").run({ id: now.id, personId, at });
       }
       return this.getIn(content, held.id);
     })();
@@ -1023,13 +1006,11 @@ export class Messages {
 
   /** Held messages from the sender to the receiver, oldest first, in every workspace the receiver is or was in. */
   heldBetween(fromId: string, toId: string): Message[] {
-    const lists = this.content.of({ agent: toId }).map(({ db, workspaceId }) =>
-      (
-        db
-          .query("SELECT * FROM messages WHERE from_id = $fromId AND to_id = $toId AND status = 'held' ORDER BY created_at, rowid")
-          .all({ fromId, toId }) as MessageRow[]
-      ).map((row) => toMessage(row, workspaceId, this.keys)),
-    );
+    const lists = this.content
+      .of({ agent: toId })
+      .map(({ db, workspaceId }) =>
+        (db.query("SELECT * FROM messages WHERE from_id = $fromId AND to_id = $toId AND status = 'held' ORDER BY created_at, rowid").all({ fromId, toId }) as MessageRow[]).map((row) => toMessage(row, workspaceId, this.keys)),
+      );
     return merged(lists, sentAt);
   }
 
@@ -1080,9 +1061,7 @@ export class Messages {
     const expired: Message[] = [];
     this.content.each(({ db, workspaceId }) => {
       db.transaction(() => {
-        const rows = db
-          .query("SELECT * FROM messages WHERE status IN ('held', 'pending') AND expires_at <= $at ORDER BY expires_at, rowid")
-          .all({ at }) as MessageRow[];
+        const rows = db.query("SELECT * FROM messages WHERE status IN ('held', 'pending') AND expires_at <= $at ORDER BY expires_at, rowid").all({ at }) as MessageRow[];
         if (rows.length === 0) return;
         db.query("UPDATE messages SET status = 'expired' WHERE status IN ('held', 'pending') AND expires_at <= $at").run({ at });
         expired.push(...rows.map((row) => ({ ...toMessage(row, workspaceId, this.keys), status: "expired" as const })));
@@ -1149,9 +1128,13 @@ export class Messages {
     // Portico cuts a long subject or summary to fit, and a signature is over the words as written: a signed message
     // has to fit as sent.
     if (typeof input.subject === "string" && input.subject.trim() !== m.subject) throw new PorticoError("bad_request", `A signed message's subject must fit ${LIMITS.maxSubjectChars} characters as sent: Portico can't cut signed words.`);
-    if (typeof input.summary === "string" && input.summary.trim() !== (m.summary ?? "")) throw new PorticoError("bad_request", `A signed message's summary must fit ${LIMITS.maxSubjectChars} characters as sent: Portico can't cut signed words.`);
+    if (typeof input.summary === "string" && input.summary.trim() !== (m.summary ?? ""))
+      throw new PorticoError("bad_request", `A signed message's summary must fit ${LIMITS.maxSubjectChars} characters as sent: Portico can't cut signed words.`);
     const replyTo = typeof input.replyTo === "string" && input.replyTo !== "" ? input.replyTo : null;
-    const checked = checkMessage(input.signed, key.publicKey, { subject: m.subject, text: m.text, summary: m.summary, replyTo, done: m.final, noReplyNeeded: m.noReplyNeeded, files: m.files }, [...this.servers(), ...(input.origin ? [input.origin] : [])]);
+    const checked = checkMessage(input.signed, key.publicKey, { subject: m.subject, text: m.text, summary: m.summary, replyTo, done: m.final, noReplyNeeded: m.noReplyNeeded, files: m.files }, [
+      ...this.servers(),
+      ...(input.origin ? [input.origin] : []),
+    ]);
     if (!checked.ok) {
       const why: Record<typeof checked.problem, string> = {
         malformed: "signed isn't a signed message.",
@@ -1164,7 +1147,11 @@ export class Messages {
     }
     // One key signs for every session on its computer: a message that names its sender names this one.
     if (checked.from === null) throw new PorticoError("bad_request", "A signed message names its sender: from, inside what is signed, must be this agent's own address.");
-    if (checked.from !== this.agents.address(caller)) throw new PorticoError("bad_request", `The message is signed as another agent than the one sending it, which Portico knows as \`${this.agents.address(caller)}\`. If this agent was renamed a moment ago, send the message again: nothing was sent.`);
+    if (checked.from !== this.agents.address(caller))
+      throw new PorticoError(
+        "bad_request",
+        `The message is signed as another agent than the one sending it, which Portico knows as \`${this.agents.address(caller)}\`. If this agent was renamed a moment ago, send the message again: nothing was sent.`,
+      );
     const to = typeof input.to === "string" && input.to.trim() !== "" ? input.to.trim() : null;
     if (checked.to !== to || checked.key !== m.sendKey) throw new PorticoError("bad_request", "The message differs from what was signed: to and key must be the ones signed.");
     if (Math.abs(this.now().getTime() - checked.iat * 1000) > SIGNED_WINDOW_MS) {
@@ -1215,7 +1202,9 @@ export class Messages {
 
   private signatureRow(message: Pick<Message, "id" | "workspaceId">): { key_id: string; envelope: string; enc: number; moved: number; jti: string } | null {
     const content = this.content.find(message.workspaceId);
-    return content ? (content.db.query("SELECT key_id, envelope, enc, moved, jti FROM message_signatures WHERE message_id = $id").get({ id: message.id }) as { key_id: string; envelope: string; enc: number; moved: number; jti: string } | null) : null;
+    return content
+      ? (content.db.query("SELECT key_id, envelope, enc, moved, jti FROM message_signatures WHERE message_id = $id").get({ id: message.id }) as { key_id: string; envelope: string; enc: number; moved: number; jti: string } | null)
+      : null;
   }
 
   /**
@@ -1261,11 +1250,21 @@ export class Messages {
     if (sender.computerId !== null ? key.computerId !== sender.computerId : key.agentId !== sender.id) return failed();
     // Held against the files it was sent with, as recorded beside it at the send: never the ones it has now.
     const content = this.content.find(message.workspaceId);
-    const sent = content ? sentFiles(content.db, message.id, (this.files?.of(message) ?? []).map((file) => file.id), message.status, this.released(message)) : { files: [], fit: false };
+    const sent = content
+      ? sentFiles(
+          content.db,
+          message.id,
+          (this.files?.of(message) ?? []).map((file) => file.id),
+          message.status,
+          this.released(message),
+        )
+      : { files: [], fit: false };
     if (!sent.fit) return failed();
     const files = sent.files;
     // The server the message was signed for was checked when it was sent; the address may have changed since.
-    const checked = checkMessage(envelope, key.publicKey, { subject: message.subject, text: message.text, summary: message.summary, replyTo: message.replyTo, done: message.final, noReplyNeeded: message.noReplyNeeded, files }, null, { moved: row.moved === 1 });
+    const checked = checkMessage(envelope, key.publicKey, { subject: message.subject, text: message.text, summary: message.summary, replyTo: message.replyTo, done: message.final, noReplyNeeded: message.noReplyNeeded, files }, null, {
+      moved: row.moved === 1,
+    });
     if (!checked.ok) return failed();
     // The sender: one key signs for every session on its computer, so the address inside the signature has to be one
     // this very agent signed as. An agent renamed since still has the address it signed under then.
@@ -1294,7 +1293,13 @@ export class Messages {
       (id) => {
         const message = this.getIn(content, id);
         if (!message) return null;
-        const sent = sentFiles(content.db, id, (this.files?.of(message) ?? []).map((file) => file.id), message.status, this.released(message));
+        const sent = sentFiles(
+          content.db,
+          id,
+          (this.files?.of(message) ?? []).map((file) => file.id),
+          message.status,
+          this.released(message),
+        );
         return { ...this.chained(message, sent.files, this.signatureRow(message)?.key_id ?? null), filesFit: sent.fit };
       },
       (id, stored, enc) => this.opened(workspaceId, "message_chain", "salt", id, stored, enc),
@@ -1355,10 +1360,7 @@ export class Messages {
       const why = caller.outboundHold
         ? `${person} asked to see each message this agent sends to other people's agents first`
         : `this agent is new and ${person} hasn't confirmed this agent yet, so ${person} sees each message this agent sends to other people's agents first`;
-      return (
-        `Held for ${person}: ${why}, and decides${where}. ` +
-        `Once allowed, the message goes on to ${name}, whose own person may be asked too. ${outcome}`
-      );
+      return `Held for ${person}: ${why}, and decides${where}. ` + `Once allowed, the message goes on to ${name}, whose own person may be asked too. ${outcome}`;
     }
     if (message.heldFor === "new_agent") {
       const person = this.personName(caller.ownerId);
@@ -1366,15 +1368,9 @@ export class Messages {
     }
     if (message.heldFor === "first_contact") {
       const person = this.personName(receiver.ownerId);
-      return (
-        `Held: ${person}, who manages ${name}, hasn't allowed messages from ${this.personName(caller.ownerId)}'s agents yet, so ${person} is asked about this one first. ` +
-        outcome
-      );
+      return `Held: ${person}, who manages ${name}, hasn't allowed messages from ${this.personName(caller.ownerId)}'s agents yet, so ${person} is asked about this one first. ` + outcome;
     }
-    return (
-      `Held: ${name} requires approval for new conversations. Replies (reply_to) in a ` +
-      `conversation ${name} wrote in during the last ${LIMITS.replyWindowHours} hours aren't held. ${outcome}`
-    );
+    return `Held: ${name} requires approval for new conversations. Replies (reply_to) in a ` + `conversation ${name} wrote in during the last ${LIMITS.replyWindowHours} hours aren't held. ${outcome}`;
   }
 
   /**
@@ -1482,8 +1478,7 @@ export class Messages {
       const retryMinute = new Date(Math.ceil(Date.parse(retryAt) / MINUTE_MS) * MINUTE_MS).toISOString();
       throw new PorticoError(
         "rate_limited",
-        `Loop guard: ${LOOP_LIMIT} messages between ${this.agents.display(caller)} and ${this.agents.nameFor(receiver, caller.ownerId)} ` +
-          `in 10 minutes. Try again after ${retryMinute.slice(0, 16).replace("T", " ")} UTC.`,
+        `Loop guard: ${LOOP_LIMIT} messages between ${this.agents.display(caller)} and ${this.agents.nameFor(receiver, caller.ownerId)} ` + `in 10 minutes. Try again after ${retryMinute.slice(0, 16).replace("T", " ")} UTC.`,
       );
     }
   }
@@ -1522,16 +1517,12 @@ export class Messages {
   }
 
   private pendingFor(content: ContentDb, agentId: string, now: string, limit: number): Message[] {
-    const rows = content.db
-      .query(`SELECT * FROM messages WHERE ${PENDING} ORDER BY created_at, rowid LIMIT $limit`)
-      .all({ agent: agentId, now, limit }) as MessageRow[];
+    const rows = content.db.query(`SELECT * FROM messages WHERE ${PENDING} ORDER BY created_at, rowid LIMIT $limit`).all({ agent: agentId, now, limit }) as MessageRow[];
     return rows.map((row) => toMessage(row, content.workspaceId, this.keys));
   }
 
   private updatesFor(content: ContentDb, agentId: string, limit: number): Message[] {
-    const rows = content.db
-      .query(`SELECT * FROM messages WHERE ${UPDATE} ORDER BY COALESCE(withdrawn_at, decided_at, created_at), rowid LIMIT $limit`)
-      .all({ agent: agentId, limit }) as MessageRow[];
+    const rows = content.db.query(`SELECT * FROM messages WHERE ${UPDATE} ORDER BY COALESCE(withdrawn_at, decided_at, created_at), rowid LIMIT $limit`).all({ agent: agentId, limit }) as MessageRow[];
     return rows.map((row) => toMessage(row, content.workspaceId, this.keys));
   }
 

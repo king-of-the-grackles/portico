@@ -86,7 +86,12 @@ function blocks(node: Node, base: string): string[] {
         items
           .map((item) => {
             const mark = child.tag === "ol" ? `${++n}. ` : "- ";
-            return mark + blocks(item, base).join("\n\n").replace(/\n/g, `\n${" ".repeat(mark.length)}`);
+            return (
+              mark +
+              blocks(item, base)
+                .join("\n\n")
+                .replace(/\n/g, `\n${" ".repeat(mark.length)}`)
+            );
           })
           .join("\n"),
       );

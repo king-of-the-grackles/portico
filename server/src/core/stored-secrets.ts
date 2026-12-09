@@ -35,8 +35,7 @@ export function scrubIfNeeded(db: Database, log: Log): boolean {
     const pending = has(SCRUB_PENDING);
     const first = !pending && !has(SCRUBBED);
     if (!pending && !first) return false;
-    const done = () =>
-      db.query("INSERT INTO settings (key, value) VALUES ($key, $at) ON CONFLICT (key) DO UPDATE SET value = $at").run({ key: SCRUBBED, at: new Date().toISOString() });
+    const done = () => db.query("INSERT INTO settings (key, value) VALUES ($key, $at) ON CONFLICT (key) DO UPDATE SET value = $at").run({ key: SCRUBBED, at: new Date().toISOString() });
     // Zeroing freed bytes is per connection: make sure of it here, whoever opened the database.
     db.run("PRAGMA secure_delete = ON");
     // The rewrite first, and only then the note's removal and the mark: a stop during the rewrite leaves the note, and
@@ -128,8 +127,7 @@ export function encryptStoredLinkSecrets(deps: {
 }
 
 /** What the agent is told, once, when Portico can't read what the agent gave it any more. Portico's own words. */
-export const WAKE_KEY_LOST =
-  "Portico can no longer read the key of this agent's wake URL, so no wake goes out. Register the wake URL again with set_wake_url (or PUT /api/agent/wake), with the trigger's address and key.";
+export const WAKE_KEY_LOST = "Portico can no longer read the key of this agent's wake URL, so no wake goes out. Register the wake URL again with set_wake_url (or PUT /api/agent/wake), with the trigger's address and key.";
 export const EVENT_SECRET_LOST =
   "Portico can no longer read the secret of one of this agent's event subscriptions, so no events go out for that subscription. Subscribe to message.received again with events/subscribe, with the callback address and a secret.";
 
@@ -195,8 +193,11 @@ export async function encryptStoredSecrets(deps: StoredSecretsDeps): Promise<{ e
       // The secret before a rotation signs alongside for ten minutes: one that can't be read is dropped.
       const before = await renew(EventSubscriptions.place(row.id, "previous_secret"), row.previous_secret);
       if (before !== null) {
-        db.query("UPDATE event_subscriptions SET previous_secret = $next, previous_until = CASE WHEN $next IS NULL THEN NULL ELSE previous_until END WHERE id = $id AND previous_secret = $was")
-          .run({ id: row.id, was: row.previous_secret, next: before === false ? null : before });
+        db.query("UPDATE event_subscriptions SET previous_secret = $next, previous_until = CASE WHEN $next IS NULL THEN NULL ELSE previous_until END WHERE id = $id AND previous_secret = $was").run({
+          id: row.id,
+          was: row.previous_secret,
+          next: before === false ? null : before,
+        });
       }
     }
     if (counts.encrypted + counts.rekeyed + counts.unreadable > 0) deps.log("stored_secrets_checked", { key_id: secrets.keyId, ...counts });

@@ -86,10 +86,7 @@ test("a tool call before the session registers says so, rather than blaming the 
 test("two plugins on one computer, in different folders, both stay connected", async () => {
   await computerPlugin({ key: "key-aaaaaaaa", repo: "dialog", folderId: "a".repeat(64), status: "busy" });
   await computerPlugin({ key: "key-bbbbbbbb", repo: "dialog", folderId: "b".repeat(64), status: "waiting" });
-  await waitFor(
-    () => presence("dialog-claude@macbook")?.status === "busy" && presence("dialog-claude-2@macbook")?.status === "waiting",
-    3000,
-  );
+  await waitFor(() => presence("dialog-claude@macbook")?.status === "busy" && presence("dialog-claude-2@macbook")?.status === "waiting", 3000);
   await Bun.sleep(150);
   expect(connected(p, "dialog-claude@macbook")).toBe(true);
   expect(connected(p, "dialog-claude-2@macbook")).toBe(true);

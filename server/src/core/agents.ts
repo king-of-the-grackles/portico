@@ -331,9 +331,7 @@ export class Agents {
     const row =
       at < 0
         ? this.db.query(`${SELECT} WHERE a.computer_id IS NULL AND a.name = $name`).get({ name: address })
-        : this.db
-            .query(`${SELECT} WHERE a.name = $name AND c.name = $computer`)
-            .get({ name: address.slice(0, at), computer: address.slice(at + 1) });
+        : this.db.query(`${SELECT} WHERE a.name = $name AND c.name = $computer`).get({ name: address.slice(0, at), computer: address.slice(at + 1) });
     return row ? toAgent(row as AgentRow) : null;
   }
 
@@ -345,9 +343,7 @@ export class Agents {
   /** The agents the list shows: everyone but sessions offline for more than a day. */
   listed(): Agent[] {
     const cutoff = this.iso(-LIMITS.sessionListHours * HOUR_MS);
-    return this.all().filter(
-      (agent) => agent.type !== "session" || (agent.lastSeenAt ?? agent.createdAt) >= cutoff || this.isConnected(agent.id),
-    );
+    return this.all().filter((agent) => agent.type !== "session" || (agent.lastSeenAt ?? agent.createdAt) >= cutoff || this.isConnected(agent.id));
   }
 
   /** Agents the person manages, by name. */
@@ -442,13 +438,7 @@ export class Agents {
     }
     const kind = KIND_LABELS[agent.kind];
     if (!kind) return agent.name;
-    const twins = (
-      this.db
-        .query(
-          "SELECT COUNT(*) AS n FROM agents WHERE type != 'session' AND kind = $kind AND id != $id AND owner_id = $ownerId",
-        )
-        .get({ kind: agent.kind, id: agent.id, ownerId: agent.ownerId }) as { n: number }
-    ).n;
+    const twins = (this.db.query("SELECT COUNT(*) AS n FROM agents WHERE type != 'session' AND kind = $kind AND id != $id AND owner_id = $ownerId").get({ kind: agent.kind, id: agent.id, ownerId: agent.ownerId }) as { n: number }).n;
     return twins > 0 ? `${kind} (${agent.name})` : kind;
   }
 
@@ -553,11 +543,7 @@ export class Agents {
 
   private resolveReached(to: string, caller: Agent): Agent {
     const slash = to.indexOf("/");
-    const ownerId =
-      slash < 0
-        ? caller.ownerId
-        : ((this.db.query("SELECT id FROM people WHERE handle = $handle").get({ handle: to.slice(0, slash) }) as { id: string } | null)?.id ??
-          null);
+    const ownerId = slash < 0 ? caller.ownerId : ((this.db.query("SELECT id FROM people WHERE handle = $handle").get({ handle: to.slice(0, slash) }) as { id: string } | null)?.id ?? null);
     const named = ownerId === null ? [] : this.ownedNamed(ownerId, to.slice(slash + 1));
     const reached = named.filter((agent) => this.workspaces.reach(caller.id, agent.id));
     if (reached.length === 1) return reached[0]!;
@@ -572,10 +558,7 @@ export class Agents {
     // below, exactly as a name nobody has.
     const before = named.filter((agent) => agent.id !== caller.id && this.workspaces.everShared(caller.id, agent.id));
     if (before.length > 0) {
-      throw new PorticoError(
-        "not_allowed",
-        `You and \`${this.nameFor(before[0]!, caller.ownerId)}\` no longer share a Portico. list_agents shows who can be reached now.`,
-      );
+      throw new PorticoError("not_allowed", `You and \`${this.nameFor(before[0]!, caller.ownerId)}\` no longer share a Portico. list_agents shows who can be reached now.`);
     }
     const valid = this.entriesFor(caller)
       .map((entry) => entry.display)
@@ -592,9 +575,7 @@ export class Agents {
     const rows =
       at < 0
         ? this.db.query(`${SELECT} WHERE a.owner_id = $ownerId AND a.name = $name ORDER BY c.name`).all({ ownerId, name: address })
-        : this.db
-            .query(`${SELECT} WHERE a.owner_id = $ownerId AND a.name = $name AND c.name = $computer`)
-            .all({ ownerId, name: address.slice(0, at), computer: address.slice(at + 1) });
+        : this.db.query(`${SELECT} WHERE a.owner_id = $ownerId AND a.name = $name AND c.name = $computer`).all({ ownerId, name: address.slice(0, at), computer: address.slice(at + 1) });
     return (rows as AgentRow[]).map(toAgent);
   }
 
@@ -633,9 +614,7 @@ export class Agents {
     const reg = { ...registration, client: registration.client ?? "claude-code" };
     const at = this.iso();
     const outcome = this.db.transaction(() => {
-      const same = this.db
-        .query("SELECT agent_id, id FROM agent_runs WHERE computer_id = $computerId AND session_key = $key")
-        .get({ computerId: computer.id, key: sessionKeyHash(reg.key) }) as { agent_id: string; id: string } | null;
+      const same = this.db.query("SELECT agent_id, id FROM agent_runs WHERE computer_id = $computerId AND session_key = $key").get({ computerId: computer.id, key: sessionKeyHash(reg.key) }) as { agent_id: string; id: string } | null;
       if (same) {
         // A revoked agent's own session comes back with the key it had: refused like any new session in the folder.
         if (this.get(same.agent_id)?.revokedAt) throw new PorticoError("folder_off", REVOKED_SESSION(reg.repo, computer.name));
@@ -646,17 +625,11 @@ export class Agents {
       }
 
       if (this.computers.folderJoins(computer.id, reg.folderId) === false) {
-        throw new PorticoError(
-          "folder_off",
-          `Sessions in ${reg.repo} on ${computer.name} stay off Portico. Turn the folder back on with /portico:on in Claude ` +
-            "Code, or with `bun ~/.portico/portico-codex.js on` in a terminal there.",
-        );
+        throw new PorticoError("folder_off", `Sessions in ${reg.repo} on ${computer.name} stay off Portico. Turn the folder back on with /portico:on in Claude ` + "Code, or with `bun ~/.portico/portico-codex.js on` in a terminal there.");
       }
 
       const existing = this.db
-        .query(
-          `SELECT id, revoked_at FROM agents WHERE type = 'session' AND computer_id = $computerId AND folder_id = $folderId AND kind = $kind`,
-        )
+        .query(`SELECT id, revoked_at FROM agents WHERE type = 'session' AND computer_id = $computerId AND folder_id = $folderId AND kind = $kind`)
         .get({ computerId: computer.id, folderId: reg.folderId, kind: reg.client }) as { id: string; revoked_at: string | null } | null;
       if (existing?.revoked_at) {
         throw new PorticoError("folder_off", REVOKED_SESSION(reg.repo, computer.name));
@@ -710,18 +683,14 @@ export class Agents {
    * agent was revoked. Only a read: no agent or run is made, and nothing is marked as seen.
    */
   sessionInFolder(computerId: string, folderId: string, client: SessionClient): Agent | null {
-    const row = this.db
-      .query("SELECT id FROM agents WHERE type = 'session' AND computer_id = $computerId AND folder_id = $folderId AND kind = $client")
-      .get({ computerId, folderId, client }) as { id: string } | null;
+    const row = this.db.query("SELECT id FROM agents WHERE type = 'session' AND computer_id = $computerId AND folder_id = $folderId AND kind = $client").get({ computerId, folderId, client }) as { id: string } | null;
     const agent = row ? this.get(row.id) : null;
     return agent && agent.revokedAt === null ? agent : null;
   }
 
   /** The session and run behind a computer token and a session key, or null when the key isn't registered there. */
   sessionByKey(computerId: string, key: string): { agent: Agent; runId: string } | null {
-    const row = this.db
-      .query("SELECT agent_id, id FROM agent_runs WHERE computer_id = $computerId AND session_key = $key")
-      .get({ computerId, key: sessionKeyHash(key) }) as { agent_id: string; id: string } | null;
+    const row = this.db.query("SELECT agent_id, id FROM agent_runs WHERE computer_id = $computerId AND session_key = $key").get({ computerId, key: sessionKeyHash(key) }) as { agent_id: string; id: string } | null;
     const agent = row ? this.get(row.agent_id) : null;
     // A revoked agent's sessions are signed out: the key answers as one that was never registered.
     return agent && agent.revokedAt === null ? { agent, runId: row!.id } : null;
@@ -735,11 +704,7 @@ export class Agents {
 
   /** The agent's runs, newest first. */
   runs(agentId: string, limit = 20): Run[] {
-    return (
-      this.db
-        .query("SELECT * FROM agent_runs WHERE agent_id = $agentId ORDER BY started_at DESC, id LIMIT $limit")
-        .all({ agentId, limit }) as RunRow[]
-    ).map(toRun);
+    return (this.db.query("SELECT * FROM agent_runs WHERE agent_id = $agentId ORDER BY started_at DESC, id LIMIT $limit").all({ agentId, limit }) as RunRow[]).map(toRun);
   }
 
   /**
@@ -759,11 +724,7 @@ export class Agents {
       clauses.push(`agent_id IN (${names.join(", ")})`);
     }
     const latest = "CASE WHEN ended_at IS NOT NULL AND ended_at < $before THEN ended_at ELSE started_at END";
-    return (
-      this.db
-        .query(`SELECT * FROM agent_runs WHERE ${clauses.join(" AND ")} ORDER BY ${latest} DESC, id LIMIT $limit`)
-        .all(bindings) as RunRow[]
-    ).map(toRun);
+    return (this.db.query(`SELECT * FROM agent_runs WHERE ${clauses.join(" AND ")} ORDER BY ${latest} DESC, id LIMIT $limit`).all(bindings) as RunRow[]).map(toRun);
   }
 
   /** How many runs the agent has had, as far back as they're kept. */
@@ -858,11 +819,7 @@ export class Agents {
    * LIMITS.appKeyIdleDays unless it is used, and each use moves that on (see byToken). `value` is a token made
    * elsewhere, for the one place that makes its own: the same answer again to a client retrying a refresh (oauth/store.ts).
    */
-  issueToken(
-    agentId: string,
-    kind: "api" | "access" | "refresh",
-    opts: { clientId?: string; expiresAt?: string; value?: string; parentId?: string; keyThumbprint?: string | null } = {},
-  ): string {
+  issueToken(agentId: string, kind: "api" | "access" | "refresh", opts: { clientId?: string; expiresAt?: string; value?: string; parentId?: string; keyThumbprint?: string | null } = {}): string {
     const token = opts.value ?? newToken(kind === "api" ? "pa_" : kind === "access" ? "pt_" : "pr_");
     const expiresAt = opts.expiresAt ?? (kind === "api" ? this.iso(LIMITS.appKeyIdleDays * DAY_MS) : null);
     this.db
@@ -890,18 +847,14 @@ export class Agents {
    */
   byToken(token: string, kinds: ("api" | "access" | "refresh")[] = ["api", "access"]): Agent | null {
     const hash = hashSecret(token);
-    const row = this.db
-      .query("SELECT agent_id, kind, expires_at, last_used_at, rotated_at FROM agent_tokens WHERE token_hash = $hash")
-      .get({ hash }) as TokenRow | null;
+    const row = this.db.query("SELECT agent_id, kind, expires_at, last_used_at, rotated_at FROM agent_tokens WHERE token_hash = $hash").get({ hash }) as TokenRow | null;
     if (!row || !kinds.includes(row.kind)) return null;
     const at = this.now().getTime();
     if (row.expires_at !== null && Date.parse(row.expires_at) <= at) return null;
     const agent = this.get(row.agent_id);
     if (!agent || agent.revokedAt !== null) return null;
     if (row.kind === "api" && row.rotated_at === null && (row.last_used_at === null || Date.parse(row.last_used_at) <= at - DAY_MS)) {
-      this.db
-        .query("UPDATE agent_tokens SET last_used_at = $at, expires_at = $until WHERE token_hash = $hash")
-        .run({ hash, at: this.iso(), until: this.iso(LIMITS.appKeyIdleDays * DAY_MS) });
+      this.db.query("UPDATE agent_tokens SET last_used_at = $at, expires_at = $until WHERE token_hash = $hash").run({ hash, at: this.iso(), until: this.iso(LIMITS.appKeyIdleDays * DAY_MS) });
     }
     return agent;
   }
@@ -922,9 +875,13 @@ export class Agents {
    */
   replaceAppKey(token: string): { agent: Agent; token: string; expiresAt: string; previousExpiresAt: string } {
     return this.db.transaction(() => {
-      const row = this.db
-        .query("SELECT id, agent_id, kind, expires_at, rotated_at FROM agent_tokens WHERE token_hash = $hash")
-        .get({ hash: hashSecret(token) }) as { id: string; agent_id: string; kind: TokenRow["kind"]; expires_at: string | null; rotated_at: string | null } | null;
+      const row = this.db.query("SELECT id, agent_id, kind, expires_at, rotated_at FROM agent_tokens WHERE token_hash = $hash").get({ hash: hashSecret(token) }) as {
+        id: string;
+        agent_id: string;
+        kind: TokenRow["kind"];
+        expires_at: string | null;
+        rotated_at: string | null;
+      } | null;
       const agent = row ? this.get(row.agent_id) : null;
       if (!row || !agent || agent.revokedAt !== null || (row.expires_at !== null && Date.parse(row.expires_at) <= this.now().getTime())) {
         throw new PorticoError("unauthorized", "Missing or invalid bearer token.");
@@ -1028,10 +985,7 @@ export class Agents {
     }
     if (sets.length > 0) this.db.query(`UPDATE agents SET ${sets.join(", ")} WHERE id = $id`).run(bindings);
     const updated = this.require(agent.id);
-    const record = (
-      kind: "renamed" | "description_changed" | "approval_switched" | "folder_switched" | "outbound_switched",
-      detail: Record<string, string | boolean>,
-    ) => this.activity?.record(kind, { agentId: agent.id, personId, detail });
+    const record = (kind: "renamed" | "description_changed" | "approval_switched" | "folder_switched" | "outbound_switched", detail: Record<string, string | boolean>) => this.activity?.record(kind, { agentId: agent.id, personId, detail });
     if (renamed) record("renamed", { from: agent.name, to: updated.name });
     if (described) record("description_changed", { by: "person" });
     if (typeof changes.approvalRequired === "boolean" && changes.approvalRequired !== agent.approvalRequired) {
@@ -1178,11 +1132,9 @@ export class Agents {
    */
   pruneRuns(): number {
     const cutoff = this.iso(-LIMITS.historyDays * DAY_MS);
-    const old = (
-      this.db
-        .query("SELECT id, agent_id, ended_at FROM agent_runs WHERE COALESCE(ended_at, last_seen_at) < $cutoff")
-        .all({ cutoff }) as { id: string; agent_id: string; ended_at: string | null }[]
-    ).filter((run) => run.ended_at !== null || !this.isConnected(run.agent_id));
+    const old = (this.db.query("SELECT id, agent_id, ended_at FROM agent_runs WHERE COALESCE(ended_at, last_seen_at) < $cutoff").all({ cutoff }) as { id: string; agent_id: string; ended_at: string | null }[]).filter(
+      (run) => run.ended_at !== null || !this.isConnected(run.agent_id),
+    );
     const remove = this.db.query("DELETE FROM agent_runs WHERE id = $id");
     for (const run of old) remove.run({ id: run.id });
     return old.length;

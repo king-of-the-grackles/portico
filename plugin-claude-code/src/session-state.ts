@@ -15,10 +15,7 @@ export function stateDir(env: Record<string, string | undefined>): string {
 
 const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** StopFailure's error types, as Claude Code documents them. Any other value is kept as `unknown`. */
-const FAILURES = new Set([
-  "rate_limit", "authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error", "invalid_request",
-  "model_not_found", "server_error", "max_output_tokens", "cloud_credential_error", "unknown",
-]);
+const FAILURES = new Set(["rate_limit", "authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error", "invalid_request", "model_not_found", "server_error", "max_output_tokens", "cloud_credential_error", "unknown"]);
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** What the hooks keep for one session: the latest time (epoch ms) of each event, and the last failure's type. */
@@ -33,9 +30,7 @@ export interface HookState {
   permission?: number;
 }
 
-export type HookEvent =
-  | { session: string; kind: "prompt" | "stop" | "permission" | "end" }
-  | { session: string; kind: "failure"; error: string };
+export type HookEvent = { session: string; kind: "prompt" | "stop" | "permission" | "end" } | { session: string; kind: "failure"; error: string };
 
 /** The event a hook's input describes. Only four typed fields are read: never the prompt, a message or tool input. */
 export function hookEvent(input: unknown): HookEvent | null {
@@ -189,8 +184,7 @@ export function sessionFacts({ registry, hooks, line, transcript: t, now }: Fact
       until = resetsAt;
     }
   }
-  const usage = (u: Line["rate_limits"]["five_hour"] | undefined) =>
-    u ? { percent: u.used_percentage, resetsAt: u.resets_at === null ? null : u.resets_at * 1000 } : null;
+  const usage = (u: Line["rate_limits"]["five_hour"] | undefined) => (u ? { percent: u.used_percentage, resetsAt: u.resets_at === null ? null : u.resets_at * 1000 } : null);
   return {
     state,
     until,

@@ -41,11 +41,7 @@ function rpcError(code: number, message: string, data?: unknown): Error {
  * message. The look at the task is a peek: when the other agent answered already, the answer stays for the inbox,
  * since no handle carries it.
  */
-export async function taskHandle(
-  client: Pick<PorticoClient, "mcpTask">,
-  sent: { message: MessageView; delivery: DeliveryTier; note: string | null },
-  signal?: AbortSignal,
-): Promise<Record<string, unknown> | null> {
+export async function taskHandle(client: Pick<PorticoClient, "mcpTask">, sent: { message: MessageView; delivery: DeliveryTier; note: string | null }, signal?: AbortSignal): Promise<Record<string, unknown> | null> {
   if (sent.delivery === "held" || sent.message.reply_to !== null || sent.message.no_reply_needed === true) return null;
   const answer = await client.mcpTask("tasks/get", { taskId: sent.message.id, _meta: { [PEEK_META]: true } }, signal);
   if (!("result" in answer)) return null;
@@ -67,11 +63,7 @@ export function taskRequests(client: Pick<PorticoClient, "mcpTask">, quiet: () =
     }
     if (quiet() !== null) throw rpcError(-32602, "Failed to retrieve task: Task not found");
     const params = record(request.params) ?? {};
-    const answer = await client.mcpTask(
-      request.method,
-      { taskId: params.taskId, ...(params.inputResponses === undefined ? {} : { inputResponses: params.inputResponses }) },
-      extra.signal,
-    );
+    const answer = await client.mcpTask(request.method, { taskId: params.taskId, ...(params.inputResponses === undefined ? {} : { inputResponses: params.inputResponses }) }, extra.signal);
     if ("error" in answer) throw rpcError(answer.error.code, answer.error.message, answer.error.data);
     // Who answered on /mcp is Portico, not this server.
     const { _meta: _info, ...result } = answer.result;

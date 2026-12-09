@@ -212,9 +212,7 @@ export class ContentKeys {
           continue;
         }
         if (unwrapped.current) continue;
-        this.db
-          .query("UPDATE workspace_keys SET wrapped = $next WHERE workspace_id = $id AND wrapped = $was")
-          .run({ id: row.workspace_id, was: row.wrapped, next: this.wrapper.wrap(row.workspace_id, unwrapped.key) });
+        this.db.query("UPDATE workspace_keys SET wrapped = $next WHERE workspace_id = $id AND wrapped = $was").run({ id: row.workspace_id, was: row.wrapped, next: this.wrapper.wrap(row.workspace_id, unwrapped.key) });
         counts.rewrapped++;
       }
       if (counts.rewrapped + counts.unreadable > 0) this.log("content_keys_checked", counts);

@@ -9,27 +9,7 @@ import { LIMITS } from "../src/core/limits";
 import { firstMessageKey, signupAttributionKey } from "../src/core/settings";
 import type { WebhookRequest, WebhookResult } from "../src/core/webhooks";
 import { captureLogs } from "../src/log";
-import {
-  addAppAgent,
-  addMember,
-  addOwner,
-  answerConsent,
-  askToJoin,
-  callAs,
-  callPerson,
-  fakeAccounts,
-  fakeWebhooks,
-  finishJoin,
-  flush,
-  joinCodeOn,
-  makePortico,
-  PASSWORD,
-  PUBLIC_URL,
-  signIn,
-  submitJoinCode,
-  T0,
-  together,
-} from "./helpers";
+import { addAppAgent, addMember, addOwner, answerConsent, askToJoin, callAs, callPerson, fakeAccounts, fakeWebhooks, finishJoin, flush, joinCodeOn, makePortico, PASSWORD, PUBLIC_URL, signIn, submitJoinCode, T0, together } from "./helpers";
 
 const CONFIG = { key: "phc_test_key", host: "https://ph.example.com", environment: "dev" as const };
 /** On every event, whatever it is about. */
@@ -54,14 +34,16 @@ function start(opts: Parameters<typeof makePortico>[0] = {}) {
   };
   const named = async (name: string) => (await events()).filter((e) => e.event === name);
   /** The keys an event carries besides the ones every event has. */
-  const keys = (e: Sent) => Object.keys(e.properties).filter((key) => !ALWAYS.includes(key)).sort();
+  const keys = (e: Sent) =>
+    Object.keys(e.properties)
+      .filter((key) => !ALWAYS.includes(key))
+      .sort();
   return { p, posts, events, named, keys };
 }
 
 const rpc = (method: string, params: unknown = {}, id = 1) => ({ jsonrpc: "2.0", id, method, params });
 const tool = (name: string, args: Record<string, unknown> = {}) => rpc("tools/call", { name, arguments: args });
-const toolAnswer = async <T>(res: Response | Promise<Response>) =>
-  JSON.parse(((await (await res).json()) as { result: { content: { text: string }[] } }).result.content[0]!.text) as T;
+const toolAnswer = async <T>(res: Response | Promise<Response>) => JSON.parse(((await (await res).json()) as { result: { content: { text: string }[] } }).result.content[0]!.text) as T;
 
 /** What the browser module posts. */
 function report(p: ReturnType<typeof makePortico>, body: unknown, headers: Record<string, string> = {}) {
@@ -679,7 +661,10 @@ describe("server events", () => {
     expect(p.settings.get("analytics_opt_out")).toBe(JSON.stringify([adaId, bobId]));
     // A browser sends its preference with every request, so every call of Ada's and Bob's carries it.
     const adaBrowser = browserWith(p, { DNT: "1" });
-    for (const [browser, cookie, handle] of [[adaBrowser, ada, "ada"], [browserWith(p, { "Sec-GPC": "1" }), bob, "bob"]] as const) {
+    for (const [browser, cookie, handle] of [
+      [adaBrowser, ada, "ada"],
+      [browserWith(p, { "Sec-GPC": "1" }), bob, "bob"],
+    ] as const) {
       expect((await callPerson(browser, cookie, "POST", "/api/welcome", { name: "A Person", handle })).status).toBe(200);
     }
     const joined = await finishJoin(adaBrowser as never, ada, await askToJoin(p, { kind: "agent", name: "helper" }), { mine: true });
@@ -786,9 +771,15 @@ describe("server events", () => {
     expect((await authorize(bob, { name: "duet", handle: "bob", mine: true })).status).toBe(200);
     expect((await authorize(bob, { name: "duet-2" })).status).toBe(200);
     const bobId = p.people.byExternalId("acct-bob")!.id;
-    expect((await named("welcome_completed")).map((e) => [e.distinct_id === bobId, e.properties.via])).toEqual([[false, "consent"], [true, "connector"]]);
+    expect((await named("welcome_completed")).map((e) => [e.distinct_id === bobId, e.properties.via])).toEqual([
+      [false, "consent"],
+      [true, "connector"],
+    ]);
     const connectors = (await named("agent_joined")).filter((e) => e.properties.kind === "connector");
-    expect(connectors.map((e) => [e.distinct_id, e.properties.agent_kind, e.properties.vouched])).toEqual([[bobId, "other", true], [bobId, "other", false]]);
+    expect(connectors.map((e) => [e.distinct_id, e.properties.agent_kind, e.properties.vouched])).toEqual([
+      [bobId, "other", true],
+      [bobId, "other", false],
+    ]);
     expect(keys(connectors[0]!)).toEqual(["agent_id", "agent_kind", "kind", "vouched"]);
     // A refused authorisation joins nothing.
     expect((await authorize(bob, { name: "duet" })).status).toBe(409);
@@ -1272,9 +1263,7 @@ describe("mcp_tool_called", () => {
       expect(e.properties).toMatchObject({ agent_id: grok.agent.id, agent_type: "app", agent_kind: "grok-bot" });
       expect(typeof e.properties.duration_ms).toBe("number");
       expect(e.properties.duration_ms as number).toBeGreaterThanOrEqual(0);
-      expect(keys(e)).toEqual(
-        ["agent_id", "agent_kind", "agent_type", "client_name", "client_version", "duration_ms", "outcome", "tool_name", ...(e.properties.error_code === undefined ? [] : ["error_code"])].sort(),
-      );
+      expect(keys(e)).toEqual(["agent_id", "agent_kind", "agent_type", "client_name", "client_version", "duration_ms", "outcome", "tool_name", ...(e.properties.error_code === undefined ? [] : ["error_code"])].sort());
     }
     // Never an argument, nor the name of a tool that isn't Portico's.
     const all = JSON.stringify(calls);

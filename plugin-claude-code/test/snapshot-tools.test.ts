@@ -16,12 +16,9 @@ import { TOOLS } from "../src/tools";
 function toolText(tool: Tool): string {
   const { name, description, inputSchema, ...rest } = tool;
   const { properties = {}, ...schema } = inputSchema;
-  return [
-    `${name}: ${description}`,
-    ...Object.entries(properties).map(([property, spec]) => `  ${property}: ${JSON.stringify(spec)}`),
-    `  ${JSON.stringify(schema)}`,
-    ...(Object.keys(rest).length ? [`  ${JSON.stringify(rest)}`] : []),
-  ].join("\n");
+  return [`${name}: ${description}`, ...Object.entries(properties).map(([property, spec]) => `  ${property}: ${JSON.stringify(spec)}`), `  ${JSON.stringify(schema)}`, ...(Object.keys(rest).length ? [`  ${JSON.stringify(rest)}`] : [])].join(
+    "\n",
+  );
 }
 
 test("the tools, in the order the plugin lists them", () => {

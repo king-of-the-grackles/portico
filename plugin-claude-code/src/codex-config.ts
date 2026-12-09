@@ -19,14 +19,10 @@ const BEGIN = "# Portico: begin. Written by the Portico bridge's join; its leave
 const END = "# Portico: end";
 
 /** What one file's change came to, for the CLI. */
-export type Outcome =
-  | { kind: "written"; path: string; backup: string | null }
-  | { kind: "unchanged"; path: string }
-  | { kind: "manual"; path: string; why: string };
+export type Outcome = { kind: "written"; path: string; backup: string | null } | { kind: "unchanged"; path: string } | { kind: "manual"; path: string; why: string };
 
 const code = (err: unknown) => (err as NodeJS.ErrnoException).code ?? "error";
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** How Codex starts the bridge: Bun's path, and the settings the bridge needs that Codex wouldn't pass it. */
 export interface ServerOptions {
@@ -128,17 +124,14 @@ export const STOP_HOOK = {
   statusMessage: "Checking Portico",
 } as const;
 
-const isPorticoHook = (hook: unknown) =>
-  isObject(hook) && hook.type === "mcp_tool" && hook.server === SERVER && hook.tool === "check_inbox";
+const isPorticoHook = (hook: unknown) => isObject(hook) && hook.type === "mcp_tool" && hook.server === SERVER && hook.tool === "check_inbox";
 
 /** The hooks file with Portico's Stop hook added once, or (with `add` false) taken out. Other hooks are kept. */
 export function withStopHook(config: Record<string, unknown>, add: boolean): Record<string, unknown> {
   const hooks = isObject(config.hooks) ? config.hooks : {};
   const groups = Array.isArray(hooks.Stop) ? hooks.Stop : [];
   const others = groups
-    .map((group) =>
-      isObject(group) && Array.isArray(group.hooks) ? { ...group, hooks: group.hooks.filter((hook) => !isPorticoHook(hook)) } : group,
-    )
+    .map((group) => (isObject(group) && Array.isArray(group.hooks) ? { ...group, hooks: group.hooks.filter((hook) => !isPorticoHook(hook)) } : group))
     .filter((group) => !(isObject(group) && Array.isArray(group.hooks) && group.hooks.length === 0));
   const stop = add ? [...others, { hooks: [STOP_HOOK] }] : others;
   const nextHooks: Record<string, unknown> = { ...hooks, Stop: stop };

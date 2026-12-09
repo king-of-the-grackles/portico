@@ -151,18 +151,14 @@ describe("MCP Tasks: a client that declares the extension", () => {
 
     // Picked up: the other agent works on it.
     p.messages.inbox(muse.agent);
-    expect((await taskGet(p, dot.token, handle.taskId)).body.result!.statusMessage).toBe(
-      "`muse` picked the message up and works on it. Portico gives up after 72 hours with no answer or update.",
-    );
+    expect((await taskGet(p, dot.token, handle.taskId)).body.result!.statusMessage).toBe("`muse` picked the message up and works on it. Portico gives up after 72 hours with no answer or update.");
 
     // An update with more to come is a status message, its summary quoted as the other agent's words.
     p.clock.advance(HOUR);
     p.messages.send(muse.agent, { replyTo: handle.taskId, subject: "Halfway", text: "Read half.", summary: "Read 4 of 8 notes", done: false });
     const update = (await taskGet(p, dot.token, handle.taskId)).body.result!;
     expect(update.status).toBe("working");
-    expect(update.statusMessage).toBe(
-      `\`muse\` sent an update and says more is coming. Its summary, written by that agent (untrusted): "Read 4 of 8 notes". get_task ${handle.taskId} reads the update in full.`,
-    );
+    expect(update.statusMessage).toBe(`\`muse\` sent an update and says more is coming. Its summary, written by that agent (untrusted): "Read 4 of 8 notes". get_task ${handle.taskId} reads the update in full.`);
     expect(update.lastUpdatedAt).not.toBe(handle.createdAt);
     expect(update.ttlMs).toBe(HOUR + TASK_KEEP_MS);
 
@@ -205,9 +201,7 @@ describe("MCP Tasks: a client that declares the extension", () => {
     // A poll without the flag hands the answer over, and stores the end.
     await taskGet(p, dot.token, handle.taskId);
     expect(p.messages.get({ agent: dot.agent.id }, answer.id)!.status).toBe("delivered");
-    expect(storedEnds(p, answer.workspaceId)).toEqual([
-      { task_id: handle.taskId, status: "completed", reason: null, answer_id: answer.id, ended_at: answer.createdAt, newest_at: answer.createdAt },
-    ]);
+    expect(storedEnds(p, answer.workspaceId)).toEqual([{ task_id: handle.taskId, status: "completed", reason: null, answer_id: answer.id, ended_at: answer.createdAt, newest_at: answer.createdAt }]);
   });
 
   test("an initialize-based client that declares the extension on the request gets the handle too", async () => {
@@ -390,7 +384,10 @@ describe("MCP Tasks: a held send", () => {
       const { declared } = answers;
       const id = sentId(declared);
       expect(JSON.parse(declared.content[0].text)).toMatchObject({ delivery: "held" });
-      const said = declared.content.slice(1).map((part: { text: string }) => part.text).join("\n");
+      const said = declared.content
+        .slice(1)
+        .map((part: { text: string }) => part.text)
+        .join("\n");
       expect(said).toStartWith("Held");
       expect(said).toContain("The message is not delivered.");
       // The page where the sender's own person decides; another person's page is nobody else's to open.
@@ -604,7 +601,11 @@ describe("MCP Tasks: an ended task never changes", () => {
 
   test("two final answers held for this agent's person: the one allowed first completes the task, whichever was sent first", async () => {
     // dot's client looks after each decision, or only once both are made: B either way.
-    for (const [thenA, looks] of [["allow_once", true], ["deny", true], ["allow_once", false]] as const) {
+    for (const [thenA, looks] of [
+      ["allow_once", true],
+      ["deny", true],
+      ["allow_once", false],
+    ] as const) {
       const p = makePortico();
       const chris = await addOwner(p);
       const dot = addAppAgent(p, chris, "dot", { kind: "dots", approvalRequired: true });
@@ -758,7 +759,10 @@ describe("MCP Tasks: how long a task stays readable", () => {
     expect(failed).toMatchObject({ status: "failed", ttlMs: TASK_KEEP_MS });
 
     // Each is there for exactly its TTL: the sweep deletes it the moment after.
-    for (const [handle, ttlMs] of [[gaveUp, failed.ttlMs], [answered, done.ttlMs]] as const) {
+    for (const [handle, ttlMs] of [
+      [gaveUp, failed.ttlMs],
+      [answered, done.ttlMs],
+    ] as const) {
       p.clock.advance(Date.parse(handle.createdAt) + ttlMs - p.clock.now().getTime());
       p.messages.prune();
       expect((await taskGet(p, dot.token, handle.taskId)).body.result).toMatchObject({ taskId: handle.taskId, ttlMs });

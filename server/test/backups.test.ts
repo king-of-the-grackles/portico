@@ -10,7 +10,10 @@ import { startServer } from "../src/server";
 import { addAppAgent, addOwner, DAY, makePortico, T0, testConfig } from "./helpers";
 
 const tempDir = () => mkdtempSync(join(tmpdir(), "portico-backups-"));
-const copies = (folder: string) => readdirSync(folder).filter((name) => name.endsWith(".bak")).sort();
+const copies = (folder: string) =>
+  readdirSync(folder)
+    .filter((name) => name.endsWith(".bak"))
+    .sort();
 /** A copy beside the file, as an upgrade names it, holding nothing: the sweep goes by the name alone. */
 const copyAt = (path: string, version: number, at: Date) => {
   const to = backupPath(path, version, at);

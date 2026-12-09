@@ -35,7 +35,13 @@ export function nonce(length = 5): string {
  */
 export function runId(): string {
   if (!process.env.E2E_RUN_ID) {
-    const kept = KEEP && fs.existsSync(STATE_DIR) ? fs.readdirSync(STATE_DIR).filter((f) => f.endsWith(".json")).sort((a, b) => fs.statSync(path.join(STATE_DIR, b)).mtimeMs - fs.statSync(path.join(STATE_DIR, a)).mtimeMs)[0] : undefined;
+    const kept =
+      KEEP && fs.existsSync(STATE_DIR)
+        ? fs
+            .readdirSync(STATE_DIR)
+            .filter((f) => f.endsWith(".json"))
+            .sort((a, b) => fs.statSync(path.join(STATE_DIR, b)).mtimeMs - fs.statSync(path.join(STATE_DIR, a)).mtimeMs)[0]
+        : undefined;
     process.env.E2E_RUN_ID = kept ? kept.replace(/\.json$/, "") : nonce();
   }
   return process.env.E2E_RUN_ID;

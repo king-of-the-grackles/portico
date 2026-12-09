@@ -50,10 +50,7 @@ export class AgentNotices {
   ) {}
 
   private toNotice(row: Row, wake: boolean): AgentNotice {
-    const text =
-      row.enc_workspace_id === null || !this.sealing
-        ? row.text
-        : this.sealing.keys.open({ portico: row.enc_workspace_id, table: "agent_notices", column: "text", row: row.id }, row.text);
+    const text = row.enc_workspace_id === null || !this.sealing ? row.text : this.sealing.keys.open({ portico: row.enc_workspace_id, table: "agent_notices", column: "text", row: row.id }, row.text);
     return { id: row.id, agentId: row.agent_id, at: row.at, text, wake };
   }
 
@@ -62,9 +59,7 @@ export class AgentNotices {
     const id = this.newId();
     const portico = this.sealing?.keys.on ? this.sealing.keyWorkspace(agentId) : null;
     const stored = portico === null ? text : this.sealing!.keys.seal({ portico, table: "agent_notices", column: "text", row: id }, text);
-    this.db
-      .query("INSERT INTO agent_notices (id, agent_id, at, text, enc_workspace_id) VALUES ($id, $agentId, $at, $text, $portico)")
-      .run({ id, agentId, at: this.now().toISOString(), text: stored, portico });
+    this.db.query("INSERT INTO agent_notices (id, agent_id, at, text, enc_workspace_id) VALUES ($id, $agentId, $at, $text, $portico)").run({ id, agentId, at: this.now().toISOString(), text: stored, portico });
     return id;
   }
 

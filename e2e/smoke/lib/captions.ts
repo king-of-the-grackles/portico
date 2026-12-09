@@ -91,9 +91,7 @@ export function problem(rec: Pick<Recording, "steps" | "total">): string | null 
 export function videoFilter(caps: Caption[], captionDir: string, font: string): string {
   const parts = [`scale=${VIDEO.width}:${VIDEO.height}:flags=lanczos`, `pad=${VIDEO.width}:${VIDEO.height + VIDEO.bar}:0:0:color=0x12302a`];
   caps.forEach((cap, i) => {
-    parts.push(
-      `drawtext=fontfile=${filterPath(font)}:textfile=${filterPath(`${captionDir}/${i}.txt`)}:fontsize=30:fontcolor=white:line_spacing=10:x=32:y=${VIDEO.height + 28}:enable='between(t,${cap.from},${cap.to})'`,
-    );
+    parts.push(`drawtext=fontfile=${filterPath(font)}:textfile=${filterPath(`${captionDir}/${i}.txt`)}:fontsize=30:fontcolor=white:line_spacing=10:x=32:y=${VIDEO.height + 28}:enable='between(t,${cap.from},${cap.to})'`);
   });
   return parts.join(",");
 }

@@ -65,10 +65,7 @@ function requireSameOrigin(core: Core): MiddlewareHandler {
 export function requireSetupDone(core: Core): MiddlewareHandler {
   return async (c, next) => {
     if (!core.settings.setupDone() && !OPEN_BEFORE_SETUP.test(c.req.path)) {
-      return c.json(
-        { error: "setup_required", message: "Portico isn't set up yet. Run portico setup on the host for a setup link." },
-        503,
-      );
+      return c.json({ error: "setup_required", message: "Portico isn't set up yet. Run portico setup on the host for a setup link." }, 503);
     }
     await next();
   };

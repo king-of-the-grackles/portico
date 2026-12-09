@@ -44,8 +44,10 @@ describe("StreamClient against Portico", () => {
   });
 
   /** Opens the stream as a session on the computer, registering it. */
-  const openAs = (key = "key-stream-001", folderId = FOLDER, withToken = () => token) => (signal: AbortSignal) =>
-    new PorticoClient({ url: p.url, token: withToken(), sessionKey: key }).openStream(signal, { repo: "api", folderId });
+  const openAs =
+    (key = "key-stream-001", folderId = FOLDER, withToken = () => token) =>
+    (signal: AbortSignal) =>
+      new PorticoClient({ url: p.url, token: withToken(), sessionKey: key }).openStream(signal, { repo: "api", folderId });
 
   test("passes the hello and nudges through", async () => {
     const watched = watch(openAs());

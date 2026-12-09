@@ -3,20 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  FLOW_NAME,
-  SMOKE_LINE,
-  checkFiles,
-  deployOnlyInWorkflows,
-  importBoundaries,
-  importsOf,
-  noFixedPorts,
-  noKillByName,
-  pullRequestFromEvent,
-  repoFiles,
-  smokeFlows,
-  visibleNamesFlows,
-} from "../../scripts/check-rules";
+import { FLOW_NAME, SMOKE_LINE, checkFiles, deployOnlyInWorkflows, importBoundaries, importsOf, noFixedPorts, noKillByName, pullRequestFromEvent, repoFiles, smokeFlows, visibleNamesFlows } from "../../scripts/check-rules";
 
 const root = join(import.meta.dir, "..", "..");
 const file = (path: string, ...lines: string[]) => ({ path, text: lines.join("\n") });
@@ -28,11 +15,7 @@ describe("rule 1: no stopping processes by name", () => {
   });
 
   test("pkill and killall fail in scripts/, e2e/ and server/scripts/, with the file and the line", () => {
-    const findings = noKillByName([
-      file("e2e/local.sh", "#!/usr/bin/env bash", "pkill -f 'portico serve'"),
-      file("scripts/build.ts", 'Bun.spawnSync(["killall", "bun"]);'),
-      file("server/scripts/dev-seed.ts", "", "", "// then: pkill bun"),
-    ]);
+    const findings = noKillByName([file("e2e/local.sh", "#!/usr/bin/env bash", "pkill -f 'portico serve'"), file("scripts/build.ts", 'Bun.spawnSync(["killall", "bun"]);'), file("server/scripts/dev-seed.ts", "", "", "// then: pkill bun")]);
     expect(where(findings)).toEqual(["e2e/local.sh:2", "scripts/build.ts:1", "server/scripts/dev-seed.ts:3"]);
     expect(findings[0]!.message).toContain("process by the ID");
   });
@@ -271,9 +254,7 @@ describe("rule 5: import boundaries", () => {
   });
 
   test("the outer folders import core, and only the boundaries listed are checked", async () => {
-    expect(
-      await boundaries(file("server/src/web/a.ts", 'import { x } from "../core/x";', 'import { requirePerson } from "../api/context";'), file("server/src/api/b.ts", 'import { readJson } from "../agent-api/rest";')),
-    ).toEqual([]);
+    expect(await boundaries(file("server/src/web/a.ts", 'import { x } from "../core/x";', 'import { requirePerson } from "../api/context";'), file("server/src/api/b.ts", 'import { readJson } from "../agent-api/rest";'))).toEqual([]);
   });
 
   test("server/src never imports from server/test, server/scripts, e2e or scripts; tests import server/src", async () => {
@@ -289,9 +270,7 @@ describe("rule 5: import boundaries", () => {
     const both = file("server/src/core/core.ts", 'import type { AgentStreams } from "../agent-api/stream";', 'import type { PersonStreams } from "../api/events";');
     expect(await importBoundaries([both])).toEqual([]);
     const one = file("server/src/core/core.ts", 'import type { AgentStreams } from "../agent-api/stream";');
-    expect(await importBoundaries([one])).toEqual([
-      { path: "server/src/core/core.ts", line: 0, message: "no longer imports server/src/api/events: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts." },
-    ]);
+    expect(await importBoundaries([one])).toEqual([{ path: "server/src/core/core.ts", line: 0, message: "no longer imports server/src/api/events: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts." }]);
     expect(await importBoundaries([file("server/src/core/other.ts", "export const x = 1;")])).toEqual([
       { path: "server/src/core/core.ts", line: 0, message: "is gone, and with it the import of server/src/agent-api/stream: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts." },
       { path: "server/src/core/core.ts", line: 0, message: "is gone, and with it the import of server/src/api/events: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts." },
@@ -394,7 +373,9 @@ describe("the files checked", () => {
   afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
   test("tracked and new files are read; ignored and binary files, and the rules script itself, are not", async () => {
-    const paths = repoFiles(repo).map((f) => f.path).sort();
+    const paths = repoFiles(repo)
+      .map((f) => f.path)
+      .sort();
     expect(paths).toEqual([".gitignore", "scripts/new.sh", "scripts/tracked.sh"]);
     expect(where(await checkFiles(repoFiles(repo), [])).sort()).toEqual(["scripts/new.sh:1", "scripts/tracked.sh:1"]);
   });

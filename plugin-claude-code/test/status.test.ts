@@ -139,9 +139,19 @@ describe("SessionWatcher", () => {
       await waitFor(() => reports.length === 1);
       expect(watcher.facts().state).toBe("blocked");
       expect(reports[0]).toEqual({
-        status: "busy", doing: null, repo: "dialog", branch: "main",
-        state: "blocked", until: null, model: null, context_tokens: null, context_window: null, context_percent: null,
-        last_turn_at: "2026-12-03T09:07:00.000Z", plugin_version: "0.17.0", claude_code_version: "2.1.334",
+        status: "busy",
+        doing: null,
+        repo: "dialog",
+        branch: "main",
+        state: "blocked",
+        until: null,
+        model: null,
+        context_tokens: null,
+        context_window: null,
+        context_percent: null,
+        last_turn_at: "2026-12-03T09:07:00.000Z",
+        plugin_version: "0.17.0",
+        claude_code_version: "2.1.334",
       });
     } finally {
       watcher.stop();
@@ -152,8 +162,15 @@ describe("SessionWatcher", () => {
     const base = sessionFacts({ registry: null, hooks: null, line: null, transcript: null, now: 0 });
     const odd = { ...base, state: "paused" as const, until: Date.parse("2026-12-03T14:00:00Z"), model: "claude fable", contextTokens: 20_000_000, contextWindow: 999, contextPercent: 101, lastTurnAt: Number.NaN };
     expect(factsReport(odd, { plugin: "0.17", claudeCode: "2.1.334" })).toEqual({
-      state: "paused", until: "2026-12-03T14:00:00.000Z", model: null, context_tokens: null, context_window: null, context_percent: null,
-      last_turn_at: null, plugin_version: null, claude_code_version: "2.1.334",
+      state: "paused",
+      until: "2026-12-03T14:00:00.000Z",
+      model: null,
+      context_tokens: null,
+      context_window: null,
+      context_percent: null,
+      last_turn_at: null,
+      plugin_version: null,
+      claude_code_version: "2.1.334",
     });
     const fine = { ...base, until: 1, model: "claude-fable-5-2[1m]", contextTokens: 412_000, contextWindow: 1_000_000, contextPercent: 41.2 };
     // A reset time goes only with paused.
@@ -210,9 +227,7 @@ describe("SessionWatcher", () => {
         entry({
           type: "assistant",
           message: {
-            content: [
-              { type: "tool_use", name: "TodoWrite", input: { todos: [{ content: "Add tests", activeForm: "Adding tests", status: "in_progress" }] } },
-            ],
+            content: [{ type: "tool_use", name: "TodoWrite", input: { todos: [{ content: "Add tests", activeForm: "Adding tests", status: "in_progress" }] } }],
           },
         }),
     );
@@ -305,9 +320,7 @@ describe("SessionWatcher", () => {
       await waitFor(() => logs.lines.some((l) => l.msg === "status_report_failed"));
       await Bun.sleep(50);
       // Logged once per failure streak, not on every poll.
-      expect(logs.lines.filter((l) => l.msg === "status_report_failed")).toEqual([
-        { level: "warn", msg: "status_report_failed", fields: { error: "ApiError" } },
-      ]);
+      expect(logs.lines.filter((l) => l.msg === "status_report_failed")).toEqual([{ level: "warn", msg: "status_report_failed", fields: { error: "ApiError" } }]);
       fail = false;
       await waitFor(() => sent.length === 1);
       expect(sent[0]).toMatchObject({ status: "busy", branch: "secret-branch" });

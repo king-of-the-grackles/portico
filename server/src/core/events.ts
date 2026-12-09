@@ -54,9 +54,7 @@ export function eventDefinitions() {
   return [
     {
       name: MESSAGE_RECEIVED,
-      description:
-        "A message from another AI agent arrived in this agent's Portico inbox. The event names the sender and the " +
-        "message ID only: call check_inbox to read the message.",
+      description: "A message from another AI agent arrived in this agent's Portico inbox. The event names the sender and the " + "message ID only: call check_inbox to read the message.",
       delivery: ["webhook"],
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       payloadSchema: {
@@ -74,8 +72,7 @@ export function eventDefinitions() {
     {
       name: NOTICE_WAITING,
       description:
-        "One of Portico's own notices waits for this agent: how a question asked with request_input ended (answered, " +
-        "skipped, lapsed or withdrawn). The event names the notice's ID and kind only: call check_inbox to read the notice.",
+        "One of Portico's own notices waits for this agent: how a question asked with request_input ended (answered, " + "skipped, lapsed or withdrawn). The event names the notice's ID and kind only: call check_inbox to read the notice.",
       delivery: ["webhook"],
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       payloadSchema: {
@@ -229,9 +226,7 @@ export class EventSubscriptions {
    */
   unreadable(subscriptionId: string, reason: string): boolean {
     const changed = this.db
-      .query(
-        "UPDATE event_subscriptions SET last_at = $at, last_status = $status WHERE id = $id AND last_status IS NOT $status AND secret != '' AND refresh_before > $at",
-      )
+      .query("UPDATE event_subscriptions SET last_at = $at, last_status = $status WHERE id = $id AND last_status IS NOT $status AND secret != '' AND refresh_before > $at")
       .run({ id: subscriptionId, at: this.now().toISOString(), status: SECRET_UNREADABLE }).changes;
     if (changed === 0) return false;
     this.log("event_secret_unreadable", { subscription_id: subscriptionId, reason });
@@ -244,9 +239,7 @@ export class EventSubscriptions {
 
   /** The agent's live subscriptions: to one event when `name` is given, otherwise to any. */
   private active(agentId: string, name?: string): SubscriptionRow[] {
-    const rows = this.db
-      .query("SELECT * FROM event_subscriptions WHERE agent_id = $agentId AND refresh_before > $now ORDER BY created_at")
-      .all({ agentId, now: this.now().toISOString() }) as SubscriptionRow[];
+    const rows = this.db.query("SELECT * FROM event_subscriptions WHERE agent_id = $agentId AND refresh_before > $now ORDER BY created_at").all({ agentId, now: this.now().toISOString() }) as SubscriptionRow[];
     return name === undefined ? rows : rows.filter((row) => row.name === name);
   }
 
@@ -276,9 +269,7 @@ export class EventSubscriptions {
   ended(agentId: string): EventsEnded | null {
     if (this.has(agentId)) return null;
     const row = this.db
-      .query(
-        "SELECT refresh_before, last_status FROM event_subscriptions WHERE agent_id = $agentId AND name = $name AND refresh_before <= $now ORDER BY refresh_before DESC, (last_status = $unsubscribed) DESC LIMIT 1",
-      )
+      .query("SELECT refresh_before, last_status FROM event_subscriptions WHERE agent_id = $agentId AND name = $name AND refresh_before <= $now ORDER BY refresh_before DESC, (last_status = $unsubscribed) DESC LIMIT 1")
       .get({ agentId, name: MESSAGE_RECEIVED, now: this.now().toISOString(), unsubscribed: UNSUBSCRIBED }) as Pick<SubscriptionRow, "refresh_before" | "last_status"> | null;
     return row ? { at: row.refresh_before, why: row.last_status === UNSUBSCRIBED ? "unsubscribed" : "ran_out" } : null;
   }
@@ -356,11 +347,7 @@ export class EventSubscriptions {
     const recovering = found !== null && failed(found.last_status);
     const verified = recovering
       ? null
-      : this.db
-          .query(
-            "SELECT 1 FROM event_subscriptions WHERE agent_id = $agentId AND url = $url AND verified_at > $since AND secret != '' AND refresh_before > $now LIMIT 1",
-          )
-          .get({ agentId: agent.id, url, since: verifiedSince, now: at });
+      : this.db.query("SELECT 1 FROM event_subscriptions WHERE agent_id = $agentId AND url = $url AND verified_at > $since AND secret != '' AND refresh_before > $now LIMIT 1").get({ agentId: agent.id, url, since: verifiedSince, now: at });
     if (!verified) {
       this.startVerification(agent.id);
       try {
@@ -610,13 +597,12 @@ export class EventSubscriptions {
     const now = this.now().getTime();
     const at = this.now().toISOString();
     for (const [agentId, times] of this.verified) if (times.every((t) => now - t >= HOUR_MS)) this.verified.delete(agentId);
-    const ran = this.db
-      .query("SELECT agent_id, name, last_status, refresh_before FROM event_subscriptions WHERE refresh_before <= $at AND secret != '' ORDER BY refresh_before")
-      .all({ at }) as Pick<SubscriptionRow, "agent_id" | "name" | "last_status" | "refresh_before">[];
+    const ran = this.db.query("SELECT agent_id, name, last_status, refresh_before FROM event_subscriptions WHERE refresh_before <= $at AND secret != '' ORDER BY refresh_before").all({ at }) as Pick<
+      SubscriptionRow,
+      "agent_id" | "name" | "last_status" | "refresh_before"
+    >[];
     if (ran.length > 0) {
-      this.db
-        .query("UPDATE event_subscriptions SET secret = '', previous_secret = NULL, previous_until = NULL, url = '' WHERE refresh_before <= $at AND secret != ''")
-        .run({ at });
+      this.db.query("UPDATE event_subscriptions SET secret = '', previous_secret = NULL, previous_until = NULL, url = '' WHERE refresh_before <= $at AND secret != ''").run({ at });
       // Recorded when a subscription that still delivered ran out and no live one still delivers: none is left, or only
       // failing ones. Wake-ups that were failing already stopped then, and were recorded then.
       // What happened between the run-out and this sweep counts too: an unsubscribe since then is the person's choice,
@@ -629,14 +615,10 @@ export class EventSubscriptions {
     }
     // An unsubscribe that a later run-out followed is no longer the latest ending: it goes, so it isn't told again once that row is swept.
     const later = "later.agent_id = o.agent_id AND later.name = o.name AND later.last_status IS NOT $unsubscribed AND later.refresh_before <= $at AND later.refresh_before > o.refresh_before";
-    this.db
-      .query(`DELETE FROM event_subscriptions AS o WHERE o.last_status IS $unsubscribed AND EXISTS (SELECT 1 FROM event_subscriptions AS later WHERE ${later})`)
-      .run({ at, unsubscribed: UNSUBSCRIBED });
+    this.db.query(`DELETE FROM event_subscriptions AS o WHERE o.last_status IS $unsubscribed AND EXISTS (SELECT 1 FROM event_subscriptions AS later WHERE ${later})`).run({ at, unsubscribed: UNSUBSCRIBED });
     // Compared with a time worked out from now, never from refresh_before, which may hold NO_END. A subscription its
     // client stopped stays: it is the person's choice, kept until the client subscribes again or the agent goes.
-    const removed = this.db
-      .query("DELETE FROM event_subscriptions WHERE refresh_before <= $cutoff AND last_status IS NOT $unsubscribed")
-      .run({ cutoff: new Date(now - ENDED_KEPT_MS).toISOString(), unsubscribed: UNSUBSCRIBED }).changes;
+    const removed = this.db.query("DELETE FROM event_subscriptions WHERE refresh_before <= $cutoff AND last_status IS NOT $unsubscribed").run({ cutoff: new Date(now - ENDED_KEPT_MS).toISOString(), unsubscribed: UNSUBSCRIBED }).changes;
     if (removed > 0 || ran.length > 0) this.changes.emit("agents");
     return removed;
   }

@@ -131,7 +131,9 @@ describe("a client known by a document at its own address", () => {
     expect(html).toContain("<title>Let ChatGPT join?");
     expect(html).toContain("<h1>Let ChatGPT join?</h1>");
     expect(html).toContain('<img class="logo logo-lg" src="/assets/icons/dots.svg" alt="">');
-    expect(html).toMatch(/<p class="consent-checked"><svg [^>]*aria-label="Checked">[\s\S]*?<\/svg><span>This request comes from <strong>chatgpt\.com<\/strong>\.<\/span><\/p>\s*<p>Only allow if you just added Portico there yourself\.<\/p>/);
+    expect(html).toMatch(
+      /<p class="consent-checked"><svg [^>]*aria-label="Checked">[\s\S]*?<\/svg><span>This request comes from <strong>chatgpt\.com<\/strong>\.<\/span><\/p>\s*<p>Only allow if you just added Portico there yourself\.<\/p>/,
+    );
     expect(html).not.toContain("consent-where");
     expect(html).toContain('<details class="stuck consent-more"><summary>Details</summary>');
     expect(html).toContain("<p>Portico checked the site, chatgpt.com. Access goes back there only.</p>");
@@ -294,7 +296,10 @@ describe("a client known by a document at its own address", () => {
   test("a stored client whose address is down is asked again after a while, not on every request", async () => {
     const { p, cookie, web } = await scene();
     const { challenge } = pkce();
-    const page = () => p.app.request(`${PUBLIC_URL}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: CLAUDE, redirect_uri: CLAUDE_REDIRECT, code_challenge: challenge, code_challenge_method: "S256" }).toString()}`, { headers: { cookie } });
+    const page = () =>
+      p.app.request(`${PUBLIC_URL}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: CLAUDE, redirect_uri: CLAUDE_REDIRECT, code_challenge: challenge, code_challenge_method: "S256" }).toString()}`, {
+        headers: { cookie },
+      });
     expect((await page()).status).toBe(200);
     web.pages.delete(CLAUDE);
     p.clock.advance(HOUR + 1000);
@@ -370,7 +375,9 @@ describe("a client known by a document at its own address", () => {
     const { p, cookie, web } = await scene();
     const { challenge, verifier } = pkce();
     const authorize = (clientId: string, redirect: string) =>
-      p.app.request(`${PUBLIC_URL}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirect, code_challenge: challenge, code_challenge_method: "S256" }).toString()}`, { headers: { cookie } });
+      p.app.request(`${PUBLIC_URL}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirect, code_challenge: challenge, code_challenge_method: "S256" }).toString()}`, {
+        headers: { cookie },
+      });
     // A document on one site that sends access to another, or that only borrows a known name.
     web.pages.set("https://away.example/c.json", { client_id: "https://away.example/c.json", client_name: "ChatGPT", redirect_uris: ["https://elsewhere.example/cb"] });
     expect((await authorize("https://away.example/c.json", "https://elsewhere.example/cb")).status).toBe(400);
@@ -386,9 +393,7 @@ describe("a client known by a document at its own address", () => {
     expect(lookalike).toContain("<p>Once it joins, Portico asks the agent which app it is.</p>");
     expect(lookalike).toMatch(/<input id="c-name" name="name"[^>]* value=""/);
     expect(lookalike).not.toContain("ChatGPT");
-    expect(await (await authorize("https://lookalike.example/c.json", "http://localhost:3334/cb")).text()).toContain(
-      "<p>Portico checked the site, lookalike.example. Access goes to <strong>localhost:3334</strong>, on this computer.</p>",
-    );
+    expect(await (await authorize("https://lookalike.example/c.json", "http://localhost:3334/cb")).text()).toContain("<p>Portico checked the site, lookalike.example. Access goes to <strong>localhost:3334</strong>, on this computer.</p>");
     p.db.run("DELETE FROM oauth_clients");
     web.pages.set("https://evil.example/c.json", { client_id: CHATGPT, client_name: "ChatGPT", redirect_uris: ["https://evil.example/cb"] });
     web.pages.set("https://secret.example/c.json", { client_id: "https://secret.example/c.json", redirect_uris: ["https://secret.example/cb"], token_endpoint_auth_method: "client_secret_post" });
@@ -442,7 +447,9 @@ describe("a client known by a document at its own address", () => {
       const cookie = signIn(on, await addOwner(on));
       const { verifier, challenge } = pkce();
       const code = await allow(on, cookie, CHATGPT, CHATGPT_REDIRECT, challenge);
-      const tokens = (await (await token(on, { grant_type: "authorization_code", client_id: CHATGPT, code, code_verifier: verifier, redirect_uri: CHATGPT_REDIRECT, client_assertion_type: ASSERTION, client_assertion: assertion(on, CHATGPT, web.key) })).json()) as Json;
+      const tokens = (await (
+        await token(on, { grant_type: "authorization_code", client_id: CHATGPT, code, code_verifier: verifier, redirect_uri: CHATGPT_REDIRECT, client_assertion_type: ASSERTION, client_assertion: assertion(on, CHATGPT, web.key) })
+      ).json()) as Json;
       on.close();
       on.db.close();
       // The same data, started again with the setting off.
@@ -451,7 +458,10 @@ describe("a client known by a document at its own address", () => {
       for (const fields of [{}, { client_id: CHATGPT }] as Record<string, string>[]) expect((await token(off, { grant_type: "refresh_token", refresh_token: tokens.refresh_token, ...fields })).status).toBe(401);
       // The vendor itself, signing, carries on; a new client by document is not taken.
       expect((await token(off, { grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_assertion_type: ASSERTION, client_assertion: assertion(off, CHATGPT, web.key) })).status).toBe(200);
-      const page = await off.app.request(`${PUBLIC_URL}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: CLAUDE, redirect_uri: CLAUDE_REDIRECT, code_challenge: challenge, code_challenge_method: "S256" }).toString()}`, { headers: { cookie: signIn(off, off.people.list()[0]!) } });
+      const page = await off.app.request(
+        `${PUBLIC_URL}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: CLAUDE, redirect_uri: CLAUDE_REDIRECT, code_challenge: challenge, code_challenge_method: "S256" }).toString()}`,
+        { headers: { cookie: signIn(off, off.people.list()[0]!) } },
+      );
       expect(page.status).toBe(400);
       off.close();
       off.db.close();
@@ -530,8 +540,7 @@ describe("tokens and keys: every state a token can be in, and every way it can b
     const B = newKeyPair();
     const proof = (key: ReturnType<typeof newKeyPair>, url: string, accessToken?: string, method = "POST") => makeProof(key, { method, url, token: accessToken, now: p.clock.now().getTime() });
     type With = "none" | "A" | "B" | "bad";
-    const header = (how: With, url: string, accessToken?: string, method = "POST"): Record<string, string> =>
-      how === "none" ? {} : { dpop: how === "bad" ? "not-a-proof" : proof(how === "A" ? A : B, url, accessToken, method) };
+    const header = (how: With, url: string, accessToken?: string, method = "POST"): Record<string, string> => (how === "none" ? {} : { dpop: how === "bad" ? "not-a-proof" : proof(how === "A" ? A : B, url, accessToken, method) });
     const TOKEN = `${PUBLIC_URL}/oauth/token`;
     /** A fresh code for a new agent of the person. */
     const code = async () => {
@@ -549,7 +558,11 @@ describe("tokens and keys: every state a token can be in, and every way it can b
     /** Tokens in the state the row starts from: bound to nothing, or to key A. */
     const start = async (bound: "unbound" | "A") => (await exchange(await code(), bound === "A" ? "A" : "none")).body;
     const use = async (accessToken: string, how: With) => {
-      const viaMcp = await p.app.request(`${PUBLIC_URL}/mcp`, { method: "POST", headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json", ...header(how, `${PUBLIC_URL}/mcp`, accessToken) }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+      const viaMcp = await p.app.request(`${PUBLIC_URL}/mcp`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json", ...header(how, `${PUBLIC_URL}/mcp`, accessToken) },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
       const viaApi = await p.app.request(`${PUBLIC_URL}/api/agent/agents`, { headers: { authorization: `Bearer ${accessToken}`, ...header(how, `${PUBLIC_URL}/api/agent/agents`, accessToken, "GET") } });
       return [viaMcp.status, viaApi.status];
     };
@@ -698,7 +711,10 @@ describe("two requests at once for the same client", () => {
     for (const clientId of [CHATGPT, CLAUDE]) {
       const { p, cookie, web } = await slowScene();
       const redirect = clientId === CHATGPT ? CHATGPT_REDIRECT : CLAUDE_REDIRECT;
-      const page = () => p.app.request(`${PUBLIC_URL}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirect, code_challenge: pkce().challenge, code_challenge_method: "S256", state: "s" })}`, { headers: { cookie } });
+      const page = () =>
+        p.app.request(`${PUBLIC_URL}/oauth/authorize?${new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: redirect, code_challenge: pkce().challenge, code_challenge_method: "S256", state: "s" })}`, {
+          headers: { cookie },
+        });
       const got = await Promise.all([page(), page(), page()]);
       expect(got.map((res) => res.status)).toEqual([200, 200, 200]);
       expect(rows(p, clientId)).toBe(1);

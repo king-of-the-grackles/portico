@@ -65,18 +65,8 @@ export function readComputerFile(path: string): ComputerFile | null {
   }
   const record = (data ?? {}) as Record<string, unknown>;
   const off = record.off ?? [];
-  if (
-    typeof data !== "object" ||
-    data === null ||
-    !nonEmpty(record.url) ||
-    !nonEmpty(record.computer) ||
-    !nonEmpty(record.token) ||
-    !Array.isArray(off) ||
-    !off.every((folder) => typeof folder === "string")
-  ) {
-    throw new ComputerFileError(
-      `${path} is not a computer file: "url", "computer" and "token" strings and an "off" list are required.`,
-    );
+  if (typeof data !== "object" || data === null || !nonEmpty(record.url) || !nonEmpty(record.computer) || !nonEmpty(record.token) || !Array.isArray(off) || !off.every((folder) => typeof folder === "string")) {
+    throw new ComputerFileError(`${path} is not a computer file: "url", "computer" and "token" strings and an "off" list are required.`);
   }
   const key = record.key as { thumbprint?: unknown; storage?: unknown } | undefined;
   const keyRef =

@@ -50,14 +50,7 @@ export function homeData(core: Core, me: Person, route: Route): HomeData {
     workspacePage,
     route: resolved,
     today: resolved.page === "today" ? todayData(core, me, serverMidnight(core.now())) : null,
-    tasks:
-      resolved.page === "activity"
-        ? taskListData(core, me, {})
-        : resolved.page === "agent"
-          ? taskListData(core, me, { agent: resolved.id })
-          : resolved.page === "workspace"
-            ? taskListData(core, me, { workspace: resolved.id })
-            : null,
+    tasks: resolved.page === "activity" ? taskListData(core, me, {}) : resolved.page === "agent" ? taskListData(core, me, { agent: resolved.id }) : resolved.page === "workspace" ? taskListData(core, me, { workspace: resolved.id }) : null,
     agentPage,
   };
 }
@@ -74,13 +67,7 @@ export function homePage(core: Core): Hono<PersonEnv> {
     if (open.page !== data.route.page) return c.redirect("/", 303);
     const first = renderHome(homeState({ ...data, now: core.now().getTime() }));
     const title =
-      data.route.page === "activity"
-        ? "Activity"
-        : data.route.page === "agent"
-          ? (data.agentPage?.agent.display ?? "Agent")
-          : data.route.page === "workspace"
-            ? porticoHeading(data.workspacePage?.workspace.name ?? "A Portico")
-            : "Today";
+      data.route.page === "activity" ? "Activity" : data.route.page === "agent" ? (data.agentPage?.agent.display ?? "Agent") : data.route.page === "workspace" ? porticoHeading(data.workspacePage?.workspace.name ?? "A Portico") : "Today";
     return sendPage(c, {
       // "Launch on Portico", but "Personal Portico" as it is.
       title: /\bPortico$/.test(title) ? title : `${title} on Portico`,

@@ -68,17 +68,7 @@ export function pluginLock(rootText: string): string {
     `{\n${Object.entries(value)
       .map(([key, item]) => `${indent}  ${JSON.stringify(key)}: ${typeof item === "object" ? object(item, `${indent}  `) : JSON.stringify(item)},\n`)
       .join("")}${indent}}`;
-  return [
-    "{",
-    `  "lockfileVersion": ${root.lockfileVersion},`,
-    `  "configVersion": ${root.configVersion},`,
-    `  "workspaces": ${object({ "": workspace }, "  ")},`,
-    `  "packages": {`,
-    lines.join("\n\n"),
-    "  }",
-    "}",
-    "",
-  ].join("\n");
+  return ["{", `  "lockfileVersion": ${root.lockfileVersion},`, `  "configVersion": ${root.configVersion},`, `  "workspaces": ${object({ "": workspace }, "  ")},`, `  "packages": {`, lines.join("\n\n"), "  }", "}", ""].join("\n");
 }
 
 if (import.meta.main) {

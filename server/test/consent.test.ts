@@ -25,7 +25,9 @@ import {
   PUBLIC_URL,
   signIn,
   type TestPortico,
-  visibleCopy, acquaint } from "./helpers";
+  visibleCopy,
+  acquaint,
+} from "./helpers";
 
 const MAIL = { apiKey: "re_test_key", from: "Portico <notices@mail.portico.example>", webhookSecret: null };
 
@@ -589,8 +591,7 @@ describe("anyone can ask to join, so asking is limited and tells nothing", () =>
   test("starts are limited per address, and so is how many wait at once", async () => {
     const p = makePortico();
     await addOwner(p);
-    const start = (from: string) =>
-      p.app.request("/api/join", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": from }, body: JSON.stringify({ kind: "agent", name: "helper" }) });
+    const start = (from: string) => p.app.request("/api/join", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": from }, body: JSON.stringify({ kind: "agent", name: "helper" }) });
     const statuses: number[] = [];
     for (let i = 0; i < LIMITS.consentStartsPerClient + 1; i++) statuses.push((await start("203.0.113.5")).status);
     // Five wait at once; the rest of the ten starts are turned away for that, and the eleventh for the starts themselves.
@@ -624,8 +625,7 @@ describe("anyone can ask to join, so asking is limited and tells nothing", () =>
     expect((await before.app.request("/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(503);
     const p = makePortico();
     await addOwner(p);
-    const start = (body: unknown, from: string) =>
-      p.app.request("/api/join", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": from }, body: JSON.stringify(body) });
+    const start = (body: unknown, from: string) => p.app.request("/api/join", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": from }, body: JSON.stringify(body) });
     expect((await start({ kind: "person", name: "x" }, "a")).status).toBe(400);
     expect((await start({ kind: "agent" }, "b")).status).toBe(400);
     expect((await start({ kind: "agent", name: "Muse Work" }, "c")).status).toBe(400);
@@ -635,8 +635,7 @@ describe("anyone can ask to join, so asking is limited and tells nothing", () =>
 });
 
 describe("what an agent asks its person, through the page", () => {
-  const tool = async (p: TestPortico, token: string, name: string, args: unknown = {}) =>
-    (await (await callAs(p, { token }, "POST", `/api/agent/portico-tools/${name}`, args)).json()) as Record<string, any>;
+  const tool = async (p: TestPortico, token: string, name: string, args: unknown = {}) => (await (await callAs(p, { token }, "POST", `/api/agent/portico-tools/${name}`, args)).json()) as Record<string, any>;
 
   test("each kind: only that person opens the page, the words are Portico's, and Allow does what was asked, with no code anywhere", async () => {
     const { p, chris, robert, maya, muse, scout, launch, cookies } = await world();
@@ -1123,9 +1122,7 @@ describe("a held message's page", () => {
       expect(p.messages.get({ person: chris.id }, message.id)!.status).toBe("withdrawn");
       const copy = await copyOf(p, message.id, cookies.chris);
       expect(copy).toContain("Not delivered");
-      expect(copy).toMatch(
-        /You allowed this message at .+?, but it was withdrawn before “muse” picked it up: the Portico it came through was paused or deleted, or one of the two agents left it\./,
-      );
+      expect(copy).toMatch(/You allowed this message at .+?, but it was withdrawn before “muse” picked it up: the Portico it came through was paused or deleted, or one of the two agents left it\./);
       expect(copy).not.toContain("before anyone decided");
     }
     // Paused while it still waited for Chris: nobody decided.

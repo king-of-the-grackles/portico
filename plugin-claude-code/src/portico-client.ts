@@ -359,7 +359,9 @@ export class PorticoClient {
    * (`notes` says what was cut, as Portico would). Anything that isn't a well-formed message goes as it is, unsigned:
    * Portico answers what is wrong with it.
    */
-  private signed<T extends { to?: string; subject: string; text: string; reply_to?: string; summary?: string; done?: unknown; no_reply_needed?: unknown; key?: string; attachments?: unknown }>(body: T): { body: T & { signed?: string }; notes: string[] } {
+  private signed<T extends { to?: string; subject: string; text: string; reply_to?: string; summary?: string; done?: unknown; no_reply_needed?: unknown; key?: string; attachments?: unknown }>(
+    body: T,
+  ): { body: T & { signed?: string }; notes: string[] } {
     const signer = this.keyRemoved ? undefined : this.opts.signer;
     const given = body.attachments === undefined || body.attachments === null ? [] : body.attachments;
     const oneLine = (text: string) => !/[\r\n\u0085\u2028\u2029]/.test(text);
@@ -387,19 +389,23 @@ export class PorticoClient {
     const subject = fit("subject", body.subject.trim());
     const summary = typeof body.summary === "string" && body.summary.trim() !== "" ? fit("summary", body.summary.trim()) : null;
     const key = typeof body.key === "string" && body.key.trim() !== "" ? body.key.trim() : null;
-    const signed = signMessage(signer, {
-      server: this.opts.url,
-      from: this.self.address,
-      to: typeof body.to === "string" && body.to.trim() !== "" ? body.to.trim() : null,
-      replyTo: typeof body.reply_to === "string" && body.reply_to !== "" ? body.reply_to : null,
-      subject,
-      text: body.text,
-      summary,
-      done: body.done !== false,
-      noReplyNeeded: body.no_reply_needed === true,
-      files,
-      key,
-    }, this.opts.now?.());
+    const signed = signMessage(
+      signer,
+      {
+        server: this.opts.url,
+        from: this.self.address,
+        to: typeof body.to === "string" && body.to.trim() !== "" ? body.to.trim() : null,
+        replyTo: typeof body.reply_to === "string" && body.reply_to !== "" ? body.reply_to : null,
+        subject,
+        text: body.text,
+        summary,
+        done: body.done !== false,
+        noReplyNeeded: body.no_reply_needed === true,
+        files,
+        key,
+      },
+      this.opts.now?.(),
+    );
     return { body: { ...body, subject, ...(summary !== null ? { summary } : {}), signed }, notes };
   }
 
@@ -412,9 +418,7 @@ export class PorticoClient {
   }
 
   /** This agent's tasks, newest first; open ones unless `outcome` says otherwise. Portico checks every value. */
-  listTasks(
-    filter: { outcome?: string; with?: string; since?: string; before?: string; limit?: string } = {},
-  ): Promise<{ tasks: AgentTask[]; more: boolean }> {
+  listTasks(filter: { outcome?: string; with?: string; since?: string; before?: string; limit?: string } = {}): Promise<{ tasks: AgentTask[]; more: boolean }> {
     const query = new URLSearchParams();
     for (const [name, value] of Object.entries(filter)) if (value !== undefined) query.set(name, value);
     const qs = query.toString();
@@ -511,19 +515,10 @@ export class PorticoClient {
    * result, or the JSON-RPC error as Portico gave it. Throws ApiError when Portico can't be reached or answers something
    * else.
    */
-  async mcpTask(
-    method: string,
-    params: Record<string, unknown>,
-    signal?: AbortSignal,
-  ): Promise<{ result: Record<string, unknown> } | { error: { code: number; message: string; data?: unknown } }> {
+  async mcpTask(method: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<{ result: Record<string, unknown> } | { error: { code: number; message: string; data?: unknown } }> {
     const given = params._meta && typeof params._meta === "object" && !Array.isArray(params._meta) ? (params._meta as Record<string, unknown>) : {};
     const meta = { ...given, [CLIENT_CAPABILITIES]: { extensions: { [TASKS_EXTENSION]: {} } } };
-    const answer = await this.call<{ result?: unknown; error?: { code?: unknown; message?: unknown; data?: unknown } }>(
-      "POST",
-      "/mcp",
-      { jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: meta } },
-      { signal },
-    );
+    const answer = await this.call<{ result?: unknown; error?: { code?: unknown; message?: unknown; data?: unknown } }>("POST", "/mcp", { jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: meta } }, { signal });
     if (answer.result && typeof answer.result === "object" && !Array.isArray(answer.result)) return { result: answer.result as Record<string, unknown> };
     const error = answer.error;
     if (error && typeof error.code === "number" && typeof error.message === "string") {
@@ -560,12 +555,7 @@ export class PorticoClient {
   }
 
   /** With `signal`, the request also ends when the signal aborts, e.g. a cancelled tool call. */
-  private async call<T>(
-    method: "GET" | "POST" | "PATCH",
-    path: string,
-    body?: unknown,
-    opts: { timeoutMs?: number; signal?: AbortSignal } = {},
-  ): Promise<T> {
+  private async call<T>(method: "GET" | "POST" | "PATCH", path: string, body?: unknown, opts: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<T> {
     const timeout = AbortSignal.timeout(opts.timeoutMs ?? this.timeoutMs);
     const headers = this.headers("application/json", method, path);
     if (body !== undefined) headers["content-type"] = "application/json";

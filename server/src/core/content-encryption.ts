@@ -155,22 +155,24 @@ function alive(pid: number): boolean {
 function takeLock(db: Database): (() => void) | null {
   const id = crypto.randomUUID();
   const mine = () => JSON.stringify({ id, pid: process.pid, at: Date.now() });
-  const taken = db.transaction(() => {
-    const row = db.query("SELECT value FROM settings WHERE key = $key").get({ key: LOCK }) as { value: string } | null;
-    if (row) {
-      let held: { id?: string; pid?: number; at?: number } = {};
-      try {
-        held = JSON.parse(row.value) as typeof held;
-      } catch {
-        // Not a lock anyone wrote: taken over.
+  const taken = db
+    .transaction(() => {
+      const row = db.query("SELECT value FROM settings WHERE key = $key").get({ key: LOCK }) as { value: string } | null;
+      if (row) {
+        let held: { id?: string; pid?: number; at?: number } = {};
+        try {
+          held = JSON.parse(row.value) as typeof held;
+        } catch {
+          // Not a lock anyone wrote: taken over.
+        }
+        const fresh = typeof held.at === "number" && Date.now() - held.at < LOCK_STALE_MS;
+        const there = typeof held.pid === "number" && (held.pid === process.pid ? running.has(held.id ?? "") : alive(held.pid));
+        if (fresh && there) return false;
       }
-      const fresh = typeof held.at === "number" && Date.now() - held.at < LOCK_STALE_MS;
-      const there = typeof held.pid === "number" && (held.pid === process.pid ? running.has(held.id ?? "") : alive(held.pid));
-      if (fresh && there) return false;
-    }
-    db.query("INSERT INTO settings (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = $value").run({ key: LOCK, value: mine() });
-    return true;
-  }).immediate();
+      db.query("INSERT INTO settings (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = $value").run({ key: LOCK, value: mine() });
+      return true;
+    })
+    .immediate();
   if (!taken) return null;
   running.add(id);
   const holds = "key = $key AND json_extract(value, '$.id') = $id";
@@ -415,7 +417,18 @@ export async function runContentEncryptionPass(deps: PassDeps): Promise<PassResu
   }
   const total = Object.values(result.rows).reduce((sum, n) => sum + n, 0) + result.files;
   if (dryRun || total + result.unreadable + result.failed + result.left + result.pending > 0) {
-    log("content_encryption_pass", { direction: result.direction, dry_run: dryRun, ...Object.fromEntries(Object.entries(result.rows).map(([table, n]) => [`rows_${table}`, n])), files: result.files, unreadable: result.unreadable, failed: result.failed, left: result.left, pending: result.pending, skipped: result.skipped, porticos: result.porticos });
+    log("content_encryption_pass", {
+      direction: result.direction,
+      dry_run: dryRun,
+      ...Object.fromEntries(Object.entries(result.rows).map(([table, n]) => [`rows_${table}`, n])),
+      files: result.files,
+      unreadable: result.unreadable,
+      failed: result.failed,
+      left: result.left,
+      pending: result.pending,
+      skipped: result.skipped,
+      porticos: result.porticos,
+    });
   }
   return result;
 }
@@ -547,9 +560,7 @@ export function passWords(result: PassResult): string[] {
   ];
   if (result.unreadable > 0) lines.push(`${result.unreadable} rows or files could not be read and were left as they are. The log names each.`);
   if (result.failed > 0) {
-    lines.push(
-      `${result.failed} rows, files or steps could not be changed and are still as they were. The usual cause is a PORTICO_SECRETS_KEY that is not the one this data folder's keys were wrapped with. The log says which.`,
-    );
+    lines.push(`${result.failed} rows, files or steps could not be changed and are still as they were. The usual cause is a PORTICO_SECRETS_KEY that is not the one this data folder's keys were wrapped with. The log says which.`);
   }
   const unexplained = result.left - result.skipped;
   if (unexplained > 0) lines.push(`${unexplained} rows or files are still ${result.direction === "encrypt" ? "in plain text" : "encrypted"} after this run. Run it again; the log says what stopped.`);

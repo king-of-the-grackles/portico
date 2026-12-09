@@ -43,18 +43,38 @@ async function setup() {
 describe("the plugin's fields in a status report", () => {
   test("are typed and bounded: each one outside its list, range or pattern is refused by name", () => {
     expect(parseStatusReport({ status: "idle" }).facts).toBeUndefined();
-    expect(parsePluginFacts(REPORT)).toEqual({ state: "paused", until: "2026-10-27T14:00:00.000Z", model: "claude-fable-5-2", contextTokens: 412_000, contextWindow: 1_000_000, contextPercent: 41,
-      lastTurnAt: "2026-10-27T09:07:00.000Z", pluginVersion: "0.0.1", claudeCodeVersion: "2.1.334" });
+    expect(parsePluginFacts(REPORT)).toEqual({
+      state: "paused",
+      until: "2026-10-27T14:00:00.000Z",
+      model: "claude-fable-5-2",
+      contextTokens: 412_000,
+      contextWindow: 1_000_000,
+      contextPercent: 41,
+      lastTurnAt: "2026-10-27T09:07:00.000Z",
+      pluginVersion: "0.0.1",
+      claudeCodeVersion: "2.1.334",
+    });
     for (const model of ["us.anthropic.claude-fable-5-2-v1:0", "claude-fable-5-2@20261101", "claude-fable-5-2[1m]"]) {
       expect(parsePluginFacts({ model })?.model).toBe(model);
     }
     // A reset time belongs to a pause only.
     expect(parsePluginFacts({ state: "working", until: REPORT.until })?.until).toBeNull();
     const refused: [Record<string, unknown>, string][] = [
-      [{ state: "stuck" }, "state"], [{ state: "not_running" }, "state"], [{ until: "soon" }, "until"], [{ model: "<b>claude</b>" }, "model"],
-      [{ model: `claude-${"x".repeat(100)}` }, "model"], [{ model: "claude fable" }, "model"], [{ context_tokens: -1 }, "context_tokens"], [{ context_tokens: 1.5 }, "context_tokens"],
-      [{ context_tokens: 10_000_001 }, "context_tokens"], [{ context_window: 10 }, "context_window"], [{ context_percent: 101 }, "context_percent"], [{ context_percent: "41" }, "context_percent"],
-      [{ last_turn_at: 1_700_000_000_000 }, "last_turn_at"], [{ plugin_version: "0.17" }, "plugin_version"], [{ claude_code_version: "2.1.334 <script>" }, "claude_code_version"],
+      [{ state: "stuck" }, "state"],
+      [{ state: "not_running" }, "state"],
+      [{ until: "soon" }, "until"],
+      [{ model: "<b>claude</b>" }, "model"],
+      [{ model: `claude-${"x".repeat(100)}` }, "model"],
+      [{ model: "claude fable" }, "model"],
+      [{ context_tokens: -1 }, "context_tokens"],
+      [{ context_tokens: 1.5 }, "context_tokens"],
+      [{ context_tokens: 10_000_001 }, "context_tokens"],
+      [{ context_window: 10 }, "context_window"],
+      [{ context_percent: 101 }, "context_percent"],
+      [{ context_percent: "41" }, "context_percent"],
+      [{ last_turn_at: 1_700_000_000_000 }, "last_turn_at"],
+      [{ plugin_version: "0.17" }, "plugin_version"],
+      [{ claude_code_version: "2.1.334 <script>" }, "claude_code_version"],
     ];
     for (const [fields, name] of refused) {
       expect(() => parseStatusReport({ status: "idle", ...fields }), name).toThrow(name);
@@ -83,9 +103,21 @@ describe("the plugin's fields in a status report", () => {
 
   test("a newer plugin is named only when the reported one is older; a heartbeat that changes nothing shown is the same", () => {
     // [reported, latest, newer]: a prerelease comes before its release, prereleases in semantic versioning's order; build metadata doesn't count.
-    const cases: [string | null, string, string | null][] = [["0.16.1", "0.17.0", "0.17.0"], ["0.17.0", "0.17.0", null], ["0.18.0-beta.1", "0.17.0", null], ["0.9.9", "0.10.0", "0.10.0"],
-      [null, "0.17.0", null], ["0.17.0-beta.1", "0.17.0", "0.17.0"], ["0.17.0", "0.17.0-beta.1", null], ["0.17.0-beta.2", "0.17.0-beta.10", "0.17.0-beta.10"], ["0.17.0-alpha", "0.17.0-alpha.1", "0.17.0-alpha.1"],
-      ["0.17.0-1", "0.17.0-alpha", "0.17.0-alpha"], ["0.17.0-beta", "0.17.0-alpha", null], ["0.17.0+build.5", "0.17.0", null], ["0.16.9-rc.1", "0.17.0", "0.17.0"]];
+    const cases: [string | null, string, string | null][] = [
+      ["0.16.1", "0.17.0", "0.17.0"],
+      ["0.17.0", "0.17.0", null],
+      ["0.18.0-beta.1", "0.17.0", null],
+      ["0.9.9", "0.10.0", "0.10.0"],
+      [null, "0.17.0", null],
+      ["0.17.0-beta.1", "0.17.0", "0.17.0"],
+      ["0.17.0", "0.17.0-beta.1", null],
+      ["0.17.0-beta.2", "0.17.0-beta.10", "0.17.0-beta.10"],
+      ["0.17.0-alpha", "0.17.0-alpha.1", "0.17.0-alpha.1"],
+      ["0.17.0-1", "0.17.0-alpha", "0.17.0-alpha"],
+      ["0.17.0-beta", "0.17.0-alpha", null],
+      ["0.17.0+build.5", "0.17.0", null],
+      ["0.16.9-rc.1", "0.17.0", "0.17.0"],
+    ];
     for (const [reported, latest, newer] of cases) expect(newerPlugin(reported, latest), `${reported} < ${latest}`).toBe(newer);
     const facts = parseStatusReport(REPORT).facts!;
     const shown = (tokens: number) => shownOf({ state: "paused", sessions: [{ runId: "r", at: `${tokens}`, state: "paused", facts: { ...facts, contextTokens: tokens } }] } as DirectoryEntry);
@@ -103,8 +135,19 @@ describe("who reads the plugin's report", () => {
     const full = (await (await callAs(p, { token: grok.token }, "GET", "/api/agent/agents")).json()) as { agents: Record<string, any>[]; note: string };
     const kit = full.agents.find((a) => a.name === "kit-claude")!;
     expect(kit.state).toBe("paused");
-    expect(kit.reported_by_plugin).toEqual({ computer: "omarchy", reported_at: expect.any(String), paused_until: "2026-10-27T14:00:00.000Z", model: "claude-fable-5-2", context_tokens: 412_000,
-      context_window: 1_000_000, context_percent: 41, last_turn_at: "2026-10-27T09:07:00.000Z", plugin_version: "0.0.1", newer_plugin: expect.any(String), claude_code_version: "2.1.334" });
+    expect(kit.reported_by_plugin).toEqual({
+      computer: "omarchy",
+      reported_at: expect.any(String),
+      paused_until: "2026-10-27T14:00:00.000Z",
+      model: "claude-fable-5-2",
+      context_tokens: 412_000,
+      context_window: 1_000_000,
+      context_percent: 41,
+      last_turn_at: "2026-10-27T09:07:00.000Z",
+      plugin_version: "0.0.1",
+      newer_plugin: expect.any(String),
+      claude_code_version: "2.1.334",
+    });
     expect(full.note).toContain("reported_by_plugin");
     const short = (await (await callAs(p, { token: grok.token }, "GET", "/api/agent/agents?detail=false")).json()) as { agents: string[] };
     expect(short.agents).toContain(
@@ -198,7 +241,10 @@ describe("who reads the plugin's report", () => {
       const res = (await (await callAs(p, auth, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "whoami", arguments: {} } })).json()) as { result: { content: { text: string }[] } };
       return JSON.parse(res.result.content.at(-1)!.text) as Record<string, any>;
     };
-    for (const [auth, state, model, percent] of [[session, "working", "claude-fable-5-2", 10], [b, "available", "claude-opus-5-5", 41]] as const) {
+    for (const [auth, state, model, percent] of [
+      [session, "working", "claude-fable-5-2", 10],
+      [b, "available", "claude-opus-5-5", 41],
+    ] as const) {
       for (const me of [(await (await callAs(p, auth, "GET", "/api/agent/whoami")).json()) as Record<string, any>, await mcpWhoami(auth)]) {
         expect(me.state).toBe(state);
         expect(me.reported_by_plugin).toMatchObject({ model, context_percent: percent });
@@ -210,7 +256,10 @@ describe("who reads the plugin's report", () => {
     expect((await list(grok.token, false)).agents.find((l: string) => l.startsWith("kit-claude"))).toBe("kit-claude (kit-claude@omarchy): Chris, 2 sessions: working, available, no approval");
     const mine = (await list(grok.token, true)).agents.find((a) => a.name === "kit-claude");
     expect(mine.reported_by_plugin).toBeUndefined();
-    expect(mine.sessions.map((x: any) => [x.state, x.reported_by_plugin.model, x.reported_by_plugin.context_percent, typeof x.started_at])).toEqual([["working", "claude-fable-5-2", 10, "string"], ["available", "claude-opus-5-5", 41, "string"]]);
+    expect(mine.sessions.map((x: any) => [x.state, x.reported_by_plugin.model, x.reported_by_plugin.context_percent, typeof x.started_at])).toEqual([
+      ["working", "claude-fable-5-2", 10, "string"],
+      ["available", "claude-opus-5-5", 41, "string"],
+    ]);
     // Another person's agent: the state words alone.
     expect((await list(danaBot.token, false)).agents.find((l: string) => l.includes("kit-claude"))).toEndWith("2 sessions: working, available, no approval");
     expect((await list(danaBot.token, true)).agents.find((a) => a.address === "chris/kit-claude@omarchy").sessions).toEqual([{ state: "working" }, { state: "available" }]);
@@ -222,7 +271,10 @@ describe("who reads the plugin's report", () => {
     off();
     expect(heard).toContainEqual(["agents"]);
     const page = async () => ((await (await callPerson(p, signIn(p, chris), "GET", "/api/agents")).json()) as { agents: Record<string, any>[] }).agents.find((a) => a.id === kit.id)!;
-    expect(((await page()).reported as any[]).map((t) => [t.state, t.contextPercent, typeof t.startedAt])).toEqual([["working", 10, "string"], ["available", 95, "string"]]);
+    expect(((await page()).reported as any[]).map((t) => [t.state, t.contextPercent, typeof t.startedAt])).toEqual([
+      ["working", 10, "string"],
+      ["available", 95, "string"],
+    ]);
     // A third session, open but not reported yet (or on an older plugin): counted, available, with no values.
     p.clock.advance(1000);
     const third = await openSessionStream(p, session.token, { key: "key-000003", repo: "kit" });

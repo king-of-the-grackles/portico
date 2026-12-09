@@ -229,9 +229,7 @@ export function safePost(opts: { allowPrivate?: boolean; timeoutMs?: number; met
         done({ status: null, error: "timeout" });
         request.destroy();
       }, timeoutMs);
-      request.on("error", (err: NodeJS.ErrnoException) =>
-        done({ status: null, error: err.code === "EBLOCKED" || err.message === "blocked_address" ? "blocked_address" : "unreachable" }),
-      );
+      request.on("error", (err: NodeJS.ErrnoException) => done({ status: null, error: err.code === "EBLOCKED" || err.message === "blocked_address" ? "blocked_address" : "unreachable" }));
       if (method === "GET") request.end();
       else request.end(req.body);
     });

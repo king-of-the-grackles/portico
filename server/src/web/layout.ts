@@ -21,7 +21,10 @@ export const HOMEMARK = html`<a class="homemark" href="/" aria-label="Portico ho
 
 /** JSON safe inside a <script> element: no "<" can close it. */
 export function scriptJson(value: unknown): string {
-  return JSON.stringify(value).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
 }
 
 export interface PageOptions {

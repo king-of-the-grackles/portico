@@ -172,9 +172,7 @@ export class Checkpoints {
     if (stored) return stored;
     if (this.db.query("SELECT 1 FROM settings WHERE key = 'checkpoint_key'").get()) this.log("checkpoint_key_replaced", {});
     const pair = newKeyPair();
-    this.db
-      .query("INSERT INTO settings (key, value) VALUES ('checkpoint_key', $value) ON CONFLICT (key) DO UPDATE SET value = $value")
-      .run({ value: this.secrets.sealSync(KEY_PLACE, JSON.stringify(pair)) });
+    this.db.query("INSERT INTO settings (key, value) VALUES ('checkpoint_key', $value) ON CONFLICT (key) DO UPDATE SET value = $value").run({ value: this.secrets.sealSync(KEY_PLACE, JSON.stringify(pair)) });
     return pair;
   }
 
@@ -239,9 +237,7 @@ export class Checkpoints {
     const pair = this.key();
     const made = { id: this.newId(), workspaceId, log, seq: head.seq, entries: head.entries, head: head.hash, headAt: head.at, at: this.now().toISOString(), keyId: thumbprint(pair.x) };
     const checkpoint: Checkpoint = { ...made, signature: this.signed(made, pair) };
-    this.db
-      .query("INSERT INTO log_checkpoints (id, workspace_id, log, seq, entries, head, head_at, at, key_id, signature) VALUES ($id, $workspaceId, $log, $seq, $entries, $head, $headAt, $at, $keyId, $signature)")
-      .run({ ...checkpoint });
+    this.db.query("INSERT INTO log_checkpoints (id, workspace_id, log, seq, entries, head, head_at, at, key_id, signature) VALUES ($id, $workspaceId, $log, $seq, $entries, $head, $headAt, $at, $keyId, $signature)").run({ ...checkpoint });
     return checkpoint;
   }
 
@@ -357,17 +353,23 @@ export class Checkpoints {
       }
     };
     const none: ChainCheck = { entries: 0, head: null, removed: 0, broken: [], changed: [], missing: [], unlinked: 0, anchorAhead: false, ok: true };
-    const lookup = <T,>(run: () => T, otherwise: T): T => {
+    const lookup = <T>(run: () => T, otherwise: T): T => {
       try {
         return run();
       } catch {
         return otherwise;
       }
     };
-    one("activity", safely(() => checkActivityChain(this.db, workspaceId, this.marks))!, (seq) => lookup(() => {
-      const row = this.db.query(`SELECT hash FROM activity_chain WHERE ${where(workspaceId)} AND seq = $seq`).get({ ...bind(workspaceId), seq }) as { hash: string } | null;
-      return row?.hash ?? null;
-    }, null), lookup(() => (this.db.query(`SELECT seq FROM chain_anchors WHERE ${where(workspaceId)}`).get(bind(workspaceId)) as { seq: number } | null)?.seq ?? 0, 0));
+    one(
+      "activity",
+      safely(() => checkActivityChain(this.db, workspaceId, this.marks))!,
+      (seq) =>
+        lookup(() => {
+          const row = this.db.query(`SELECT hash FROM activity_chain WHERE ${where(workspaceId)} AND seq = $seq`).get({ ...bind(workspaceId), seq }) as { hash: string } | null;
+          return row?.hash ?? null;
+        }, null),
+      lookup(() => (this.db.query(`SELECT seq FROM chain_anchors WHERE ${where(workspaceId)}`).get(bind(workspaceId)) as { seq: number } | null)?.seq ?? 0, 0),
+    );
     if (workspaceId !== null) {
       // A Portico's messages. A checkpoint of them is held against the chain whether or not there is still a chain,
       // or a content database at all: with a checkpoint saved and nothing to hold it against, that is the finding.
@@ -377,7 +379,12 @@ export class Checkpoints {
       // with the Portico's row here, and that line with it.
       const begun = lookup(() => this.db.query("SELECT 1 FROM content_chain_starts WHERE workspace_id = $workspaceId").get({ workspaceId }) !== null, false);
       if (chain || begun || all.some((c) => c.log === "messages")) {
-        one("messages", chain ?? (begun ? unreadableChain() : none), (seq) => lookup(() => this.messages.chainAt(workspaceId, seq), null), lookup(() => this.messages.chainAnchor(workspaceId), 0));
+        one(
+          "messages",
+          chain ?? (begun ? unreadableChain() : none),
+          (seq) => lookup(() => this.messages.chainAt(workspaceId, seq), null),
+          lookup(() => this.messages.chainAnchor(workspaceId), 0),
+        );
       }
     }
     const ok = logs.every((log) => log.ok) && !checkpointsGone;

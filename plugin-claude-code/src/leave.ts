@@ -35,12 +35,10 @@ export interface LeaveDeps {
 
 /** Takes Portico's MCP server and Stop hook out of Codex's files. Returns the lines to print. */
 export function removeFromCodex(home: string): string[] {
-  const line = (outcome: Outcome, what: string, manual: string) =>
-    outcome.kind === "written" ? `${what} in ${outcome.path}.` : outcome.kind === "manual" ? `${outcome.path} was left unchanged (${outcome.why}). ${manual}` : null;
-  return [
-    line(setServer(home, null), "Removed Portico's MCP server", "Remove the [mcp_servers.portico] table by hand."),
-    line(setStopHook(home, false), "Removed Portico's Stop hook", "Remove the Portico Stop hook by hand."),
-  ].filter((text): text is string => text !== null);
+  const line = (outcome: Outcome, what: string, manual: string) => (outcome.kind === "written" ? `${what} in ${outcome.path}.` : outcome.kind === "manual" ? `${outcome.path} was left unchanged (${outcome.why}). ${manual}` : null);
+  return [line(setServer(home, null), "Removed Portico's MCP server", "Remove the [mcp_servers.portico] table by hand."), line(setStopHook(home, false), "Removed Portico's Stop hook", "Remove the Portico Stop hook by hand.")].filter(
+    (text): text is string => text !== null,
+  );
 }
 
 /**
@@ -90,11 +88,7 @@ export async function leaveComputer(deps: LeaveDeps): Promise<string[]> {
     lines.push(`To remove the plugin too, run: ${UNINSTALL_COMMAND}`);
   } else {
     const status = (deps.uninstall ?? runUninstall)(claude);
-    lines.push(
-      status === 0
-        ? "Uninstalled the Portico plugin (portico@portico)."
-        : `The plugin uninstall didn't finish (claude exited with ${status ?? "a signal"}). To remove the plugin, run: ${UNINSTALL_COMMAND}`,
-    );
+    lines.push(status === 0 ? "Uninstalled the Portico plugin (portico@portico)." : `The plugin uninstall didn't finish (claude exited with ${status ?? "a signal"}). To remove the plugin, run: ${UNINSTALL_COMMAND}`);
   }
   lines.push(LEFT);
   return lines;

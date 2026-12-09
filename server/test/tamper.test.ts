@@ -74,10 +74,8 @@ const CHANGES: Record<string, (w: World) => void | Promise<void>> = {
   "message: text edited": (w) => void one(w.content(), "UPDATE messages SET text = $v WHERE id = $id", { id: w.target.id, v: w.seal("messages", "text", w.target.id, "Other words.") }),
   "message: subject edited": (w) => void one(w.content(), "UPDATE messages SET subject = $v WHERE id = $id", { id: w.target.id, v: w.seal("messages", "subject", w.target.id, "Other subject") }),
   "message: summary added": (w) => void one(w.content(), "UPDATE messages SET summary = $v WHERE id = $id", { id: w.target.id, v: w.seal("messages", "summary", w.target.id, "A summary") }),
-  "message: text swapped for another message's stored text": (w) =>
-    void one(w.content(), "UPDATE messages SET text = (SELECT text FROM messages WHERE id = $other) WHERE id = $id", { id: w.target.id, other: w.first.id }),
-  "message: text swapped for another message's words, stored properly": (w) =>
-    void one(w.content(), "UPDATE messages SET text = $v WHERE id = $id", { id: w.target.id, v: w.seal("messages", "text", w.target.id, "The words of First.") }),
+  "message: text swapped for another message's stored text": (w) => void one(w.content(), "UPDATE messages SET text = (SELECT text FROM messages WHERE id = $other) WHERE id = $id", { id: w.target.id, other: w.first.id }),
+  "message: text swapped for another message's words, stored properly": (w) => void one(w.content(), "UPDATE messages SET text = $v WHERE id = $id", { id: w.target.id, v: w.seal("messages", "text", w.target.id, "The words of First.") }),
   "message: sender changed to the sibling session on the same key": (w) => void one(w.content(), "UPDATE messages SET from_id = $v WHERE id = $id", { id: w.target.id, v: w.sibling.agent.id }),
   "message: recipient changed": (w) => void one(w.content(), "UPDATE messages SET to_id = $v WHERE id = $id", { id: w.target.id, v: w.sibling.agent.id }),
   "message: made a reply to another message": (w) => void one(w.content(), "UPDATE messages SET reply_to = $v, root_id = $v WHERE id = $id", { id: w.target.id, v: w.first.id }),
@@ -172,7 +170,10 @@ const CHANGES: Record<string, (w: World) => void | Promise<void>> = {
     void one(w.p.db, "UPDATE log_checkpoints SET head_at = $v WHERE workspace_id = $id AND log = 'messages'", { id: w.launch.id, v: new Date(w.p.clock.now().getTime() - 40 * DAY).toISOString() }),
   "checkpoint: swapped for the record's checkpoint": (w) => {
     const record = w.p.db.query("SELECT seq, entries, head, head_at, at, key_id, signature FROM log_checkpoints WHERE workspace_id = $id AND log = 'activity'").get({ id: w.launch.id }) as Record<string, string | number>;
-    one(w.p.db, "UPDATE log_checkpoints SET seq = $seq, entries = $entries, head = $head, head_at = $head_at, at = $at, key_id = $key_id, signature = $signature WHERE workspace_id = $id AND log = 'messages'", { ...record, id: w.launch.id });
+    one(w.p.db, "UPDATE log_checkpoints SET seq = $seq, entries = $entries, head = $head, head_at = $head_at, at = $at, key_id = $key_id, signature = $signature WHERE workspace_id = $id AND log = 'messages'", {
+      ...record,
+      id: w.launch.id,
+    });
   },
   "checkpoint key: removed": (w) => void w.p.db.run("DELETE FROM settings WHERE key = 'checkpoint_key'"),
   "checkpoint key: replaced with something else": (w) => void w.p.db.run("UPDATE settings SET value = 'enc:v1:nope:nope:nope' WHERE key = 'checkpoint_key'"),
@@ -243,7 +244,9 @@ describe("a stored signed message, with each thing its verification rests on edi
     expect(threw).toEqual([]);
     expect(clean).toEqual([]);
     // Where only one of the two notices, it is said here, so a later change to either check is seen.
-    const onlyTheRecord = Object.entries(seen).filter(([, told]) => told.startsWith("verified")).map(([name]) => name);
+    const onlyTheRecord = Object.entries(seen)
+      .filter(([, told]) => told.startsWith("verified"))
+      .map(([name]) => name);
     expect(onlyTheRecord).toEqual(ONLY_THE_RECORD);
   }, 120_000);
 
@@ -507,7 +510,7 @@ describe("before any checkpoint exists: a Portico's content database, the direct
       expect(p.checkpoints.list(launchId).some((c) => c.log === "messages")).toBe(removed === "the directory's line");
       // The record email. (The test's counter of IDs began again with the restart, so a step that meets an ID from
       // before the restart is simply taken again: each try uses up the next ID.)
-      const again = <T,>(step: () => T): T => {
+      const again = <T>(step: () => T): T => {
         for (let tries = 0; ; tries++) {
           try {
             return step();

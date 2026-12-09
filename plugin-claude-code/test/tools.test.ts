@@ -45,8 +45,7 @@ test("the plugin's Portico tools match Portico's exactly, and Portico runs them"
   expect(shared.show).toBe(
     `Waiting for “Chris”: sharing the Portico “Studio” with one more person happens only once “Chris” opens ${shared.request.link} in a browser, signs in and presses Allow. Only “Chris” can open that page. The request runs out at ${shared.request.expires_at}.`,
   );
-  expect(shared.request.code).toBeUndefined(
-  );
+  expect(shared.request.code).toBeUndefined();
   expect(shared.request.link).toMatch(/^https:\/\/portico\.example\.com\/c\//);
   expect(data(await runTool(client, "delete_portico", { portico: "Studio" })).show).toContain("deleting the Portico “Studio”");
   const refused = await runTool(client, "share_portico", { portico: "nope" });
@@ -142,9 +141,7 @@ test("inboxText shows framed messages, then the outcomes of held messages", () =
     at: "2026-10-27T12:01:00.000Z",
     framed_message: "UPDATE m2",
   };
-  expect(inboxText({ messages: [message], updates: [update] })).toBe(
-    ["Messages (1):", "---", "FRAMED m1", "", "What happened to sent messages (1):", "UPDATE m2"].join("\n"),
-  );
+  expect(inboxText({ messages: [message], updates: [update] })).toBe(["Messages (1):", "---", "FRAMED m1", "", "What happened to sent messages (1):", "UPDATE m2"].join("\n"));
   expect(inboxText({ messages: [], updates: [] })).toBe("No new messages.");
 });
 

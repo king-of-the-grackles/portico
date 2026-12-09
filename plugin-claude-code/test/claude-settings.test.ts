@@ -2,15 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, lstatSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { copyProblems } from "../../server/test/helpers";
-import {
-  type AllowOutcome,
-  allowLine,
-  allowPorticoTools,
-  claudeSettingsPath,
-  PORTICO_ALLOW_RULE,
-  removeLine,
-  removePorticoAllowRule,
-} from "../src/claude-settings";
+import { type AllowOutcome, allowLine, allowPorticoTools, claudeSettingsPath, PORTICO_ALLOW_RULE, removeLine, removePorticoAllowRule } from "../src/claude-settings";
 import { tempDir } from "./helpers";
 
 const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
@@ -28,9 +20,7 @@ describe("the allow rule in Claude Code's settings", () => {
     writeFileSync(path, original);
     chmodSync(path, 0o644);
     expect(allowPorticoTools(path)).toEqual({ kind: "added", path, backup: `${path}.portico.bak` });
-    expect(readFileSync(path, "utf8")).toBe(
-      `${JSON.stringify({ model: "opus", permissions: { allow: ["Bash(git status)", PORTICO_ALLOW_RULE], deny: ["Read(.env)"] }, env: { A: "1" } }, null, 2)}\n`,
-    );
+    expect(readFileSync(path, "utf8")).toBe(`${JSON.stringify({ model: "opus", permissions: { allow: ["Bash(git status)", PORTICO_ALLOW_RULE], deny: ["Read(.env)"] }, env: { A: "1" } }, null, 2)}\n`);
     expect(statSync(path).mode & 0o777).toBe(0o644);
     expect(readFileSync(`${path}.portico.bak`, "utf8")).toBe(original);
     expect(statSync(`${path}.portico.bak`).mode & 0o777).toBe(0o600);
@@ -140,13 +130,9 @@ describe("the allow rule in Claude Code's settings", () => {
     const path = "/h/.claude/settings.json";
     const added: AllowOutcome = { kind: "added", path, backup: null };
     const manual: AllowOutcome = { kind: "manual", path, why: "not valid JSON" };
-    expect(allowLine(added)).toBe(
-      `Added ${PORTICO_ALLOW_RULE} to permissions.allow in ${path}, so Claude Code runs the Portico tools without asking. To skip this step, join with --no-allow.`,
-    );
+    expect(allowLine(added)).toBe(`Added ${PORTICO_ALLOW_RULE} to permissions.allow in ${path}, so Claude Code runs the Portico tools without asking. To skip this step, join with --no-allow.`);
     expect(allowLine({ kind: "present", path })).toBeNull();
-    expect(allowLine(manual)).toBe(
-      `${path} was left unchanged (not valid JSON). To let Claude Code run the Portico tools without asking, add "${PORTICO_ALLOW_RULE}" to permissions.allow in that file.`,
-    );
+    expect(allowLine(manual)).toBe(`${path} was left unchanged (not valid JSON). To let Claude Code run the Portico tools without asking, add "${PORTICO_ALLOW_RULE}" to permissions.allow in that file.`);
     for (const outcome of [added, manual]) expect(copyProblems(allowLine(outcome)!)).toEqual([]);
   });
 });
@@ -154,15 +140,10 @@ describe("the allow rule in Claude Code's settings", () => {
 describe("taking the allow rule out again", () => {
   test("removes only the rule, keeping every other key, the order and the file's mode", () => {
     const path = join(folder(), "settings.json");
-    writeFileSync(
-      path,
-      JSON.stringify({ model: "opus", permissions: { allow: ["Bash(git status)", PORTICO_ALLOW_RULE], deny: ["Read(.env)"] } }),
-    );
+    writeFileSync(path, JSON.stringify({ model: "opus", permissions: { allow: ["Bash(git status)", PORTICO_ALLOW_RULE], deny: ["Read(.env)"] } }));
     chmodSync(path, 0o640);
     expect(removePorticoAllowRule(path)).toEqual({ kind: "removed", path });
-    expect(readFileSync(path, "utf8")).toBe(
-      `${JSON.stringify({ model: "opus", permissions: { allow: ["Bash(git status)"], deny: ["Read(.env)"] } }, null, 2)}\n`,
-    );
+    expect(readFileSync(path, "utf8")).toBe(`${JSON.stringify({ model: "opus", permissions: { allow: ["Bash(git status)"], deny: ["Read(.env)"] } }, null, 2)}\n`);
     expect(statSync(path).mode & 0o777).toBe(0o640);
     expect(removePorticoAllowRule(path)).toEqual({ kind: "absent", path });
   });
@@ -195,9 +176,7 @@ describe("taking the allow rule out again", () => {
     const outcome = removePorticoAllowRule(path);
     expect(outcome).toEqual({ kind: "manual", path, why: "not valid JSON" });
     expect(readFileSync(path, "utf8")).toBe("{ broken");
-    expect(removeLine(outcome)).toBe(
-      `${path} was left unchanged (not valid JSON). Remove "${PORTICO_ALLOW_RULE}" from permissions.allow in that file by hand.`,
-    );
+    expect(removeLine(outcome)).toBe(`${path} was left unchanged (not valid JSON). Remove "${PORTICO_ALLOW_RULE}" from permissions.allow in that file by hand.`);
     writeFileSync(path, '{ "permissions": { "allow": "all" } }');
     expect(removePorticoAllowRule(path)).toEqual({ kind: "manual", path, why: "permissions.allow is not a list" });
   });

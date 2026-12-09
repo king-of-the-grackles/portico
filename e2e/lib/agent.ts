@@ -55,7 +55,10 @@ export interface Join {
 /** `client` is the app the agent says it runs in ("muse", "grok-bot"): "other" unless a scenario needs a known one. */
 export async function startJoin(name: string, shareLink?: string, client = "other"): Promise<Join> {
   const { status, body } = await http("POST", "/api/join", { body: { kind: "agent", name, client, ...(shareLink ? { link: shareLink } : {}) } });
-  if (status === 429) throw new Error("The server's join limit is used up for this address (starts per 15 minutes). On a test deployment, raise PORTICO_JOIN_STARTS_PER_ADDRESS (e2e/README.md); otherwise wait, then run with E2E_KEEP=1 so reruns reuse their agents.");
+  if (status === 429)
+    throw new Error(
+      "The server's join limit is used up for this address (starts per 15 minutes). On a test deployment, raise PORTICO_JOIN_STARTS_PER_ADDRESS (e2e/README.md); otherwise wait, then run with E2E_KEEP=1 so reruns reuse their agents.",
+    );
   if (status !== 201) throw new ApiError(status, body, "POST /api/join");
   return body;
 }
@@ -122,11 +125,14 @@ export async function allowOnConsentPage(page: Page, ask: { link: string }, opts
  * API takes the field: a computer isn't held for being new with a yes, and an app agent is with a no.
  */
 export async function sayStartedThisJoin(page: Page, mine = true): Promise<void> {
-  await page.locator("form[data-api]").first().evaluate((form, checked) => {
-    const tick = document.createElement("input");
-    Object.assign(tick, { type: "checkbox", name: "mine", checked, hidden: true });
-    form.append(tick);
-  }, mine);
+  await page
+    .locator("form[data-api]")
+    .first()
+    .evaluate((form, checked) => {
+      const tick = document.createElement("input");
+      Object.assign(tick, { type: "checkbox", name: "mine", checked, hidden: true });
+      form.append(tick);
+    }, mine);
 }
 
 /** The 4-digit code on the page a join shows after Allow. */
@@ -372,8 +378,7 @@ export async function finishKeyedJoin(name: string, join: Join, pair: KeyPair, c
   const answer = await httpWith("POST", path, { token: join.poll_secret, body: { code }, headers: { DPoP: makeProof(pair, { method: "POST", url: `${BASE_URL}${path}` }) } });
   if (answer.status >= 400 || !answer.body?.token) throw new ApiError(answer.status, answer.body, "POST /api/join/:id/code");
   const token = answer.body.token as string;
-  const call: KeyedAgent["call"] = (method, callPath, body) =>
-    httpWith(method, callPath, { token, body, headers: { DPoP: makeProof(pair, { method, url: `${BASE_URL}${callPath}`, token }) } });
+  const call: KeyedAgent["call"] = (method, callPath, body) => httpWith(method, callPath, { token, body, headers: { DPoP: makeProof(pair, { method, url: `${BASE_URL}${callPath}`, token }) } });
   return {
     name,
     token,

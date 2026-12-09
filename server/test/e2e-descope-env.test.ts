@@ -31,10 +31,9 @@ function run(opts: { fleet?: string; file?: string; env?: Record<string, string>
     mkdirSync(join(home, ".descope"));
     writeFileSync(join(home, ".descope", "projects.json"), opts.file);
   }
-  const done = Bun.spawnSync(
-    [bash, "-c", `set -euo pipefail; . "$0"; declare -p DESCOPE_PROJECT_ID DESCOPE_MANAGEMENT_KEY; declare -F _e2e_descope_from || echo "\${_e2e_entry-clean}"`, script],
-    { env: { PATH: bin, HOME: home, ...opts.env } },
-  );
+  const done = Bun.spawnSync([bash, "-c", `set -euo pipefail; . "$0"; declare -p DESCOPE_PROJECT_ID DESCOPE_MANAGEMENT_KEY; declare -F _e2e_descope_from || echo "\${_e2e_entry-clean}"`, script], {
+    env: { PATH: bin, HOME: home, ...opts.env },
+  });
   const fleetCalls = Bun.file(join(dir, "fleet-calls"));
   return { code: done.exitCode, out: done.stdout.toString(), err: done.stderr.toString(), fleetCalled: fleetCalls.size > 0 };
 }

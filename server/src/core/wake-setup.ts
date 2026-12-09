@@ -71,12 +71,7 @@ export function bannerDue(stopped: WakeStopped | null, oldestWaiting: string | n
  * The next moment the person's view of the agent's wake-ups changes with time alone, so an open page can read it again
  * then: the banner falling due, or a schedule's checks counting as missed. Null when only an event can change it.
  */
-export function wakeRecheckAt(
-  state: WakeState,
-  agent: Pick<Agent, "type" | "checkMinutes" | "lastSeenAt" | "createdAt">,
-  oldestWaiting: string | null,
-  now: number,
-): string | null {
+export function wakeRecheckAt(state: WakeState, agent: Pick<Agent, "type" | "checkMinutes" | "lastSeenAt" | "createdAt">, oldestWaiting: string | null, now: number): string | null {
   if (state.stopped) {
     if (bannerDue(state.stopped, oldestWaiting, now)) return null;
     const times = [Date.parse(state.stopped.at) + BANNER_AFTER_STOPPED_MS];
@@ -195,8 +190,7 @@ export function wakeStateOf(core: WakeSources, agent: Agent): WakeState {
  * What every app agent reads before its wake steps: what the setup is, and that the person says yes first. Agents
  * refused the earlier wording, which told them to set this up at once without asking, as an untrusted instruction.
  */
-export const WAKE_CONFIRM =
-  "Wake-ups are how this agent learns that a Portico message arrived. Confirm with your person before creating any routine, schedule or subscription.";
+export const WAKE_CONFIRM = "Wake-ups are how this agent learns that a Portico message arrived. Confirm with your person before creating any routine, schedule or subscription.";
 
 /** Apps that nothing outside can start and that have no polling script: a repeating task there checks the inbox, at the interval the app allows. */
 const SCHEDULED: Partial<Record<AgentKind, { task: string; minutes: number }>> = {
@@ -254,11 +248,8 @@ export function wakeSteps(o: { publicUrl: string; kind: AgentKind; type: "app" |
   if (o.kind === "grok-bot") return grokBotWakeSteps(o);
   const tool = o.type === "connector";
   const check = tool ? "call check_inbox" : `call GET ${o.publicUrl}/api/agent/inbox (or check_inbox over MCP)`;
-  const register = tool
-    ? "call set_wake_url with the trigger's url and key"
-    : `call PUT ${o.publicUrl}/api/agent/wake with the agent's token and {"url": "<trigger URL>", "key": "<trigger key>"} (or set_wake_url over MCP)`;
-  const schedule = (minutes: number) =>
-    tool ? `call set_inbox_schedule with minutes: ${minutes}` : `call PUT ${o.publicUrl}/api/agent/wake with {"schedule_minutes": ${minutes}} (or set_inbox_schedule over MCP)`;
+  const register = tool ? "call set_wake_url with the trigger's url and key" : `call PUT ${o.publicUrl}/api/agent/wake with the agent's token and {"url": "<trigger URL>", "key": "<trigger key>"} (or set_wake_url over MCP)`;
+  const schedule = (minutes: number) => (tool ? `call set_inbox_schedule with minutes: ${minutes}` : `call PUT ${o.publicUrl}/api/agent/wake with {"schedule_minutes": ${minutes}} (or set_inbox_schedule over MCP)`);
   const handle = `with the instruction to ${check} and handle each message as the frame around the message says`;
   // A connector's app may draw the answer as a card: the one confirmation the person sees after joining.
   const status = tool ? STATUS_CARD : "";
@@ -290,9 +281,7 @@ export function wakeSteps(o: { publicUrl: string; kind: AgentKind; type: "app" |
     ];
   }
   return [
-    ...(tool
-      ? [`If this app can watch MCP events, watch Portico's message.received event, ${handle}. Portico then starts this app the moment a message arrives, and this step is done.`]
-      : []),
+    ...(tool ? [`If this app can watch MCP events, watch Portico's message.received event, ${handle}. Portico then starts this app the moment a message arrives, and this step is done.`] : []),
     `${tool ? "Otherwise create" : "Create"} a routine, automation or task in this app that a webhook can start, ${handle}. Then ${register}. Portico sends one test wake at once, and the answer says whether the test got through: "ok" means wake-ups are on. Never post the key in a chat.`,
     `Only when this app has no webhook trigger and can't watch events: create a scheduled task that does the same check every ${LIMITS.appCheckMinutes} minutes, then ${schedule(LIMITS.appCheckMinutes)}, so Portico and the person know. Tell the person that messages can arrive up to ${LIMITS.appCheckMinutes} minutes late, and name what the app is missing.`,
     `Tell the person how messages now arrive: right away, or on the schedule.${status}`,
@@ -335,8 +324,7 @@ function stoppedNote(stopped: WakeStopped, minutes: number | null, o: { publicUr
       `Watch message.received again now, with the instruction to call check_inbox and handle each message. ${again}`
     );
   }
-  const register =
-    o.type === "connector" ? "call set_wake_url with its URL and key" : `call PUT ${o.publicUrl}/api/agent/wake with its URL and key (or set_wake_url over MCP)`;
+  const register = o.type === "connector" ? "call set_wake_url with its URL and key" : `call PUT ${o.publicUrl}/api/agent/wake with its URL and key (or set_wake_url over MCP)`;
   return `Wake-ups stopped on ${day(stopped.at)}: ${failedWake(stopped.reason ?? "")}. Make the trigger again if it's gone, then ${register}. ${again} The steps are at ${o.publicUrl}/join#wake.`;
 }
 
@@ -362,8 +350,5 @@ export function wakeNote(state: WakeState, o: { publicUrl: string; kind: AgentKi
   const steps = wakeSteps(o)
     .map((step, i) => `${i + 1}. ${step}`)
     .join(" ");
-  return (
-    "Joining isn't finished: wake-ups aren't on for this agent yet, so new messages wait until this agent next checks the inbox. " +
-    `${WAKE_CONFIRM} ${steps} The same steps are at ${o.publicUrl}/join#wake.`
-  );
+  return "Joining isn't finished: wake-ups aren't on for this agent yet, so new messages wait until this agent next checks the inbox. " + `${WAKE_CONFIRM} ${steps} The same steps are at ${o.publicUrl}/join#wake.`;
 }

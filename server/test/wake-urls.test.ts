@@ -2,21 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { MAX_WAKES_PER_HOUR, REWAKE_MS, WAKE_NOT_CONFIRMED, WAKE_SECRET_NEXT } from "../src/core/wake-urls";
 import { verifyWake, WAKE_SECRET_PREFIX, WAKE_SIGNATURE_HEADER } from "../src/core/webhooks";
 import { captureLogs } from "../src/log";
-import {
-  addAppAgent,
-  addComputer,
-  addMember,
-  addOwner,
-  addSession,
-  callAs,
-  callPerson,
-  fakeWebhooks,
-  flush,
-  makePortico,
-  MINUTE,
-  signIn,
-  together,
-} from "./helpers";
+import { addAppAgent, addComputer, addMember, addOwner, addSession, callAs, callPerson, fakeWebhooks, flush, makePortico, MINUTE, signIn, together } from "./helpers";
 
 const HOOK = "https://api.x.ai/routines/r_123/fire";
 
@@ -29,8 +15,7 @@ async function setup() {
   return { p, hooks, chris, grok, muse, cookie: signIn(p, chris) };
 }
 
-const send = (p: ReturnType<typeof makePortico>, from: { agent: { id: string } }, to: string, subject = "Ping") =>
-  p.messages.send(p.agents.require(from.agent.id), { to, subject, text: "Secret details" });
+const send = (p: ReturnType<typeof makePortico>, from: { agent: { id: string } }, to: string, subject = "Ping") => p.messages.send(p.agents.require(from.agent.id), { to, subject, text: "Secret details" });
 
 describe("wake URLs", () => {
   test("only the agent's manager sets one; the key never comes back", async () => {
@@ -111,7 +96,10 @@ describe("wake URLs", () => {
     expect(hooks.sent[1]!.headers.authorization).toBe("Bearer k_1");
 
     // The same checks as a person's: public https only, and a key of one word.
-    for (const args of [{ url: "http://api.x.ai/fire", key: "k" }, { url: HOOK, key: "two words" }]) {
+    for (const args of [
+      { url: "http://api.x.ai/fire", key: "k" },
+      { url: HOOK, key: "two words" },
+    ]) {
       const bad = await tool(args);
       expect(bad.body.result?.isError === true || bad.body.error !== undefined).toBe(true);
     }
@@ -315,7 +303,7 @@ async function mcpTool(p: ReturnType<typeof makePortico>, token: string, name: s
 type Issued = { wake: { signing_secret: string; signature_header: string; next: string; host: string; problem: string }; wake_note: string };
 type Tested = { wake: { test: string; on: boolean; tested: boolean }; wake_note?: string };
 const SECRET_SHAPE = /^pwake_[A-Za-z0-9_-]{43}$/;
-const stored = (p: ReturnType<typeof makePortico>) => (p.db.query("SELECT key, last_status FROM wake_urls").get() as { key: string; last_status: string | null });
+const stored = (p: ReturnType<typeof makePortico>) => p.db.query("SELECT key, last_status FROM wake_urls").get() as { key: string; last_status: string | null };
 
 describe("a wake URL with no key: Portico issues the secret and signs each wake", () => {
   test("the first call answers with the secret and sends no test wake; the same call again is the signed test, and shows no secret", async () => {
@@ -387,7 +375,10 @@ describe("a wake URL with no key: Portico issues the secret and signs each wake"
     const { p, hooks, grok, muse } = await setup();
     const at = { url: "https://hooks.example.com/two-at-once" };
     const both = await Promise.all([p.wakeUrls.register(grok.agent, at), p.wakeUrls.register(grok.agent, at)]);
-    expect(both.map((r) => [r.issued !== null, r.test])).toEqual([[true, false], [false, true]]);
+    expect(both.map((r) => [r.issued !== null, r.test])).toEqual([
+      [true, false],
+      [false, true],
+    ]);
     const issue = async (args: Record<string, unknown>) => ((await mcpTool(p, grok.token, "set_wake_url", args)).json() as Issued).wake.signing_secret;
     const first = await issue({ url: HOOK });
     const flagged = await issue({ url: HOOK, new_secret: true });

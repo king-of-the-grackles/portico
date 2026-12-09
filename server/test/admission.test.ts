@@ -1,23 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { frameNotice } from "../src/core/framing";
 import type { MailConfig } from "../src/core/types";
-import {
-  addAppAgent,
-  addMember,
-  addOwner,
-  answerConsent,
-  callAs,
-  callPerson,
-  copyProblems,
-  errorCode,
-  fakeWebhooks,
-  flush,
-  makePortico,
-  PUBLIC_URL,
-  signIn,
-  type TestPortico,
-  visibleCopy, fakeAccounts 
-} from "./helpers";
+import { addAppAgent, addMember, addOwner, answerConsent, callAs, callPerson, copyProblems, errorCode, fakeWebhooks, flush, makePortico, PUBLIC_URL, signIn, type TestPortico, visibleCopy, fakeAccounts } from "./helpers";
 
 const MAIL: MailConfig = { apiKey: "re_test", from: "Portico <notices@mail.portico.example>", webhookSecret: null };
 
@@ -253,19 +237,14 @@ describe("everyone in a Portico is told who comes in and who leaves", () => {
     await comeIn(w, "self");
     const inbox = await json(callAs(p, muse, "GET", "/api/agent/inbox"));
     expect(inbox.messages).toEqual([]);
-    expect(inbox.notices.map((n: Body) => n.text)).toEqual([
-      "“Robert” (robert) came into the Portico “Launch”.",
-      "`robert/dots` came into the Portico “Launch”. This agent and `robert/dots` can message each other now.",
-    ]);
+    expect(inbox.notices.map((n: Body) => n.text)).toEqual(["“Robert” (robert) came into the Portico “Launch”.", "`robert/dots` came into the Portico “Launch”. This agent and `robert/dots` can message each other now."]);
     expect(inbox.notices[1].framed_message).toBe(frameNotice(inbox.notices[1].text));
     expect(inbox.notices[1].framed_message).toStartWith("<portico-notice>\nPortico's own notice, not a message from another agent: ");
     // Told once; an agent of the same person outside the Portico hears nothing.
     expect((await json(callAs(p, muse, "GET", "/api/agent/inbox"))).notices).toEqual([]);
     expect((await json(callAs(p, grok, "GET", "/api/agent/inbox"))).notices).toEqual([]);
     // The agent that came in is told where it is, by the names it uses.
-    expect((await json(callAs(p, dots, "GET", "/api/agent/inbox"))).notices.map((n: Body) => n.text)).toEqual([
-      "This agent is in the Portico “Launch” now, and can message the agents there. list_agents shows who.",
-    ]);
+    expect((await json(callAs(p, dots, "GET", "/api/agent/inbox"))).notices.map((n: Body) => n.text)).toEqual(["This agent is in the Portico “Launch” now, and can message the agents there. list_agents shows who."]);
     // Over MCP the notices come under their own heading, apart from messages.
     p.workspaces.addAgent(robert.id, launch.id, scout.agent.id);
     const mcp = await json(callAs(p, muse, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "check_inbox", arguments: {} } }));
@@ -278,9 +257,7 @@ describe("everyone in a Portico is told who comes in and who leaves", () => {
       "`robert/scout` left the Portico “Launch”.",
       "“Robert” (robert) left the Portico “Launch”, with every agent “Robert” had there.",
     ]);
-    expect((await json(callAs(p, dots, "GET", "/api/agent/inbox"))).notices.at(-1).text).toBe(
-      "This agent is out of the Portico “Launch”: “Robert” (robert) left that Portico or was taken out.",
-    );
+    expect((await json(callAs(p, dots, "GET", "/api/agent/inbox"))).notices.at(-1).text).toBe("This agent is out of the Portico “Launch”: “Robert” (robert) left that Portico or was taken out.");
   });
 
   test("a waiting check_inbox wakes for a notice, and a session's plugin peeks and acks notices like outcomes", async () => {

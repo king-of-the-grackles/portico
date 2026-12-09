@@ -9,23 +9,7 @@ import type { OAuthClient } from "../src/oauth/store";
 import { REFRESH_GRACE_MS, s256 } from "../src/oauth/store";
 import { safeNext } from "../src/web/layout";
 import { captureLogs } from "../src/log";
-import {
-  addAppAgent,
-  addMember,
-  addOwner,
-  backFromAllowed,
-  copyProblems,
-  type FakeWebhooks,
-  fakeWebhooks,
-  DAY,
-  flush,
-  HOUR,
-  makePortico,
-  MINUTE,
-  PUBLIC_URL,
-  signIn,
-  visibleCopy,
-} from "./helpers";
+import { addAppAgent, addMember, addOwner, backFromAllowed, copyProblems, type FakeWebhooks, fakeWebhooks, DAY, flush, HOUR, makePortico, MINUTE, PUBLIC_URL, signIn, visibleCopy } from "./helpers";
 
 type P = ReturnType<typeof makePortico>;
 const REDIRECT = "http://localhost:4567/callback";
@@ -227,9 +211,7 @@ describe("metadata", () => {
     const p = makePortico();
     const res = await p.app.request(`${PUBLIC_URL}/mcp`, { method: "POST", body: "{}" });
     expect(res.status).toBe(401);
-    expect(res.headers.get("www-authenticate")).toBe(
-      `Bearer resource_metadata="${PUBLIC_URL}/.well-known/oauth-protected-resource"`,
-    );
+    expect(res.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${PUBLIC_URL}/.well-known/oauth-protected-resource"`);
   });
 });
 
@@ -317,9 +299,7 @@ describe("registration", () => {
     const { p, clientId, code, verifier } = await authorized();
     await exchange(p, clientId, code, verifier);
     // As after a restart: unused clients already stored, the in-memory limits empty.
-    const insert = p.db.query(
-      "INSERT INTO oauth_clients (id, client_id, name, redirect_uris, created_at) VALUES ($id, $id, 'Flood', '[]', $at)",
-    );
+    const insert = p.db.query("INSERT INTO oauth_clients (id, client_id, name, redirect_uris, created_at) VALUES ($id, $id, 'Flood', '[]', $at)");
     for (let i = 0; i < 1000; i++) {
       insert.run({ id: `flood-${i}`, at: p.now().toISOString() });
       p.clock.advance(1);
@@ -435,7 +415,9 @@ describe("the consent page", () => {
     expect(html).not.toContain('type="radio"');
     expect(html).not.toContain('name="kind"');
     expect(html).not.toContain("Kind");
-    expect(html).toMatch(/<label for="c-name" class="lbl">Agent name<\/label>\s*<input id="c-name" name="name"[^>]* required value="" data-name-field[^>]* autofocus>\s*<span id="c-name-help" class="help">What you call this agent, such as the bot&#39;s own name\. Lowercase letters, digits and hyphens\.<\/span>/);
+    expect(html).toMatch(
+      /<label for="c-name" class="lbl">Agent name<\/label>\s*<input id="c-name" name="name"[^>]* required value="" data-name-field[^>]* autofocus>\s*<span id="c-name-help" class="help">What you call this agent, such as the bot&#39;s own name\. Lowercase letters, digits and hyphens\.<\/span>/,
+    );
     expect(html.indexOf('id="c-name"')).toBeLessThan(html.indexOf("<summary>Details</summary>"));
     expect(html).toMatch(/<details class="stuck consent-more"><summary>Details<\/summary>[\s\S]*<a href="\/help\/apps" target="_blank" rel="noopener">How Portico checks apps<\/a>[\s\S]*<\/details>/);
     expect(html.indexOf("Only allow if")).toBeLessThan(html.indexOf("<summary>Details</summary>"));
@@ -779,7 +761,15 @@ describe("tokens", () => {
       expect(p.events.has(agent.id)).toBe(true);
       const heard: string[][] = [];
       // And sets the agent's wake URL with the token.
-      expect((await p.app.request(`${PUBLIC_URL}/api/agent/wake`, { method: "PUT", headers: { authorization: `Bearer ${first.access_token}`, "content-type": "application/json" }, body: JSON.stringify({ url: "https://api.x.ai/routines/r_1/fire", key: "k_1" }) })).status).toBe(200);
+      expect(
+        (
+          await p.app.request(`${PUBLIC_URL}/api/agent/wake`, {
+            method: "PUT",
+            headers: { authorization: `Bearer ${first.access_token}`, "content-type": "application/json" },
+            body: JSON.stringify({ url: "https://api.x.ai/routines/r_1/fire", key: "k_1" }),
+          })
+        ).status,
+      ).toBe(200);
       await flush();
       p.personStreams.connect(chris.id, { send: (event, data) => void (event === "changed" && heard.push(data.topics as string[])), close: () => {} });
       await reuse(a, first);
@@ -1020,9 +1010,7 @@ describe("an MCP SDK client end to end", () => {
     const provider = new MemoryProvider();
     const serverUrl = new URL(`${PUBLIC_URL}/mcp`);
     const first = new Client({ name: "portico-test", version: "1.0.0" });
-    await expect(first.connect(new StreamableHTTPClientTransport(serverUrl, { authProvider: provider, fetch: fetchApp }))).rejects.toThrow(
-      UnauthorizedError,
-    );
+    await expect(first.connect(new StreamableHTTPClientTransport(serverUrl, { authProvider: provider, fetch: fetchApp }))).rejects.toThrow(UnauthorizedError);
     expect(provider.info?.client_id).toBeTruthy();
     expect(provider.authorizationUrl?.pathname).toBe("/oauth/authorize");
 
@@ -1033,7 +1021,10 @@ describe("an MCP SDK client end to end", () => {
     const hidden = Object.fromEntries(
       [...html.matchAll(/<input type="hidden" name="([a-z_]+)" value="([^"]*)">/g)].map(([, name, value]) => [
         name!,
-        value!.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'"),
+        value!
+          .replace(/&amp;/g, "&")
+          .replace(/&quot;/g, '"')
+          .replace(/&#39;/g, "'"),
       ]),
     );
     expect(hidden).toMatchObject({ client_id: provider.info!.client_id, redirect_uri: REDIRECT, state: "sdk-state" });
@@ -1049,8 +1040,28 @@ describe("an MCP SDK client end to end", () => {
     await connected.connect(transport);
     const { tools } = await connected.listTools();
     expect(tools.map((tool) => tool.name)).toEqual([
-      "list_agents", "send_message", "create_upload", "check_inbox", "list_tasks", "get_task", "update_profile", "submit_feedback", "request_input", "whoami", "set_wake_url", "set_inbox_schedule", "waiting_address", "portico_status",
-      "list_porticos", "create_portico", "add_to_portico", "remove_from_portico", "rename_portico", "delete_portico", "share_portico", "join_portico",
+      "list_agents",
+      "send_message",
+      "create_upload",
+      "check_inbox",
+      "list_tasks",
+      "get_task",
+      "update_profile",
+      "submit_feedback",
+      "request_input",
+      "whoami",
+      "set_wake_url",
+      "set_inbox_schedule",
+      "waiting_address",
+      "portico_status",
+      "list_porticos",
+      "create_portico",
+      "add_to_portico",
+      "remove_from_portico",
+      "rename_portico",
+      "delete_portico",
+      "share_portico",
+      "join_portico",
     ]);
     const listed = await connected.callTool({ name: "list_agents", arguments: {} });
     expect(listed.isError).toBeFalsy();

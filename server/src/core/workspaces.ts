@@ -167,11 +167,7 @@ export class Workspaces {
     if (shared.length <= 1) return shared[0] ?? null;
     const personal = shared.find((w) => w.kind === "personal");
     if (personal) return personal;
-    const owners = new Set(
-      (this.db.query("SELECT owner_id FROM agents WHERE id IN ($agentId, $otherId)").all({ agentId, otherId }) as { owner_id: string }[]).map(
-        (row) => row.owner_id,
-      ),
-    );
+    const owners = new Set((this.db.query("SELECT owner_id FROM agents WHERE id IN ($agentId, $otherId)").all({ agentId, otherId }) as { owner_id: string }[]).map((row) => row.owner_id));
     const onlyThem = shared.find((w) => {
       const people = this.peopleIn(w.id);
       return people.length === owners.size && people.every((id) => owners.has(id));
@@ -242,7 +238,9 @@ export class Workspaces {
       return { ...base, name: row.name, named: true, phrase: `the Portico ${quote(row.name)}` };
     }
     // A deleted Portico has nobody in it any more: its owner's name stands in.
-    const people = this.peopleIn(row.id).map(personName).filter((name) => name !== "");
+    const people = this.peopleIn(row.id)
+      .map(personName)
+      .filter((name) => name !== "");
     if (people.length >= 2) {
       const name = listNames(people);
       return { ...base, name, named: false, phrase: `the Portico ${quote(name)}` };
@@ -304,33 +302,21 @@ export class Workspaces {
 
   /** The IDs of the agents in the workspace now, as they came in. */
   agentsIn(workspaceId: string): string[] {
-    const rows = this.db
-      .query("SELECT agent_id AS id FROM workspace_agents WHERE workspace_id = $workspaceId AND left_at IS NULL ORDER BY added_at, agent_id")
-      .all({ workspaceId }) as { id: string }[];
+    const rows = this.db.query("SELECT agent_id AS id FROM workspace_agents WHERE workspace_id = $workspaceId AND left_at IS NULL ORDER BY added_at, agent_id").all({ workspaceId }) as { id: string }[];
     return rows.map((row) => row.id);
   }
 
   hasPerson(workspaceId: string, personId: string): boolean {
-    return (
-      this.db
-        .query("SELECT 1 FROM workspace_people WHERE workspace_id = $workspaceId AND person_id = $personId")
-        .get({ workspaceId, personId }) !== null
-    );
+    return this.db.query("SELECT 1 FROM workspace_people WHERE workspace_id = $workspaceId AND person_id = $personId").get({ workspaceId, personId }) !== null;
   }
 
   hasAgent(workspaceId: string, agentId: string): boolean {
-    return (
-      this.db
-        .query("SELECT 1 FROM workspace_agents WHERE workspace_id = $workspaceId AND agent_id = $agentId AND left_at IS NULL")
-        .get({ workspaceId, agentId }) !== null
-    );
+    return this.db.query("SELECT 1 FROM workspace_agents WHERE workspace_id = $workspaceId AND agent_id = $agentId AND left_at IS NULL").get({ workspaceId, agentId }) !== null;
   }
 
   /** The owner's choice for a person in the workspace: whether the person adds more of the person's own agents alone. */
   policyOf(workspaceId: string, personId: string): AgentsPolicy {
-    const row = this.db
-      .query("SELECT agents_policy FROM workspace_people WHERE workspace_id = $workspaceId AND person_id = $personId")
-      .get({ workspaceId, personId }) as { agents_policy: AgentsPolicy } | null;
+    const row = this.db.query("SELECT agents_policy FROM workspace_people WHERE workspace_id = $workspaceId AND person_id = $personId").get({ workspaceId, personId }) as { agents_policy: AgentsPolicy } | null;
     return row?.agents_policy ?? "self";
   }
 
@@ -347,9 +333,7 @@ export class Workspaces {
   setPolicy(byId: string, workspaceId: string, personId: string, policy: unknown): void {
     const workspace = this.requireOwned(byId, workspaceId);
     if (!this.hasPerson(workspace.id, personId) || personId === workspace.ownerId) throw new PorticoError("not_found", `Nobody like that is in ${workspace.phrase}.`);
-    this.db
-      .query("UPDATE workspace_people SET agents_policy = $policy WHERE workspace_id = $workspaceId AND person_id = $personId")
-      .run({ workspaceId: workspace.id, personId, policy: cleanAgentsPolicy(policy) });
+    this.db.query("UPDATE workspace_people SET agents_policy = $policy WHERE workspace_id = $workspaceId AND person_id = $personId").run({ workspaceId: workspace.id, personId, policy: cleanAgentsPolicy(policy) });
     this.changes.about({ people: [personId], workspaces: [workspaceId] }, "workspaces");
   }
 
@@ -387,7 +371,10 @@ export class Workspaces {
       }
     }
     // "Chris and Robert", "Chris, Robert and Bill": what a Portico nobody named is called after the people in it.
-    const parts = name.split(/\s*,\s*|\s+and\s+|\s*&\s*/i).map(titleKey).filter((part) => part !== "");
+    const parts = name
+      .split(/\s*,\s*|\s+and\s+|\s*&\s*/i)
+      .map(titleKey)
+      .filter((part) => part !== "");
     if (parts.length >= 2 && parts.every((part) => names.has(part))) refuse("the name reads as a Portico named after the people there.");
   }
 
@@ -405,18 +392,14 @@ export class Workspaces {
    * once: empty but for its owner, with no agents until the person puts some in. Renamed or deleted, it is not made again.
    */
   personal(personId: string): Workspace {
-    const row = this.db.query("SELECT * FROM workspaces WHERE owner_id = $personId AND kind = 'personal' AND archived_at IS NULL").get({ personId }) as
-      | WorkspaceRow
-      | null;
+    const row = this.db.query("SELECT * FROM workspaces WHERE owner_id = $personId AND kind = 'personal' AND archived_at IS NULL").get({ personId }) as WorkspaceRow | null;
     if (row) return this.view(row);
     const at = this.iso();
     const id = this.newId();
     const starterId = this.newId();
     this.db.transaction(() => {
       this.insert({ id, name: PERSONAL_NAME, kind: "personal", ownerId: personId, createdAt: at });
-      this.db
-        .query("INSERT INTO workspace_agents (workspace_id, agent_id, added_at) SELECT $id, id, $at FROM agents WHERE owner_id = $personId")
-        .run({ id, personId, at });
+      this.db.query("INSERT INTO workspace_agents (workspace_id, agent_id, added_at) SELECT $id, id, $at FROM agents WHERE owner_id = $personId").run({ id, personId, at });
       this.insert({ id: starterId, name: STARTER_NAME, kind: "shared", ownerId: personId, createdAt: at });
     })();
     this.log("workspace_created", { workspace_id: id, kind: "personal" });
@@ -430,9 +413,7 @@ export class Workspaces {
    */
   agentCreated(agentId: string, ownerId: string): void {
     const personal = this.personal(ownerId);
-    this.db
-      .query("INSERT OR IGNORE INTO workspace_agents (workspace_id, agent_id, added_at) VALUES ($workspaceId, $agentId, $at)")
-      .run({ workspaceId: personal.id, agentId, at: this.iso() });
+    this.db.query("INSERT OR IGNORE INTO workspace_agents (workspace_id, agent_id, added_at) VALUES ($workspaceId, $agentId, $at)").run({ workspaceId: personal.id, agentId, at: this.iso() });
   }
 
   // ---- shared ----
@@ -553,9 +534,7 @@ export class Workspaces {
            AND agent_id IN (SELECT id FROM agents WHERE owner_id = $personId)`,
         )
         .run({ workspaceId: workspace.id, personId, at: this.iso() });
-      this.db
-        .query("DELETE FROM workspace_people WHERE workspace_id = $workspaceId AND person_id = $personId")
-        .run({ workspaceId: workspace.id, personId });
+      this.db.query("DELETE FROM workspace_people WHERE workspace_id = $workspaceId AND person_id = $personId").run({ workspaceId: workspace.id, personId });
     })();
     this.log("workspace_person_removed", { workspace_id: workspace.id });
     this.changes.about({ people: [personId], workspaces: [workspace.id] }, "workspaces", "people", "agents", "threads");
@@ -602,9 +581,7 @@ export class Workspaces {
     if (!this.owns(byId, agentId) && byId !== workspace.ownerId) {
       throw new PorticoError("not_allowed", `Only the person who manages the agent, or the owner of ${workspace.phrase}, can remove the agent.`);
     }
-    const left = this.db
-      .query("UPDATE workspace_agents SET left_at = $at WHERE workspace_id = $workspaceId AND agent_id = $agentId AND left_at IS NULL")
-      .run({ workspaceId: workspace.id, agentId, at: this.iso() }).changes;
+    const left = this.db.query("UPDATE workspace_agents SET left_at = $at WHERE workspace_id = $workspaceId AND agent_id = $agentId AND left_at IS NULL").run({ workspaceId: workspace.id, agentId, at: this.iso() }).changes;
     this.log("workspace_agent_removed", { workspace_id: workspace.id, agent_id: agentId });
     this.changes.about({ workspaces: [workspaceId], agents: [agentId] }, "workspaces", "agents", "threads");
     if (left > 0) this.onEvent?.({ kind: "agent_left", workspace, agentId, byId });
@@ -640,12 +617,8 @@ export class Workspaces {
   // ---- helpers ----
 
   private insert(workspace: { id: string; name: string; kind: WorkspaceKind; ownerId: string; createdAt: string }): void {
-    this.db
-      .query("INSERT INTO workspaces (id, name, kind, owner_id, created_at) VALUES ($id, $name, $kind, $ownerId, $createdAt)")
-      .run({ ...workspace });
-    this.db
-      .query("INSERT INTO workspace_people (workspace_id, person_id, added_at) VALUES ($id, $ownerId, $createdAt)")
-      .run({ id: workspace.id, ownerId: workspace.ownerId, createdAt: workspace.createdAt });
+    this.db.query("INSERT INTO workspaces (id, name, kind, owner_id, created_at) VALUES ($id, $name, $kind, $ownerId, $createdAt)").run({ ...workspace });
+    this.db.query("INSERT INTO workspace_people (workspace_id, person_id, added_at) VALUES ($id, $ownerId, $createdAt)").run({ id: workspace.id, ownerId: workspace.ownerId, createdAt: workspace.createdAt });
   }
 
   private owns(personId: string, agentId: string): boolean {
@@ -678,10 +651,7 @@ export class Workspaces {
     const workspace = this.get(workspaceId);
     if (!workspace) throw new PorticoError("not_found", "No such Portico.");
     if (workspace.kind === "personal") {
-      throw new PorticoError(
-        "not_allowed",
-        `${workspace.name} holds only the agents of one person: it can't be shared, renamed or deleted. Make a new Portico to bring someone else's agents in.`,
-      );
+      throw new PorticoError("not_allowed", `${workspace.name} holds only the agents of one person: it can't be shared, renamed or deleted. Make a new Portico to bring someone else's agents in.`);
     }
     return workspace;
   }

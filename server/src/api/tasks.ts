@@ -6,15 +6,7 @@ import type { Person } from "../core/types";
 import { type PersonEnv, currentPerson } from "./context";
 import { type ConsentCard, consentCards } from "./consents";
 import { questionCards } from "./questions";
-import {
-  type ActivityView,
-  type AgentView,
-  agentsInOrder,
-  type HeldCard,
-  personViews,
-  type QuestionCard,
-  type TaskView,
-} from "./views";
+import { type ActivityView, type AgentView, agentsInOrder, type HeldCard, personViews, type QuestionCard, type TaskView } from "./views";
 
 /**
  * The agents whose tasks and activity the person sees: the person's own, whatever the person's role. A conversation is
@@ -118,15 +110,18 @@ export function taskListData(core: Core, me: Person, query: TaskQuery): TaskList
         .filter((a) => a.type === "session" && a.folder === query.project)
         .map((a) => a.id)
     : undefined;
-  const page = core.tasks.list({ person: me.id }, {
-    visible,
-    agentId: query.agent || undefined,
-    anyOf,
-    workspaceId: query.workspace || undefined,
-    outcome: (query.outcome as TaskOutcome | null) || undefined,
-    before: timeParam(query.before ?? undefined) ?? undefined,
-    limit: query.limit !== undefined && Number.isFinite(query.limit) ? query.limit : 50,
-  });
+  const page = core.tasks.list(
+    { person: me.id },
+    {
+      visible,
+      agentId: query.agent || undefined,
+      anyOf,
+      workspaceId: query.workspace || undefined,
+      outcome: (query.outcome as TaskOutcome | null) || undefined,
+      before: timeParam(query.before ?? undefined) ?? undefined,
+      limit: query.limit !== undefined && Number.isFinite(query.limit) ? query.limit : 50,
+    },
+  );
   return { tasks: page.tasks.map(views.task), counts: page.counts, more: page.more, projects: projects(core, visible) };
 }
 
@@ -167,7 +162,10 @@ export function taskRoutes(core: Core): Hono<PersonEnv> {
     const within = { person: me.id, workspace: found.task.workspaceId };
     // A task or a reply still held on its way out is the sender's side's alone.
     if (found.task.outboundHeld && !visibleAgents(core, me).includes(found.task.fromId)) throw new PorticoError("not_found", "No such task.");
-    const messages = found.messageIds.map((id) => core.messages.get(within, id)).filter((m) => m !== null).filter((m) => !views.notYetSent(m));
+    const messages = found.messageIds
+      .map((id) => core.messages.get(within, id))
+      .filter((m) => m !== null)
+      .filter((m) => !views.notYetSent(m));
     return c.json({ task: views.task(found.task), messages: messages.map(views.message) });
   });
 
@@ -189,9 +187,7 @@ export function taskRoutes(core: Core): Hono<PersonEnv> {
     if (agent && visible !== null && !visible.includes(agent)) return c.json({ entries: [] });
     const before = timeParam(c.req.query("before")) ?? undefined;
     const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 100) || 100, 1), 300);
-    const record = core.activity
-      .list({ forPerson: me.id, agentIds: agentIds ?? undefined, withUnattached: !agent && visible === null, ownUnattached: !agent, before, limit })
-      .map(views.activity);
+    const record = core.activity.list({ forPerson: me.id, agentIds: agentIds ?? undefined, withUnattached: !agent && visible === null, ownUnattached: !agent, before, limit }).map(views.activity);
     const sessions: ActivityView[] = core.agents.recentRuns(agentIds, { before, limit }).flatMap((run) => {
       const view = views.run(run);
       const started: ActivityView = {

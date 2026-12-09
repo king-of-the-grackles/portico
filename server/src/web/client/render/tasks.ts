@@ -54,9 +54,7 @@ export function taskLine(t: TaskView): string {
       }
       if (t.reason === "withdrawn") return "Withdrawn before delivery: the Portico was paused or deleted, or one of the two agents left the Portico.";
       if (t.reason === "expired") {
-        return t.heldAt && !t.steps.some((s) => s.kind === "allowed")
-          ? `Expired: no decision within ${TASK_WINDOW}.`
-          : `Expired before ${t.to.display} checked for messages.`;
+        return t.heldAt && !t.steps.some((s) => s.kind === "allowed") ? `Expired: no decision within ${TASK_WINDOW}.` : `Expired before ${t.to.display} checked for messages.`;
       }
       return `No answer within ${TASK_WINDOW}.`;
   }
@@ -117,10 +115,7 @@ function fileSize(bytes: number): string {
 function renderFiles(files: FileView[]): string {
   if (files.length === 0) return "";
   return `<ul class="files" aria-label="Files">${files
-    .map(
-      (f) =>
-        `<li class="file"><a href="/api/files/${encodeURIComponent(f.id)}" download="${esc(f.name)}">${esc(f.name)}</a><span class="file-size tnum">${fileSize(f.size)}</span></li>`,
-    )
+    .map((f) => `<li class="file"><a href="/api/files/${encodeURIComponent(f.id)}" download="${esc(f.name)}">${esc(f.name)}</a><span class="file-size tnum">${fileSize(f.size)}</span></li>`)
     .join("")}</ul>`;
 }
 
@@ -142,9 +137,7 @@ function renderMessage(m: MessageView, s: HomeState): string {
 
 /** A task row opened: its steps, then every message in it, oldest first. */
 function renderOpened(s: HomeState, t: TaskView, detail: TaskDetail | null): string {
-  const messages = detail
-    ? `<ol class="tmsgs" aria-label="Messages">${detail.messages.map((m) => renderMessage(m, s)).join("")}</ol>`
-    : `<p class="help">Loading the messages.</p>`;
+  const messages = detail ? `<ol class="tmsgs" aria-label="Messages">${detail.messages.map((m) => renderMessage(m, s)).join("")}</ol>` : `<p class="help">Loading the messages.</p>`;
   const decision = t.heldMessageId ? s.held.find((m) => m.id === t.heldMessageId) : undefined;
   return `<div class="trow-open enter" data-key="to-${esc(t.id)}">
     ${renderSteps(t)}

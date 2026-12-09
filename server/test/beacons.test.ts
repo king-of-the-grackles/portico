@@ -11,14 +11,22 @@ type Shown = { waiting_address: { on: boolean; address: string; poll_seconds?: n
 const SHAPE = new RegExp(`^${PUBLIC_URL}/b/[A-Za-z0-9_-]{43}$`);
 let clients = 0;
 /** One poll, each from a client address of its own unless one is named. */
-const poll = (p: P, address: string, init: RequestInit & { from?: string } = {}) =>
-  p.app.request(address.replace(PUBLIC_URL, ""), { ...init, headers: { "x-forwarded-for": init.from ?? `203.0.113.${++clients % 250}` } });
+const poll = (p: P, address: string, init: RequestInit & { from?: string } = {}) => p.app.request(address.replace(PUBLIC_URL, ""), { ...init, headers: { "x-forwarded-for": init.from ?? `203.0.113.${++clients % 250}` } });
 const pollJson = async (p: P, address: string) => (await (await poll(p, address)).json()) as { waiting: number; mark: string };
 const put = async (p: P, agent: { token: string }, body: unknown = {}) => ((await (await callAs(p, agent, "PUT", "/api/agent/beacon", body)).json()) as Shown).waiting_address.address;
-const kinds = (p: P) => p.activity.list({ limit: 50 }).map((e) => e.kind).filter((kind) => kind.startsWith("beacon_")).reverse();
+const kinds = (p: P) =>
+  p.activity
+    .list({ limit: 50 })
+    .map((e) => e.kind)
+    .filter((kind) => kind.startsWith("beacon_"))
+    .reverse();
 const rows = (p: P) => (p.db.query("SELECT key FROM settings WHERE key LIKE 'beacon:%'").all() as { key: string }[]).map((row) => row.key);
 async function mcp(p: P, token: string, method: string, args?: Record<string, unknown>) {
-  const res = await p.app.request("/mcp", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { name: "waiting_address", arguments: args } }) });
+  const res = await p.app.request("/mcp", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { name: "waiting_address", arguments: args } }),
+  });
   const result = ((await res.json()) as { result: { isError?: boolean; content: { text: string }[]; tools: { name: string; description: string }[] } }).result;
   return { result, said: () => (result.isError ? "error" : (JSON.parse(result.content[0]!.text).waiting_address as Partial<Shown["waiting_address"]>)) };
 }
@@ -86,7 +94,14 @@ describe("waiting addresses", () => {
     const other = `${random.slice(0, 42)}${random.endsWith("A") ? "B" : "A"}`;
     expect((await callAs(p, muse, "DELETE", "/api/agent/beacon")).status).toBe(204);
     const answers: string[] = [];
-    for (const [path, method] of [[`/b/${other}`, "GET"], ["/b/short", "GET"], ["/b/", "GET"], [`/b/${random}/more`, "GET"], [`/b/${random}`, "GET"], [`/b/${other}`, "POST"]] as const) {
+    for (const [path, method] of [
+      [`/b/${other}`, "GET"],
+      ["/b/short", "GET"],
+      ["/b/", "GET"],
+      [`/b/${random}/more`, "GET"],
+      [`/b/${random}`, "GET"],
+      [`/b/${other}`, "POST"],
+    ] as const) {
       const res = await poll(p, path, { method });
       answers.push(JSON.stringify([res.status, await res.text(), [...res.headers.entries()].sort()]));
     }
@@ -116,7 +131,9 @@ describe("waiting addresses", () => {
     const random = address.slice(-43);
     const lines: string[] = [];
     captureLogs((line) => lines.push(line));
-    p.messages.unreadCount = () => { throw new Error(`boom ${random}`); };
+    p.messages.unreadCount = () => {
+      throw new Error(`boom ${random}`);
+    };
     const failed = await poll(p, address);
     captureLogs(null);
     expect(failed.status).toBe(500);
@@ -140,7 +157,10 @@ describe("waiting addresses", () => {
     expect([next === address, (await poll(p, address)).status, (await poll(p, next)).status]).toEqual([false, 404, 200]);
     expect((await callAs(p, muse, "DELETE", "/api/agent/beacon")).status).toBe(204);
     expect([(await poll(p, next)).status, rows(p)]).toEqual([404, [`beacon:${grok.agent.id}`]]);
-    const entries = p.activity.list({ limit: 50 }).filter((e) => e.kind.startsWith("beacon_")).reverse();
+    const entries = p.activity
+      .list({ limit: 50 })
+      .filter((e) => e.kind.startsWith("beacon_"))
+      .reverse();
     expect(entries.map((e) => [e.kind, e.agentId, e.personId, e.detail])).toEqual([
       ["beacon_set", muse.agent.id, null, { replaced: false }],
       ["beacon_set", grok.agent.id, null, { replaced: false }],

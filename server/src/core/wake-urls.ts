@@ -29,8 +29,7 @@ const issuedSecret = (stored: string): string | null => (stored.startsWith(ISSUE
 /** How the last wake went, for a secret Portico issued, until one wake has gone through. */
 export const WAKE_NOT_CONFIRMED = "not_confirmed";
 /** The one next step, in the answer that carries a new secret. */
-export const WAKE_SECRET_NEXT =
-  "Set signing_secret and signature_header on the trigger, then call again with the same url and no key: Portico then sends the test wake. The secret is not shown again.";
+export const WAKE_SECRET_NEXT = "Set signing_secret and signature_header on the trigger, then call again with the same url and no key: Portico then sends the test wake. The secret is not shown again.";
 
 /** What the agent page shows. The key never leaves Portico once saved. */
 export interface WakeUrlView {
@@ -221,7 +220,10 @@ export class WakeUrls {
   register(agent: Agent, input: { url?: unknown; key?: unknown; new_secret?: unknown }, signedIn: () => boolean = () => true): Promise<Registered> {
     // One at a time for an agent: of two calls at once, the second finds the first one's secret and makes no other.
     const turn = (this.registering.get(agent.id) ?? Promise.resolve()).then(() => this.registerNow(agent, input, signedIn));
-    this.registering.set(agent.id, turn.catch(() => {}));
+    this.registering.set(
+      agent.id,
+      turn.catch(() => {}),
+    );
     return turn;
   }
 
@@ -302,9 +304,7 @@ export class WakeUrls {
    * URL is set again. Returns whether this is news, so the caller tells the agent once.
    */
   unreadable(agentId: string, reason: string): boolean {
-    const changed = this.db
-      .query("UPDATE wake_urls SET last_at = $at, last_status = $status WHERE agent_id = $agentId AND last_status IS NOT $status")
-      .run({ agentId, at: this.now().toISOString(), status: SECRET_UNREADABLE }).changes;
+    const changed = this.db.query("UPDATE wake_urls SET last_at = $at, last_status = $status WHERE agent_id = $agentId AND last_status IS NOT $status").run({ agentId, at: this.now().toISOString(), status: SECRET_UNREADABLE }).changes;
     if (changed === 0) return false;
     this.log("wake_key_unreadable", { agent_id: agentId, reason });
     this.activity.record("wake_stopped", { agentId, detail: { via: "wake_url", reason: SECRET_UNREADABLE } });

@@ -154,10 +154,7 @@ export type ProofProblem = "malformed" | "bad_signature" | "wrong_request" | "wr
  * one, and the one the server itself saw). Says which key signed it; whether that key is the right one, and whether
  * the proof's ID was seen before, are the caller's to check.
  */
-export function checkProof(
-  proof: unknown,
-  request: { method: string; urls: string[]; token?: string; now: number },
-): { ok: true; x: string; thumbprint: string; jti: string; iat: number } | { ok: false; problem: ProofProblem } {
+export function checkProof(proof: unknown, request: { method: string; urls: string[]; token?: string; now: number }): { ok: true; x: string; thumbprint: string; jti: string; iat: number } | { ok: false; problem: ProofProblem } {
   const read = readJws(proof);
   if (read?.header.typ !== "dpop+jwt") return { ok: false, problem: "malformed" };
   const jwk = read.header.jwk as { kty?: unknown; crv?: unknown; x?: unknown; d?: unknown } | undefined;
@@ -297,5 +294,13 @@ export function checkMessage(
     p.files.length === shown.files.length &&
     p.files.every((id, i) => id === shown.files[i]);
   if (!same) return { ok: false, problem: "changed" };
-  return { ok: true, iat: p.iat, jti: typeof p.jti === "string" && p.jti !== "" ? p.jti : null, replyTo: typeof p.reply_to === "string" ? p.reply_to : null, from: typeof p.from === "string" ? p.from : null, to: typeof p.to === "string" ? p.to : null, key: typeof p.key === "string" ? p.key : null };
+  return {
+    ok: true,
+    iat: p.iat,
+    jti: typeof p.jti === "string" && p.jti !== "" ? p.jti : null,
+    replyTo: typeof p.reply_to === "string" ? p.reply_to : null,
+    from: typeof p.from === "string" ? p.from : null,
+    to: typeof p.to === "string" ? p.to : null,
+    key: typeof p.key === "string" ? p.key : null,
+  };
 }

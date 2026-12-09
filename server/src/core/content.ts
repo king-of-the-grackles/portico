@@ -126,11 +126,7 @@ export class Content {
   workspaceIds(scope: Scope): string[] {
     let ids: string[];
     if ("agent" in scope) {
-      ids = (
-        this.directory
-          .query(`SELECT w.id FROM workspace_agents x JOIN workspaces w ON w.id = x.workspace_id WHERE x.agent_id = $agent ${ORDER}`)
-          .all({ agent: scope.agent }) as { id: string }[]
-      ).map((row) => row.id);
+      ids = (this.directory.query(`SELECT w.id FROM workspace_agents x JOIN workspaces w ON w.id = x.workspace_id WHERE x.agent_id = $agent ${ORDER}`).all({ agent: scope.agent }) as { id: string }[]).map((row) => row.id);
     } else if ("person" in scope) {
       ids = (
         this.directory
@@ -317,9 +313,7 @@ export class Content {
     if (!create && (this.memory || !existsSync(this.path(workspaceId)))) return null;
     if (this.readOnly && (this.memory || !existsSync(this.path(workspaceId)))) return null;
     if (!this.memory && !this.readOnly) mkdirSync(this.dir(workspaceId), { recursive: true });
-    const db = this.readOnly
-      ? openReadOnly(CONTENT, this.path(workspaceId))
-      : openContentDb(this.memory ? ":memory:" : this.path(workspaceId), (msg, fields) => this.log(msg, { ...fields, workspace_id: workspaceId }));
+    const db = this.readOnly ? openReadOnly(CONTENT, this.path(workspaceId)) : openContentDb(this.memory ? ":memory:" : this.path(workspaceId), (msg, fields) => this.log(msg, { ...fields, workspace_id: workspaceId }));
     const entry: Entry = { workspaceId, db, lastUsed: this.now().getTime(), pins: 0, transient: false };
     this.entries.set(workspaceId, entry);
     // Made or upgraded by this very opening: where its chain begins is the migration's own word, signed here and now.

@@ -25,9 +25,7 @@ const text = (result: unknown) => (result as Text).content.map((item) => item.te
  * A Codex conversation's server, as the bridge builds it, connected to a stand-in for Codex. With `codex`, a stand-in for
  * Codex's app-server too, whose conversation in `folder` is this server's.
  */
-async function conversation(
-  opts: { client?: (real: PorticoClient) => PorticoClient; off?: boolean; codex?: ReturnType<typeof fakeCodex>; folder?: string } = {},
-) {
+async function conversation(opts: { client?: (real: PorticoClient) => PorticoClient; off?: boolean; codex?: ReturnType<typeof fakeCodex>; folder?: string } = {}) {
   p = await startPortico();
   const { token } = joinTestComputer(p, "macbook");
   const key = "codex-conversation-1";
@@ -242,7 +240,26 @@ describe("a Codex conversation's server", () => {
 
   test("in a folder that's off, the tools stay listed so the Stop hook finds check_inbox, and the hook says nothing", async () => {
     const { host } = await conversation({ off: true });
-    expect((await host.listTools()).tools.map((tool) => tool.name)).toEqual(["list_agents", "send_message", "create_upload", "check_inbox", "list_tasks", "get_task", "update_profile", "submit_feedback", "request_input", "whoami", "list_porticos", "create_portico", "add_to_portico", "remove_from_portico", "rename_portico", "delete_portico", "share_portico", "join_portico"]);
+    expect((await host.listTools()).tools.map((tool) => tool.name)).toEqual([
+      "list_agents",
+      "send_message",
+      "create_upload",
+      "check_inbox",
+      "list_tasks",
+      "get_task",
+      "update_profile",
+      "submit_feedback",
+      "request_input",
+      "whoami",
+      "list_porticos",
+      "create_portico",
+      "add_to_portico",
+      "remove_from_portico",
+      "rename_portico",
+      "delete_portico",
+      "share_portico",
+      "join_portico",
+    ]);
     expect(text(await host.callTool({ name: "check_inbox", arguments: { stop_hook: true } }))).toEqual([""]);
     const call = (await host.callTool({ name: "list_agents", arguments: {} })) as Text;
     expect(call.isError).toBe(true);

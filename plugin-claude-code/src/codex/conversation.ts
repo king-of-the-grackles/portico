@@ -85,9 +85,7 @@ export class CodexConversation implements ConversationLink {
 
   settled(ms: number): Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    return Promise.race([this.done, new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)))]).finally(() =>
-      clearTimeout(timer),
-    );
+    return Promise.race([this.done, new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)))]).finally(() => clearTimeout(timer));
   }
 
   called(name: string, args: Record<string, unknown>, meta: Record<string, unknown> | undefined): CallToolResult | null {
@@ -144,9 +142,7 @@ export class CodexConversation implements ConversationLink {
     for (const id of data) {
       const { thread } = await server.request<{ thread: Thread }>("thread/read", { threadId: id, includeTurns: false });
       if (typeof thread.cwd !== "string" || real(thread.cwd) !== this.cwd) continue;
-      await server
-        .request("mcpServer/tool/call", { threadId: id, server: SERVER, tool: IDENTIFY_TOOL, arguments: { nonce: this.nonce, thread: id } })
-        .catch(() => {});
+      await server.request("mcpServer/tool/call", { threadId: id, server: SERVER, tool: IDENTIFY_TOOL, arguments: { nonce: this.nonce, thread: id } }).catch(() => {});
       if (this.threadId === id) return thread;
       if (this.threadId !== null) {
         // The app-server named another conversation than the one asked: take its word, and read that one.

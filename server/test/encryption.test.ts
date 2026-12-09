@@ -247,7 +247,12 @@ describe("one key per Portico", () => {
     expect(sealed).not.toContain("TEXTMARK");
     expect(openValue(p.keys, place, sealed)).toBe(TEXT);
     sealValue(p.keys, { ...place, portico: personal.id }, "x");
-    for (const moved of [{ ...place, row: "m2" }, { ...place, column: "subject" }, { ...place, table: "questions" }, { ...place, portico: personal.id }]) {
+    for (const moved of [
+      { ...place, row: "m2" },
+      { ...place, column: "subject" },
+      { ...place, table: "questions" },
+      { ...place, portico: personal.id },
+    ]) {
       expect(p.keys.tryOpen(moved, sealed).ok).toBe(false);
       expect(openValue(p.keys, moved, sealed)).toBe(UNREADABLE_TEXT);
     }
@@ -571,8 +576,7 @@ describe("existing data: the pass that encrypts it, and the way back", () => {
     await traffic(w);
     const { p } = w;
     const run = () => runContentEncryptionPass({ db: p.db, content: p.content, keys: p.keys, store: new FolderStore(dataDir), encryptText: true, encryptFiles: true });
-    const lock = (value: Record<string, unknown>) =>
-      p.db.query("INSERT INTO settings (key, value) VALUES ('content_encryption_pass', $value) ON CONFLICT (key) DO UPDATE SET value = $value").run({ value: JSON.stringify(value) });
+    const lock = (value: Record<string, unknown>) => p.db.query("INSERT INTO settings (key, value) VALUES ('content_encryption_pass', $value) ON CONFLICT (key) DO UPDATE SET value = $value").run({ value: JSON.stringify(value) });
     const hold = (pid: number) => lock({ id: "someone", pid, at: Date.now() });
     // Another process that is running (this test's own parent).
     hold(process.ppid);
@@ -891,7 +895,10 @@ describe("existing data: the pass that encrypts it, and the way back", () => {
     expect([isSealed(sealed[0]!.body!), sealed[0]!.enc, sealed[1]]).toEqual([true, 1, { body: null, enc: 1 }]);
     expect(openValue(p.keys, { portico: shared.id, table: "notes", column: "body", row: "n1" }, sealed[0]!.body!)).toBe("NOTEMARK one");
     expect((await runContentEncryptionPass({ db: p.db, content: p.content, keys: p.keys, store, encryptText: false, encryptFiles: false, tables })).rows.notes).toBe(2);
-    expect(db.query("SELECT body, enc FROM notes ORDER BY id").all()).toEqual([{ body: "NOTEMARK one", enc: 0 }, { body: null, enc: 0 }]);
+    expect(db.query("SELECT body, enc FROM notes ORDER BY id").all()).toEqual([
+      { body: "NOTEMARK one", enc: 0 },
+      { body: null, enc: 0 },
+    ]);
     stop(p);
   });
 });
@@ -1091,9 +1098,7 @@ function folderFromBefore(): { dataDir: string; folder: string } {
   directory.query("INSERT INTO workspaces (id, name, kind, owner_id, created_at) VALUES ('w1', 'Own', 'personal', 'p1', $at)").run({ at });
   directory.query("INSERT INTO workspace_people (workspace_id, person_id, added_at) VALUES ('w1', 'p1', $at)").run({ at });
   for (const id of ["a1", "a2"]) directory.query("INSERT INTO workspace_agents (workspace_id, agent_id, added_at) VALUES ('w1', $id, $at)").run({ id, at });
-  directory
-    .query("INSERT INTO questions (id, agent_id, person_id, question, detail, status, answer_text, created_at, expires_at) VALUES ('q1', 'a1', 'p1', $q, $d, 'answered', $a, $at, $at)")
-    .run({ q: QUESTION, d: DETAIL, a: ANSWER, at });
+  directory.query("INSERT INTO questions (id, agent_id, person_id, question, detail, status, answer_text, created_at, expires_at) VALUES ('q1', 'a1', 'p1', $q, $d, 'answered', $a, $at, $at)").run({ q: QUESTION, d: DETAIL, a: ANSWER, at });
   directory.query("INSERT INTO agent_notices (id, agent_id, at, text) VALUES ('n1', 'a1', $at, $text)").run({ at, text: `Answer: ${ANSWER}` });
   directory.close();
   const content = new Database(join(folder, "content.db"), { strict: true });
@@ -1156,9 +1161,7 @@ describe("the two migrations", () => {
     prepare(before, { kind: CONTENT, migrations: CONTENT_MIGRATIONS.slice(0, index) });
     const at = "2026-10-27T12:00:00.000Z";
     before.query("INSERT INTO threads (id, a_id, b_id, started_by, created_at, last_message_at) VALUES ('t1', 'a1', 'a2', 'a1', $at, $at)").run({ at });
-    before
-      .query("INSERT INTO messages (id, thread_id, from_id, to_id, subject, text, root_id, summary, final, status, created_at, expires_at) VALUES ('m1', 't1', 'a1', 'a2', 's', 'x', 'm1', 'sum', 1, 'delivered', $at, $at)")
-      .run({ at });
+    before.query("INSERT INTO messages (id, thread_id, from_id, to_id, subject, text, root_id, summary, final, status, created_at, expires_at) VALUES ('m1', 't1', 'a1', 'a2', 's', 'x', 'm1', 'sum', 1, 'delivered', $at, $at)").run({ at });
     before.query("INSERT INTO files (id, uploader_id, name, type, size, created_at) VALUES ('f1', 'a2', 'notes.md', 'text/markdown', 3, $at)").run({ at });
     before.run("INSERT INTO mcp_task_ends (task_id, status, answer_id, ended_at, newest_at) VALUES ('m1', 'completed', 'm1', 't', 't')");
     const rowsBefore = Object.fromEntries(["threads", "messages", "files", "mcp_task_ends"].map((table) => [table, before.query(`SELECT * FROM ${table}`).all()]));
@@ -1193,7 +1196,11 @@ describe("the two migrations", () => {
     expect(copies()[0]).toStartWith(`content.db.v${ENCRYPTION_VERSION.content - 1}-`);
     expect(copies()[1]).toStartWith(`portico.db.v${ENCRYPTION_VERSION.directory - 1}-`);
     // The live databases hold no word of it any more; the two copies are the only place left that does.
-    const holding = () => everythingIn(dataDir).split("\n/").filter((file) => marksIn(file).length > 0).map((file) => file.split("\n")[0]!.split("/").at(-1)!);
+    const holding = () =>
+      everythingIn(dataDir)
+        .split("\n/")
+        .filter((file) => marksIn(file).length > 0)
+        .map((file) => file.split("\n")[0]!.split("/").at(-1)!);
     p.content.close();
     expect(holding().sort()).toEqual(copies());
     // The retention rule (backupDue in db.ts) keeps them for a week from the upgrade, and then they go.
@@ -1229,7 +1236,8 @@ describe("the two migrations", () => {
     // It still says how much there is to do: in a folder with no marks yet, every row and file is plain.
     const said = out.join("\n");
     expect(said).toContain("Dry run: nothing was changed.");
-    for (const line of ["messages: 1 row would become encrypted", "questions: 1 row would become encrypted", "agent_notices: 1 row would become encrypted", "Files: 1 would become encrypted", "1 uploads no message carries yet"]) expect(said).toContain(line);
+    for (const line of ["messages: 1 row would become encrypted", "questions: 1 row would become encrypted", "agent_notices: 1 row would become encrypted", "Files: 1 would become encrypted", "1 uploads no message carries yet"])
+      expect(said).toContain(line);
     expect(marksIn(said)).toEqual([]);
 
     // Both databases are as they were, to the byte: no upgrade, no copy saved beside them, no key made.

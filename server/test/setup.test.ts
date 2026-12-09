@@ -104,9 +104,7 @@ describe("POST /api/setup", () => {
     const p = makePortico();
     const chris = await addOwner(p);
     const old = signIn(p, chris);
-    p.db
-      .query("INSERT INTO passkeys VALUES ('pk1', $personId, 'cred', 'key', 0, '[]', 'Laptop', 't', NULL)")
-      .run({ personId: chris.id });
+    p.db.query("INSERT INTO passkeys VALUES ('pk1', $personId, 'cred', 'key', 0, '[]', 'Laptop', 't', NULL)").run({ personId: chris.id });
     const { token } = p.accounts.createSetupLink({ reset: true });
     const res = await postSetup(p, { token, password: "a-new-owner-password" });
     expect(res.status).toBe(200);
@@ -192,12 +190,9 @@ describe("owner recovery", () => {
     // What an agent of the owner's asked, still waiting on the consent page.
     const shared = p.workspaces.create(chris.id, "Launch");
     const waiting = p.consents.ask(p.agents.byAddress("helper")!, "share", shared.id);
-    const { client_id: clientId } = await json<{ client_id: string }>(
-      post(p, "/oauth/register", { client_name: "Claude Duet", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none" }),
-    );
+    const { client_id: clientId } = await json<{ client_id: string }>(post(p, "/oauth/register", { client_name: "Claude Duet", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none" }));
     const exchanged = await consent(p, stolen, clientId, "duet");
-    const exchange = ({ code, verifier }: { code: string; verifier: string }) =>
-      oauthToken(p, { grant_type: "authorization_code", client_id: clientId, code, code_verifier: verifier, redirect_uri: REDIRECT });
+    const exchange = ({ code, verifier }: { code: string; verifier: string }) => oauthToken(p, { grant_type: "authorization_code", client_id: clientId, code, code_verifier: verifier, redirect_uri: REDIRECT });
     const oauth = await json<{ access_token: string; refresh_token: string }>(exchange(exchanged));
     const unexchanged = await consent(p, stolen, clientId, "duet-two");
     // A member's own computer and agent, which the owner's recovery leaves alone.
@@ -244,9 +239,7 @@ describe("owner recovery", () => {
     const mayaSession = await openSessionStream(p, mayaComputer.token, { key: "maya-run-0001", repo: "web" });
     const page = sseReader(await callPerson(p, stolen, "GET", "/api/events"));
     expect((await page.next()).event).toBe("hello");
-    const sent = await json<{ message: { id: string } }>(
-      callAs(p, { token: mayaBot.token }, "POST", "/api/agent/messages", { to: "chris/notes", subject: "Held subject", text: "Held text." }),
-    );
+    const sent = await json<{ message: { id: string } }>(callAs(p, { token: mayaBot.token }, "POST", "/api/agent/messages", { to: "chris/notes", subject: "Held subject", text: "Held text." }));
     const waiting = callAs(p, { token: notes.token }, "GET", "/api/agent/inbox?wait=5");
     await flush();
     const topics: Topic[][] = [];
@@ -395,7 +388,11 @@ describe("portico setup", () => {
     await setupCommand([], first.io);
     const second = testIo(env);
     expect(await setupCommand(["--reset"], second.io)).toBe(0);
-    const token = (lines: string[]) => lines.find((l) => l.includes("/setup#"))!.trim().split("#")[1];
+    const token = (lines: string[]) =>
+      lines
+        .find((l) => l.includes("/setup#"))!
+        .trim()
+        .split("#")[1];
 
     const p = createPortico(testConfig({ dbPath }), { db: openDb(dbPath) });
     const post = (body: unknown) =>
@@ -421,9 +418,7 @@ describe("portico setup", () => {
     const dbPath = join(dir, "portico.db");
     const missing = testIo({ PORTICO_DATA_DIR: dir });
     expect(await setupCommand([], missing.io)).toBe(1);
-    expect(missing.err.join("\n")).toBe(
-      `No Portico database at ${dbPath}. Start Portico with portico serve first, or set PORTICO_DATA_DIR to the data folder Portico uses.`,
-    );
+    expect(missing.err.join("\n")).toBe(`No Portico database at ${dbPath}. Start Portico with portico serve first, or set PORTICO_DATA_DIR to the data folder Portico uses.`);
     expect(existsSync(dbPath)).toBe(false);
     const unknown = testIo({ PORTICO_DATA_DIR: dir });
     expect(await setupCommand(["--force"], unknown.io)).toBe(1);
@@ -496,8 +491,6 @@ describe("portico serve", () => {
   test("a public URL elsewhere, or a cloud platform, prints no link", () => {
     expect(localSetupLink(makePortico({ setup: false }), {}, true)).toBeNull();
     expect(localSetupLink(makePortico({ setup: false, config: { publicUrl: null } }), { RENDER_EXTERNAL_URL: "https://a.onrender.com" }, true)).toBeNull();
-    expect(localSetupLink(makePortico({ setup: false, config: { publicUrl: "http://127.0.0.1:8802" } }), {}, true)).toContain(
-      "http://127.0.0.1:8802/setup#",
-    );
+    expect(localSetupLink(makePortico({ setup: false, config: { publicUrl: "http://127.0.0.1:8802" } }), {}, true)).toContain("http://127.0.0.1:8802/setup#");
   });
 });

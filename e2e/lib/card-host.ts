@@ -42,7 +42,10 @@ export async function cardPage(token: string): Promise<string> {
 /** Opens the stand-in host's page: blank, with an optional line above the card saying what the page is. */
 export async function openCardHost(page: Page, label = ""): Promise<void> {
   await page.route(CARD_HOST, (route) =>
-    route.fulfill({ contentType: "text/html", body: `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>host</title><body style="margin:0;padding:16px;background:#ffffff;font:14px/20px system-ui,sans-serif;color:#555"></body>` }),
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>host</title><body style="margin:0;padding:16px;background:#ffffff;font:14px/20px system-ui,sans-serif;color:#555"></body>`,
+    }),
   );
   await page.goto(CARD_HOST);
   if (label) {

@@ -116,9 +116,7 @@ export class Computers {
 
   /** The computer this token belongs to. Marks it seen, at most once a minute. */
   byToken(token: string): Computer | null {
-    const row = this.db
-      .query("SELECT * FROM computers WHERE token_hash = $hash")
-      .get({ hash: hashSecret(token) }) as ComputerRow | null;
+    const row = this.db.query("SELECT * FROM computers WHERE token_hash = $hash").get({ hash: hashSecret(token) }) as ComputerRow | null;
     if (!row) return null;
     const at = this.now().getTime();
     const last = this.touchedAt.get(row.id);
@@ -136,9 +134,7 @@ export class Computers {
 
   /** By name. With an owner, only that person's computers. */
   list(ownerId?: string): Computer[] {
-    const rows = ownerId
-      ? this.db.query("SELECT * FROM computers WHERE owner_id = $ownerId ORDER BY name").all({ ownerId })
-      : this.db.query("SELECT * FROM computers ORDER BY name").all();
+    const rows = ownerId ? this.db.query("SELECT * FROM computers WHERE owner_id = $ownerId ORDER BY name").all({ ownerId }) : this.db.query("SELECT * FROM computers ORDER BY name").all();
     return (rows as ComputerRow[]).map(toComputer);
   }
 
@@ -166,9 +162,7 @@ export class Computers {
 
   /** The folder's switch: true on, false off, null when never set (on). */
   folderJoins(computerId: string, folderId: string): boolean | null {
-    const row = this.db
-      .query("SELECT joins FROM folders WHERE computer_id = $computerId AND folder_id = $folderId")
-      .get({ computerId, folderId }) as { joins: number } | null;
+    const row = this.db.query("SELECT joins FROM folders WHERE computer_id = $computerId AND folder_id = $folderId").get({ computerId, folderId }) as { joins: number } | null;
     return row ? row.joins === 1 : null;
   }
 
@@ -201,9 +195,7 @@ export class Computers {
     const now = this.iso();
     return this.db.transaction(() => {
       const oauthCodes = this.db.query("DELETE FROM oauth_codes WHERE expires_at < $now").run({ now }).changes;
-      const tokens = this.db
-        .query("DELETE FROM agent_tokens WHERE expires_at IS NOT NULL AND expires_at < $now")
-        .run({ now }).changes;
+      const tokens = this.db.query("DELETE FROM agent_tokens WHERE expires_at IS NOT NULL AND expires_at < $now").run({ now }).changes;
       return { oauthCodes, tokens };
     })();
   }

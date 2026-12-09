@@ -242,7 +242,7 @@ export class Consents {
   startJoin(
     input: { kind?: unknown; name?: unknown; client?: unknown; link?: unknown; replaces?: unknown; public_key?: unknown; key_storage?: unknown },
     client: string,
-    existing: ({ computer: Computer } | { agent: Agent }) & { proved?: boolean } | null = null,
+    existing: (({ computer: Computer } | { agent: Agent }) & { proved?: boolean }) | null = null,
   ): { request: ConsentRequest; pollSecret: string } {
     // A signing key the asker made for itself: registered for it once a person allows the join and the asker shows,
     // with the code, that it holds the key.
@@ -344,10 +344,7 @@ export class Consents {
     // A link works once. Only the person it let in is told so, with the way to bring more agents in.
     const already = this.shares.usedBy(rawLink, owner.id);
     if (already) {
-      throw new PorticoError(
-        "wrong_status",
-        `This share link already let ${quote(owner.name)} into ${already.phrase}, and a link works once. To put this agent there too, use add_to_portico.`,
-      );
+      throw new PorticoError("wrong_status", `This share link already let ${quote(owner.name)} into ${already.phrase}, and a link works once. To put this agent there too, use add_to_portico.`);
     }
     const share = this.shares.usable(rawLink);
     if (!this.shares.mayClaim(share, owner)) throw new PorticoError("not_found", DEAD_LINK);
@@ -440,17 +437,15 @@ export class Consents {
     if (same) return this.toRequest(same);
     const waiting = (
       this.db
-        .query("SELECT COUNT(*) AS n FROM consent_requests WHERE kind = 'admit_agent' AND workspace_id = $workspaceId AND status = 'pending' AND expires_at > $now AND json_extract(detail, '$.personId') = $personId AND json_extract(detail, '$.agentId') != $agentId")
+        .query(
+          "SELECT COUNT(*) AS n FROM consent_requests WHERE kind = 'admit_agent' AND workspace_id = $workspaceId AND status = 'pending' AND expires_at > $now AND json_extract(detail, '$.personId') = $personId AND json_extract(detail, '$.agentId') != $agentId",
+        )
         .get({ workspaceId: workspace.id, personId, agentId: subject.id, now: this.iso() }) as { n: number }
     ).n;
     if (waiting >= LIMITS.admitWaitingPerPerson) {
       throw new PorticoError("rate_limited", `Too many requests already wait for the owner of ${workspace.phrase}. Ask again once some are answered.`);
     }
-    return this.askOnce(
-      { kind: "admit_agent", agentId: asker?.id ?? subject.id, personId: workspace.ownerId, workspaceId: workspace.id, detail: { agentId: subject.id, personId } },
-      null,
-      LIMITS.admitDays * DAY_MS,
-    );
+    return this.askOnce({ kind: "admit_agent", agentId: asker?.id ?? subject.id, personId: workspace.ownerId, workspaceId: workspace.id, detail: { agentId: subject.id, personId } }, null, LIMITS.admitDays * DAY_MS);
   }
 
   /** The same request while one waits; otherwise the old one is closed and a fresh one made. */
@@ -550,17 +545,13 @@ export class Consents {
 
   /** What the person's agents asked for that still waits, oldest first. Joins are nobody's until allowed, so never here. */
   waitingFor(personId: string): ConsentRequest[] {
-    const rows = this.db
-      .query("SELECT * FROM consent_requests WHERE person_id = $personId AND status = 'pending' AND expires_at > $now ORDER BY created_at, id")
-      .all({ personId, now: this.iso() }) as Row[];
+    const rows = this.db.query("SELECT * FROM consent_requests WHERE person_id = $personId AND status = 'pending' AND expires_at > $now ORDER BY created_at, id").all({ personId, now: this.iso() }) as Row[];
     return rows.map((row) => this.toRequest(row));
   }
 
   /** Everything the person's agents asked for in the last day, waiting or answered, newest first. */
   recentFor(personId: string): ConsentRequest[] {
-    const rows = this.db
-      .query("SELECT * FROM consent_requests WHERE person_id = $personId AND created_at > $since ORDER BY created_at DESC, id")
-      .all({ personId, since: new Date(this.now().getTime() - DAY_MS).toISOString() }) as Row[];
+    const rows = this.db.query("SELECT * FROM consent_requests WHERE person_id = $personId AND created_at > $since ORDER BY created_at DESC, id").all({ personId, since: new Date(this.now().getTime() - DAY_MS).toISOString() }) as Row[];
     return rows.map((row) => this.toRequest(row));
   }
 
@@ -607,9 +598,7 @@ export class Consents {
       target: request.detail.personId ? this.people.get(request.detail.personId) : null,
       subject: request.detail.agentId ? this.agents.get(request.detail.agentId) : null,
       candidates,
-      hasKey: request.detail.rekey
-        ? (this.signingKeys?.active(request.detail.rekey.computerId ? { computerId: request.detail.rekey.computerId } : { agentId: request.detail.rekey.agentId ?? "" }) ?? null) !== null
-        : false,
+      hasKey: request.detail.rekey ? (this.signingKeys?.active(request.detail.rekey.computerId ? { computerId: request.detail.rekey.computerId } : { agentId: request.detail.rekey.agentId ?? "" }) ?? null) !== null : false,
     };
   }
 
@@ -640,9 +629,7 @@ export class Consents {
    */
   removeComputer(personId: string, id: string): string[] {
     const { request, computer } = this.ownComputer(personId, id);
-    this.db
-      .query("UPDATE consent_requests SET computer_id = NULL, detail = $detail WHERE id = $id")
-      .run({ id, detail: JSON.stringify({ ...request.detail, removed: computer.name }) });
+    this.db.query("UPDATE consent_requests SET computer_id = NULL, detail = $detail WHERE id = $id").run({ id, detail: JSON.stringify({ ...request.detail, removed: computer.name }) });
     return this.computers.remove(computer.id);
   }
 
@@ -697,9 +684,7 @@ export class Consents {
     if (person.handle === null && ownName === "" && person.name === "New person") throw new PorticoError("bad_request", "Type your name first.");
     // The person's own agents picked on the page to come in with a share link. Anything else named is ignored.
     const pickable = new Map(found.candidates.map((a) => [a.id, a]));
-    const picked = Array.isArray(input.agents)
-      ? [...new Set(input.agents.filter((item): item is string => typeof item === "string"))].map((item) => pickable.get(item)).filter((a): a is Agent => a !== undefined)
-      : null;
+    const picked = Array.isArray(input.agents) ? [...new Set(input.agents.filter((item): item is string => typeof item === "string"))].map((item) => pickable.get(item)).filter((a): a is Agent => a !== undefined) : null;
     if (isJoin(request.kind)) {
       // The name is settled here, where the person can still change it: the asker's call with the code can't.
       let name = request.name;

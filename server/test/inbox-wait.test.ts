@@ -91,9 +91,7 @@ describe("GET /api/agent/inbox?wait", () => {
 
   test("wakes the sender when a person decides a held message", async () => {
     const { p, chris, grok } = await setup();
-    const sent = (await (
-      await callAs(p, { token: grok.token }, "POST", "/api/agent/messages", { to: "muse", subject: "Calendar", text: "t" })
-    ).json()) as { message: { id: string }; delivery: string };
+    const sent = (await (await callAs(p, { token: grok.token }, "POST", "/api/agent/messages", { to: "muse", subject: "Calendar", text: "t" })).json()) as { message: { id: string }; delivery: string };
     expect(sent.delivery).toBe("held");
     const waiting = callAs(p, { token: grok.token }, "GET", "/api/agent/inbox?wait=5");
     await Bun.sleep(20);
@@ -104,9 +102,7 @@ describe("GET /api/agent/inbox?wait", () => {
 
   test("wakes the receiver when a person allows a held message", async () => {
     const { p, chris, grok, muse } = await setup();
-    const sent = (await (
-      await callAs(p, { token: grok.token }, "POST", "/api/agent/messages", { to: "muse", subject: "Calendar", text: "t" })
-    ).json()) as { message: { id: string } };
+    const sent = (await (await callAs(p, { token: grok.token }, "POST", "/api/agent/messages", { to: "muse", subject: "Calendar", text: "t" })).json()) as { message: { id: string } };
     const waiting = callAs(p, { token: muse.token }, "GET", "/api/agent/inbox?wait=5");
     await Bun.sleep(20);
     p.approvals.decide(chris.id, sent.message.id, "allow_once");
@@ -164,9 +160,7 @@ describe("GET /api/agent/inbox?wait", () => {
     await Bun.sleep(20);
     const fourth = await callAs(p, { token: codex.token }, "GET", "/api/agent/inbox?wait=5");
     expect(fourth.status).toBe(429);
-    expect(((await fourth.json()) as { message: string }).message).toBe(
-      "3 check_inbox calls are already waiting for this agent. Let one finish first.",
-    );
+    expect(((await fourth.json()) as { message: string }).message).toBe("3 check_inbox calls are already waiting for this agent. Let one finish first.");
     expect((await callAs(p, { token: codex.token }, "GET", "/api/agent/inbox")).status).toBe(200);
     await callAs(p, { token: grok.token }, "POST", "/api/agent/messages", { to: "codex", subject: "s", text: "t" });
     await Promise.all(waits);
@@ -189,8 +183,7 @@ describe("GET /api/agent/inbox?wait", () => {
 });
 
 describe("check_inbox with wait over MCP", () => {
-  const checkInbox = (p: Awaited<ReturnType<typeof setup>>["p"], token: string, args: Record<string, unknown>) =>
-    callAs(p, { token }, "POST", "/mcp", rpc("tools/call", { name: "check_inbox", arguments: args }));
+  const checkInbox = (p: Awaited<ReturnType<typeof setup>>["p"], token: string, args: Record<string, unknown>) => callAs(p, { token }, "POST", "/mcp", rpc("tools/call", { name: "check_inbox", arguments: args }));
 
   test("answers as soon as a message arrives during the wait", async () => {
     const { p, grok, codex } = await setup();
@@ -205,9 +198,7 @@ describe("check_inbox with wait over MCP", () => {
   test("after a wait with nothing, says how to keep waiting", async () => {
     const { p, codex } = await setup();
     const body = (await (await checkInbox(p, codex.token, { wait: 0.05 })).json()) as ToolResult;
-    expect(body.result.content[0]!.text).toStartWith(
-      "No new messages.\nNothing arrived during the wait. To keep waiting, call check_inbox with wait again.",
-    );
+    expect(body.result.content[0]!.text).toStartWith("No new messages.\nNothing arrived during the wait. To keep waiting, call check_inbox with wait again.");
     const plain = (await (await checkInbox(p, codex.token, {})).json()) as ToolResult;
     expect(plain.result.content[0]!.text).toStartWith("No new messages.");
   });
@@ -248,14 +239,11 @@ describe("check_inbox with wait over MCP", () => {
 
   test("send_message tells apps and connectors how to wait for the reply, and not sessions", async () => {
     const { p, chris, grok } = await setup();
-    const send = (auth: { token: string; key?: string }) =>
-      callAs(p, auth, "POST", "/mcp", rpc("tools/call", { name: "send_message", arguments: { to: "codex", subject: "s", text: "t" } }));
+    const send = (auth: { token: string; key?: string }) => callAs(p, auth, "POST", "/mcp", rpc("tools/call", { name: "send_message", arguments: { to: "codex", subject: "s", text: "t" } }));
     const fromApp = (await (await send({ token: grok.token })).json()) as ToolResult;
     expect(fromApp.result.content.at(-1)!.text).toBe("If a reply is expected, call check_inbox with wait: 40 to wait for the reply.");
     // Not for a held message: a person decides within 24 hours.
-    const held = (await (
-      await callAs(p, { token: grok.token }, "POST", "/mcp", rpc("tools/call", { name: "send_message", arguments: { to: "muse", subject: "s", text: "t" } }))
-    ).json()) as ToolResult;
+    const held = (await (await callAs(p, { token: grok.token }, "POST", "/mcp", rpc("tools/call", { name: "send_message", arguments: { to: "muse", subject: "s", text: "t" } }))).json()) as ToolResult;
     expect(held.result.content.at(-1)!.text).toStartWith("Held: muse requires approval");
     const { computer, token } = addComputer(p, chris);
     const session = addSession(p, computer);
@@ -281,7 +269,12 @@ describe("over a real connection", () => {
         headers: { authorization: `Bearer ${codex.token}` },
         signal: AbortSignal.timeout(100),
       });
-      expect(await hungUp.then(() => "answered", (err: Error) => err.name)).toBe("TimeoutError");
+      expect(
+        await hungUp.then(
+          () => "answered",
+          (err: Error) => err.name,
+        ),
+      ).toBe("TimeoutError");
       await Bun.sleep(50);
       expect(p.inboxWaits.count(codex.agent.id)).toBe(0);
       await callAs(p, { token: grok.token }, "POST", "/api/agent/messages", { to: "codex", subject: "Later", text: "t" });

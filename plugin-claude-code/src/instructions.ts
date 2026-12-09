@@ -39,8 +39,7 @@ export const INSTRUCTIONS = [
     "Porticos of the person who manages this session, and the other Portico tools make, share and change Porticos: a " +
     "call that waits for the person answers with the sentence to show.",
   "",
-  `A subject or summary is one line of at most ${MAX_SUBJECT_CHARS} characters: ` +
-    "Portico trims a longer one to fit and says so in the answer.",
+  `A subject or summary is one line of at most ${MAX_SUBJECT_CHARS} characters: ` + "Portico trims a longer one to fit and says so in the answer.",
   "",
   "Each conversation is a task. When work takes longer than one reply, reply with done: false to say more is coming, " +
     "then send the final answer without done: only a final answer marks the task done. A message that needs no answer, " +

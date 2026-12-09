@@ -8,7 +8,11 @@ const open: FakeInboxSocket[] = [];
 afterEach(async () => {
   for (const s of open.splice(0)) await s.close();
 });
-const code = async (p: Promise<unknown>) => p.then(() => null, (err) => (err instanceof SocketError ? err.code : String(err)));
+const code = async (p: Promise<unknown>) =>
+  p.then(
+    () => null,
+    (err) => (err instanceof SocketError ? err.code : String(err)),
+  );
 
 test("sends the auth line, then the user line", async () => {
   const fake = await fakeInboxSocket();

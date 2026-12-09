@@ -104,11 +104,7 @@ function joinedCard(deps: CardDeps, agent: Agent): StatusCard {
     else if (wake.how === "schedule" && wake.schedule_minutes !== null) facts.push({ text: `This agent checks for new messages every ${wake.schedule_minutes} minutes`, tone: "warn" });
     else facts.push({ text: "Not getting new messages automatically yet", tone: "warn" });
   }
-  facts.push(
-    held === 0
-      ? { text: `Nothing waits for a decision by ${me}`, tone: "ok" }
-      : { text: `${held === 1 ? "1 message waits" : `${held} messages wait`} for a decision by ${me}`, tone: "warn" },
-  );
+  facts.push(held === 0 ? { text: `Nothing waits for a decision by ${me}`, tone: "ok" } : { text: `${held === 1 ? "1 message waits" : `${held} messages wait`} for a decision by ${me}`, tone: "warn" });
   const waits = held === 1 ? "1 message waits" : `${held} messages wait`;
   // What the person can act on comes first: decisions that wait. Otherwise the one thing not working yet, if any.
   const display: StatusCard["display"] =
@@ -154,25 +150,16 @@ function messageCard(deps: CardDeps, agent: Agent, id: string): StatusCard {
       const decider = own ? me : named(deps, deciderId, "that agent's person");
       // One quiet line: why, when the reason is a surprise (a new agent), otherwise who decides and by when.
       const newAgent = m.heldFor === "new_agent" || (m.heldFor === "outbound" && !agent.outboundHold);
-      const note = own
-        ? newAgent
-          ? { note: "New agent, not confirmed yet." }
-          : { note: "Waits for your decision until", noteAt: m.expiresAt }
-        : { note: `Waits for ${decider} to decide until`, noteAt: m.expiresAt };
+      const note = own ? (newAgent ? { note: "New agent, not confirmed yet." } : { note: "Waits for your decision until", noteAt: m.expiresAt }) : { note: `Waits for ${decider} to decide until`, noteAt: m.expiresAt };
       return {
         ...base,
         status,
         display: shown("is held", note),
         pill: { text: "Held", tone: "wait" },
         title: `Message to ${to} is held`,
-        lines: [
-          heldWhy(m, agent, me, decider, to),
-          own ? `Nothing is delivered until ${me} decides on Portico.` : `Nothing is delivered until ${decider} decides on Portico. Only ${decider} can open that page.`,
-        ],
+        lines: [heldWhy(m, agent, me, decider, to), own ? `Nothing is delivered until ${me} decides on Portico.` : `Nothing is delivered until ${decider} decides on Portico. Only ${decider} can open that page.`],
         ends: { label: "The message waits until", at: m.expiresAt },
-        ...(own
-          ? { link: { label: "Review on Portico", url: `${deps.publicUrl()}/held/${m.id}`, primary: true, help: `Opens ${host(deps)}. Allowing happens there, after ${me} signs in.` } }
-          : {}),
+        ...(own ? { link: { label: "Review on Portico", url: `${deps.publicUrl()}/held/${m.id}`, primary: true, help: `Opens ${host(deps)}. Allowing happens there, after ${me} signs in.` } } : {}),
       };
     }
     case "pending":

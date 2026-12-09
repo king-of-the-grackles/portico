@@ -63,7 +63,7 @@ describe("the activity record is chained", () => {
   test("an entry edited or deleted after the fact shows, at its place, and the chains beside it don't", async () => {
     const { p, launch } = await scene();
     const [first, second] = p.db.query("SELECT seq FROM activity WHERE workspace_id = $id ORDER BY seq").all({ id: launch.id }) as { seq: number }[];
-    p.db.query("UPDATE activity SET detail = '{\"agent\":\"someone-else\"}' WHERE seq = $seq").run({ seq: first!.seq });
+    p.db.query('UPDATE activity SET detail = \'{"agent":"someone-else"}\' WHERE seq = $seq').run({ seq: first!.seq });
     expect(checkActivityChain(p.db, launch.id)).toMatchObject({ ok: false, changed: [first!.seq], missing: [] });
     p.db.query("DELETE FROM activity WHERE seq = $seq").run({ seq: second!.seq });
     expect(checkActivityChain(p.db, launch.id)).toMatchObject({ ok: false, changed: [first!.seq], missing: [second!.seq] });
@@ -117,7 +117,9 @@ describe("a Portico's messages are chained", () => {
   test("words changed in the database, a message deleted from it, and a message moved to another sender all show", async () => {
     const { p, launch, sent, muse, content } = await scene();
     const sealed = (column: string, id: string, value: string) => (p.keys.on ? p.keys.seal({ portico: launch.id, table: "messages", column, row: id }, value) : value);
-    content().query("UPDATE messages SET text = $text WHERE id = $id").run({ id: sent[0]!.id, text: sealed("text", sent[0]!.id, "Revenue was 99 thousand.") });
+    content()
+      .query("UPDATE messages SET text = $text WHERE id = $id")
+      .run({ id: sent[0]!.id, text: sealed("text", sent[0]!.id, "Revenue was 99 thousand.") });
     expect(log(p, launch.id, "messages").chain).toMatchObject({ ok: false, changed: [1], missing: [] });
     content().query("DELETE FROM messages WHERE id = $id").run({ id: sent[1]!.id });
     expect(log(p, launch.id, "messages").chain).toMatchObject({ changed: [1], missing: [2] });

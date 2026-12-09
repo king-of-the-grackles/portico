@@ -55,7 +55,26 @@ describe("the Codex bridge over stdio", () => {
   test("each conversation joins as <repo>-codex@<computer>, checks its inbox, and says how to wait for replies", async () => {
     const { p, codex, token, project, name, address, stderr } = await launch();
     try {
-      expect((await codex.listTools()).tools.map((tool) => tool.name)).toEqual(["list_agents", "send_message", "create_upload", "check_inbox", "list_tasks", "get_task", "update_profile", "submit_feedback", "request_input", "whoami", "list_porticos", "create_portico", "add_to_portico", "remove_from_portico", "rename_portico", "delete_portico", "share_portico", "join_portico"]);
+      expect((await codex.listTools()).tools.map((tool) => tool.name)).toEqual([
+        "list_agents",
+        "send_message",
+        "create_upload",
+        "check_inbox",
+        "list_tasks",
+        "get_task",
+        "update_profile",
+        "submit_feedback",
+        "request_input",
+        "whoami",
+        "list_porticos",
+        "create_portico",
+        "add_to_portico",
+        "remove_from_portico",
+        "rename_portico",
+        "delete_portico",
+        "share_portico",
+        "join_portico",
+      ]);
       expect(codex.getInstructions()).toBe(CODEX_INSTRUCTIONS);
       await waitFor(() => connected(p, address), 5000);
       expect(agentAt(p, address)).toMatchObject({ kind: "codex", type: "session", folder: basename(project) });
@@ -105,9 +124,7 @@ describe("the Codex bridge over stdio", () => {
     p.agents.update(p.owner.id, agent.id, { name: "reviewer-codex" });
     await Bun.sleep(200);
     const result = texts(await codex.callTool({ name: "list_agents", arguments: {} }));
-    expect(result.at(-1)).toBe(
-      "This session is now `reviewer-codex` on Portico (address `reviewer-codex@macbook`). Other agents send messages to that name.",
-    );
+    expect(result.at(-1)).toBe("This session is now `reviewer-codex` on Portico (address `reviewer-codex@macbook`). Other agents send messages to that name.");
     // Codex closes the conversation: the bridge ends and the session shows offline.
     await codex.close();
     await waitFor(() => !p.agentStreams.isConnected(agent.id), 5000);

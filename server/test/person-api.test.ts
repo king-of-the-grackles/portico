@@ -1,18 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  addAppAgent,
-  addComputer,
-  addMember,
-  addOwner,
-  addSession,
-  callPerson,
-  flush,
-  makePortico,
-  PUBLIC_URL,
-  signIn,
-  sseReader,
-  together,
-} from "./helpers";
+import { addAppAgent, addComputer, addMember, addOwner, addSession, callPerson, flush, makePortico, PUBLIC_URL, signIn, sseReader, together } from "./helpers";
 
 async function setup() {
   const p = makePortico();
@@ -51,8 +38,7 @@ describe("conventions", () => {
 
   test("an X-Forwarded-Host a client sends doesn't make another site's request Portico's own", async () => {
     const { p, owner } = await setup();
-    const from = (headers: Record<string, string>) =>
-      p.app.request(`${PUBLIC_URL}/api/agents/x`, { method: "DELETE", headers: { cookie: owner, ...headers } });
+    const from = (headers: Record<string, string>) => p.app.request(`${PUBLIC_URL}/api/agents/x`, { method: "DELETE", headers: { cookie: owner, ...headers } });
     expect((await from({ origin: "https://evil.example", host: "portico.example.com", "x-forwarded-host": "evil.example" })).status).toBe(403);
     // Nor does the request's own Host, once a public URL is known.
     expect((await from({ origin: "https://evil.example", host: "evil.example" })).status).toBe(403);
@@ -77,8 +63,7 @@ describe("conventions", () => {
 
   test("before a public URL is known, the request's own Host decides", async () => {
     const p = makePortico({ setup: false, config: { publicUrl: null } });
-    const post = (headers: Record<string, string>) =>
-      p.app.request("http://localhost:8790/api/setup", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: "{}" });
+    const post = (headers: Record<string, string>) => p.app.request("http://localhost:8790/api/setup", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: "{}" });
     expect((await post({ origin: "http://192.168.1.5:8790", host: "192.168.1.5:8790" })).status).toBe(404);
     expect((await post({ origin: "https://evil.example", host: "192.168.1.5:8790" })).status).toBe(403);
     expect((await post({ origin: "https://evil.example", host: "192.168.1.5:8790", "x-forwarded-host": "evil.example" })).status).toBe(403);
@@ -104,9 +89,7 @@ describe("conventions", () => {
 describe("agents", () => {
   test("a person sees the person's own agents first, then those sharing a workspace, and no others", async () => {
     const { p, member } = await setup();
-    const { agents } = await json<{ agents: { name: string; mine: boolean; owner: { name: string } }[] }>(
-      callPerson(p, member, "GET", "/api/agents"),
-    );
+    const { agents } = await json<{ agents: { name: string; mine: boolean; owner: { name: string } }[] }>(callPerson(p, member, "GET", "/api/agents"));
     expect(agents.map((a) => [a.name, a.mine, a.owner.name])).toEqual([
       ["maya-dot", true, "Maya"],
       ["grok", false, "Chris"],
@@ -148,9 +131,7 @@ describe("approvals", () => {
   test("held cards carry the facts, and a decision delivers", async () => {
     const { p, owner, member, grok } = await setup();
     const held = p.messages.send(grok, { to: "muse", subject: "Add the doc link", text: "docs/billing-v2.md" }).message;
-    const list = await json<{ held: { id: string; subject: string; from: { display: string }; facts: { managedBy: { name: string } } }[]; consents: unknown[] }>(
-      callPerson(p, owner, "GET", "/api/approvals"),
-    );
+    const list = await json<{ held: { id: string; subject: string; from: { display: string }; facts: { managedBy: { name: string } } }[]; consents: unknown[] }>(callPerson(p, owner, "GET", "/api/approvals"));
     expect(list.held).toHaveLength(1);
     expect(list.held[0]).toMatchObject({ subject: "Add the doc link", from: { display: "grok" }, facts: { managedBy: { name: "Chris" } } });
     expect(list.consents).toEqual([]);
@@ -198,13 +179,9 @@ describe("threads", () => {
     const { p, owner, grok } = await setup();
     const first = p.messages.send(grok, { to: "muse", subject: "One", text: "1" }).message;
     p.messages.send(grok, { to: "muse", subject: "Two", text: "2" });
-    const page = await json<{ messages: { id: string; text: string }[]; more: boolean }>(
-      callPerson(p, owner, "GET", `/api/threads/${first.threadId}`),
-    );
+    const page = await json<{ messages: { id: string; text: string }[]; more: boolean }>(callPerson(p, owner, "GET", `/api/threads/${first.threadId}`));
     expect([page.messages.map((m) => m.text), page.more]).toEqual([["1", "2"], false]);
-    const before = await json<{ messages: { text: string }[] }>(
-      callPerson(p, owner, "GET", `/api/threads/${first.threadId}?before=${page.messages[1]!.id}`),
-    );
+    const before = await json<{ messages: { text: string }[] }>(callPerson(p, owner, "GET", `/api/threads/${first.threadId}?before=${page.messages[1]!.id}`));
     expect(before.messages.map((m) => m.text)).toEqual(["1"]);
     const gone = await json<{ messages: unknown[]; more: boolean }>(callPerson(p, owner, "GET", `/api/threads/${first.threadId}?before=nope`));
     expect(gone).toMatchObject({ messages: [], more: false });

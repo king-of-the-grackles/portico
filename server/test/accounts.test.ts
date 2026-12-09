@@ -127,9 +127,7 @@ describe("sign in", () => {
     const p = makePortico();
     await addOwner(p);
     for (let i = 0; i < 10; i++) {
-      expect((await rejects(p.accounts.signIn({ name: "Chris", password: "wrong-password", ip: "1.2.3.4" }))).code).toBe(
-        "unauthorized",
-      );
+      expect((await rejects(p.accounts.signIn({ name: "Chris", password: "wrong-password", ip: "1.2.3.4" }))).code).toBe("unauthorized");
       p.clock.advance(MINUTE);
     }
     const limited = await rejects(p.accounts.signIn({ name: "Chris", password: PASSWORD, ip: "1.2.3.4" }));
@@ -180,7 +178,7 @@ describe("sign in limits that don't depend on the name", () => {
     expect((await p.accounts.signIn({ name: "Chris", password: PASSWORD, ip: "1.2.3.4" })).name).toBe("Chris");
   });
 
-  test("\"local\" (no proxy reported an address) has no per-address cap, so one client can't lock out everyone", async () => {
+  test('"local" (no proxy reported an address) has no per-address cap, so one client can\'t lock out everyone', async () => {
     const p = makePortico();
     await addOwner(p);
     for (let first = 0; first < 40; first += 10) {
@@ -209,9 +207,7 @@ describe("sign in limits that don't depend on the name", () => {
     const p = makePortico();
     await addOwner(p);
     let settled = 0;
-    const waiting = Array.from({ length: 10 }, (_, i) =>
-      rejects(p.accounts.signIn({ name: `Nobody ${i}`, password: "wrong-password", ip: `10.0.0.${i}` })).finally(() => settled++),
-    );
+    const waiting = Array.from({ length: 10 }, (_, i) => rejects(p.accounts.signIn({ name: `Nobody ${i}`, password: "wrong-password", ip: `10.0.0.${i}` })).finally(() => settled++));
     const keys = limiterKeys(p);
     const refused = await rejects(p.accounts.signIn({ name: "Chris", password: PASSWORD, ip: "10.0.1.1" }));
     expect(refused.code).toBe("rate_limited");

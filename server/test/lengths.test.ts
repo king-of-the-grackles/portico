@@ -22,7 +22,9 @@ type McpAnswer = { result: { isError: boolean; content: { text: string }[] } };
 type Sent = { message: { id: string; subject?: string }; note?: string };
 
 /** Twelve-character words: 163 characters in all, with a word boundary at 116 and the next at 129. */
-const LONG = Array.from({ length: 13 }, (_, i) => `word${String(i).padStart(2, "0")}abcdef`).join(" ").slice(0, 163);
+const LONG = Array.from({ length: 13 }, (_, i) => `word${String(i).padStart(2, "0")}abcdef`)
+  .join(" ")
+  .slice(0, 163);
 const CUT = `Warning: the subject was 163 characters and the limit is 120, so Portico cut the end off and saved 117 characters. Lost: "${LONG.slice(117)}". Put what matters first in the subject.`;
 
 describe("trimToLimit", () => {
@@ -99,8 +101,7 @@ describe("a subject or summary over the limit is trimmed and saved", () => {
     const body = (await res.json()) as McpAnswer;
     expect(body.result.isError).toBe(false);
     expect(body.result.content[0]!.text).toBe(
-      `${CUT}\nWarning: the summary was 130 characters and the limit is 120, so Portico cut the end off and saved 120 characters. ` +
-        `Lost: "${"s".repeat(11)}". Put what matters first in the summary.`,
+      `${CUT}\nWarning: the summary was 130 characters and the limit is 120, so Portico cut the end off and saved 120 characters. ` + `Lost: "${"s".repeat(11)}". Put what matters first in the summary.`,
     );
     const sent = JSON.parse(body.result.content[1]!.text) as Sent;
     expect(p.messages.get({ agent: grok.agent.id }, sent.message.id)!.subject).toBe(`${LONG.slice(0, 116)}…`);
@@ -152,12 +153,8 @@ describe("a field that isn't trimmed is refused with the field, the length and t
     const { p, grok } = await setup();
     const message = async (res: Promise<Response>) => ((await (await res).json()) as { message: string }).message;
     const as = { token: grok.token };
-    expect(await message(callAs(p, as, "POST", "/api/agent/messages", { to: "muse", subject: "s", text: "t", key: "k".repeat(201) }))).toBe(
-      "key is 201 characters; the limit is 200.",
-    );
-    expect(await message(callAs(p, as, "POST", "/api/agent/feedback", { kind: "bug", title: "t".repeat(121), details: "d" }))).toBe(
-      "title is 121 characters; the limit is 120.",
-    );
+    expect(await message(callAs(p, as, "POST", "/api/agent/messages", { to: "muse", subject: "s", text: "t", key: "k".repeat(201) }))).toBe("key is 201 characters; the limit is 200.");
+    expect(await message(callAs(p, as, "POST", "/api/agent/feedback", { kind: "bug", title: "t".repeat(121), details: "d" }))).toBe("title is 121 characters; the limit is 120.");
     expect(await message(callAs(p, as, "POST", "/api/agent/files", { name: `${"n".repeat(200)}.txt`, text: "x" }))).toBe("name is 204 characters; the limit is 200.");
     expect(await message(callAs(p, as, "POST", "/api/agent/portico-tools/create_portico", { name: "n".repeat(61) }))).toBe("name is 61 characters; the limit is 60.");
   });
@@ -165,8 +162,7 @@ describe("a field that isn't trimmed is refused with the field, the length and t
 
 describe("every limit is shown before the call", () => {
   type Property = { type?: string; description?: string; maxLength?: number };
-  const properties = (tools: { name: string; inputSchema: unknown }[], name: string) =>
-    (tools.find((tool) => tool.name === name)!.inputSchema as { properties: Record<string, Property> }).properties;
+  const properties = (tools: { name: string; inputSchema: unknown }[], name: string) => (tools.find((tool) => tool.name === name)!.inputSchema as { properties: Record<string, Property> }).properties;
 
   /** Each limited argument: the tool, the argument and the limit. */
   const LIMITED: [string, string, number][] = [
@@ -210,9 +206,7 @@ describe("every limit is shown before the call", () => {
 
   test("the instructions and the join page say what happens to a long subject and a long description", async () => {
     const { p, grok } = await setup();
-    const init = (await (
-      await callAs(p, { token: grok.token }, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })
-    ).json()) as { result: { instructions: string } };
+    const init = (await (await callAs(p, { token: grok.token }, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })).json()) as { result: { instructions: string } };
     expect(init.result.instructions).toContain("A subject or summary is one line of at most 120 characters: Portico trims a longer one to fit");
     expect(init.result.instructions).toContain("in at most 500 characters");
     expect(appTools().length).toBeGreaterThan(mcpTools().length);

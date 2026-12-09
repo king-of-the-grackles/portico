@@ -82,7 +82,13 @@ export class Beacons {
   /** A poll's answer: how many wait, and a mark that changes when the set does: an HMAC over the sorted IDs, keyed with the address's random part. Only reads. */
   state(agentId: string, random: string): { waiting: number; mark: string } {
     const { count, ids } = this.deps.waiting(agentId);
-    return { waiting: count, mark: createHmac("sha256", random).update([...ids].sort().join("\n")).digest("base64url").slice(0, 16) };
+    return {
+      waiting: count,
+      mark: createHmac("sha256", random)
+        .update([...ids].sort().join("\n"))
+        .digest("base64url")
+        .slice(0, 16),
+    };
   }
 }
 

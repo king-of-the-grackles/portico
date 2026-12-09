@@ -60,8 +60,7 @@ const modern = async (p: TestPortico, who: Auth, method: string, params: Record<
   return { status: res.status, body: (await res.json()) as { result?: Record<string, any>; error?: { code: number; message: string } } };
 };
 
-const tool = async (p: TestPortico, who: Auth, name: string, args: Record<string, unknown> = {}): Promise<Answer> =>
-  (await legacy(p, who, "tools/call", { name, arguments: args })).body.result as Answer;
+const tool = async (p: TestPortico, who: Auth, name: string, args: Record<string, unknown> = {}): Promise<Answer> => (await legacy(p, who, "tools/call", { name, arguments: args })).body.result as Answer;
 const status = (p: TestPortico, who: Auth, args: Record<string, unknown> = {}) => tool(p, who, "portico_status", args);
 const sent = (answer: Answer) => (JSON.parse(answer.content[0]!.text) as { message: { id: string }; delivery: string }).message.id;
 const texts = (answer: Answer) => answer.content.map((block) => block.text);
@@ -177,9 +176,16 @@ describe("the page", () => {
     expect(script.match(/\.textContent = /g)).toHaveLength(4);
     expect(script).not.toMatch(/createElement|appendChild|cloneNode/);
     // Every message the page can send or act on.
-    expect([...new Set(script.match(/"(ui\/[a-z/-]+|ping)"/g))].sort()).toEqual(
-      ['"ping"', '"ui/initialize"', '"ui/notifications/host-context-changed"', '"ui/notifications/initialized"', '"ui/notifications/size-changed"', '"ui/notifications/tool-result"', '"ui/open-link"', '"ui/resource-teardown"'],
-    );
+    expect([...new Set(script.match(/"(ui\/[a-z/-]+|ping)"/g))].sort()).toEqual([
+      '"ping"',
+      '"ui/initialize"',
+      '"ui/notifications/host-context-changed"',
+      '"ui/notifications/initialized"',
+      '"ui/notifications/size-changed"',
+      '"ui/notifications/tool-result"',
+      '"ui/open-link"',
+      '"ui/resource-teardown"',
+    ]);
     // Messages come only from the host's window, and the button opens only what safeLink let through.
     expect(script).toContain("if (event.source !== window.parent) return;");
     expect(script).toContain("url.origin === ORIGIN");
@@ -320,10 +326,7 @@ describe("a held message", () => {
     expect(texts(send).join("\n")).not.toContain("/held/");
     const answer = await status(p, dot, { message: id });
     expect(answer.structuredContent!.link).toBeUndefined();
-    expect(answer.structuredContent!.lines).toEqual([
-      "“Maya”, who manages maya/scout, hasn't allowed messages from “Chris”'s agents yet.",
-      "Nothing is delivered until “Maya” decides on Portico. Only “Maya” can open that page.",
-    ]);
+    expect(answer.structuredContent!.lines).toEqual(["“Maya”, who manages maya/scout, hasn't allowed messages from “Chris”'s agents yet.", "Nothing is delivered until “Maya” decides on Portico. Only “Maya” can open that page."]);
     expect(answer.content[0]!.text).not.toMatch(/https?:/);
     expect(answer.content[0]!.text).toBe(cardText(answer.structuredContent!));
     expect(copyProblems(answer.content[0]!.text)).toEqual([]);
@@ -416,7 +419,12 @@ describe("a request that waits for the person", () => {
     const secret = p.shares.secretFor(chris.id, decided.share!.id)!;
     expect(secret.length).toBeGreaterThan(10);
     const allowed = await status(p, dot, { request: shared });
-    expect(allowed.structuredContent).toMatchObject({ status: "approved", pill: { text: "Allowed", tone: "ok" }, title: "Sharing “Chris's shared Portico” with one more person was allowed", lines: ["“Chris” chose Allow on Portico. list_porticos shows the share link to the agent that asked."] });
+    expect(allowed.structuredContent).toMatchObject({
+      status: "approved",
+      pill: { text: "Allowed", tone: "ok" },
+      title: "Sharing “Chris's shared Portico” with one more person was allowed",
+      lines: ["“Chris” chose Allow on Portico. list_porticos shows the share link to the agent that asked."],
+    });
     expect(allowed.structuredContent!.link).toBeUndefined();
     expect(JSON.stringify(allowed)).not.toContain(secret);
     expect(JSON.stringify(allowed)).not.toContain("/share#");

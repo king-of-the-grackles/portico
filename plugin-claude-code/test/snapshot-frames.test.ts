@@ -78,7 +78,12 @@ test("<portico-answer>, per status, as Portico hands it over", async () => {
   p.questions.withdrawFor([muse.agent.id]);
   const inbox = (await (await callAs(p, { token: muse.token }, "GET", "/api/agent/inbox")).json()) as { notices: { framed_message: string; question: { id: string } }[] };
   const frames = new Map(inbox.notices.map((notice) => [notice.question.id, notice.framed_message]));
-  for (const [status, question] of [["answered", answered], ["skipped", skipped], ["expired", lapsing], ["withdrawn", withdrawn]] as const) {
+  for (const [status, question] of [
+    ["answered", answered],
+    ["skipped", skipped],
+    ["expired", lapsing],
+    ["withdrawn", withdrawn],
+  ] as const) {
     expect(frames.get(question.id)).toMatchSnapshot(status);
   }
 });

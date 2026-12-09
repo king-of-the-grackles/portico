@@ -142,7 +142,8 @@ function recordCheck(io: CliIo): number {
         chainAnchor: (workspaceId) => (links(workspaceId)?.query("SELECT seq FROM chain_anchor WHERE one = 1").get() as { seq: number } | null)?.seq ?? 0,
         checkChain: (workspaceId) => {
           const found = links(workspaceId);
-          return found ? checkMessageLinks(
+          return found
+            ? checkMessageLinks(
                 found,
                 (id, at, signature) => checkpoints.marks.verify("removed", workspaceId, id, at, signature),
                 (kind, subject, at, signature) => checkpoints.marks.verify(kind, workspaceId, subject, at, signature),
@@ -228,9 +229,7 @@ export async function doctorCommand(args: string[], io: CliIo, deps: DoctorDeps 
     for (const line of healthLines(await res.json().catch(() => null))) io.out(`  ${line}`);
   } catch (err) {
     io.out(`✗ Portico didn't answer at ${base}/healthz (${reason(err)}).`);
-    io.out(
-      `  Next: check that portico serve is running and that ${base} leads to Portico. If Portico runs at another address, set PORTICO_PUBLIC_URL.`,
-    );
+    io.out(`  Next: check that portico serve is running and that ${base} leads to Portico. If Portico runs at another address, set PORTICO_PUBLIC_URL.`);
     return 1;
   }
 

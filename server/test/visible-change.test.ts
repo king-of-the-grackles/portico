@@ -57,7 +57,12 @@ describe("scripts/deploy/visible.sh", () => {
         return "";
       }
     };
-    const outputs = Object.fromEntries(read(out).split("\n").filter(Boolean).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
+    const outputs = Object.fromEntries(
+      read(out)
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+    );
     const result = { code: done.exitCode, stderr: done.stderr.toString(), outputs, summary: read(summary) };
     rmSync(api, { recursive: true, force: true });
     return result;
@@ -192,7 +197,12 @@ describe("scripts/deploy/gate.sh", () => {
   });
 
   test("visible, migration, or both: still one environment and one approval, and the summary says which it is", () => {
-    for (const [migration, visible] of [["false", "false"], ["false", "true"], ["true", "false"], ["true", "true"]] as const) {
+    for (const [migration, visible] of [
+      ["false", "false"],
+      ["false", "true"],
+      ["true", "false"],
+      ["true", "true"],
+    ] as const) {
       const r = gate(today, { migration, visible, flows: "join" });
       expect(r.code).toBe(0);
       expect(r.output).toBe("gate_environment=production-migration\ndeploy_environment=production\n");
@@ -227,10 +237,28 @@ describe("scripts/deploy/gate.sh", () => {
     // No environment that GitHub described as having no reviewer and as open to main alone: the deploy job sits in
     const anyBranch = { protection_rules: [], deployment_branch_policy: null };
     const protectedOnly = { protection_rules: [], deployment_branch_policy: { custom_branch_policies: false, protected_branches: true } };
-    const others: [unknown, unknown][] = [undefined, reviewed, { protection_rules: [{ type: "required_reviewers", reviewers: [] }], deployment_branch_policy: mainOnly }, { message: "Not Found" }, "nonsense", anyBranch, protectedOnly].map((other) => [other, onlyMain]);
-    for (const branches of [undefined, { branch_policies: [] }, { branch_policies: [{ name: "main", type: "branch" }, { name: "agent/*", type: "branch" }] }, { branch_policies: [{ name: "*", type: "branch" }] }, { branch_policies: [{ name: "main", type: "tag" }] }, { message: "Not Found" }]) others.push([plain, branches]);
+    const others: [unknown, unknown][] = [undefined, reviewed, { protection_rules: [{ type: "required_reviewers", reviewers: [] }], deployment_branch_policy: mainOnly }, { message: "Not Found" }, "nonsense", anyBranch, protectedOnly].map(
+      (other) => [other, onlyMain],
+    );
+    for (const branches of [
+      undefined,
+      { branch_policies: [] },
+      {
+        branch_policies: [
+          { name: "main", type: "branch" },
+          { name: "agent/*", type: "branch" },
+        ],
+      },
+      { branch_policies: [{ name: "*", type: "branch" }] },
+      { branch_policies: [{ name: "main", type: "tag" }] },
+      { message: "Not Found" },
+    ])
+      others.push([plain, branches]);
     for (const [other, branches] of others) {
-      for (const [first, second] of [["production", "production-migration"], ["production-migration", "production"]] as const) {
+      for (const [first, second] of [
+        ["production", "production-migration"],
+        ["production-migration", "production"],
+      ] as const) {
         const r = gate({ [first]: reviewed, [second]: other, [`${second}_deployment-branch-policies`]: branches });
         const gateIs = other === reviewed ? "production" : first;
         expect(r.output).toBe(`gate_environment=${gateIs}\ndeploy_environment=${gateIs}\n`);
@@ -331,14 +359,18 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
   /** Runs one action for a commit. A record that GitHub accepts is written back, as GitHub would. */
   function newest(action: string, sha: string, runId = "100") {
     const before = calls().length;
-    const done = Bun.spawnSync(["bash", join(root, "scripts", "deploy", "newest-passed.sh"), action, sha], { cwd: repo, env: { PATH: process.env.PATH!, NEWEST_API_DIR: github, GITHUB_RUN_ID: runId, GITHUB_STEP_SUMMARY: join(github, "summary") } });
+    const done = Bun.spawnSync(["bash", join(root, "scripts", "deploy", "newest-passed.sh"), action, sha], {
+      cwd: repo,
+      env: { PATH: process.env.PATH!, NEWEST_API_DIR: github, GITHUB_RUN_ID: runId, GITHUB_STEP_SUMMARY: join(github, "summary") },
+    });
     const made = calls().slice(before);
     if (done.exitCode === 0 && action === "record" && made.length > 0) recordIs(sha);
     return { ok: done.exitCode === 0, stderr: done.stderr.toString(), made };
   }
   const run = (id: number, sha: string, more: Record<string, unknown> = {}) => ({ id, display_title: `Deploy ${sha}`, head_branch: "main", path: ".github/workflows/deploy.yml", event: "workflow_run", ...more });
   const flying = (status: string, runs: unknown[], page = 1) => put(`runs_${status}_${page}`, { workflow_runs: runs });
-  const jobs = (id: number, approval?: string | null, recorded = "success") => put(`jobs_${id}`, { jobs: [{ name: "Newest commit that passed", conclusion: recorded }, ...(approval === undefined ? [] : [{ name: "Wait for the approval", conclusion: approval }])] });
+  const jobs = (id: number, approval?: string | null, recorded = "success") =>
+    put(`jobs_${id}`, { jobs: [{ name: "Newest commit that passed", conclusion: recorded }, ...(approval === undefined ? [] : [{ name: "Wait for the approval", conclusion: approval }])] });
   const cancelled = (id: number) => `POST actions/runs/${id}/cancel`;
   const fresh = () => {
     if (github) rmSync(github, { recursive: true, force: true });
@@ -446,7 +478,10 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
     fresh();
     recordIs(at.newer!);
     expect(newest("is", at.approved!).ok).toBe(false);
-    flying("waiting", Array.from({ length: 100 }, (_, i) => run(1000 + i, at.side!)));
+    flying(
+      "waiting",
+      Array.from({ length: 100 }, (_, i) => run(1000 + i, at.side!)),
+    );
     flying("waiting", [run(7, at.approved!), run(8, at.older!)], 2);
     jobs(7, null);
     jobs(8, null);
@@ -495,8 +530,14 @@ describe("the Deploy workflow's one wait in front of production", () => {
   const jobNames = [...workflow.slice(workflow.indexOf("\njobs:\n")).matchAll(/\n  ([a-z0-9-]+):\n/g)].map((m) => m[1]!);
   /** A job's steps, each from its "- " to the next one's, without the comment lines. */
   const steps = (name: string) => {
-    const text = job(name).split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
-    return text.slice(text.indexOf("\n    steps:\n")).split(/\n      - /).slice(1);
+    const text = job(name)
+      .split("\n")
+      .filter((l) => !l.trim().startsWith("#"))
+      .join("\n");
+    return text
+      .slice(text.indexOf("\n    steps:\n"))
+      .split(/\n      - /)
+      .slice(1);
   };
   const ENVIRONMENTS = `fromJSON('["production", "production-migration"]')`;
 
@@ -508,7 +549,10 @@ describe("the Deploy workflow's one wait in front of production", () => {
     expect(workflow).not.toContain("visible-change");
     expect(workflow).not.toContain("watch-dev");
     for (const name of ["approve-production", "deploy-production"]) {
-      for (const line of job(name).split("\n").filter((l) => /^    (environment|if):/.test(l))) expect(line).not.toMatch(/migration ==|visible ==/);
+      for (const line of job(name)
+        .split("\n")
+        .filter((l) => /^    (environment|if):/.test(l)))
+        expect(line).not.toMatch(/migration ==|visible ==/);
     }
     const approve = job("approve-production");
     expect(approve).toContain("    needs: plan-production\n");
@@ -544,7 +588,9 @@ describe("the Deploy workflow's one wait in front of production", () => {
     expect(steps("newest-passed").map((step) => step.split("\n").at(-2)!.trim())).toEqual(["persist-credentials: false", `run: ${call("record")}`, `run: ${call("sweep")}`]);
     for (const word of ["secrets.", "environment:", "continue-on-error", "if:", "bun ", "npm "]) expect(record).not.toContain(word);
     expect(job("plan-production")).toContain("    needs: newest-passed\n");
-    expect(steps("plan-production").at(-1)).toBe(`name: This commit is the newest that passed\n        id: newest\n        env:\n          GH_TOKEN: \${{ github.token }}\n        run: |\n          ${call("is")}\n          echo "attempt=$GITHUB_RUN_ATTEMPT" >>"$GITHUB_OUTPUT"\n`);
+    expect(steps("plan-production").at(-1)).toBe(
+      `name: This commit is the newest that passed\n        id: newest\n        env:\n          GH_TOKEN: \${{ github.token }}\n        run: |\n          ${call("is")}\n          echo "attempt=$GITHUB_RUN_ATTEMPT" >>"$GITHUB_OUTPUT"\n`,
+    );
     expect(job("plan-production")).toContain("      attempt: ${{ steps.newest.outputs.attempt }}\n");
     const deploy = steps("deploy-production");
     expect(deploy[2]).toBe(`name: This commit is still the newest that passed\n        id: newest\n        env:\n          GH_TOKEN: \${{ github.token }}\n        run: ${call("is")}\n`);
@@ -611,7 +657,13 @@ describe("the Deploy workflow's one wait in front of production", () => {
     expect(plan).toContain("deploy_environment: ${{ steps.gate.outputs.deploy_environment }}");
     for (const name of ["MIGRATION", "PLAN_REASON", "VISIBLE", "VISIBLE_REASON", "SMOKE_FLOWS"]) expect(plan).toContain(`          ${name}: \${{ steps.`);
     // What it says decides where the approval is asked: nothing is installed or run in it but main's own scripts,
-    expect(steps("plan-production").map((step) => step.split("\n")[0])).toEqual(["uses: actions/checkout@v7", "name: Compare with the commit live now", "name: Look for a visible change", "name: Check the gate and say what is waiting", "name: This commit is the newest that passed"]);
+    expect(steps("plan-production").map((step) => step.split("\n")[0])).toEqual([
+      "uses: actions/checkout@v7",
+      "name: Compare with the commit live now",
+      "name: Look for a visible change",
+      "name: Check the gate and say what is waiting",
+      "name: This commit is the newest that passed",
+    ]);
     for (const word of ["secrets.", "continue-on-error", "bun ", "npm ", "always()"]) expect(plan).not.toContain(word);
     expect(plan).not.toMatch(/\n\s+(if|environment|concurrency):/);
     expect(job("dev")).not.toMatch(/\n    outputs:/);

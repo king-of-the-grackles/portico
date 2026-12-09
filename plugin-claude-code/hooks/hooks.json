@@ -4,9 +4,7 @@
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/src/hook.ts\"", "timeout": 10 }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/src/hook.ts\"", "timeout": 10 }] }],
     "StopFailure": [{ "hooks": [{ "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/src/hook.ts\"", "timeout": 10 }] }],
-    "Notification": [
-      { "matcher": "permission_prompt", "hooks": [{ "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/src/hook.ts\"", "timeout": 10 }] }
-    ],
+    "Notification": [{ "matcher": "permission_prompt", "hooks": [{ "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/src/hook.ts\"", "timeout": 10 }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "command": "bun \"${CLAUDE_PLUGIN_ROOT}/src/hook.ts\"", "timeout": 10 }] }]
   }
 }

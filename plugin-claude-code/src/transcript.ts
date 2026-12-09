@@ -23,7 +23,14 @@ export interface TranscriptState {
 }
 
 export const emptyTranscriptState = (): TranscriptState => ({
-  title: null, task: null, taskId: null, model: null, tokens: null, activityAt: null, limit: null, compactedAt: null,
+  title: null,
+  task: null,
+  taskId: null,
+  model: null,
+  tokens: null,
+  activityAt: null,
+  limit: null,
+  compactedAt: null,
 });
 
 const stamp = (value: unknown): number | null => {
@@ -98,10 +105,7 @@ function applyToolUse(use: Record<string, unknown>, state: TranscriptState, name
   const input = use.input as Record<string, unknown>;
   if (name === "TodoWrite") {
     if (!Array.isArray(input.todos)) return;
-    const current = input.todos.find(
-      (item): item is Record<string, unknown> =>
-        item !== null && typeof item === "object" && (item as Record<string, unknown>).status === "in_progress",
-    );
+    const current = input.todos.find((item): item is Record<string, unknown> => item !== null && typeof item === "object" && (item as Record<string, unknown>).status === "in_progress");
     state.task = current ? (text(current.activeForm) ?? text(current.content)) : null;
     state.taskId = null;
     return;
@@ -129,11 +133,7 @@ function applyTaskResult(record: Record<string, unknown>, names: TaskNames): voi
   const taskId = text(task.id);
   if (!taskId) return;
   const content = (record.message as { content?: unknown } | undefined)?.content;
-  const toolUseIds = Array.isArray(content)
-    ? content
-        .map((part) => (part !== null && typeof part === "object" ? text((part as Record<string, unknown>).tool_use_id) : null))
-        .filter((id): id is string => id !== null)
-    : [];
+  const toolUseIds = Array.isArray(content) ? content.map((part) => (part !== null && typeof part === "object" ? text((part as Record<string, unknown>).tool_use_id) : null)).filter((id): id is string => id !== null) : [];
   names.identified(toolUseIds, taskId, text(task.subject));
 }
 

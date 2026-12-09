@@ -1,15 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  addMember,
-  addOwner,
-  callPerson,
-  copyProblems,
-  makePortico,
-  PASSWORD,
-  PUBLIC_URL,
-  signIn,
-  visibleCopy,
-} from "./helpers";
+import { addMember, addOwner, callPerson, copyProblems, makePortico, PASSWORD, PUBLIC_URL, signIn, visibleCopy } from "./helpers";
 
 const json = async <T = Record<string, unknown>>(res: Response | Promise<Response>) => (await (await res).json()) as T;
 
@@ -106,9 +96,7 @@ describe("POST /api/session", () => {
   test("parallel guesses can't slip past the limit while the password check runs", async () => {
     const p = makePortico();
     await addOwner(p);
-    const answers = await Promise.all(
-      Array.from({ length: 25 }, () => postSession(p, { name: "Chris", password: "wrong-password" }, { "x-forwarded-for": "6.6.6.6" })),
-    );
+    const answers = await Promise.all(Array.from({ length: 25 }, () => postSession(p, { name: "Chris", password: "wrong-password" }, { "x-forwarded-for": "6.6.6.6" })));
     const statuses = answers.map((res) => res.status);
     expect(statuses.filter((status) => status === 401)).toHaveLength(10);
     expect(statuses.filter((status) => status === 429)).toHaveLength(15);

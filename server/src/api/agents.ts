@@ -74,9 +74,7 @@ export function agentPageData(core: Core, me: Person, id: string): AgentPageData
       agent: views.agentRef(partner),
       tasks: p.tasks,
       lastAt: p.lastAt,
-      parts: [...p.parts]
-        .sort(([, a], [, b]) => b.lastAt.localeCompare(a.lastAt))
-        .map(([workspaceId, part]) => ({ ...views.place(workspaceId, agent.id, partner), tasks: part.tasks, lastAt: part.lastAt })),
+      parts: [...p.parts].sort(([, a], [, b]) => b.lastAt.localeCompare(a.lastAt)).map(([workspaceId, part]) => ({ ...views.place(workspaceId, agent.id, partner), tasks: part.tasks, lastAt: part.lastAt })),
     }));
   return {
     agent: views.agent(agent),

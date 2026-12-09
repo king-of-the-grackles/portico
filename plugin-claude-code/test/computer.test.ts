@@ -3,17 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, statSync, 
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { copyProblems } from "../../server/test/helpers";
-import {
-  claudeHome,
-  ComputerFileError,
-  computerConfigPath,
-  folderId,
-  isOff,
-  readComputerFile,
-  removeComputerFile,
-  setFolderOff,
-  writeComputerFile,
-} from "../src/computer";
+import { claudeHome, ComputerFileError, computerConfigPath, folderId, isOff, readComputerFile, removeComputerFile, setFolderOff, writeComputerFile } from "../src/computer";
 import { tempDir } from "./helpers";
 
 const FILE = { url: "https://portico.example.com", computer: "macbook", token: "pc_x", off: [] as string[] };

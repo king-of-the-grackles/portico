@@ -335,13 +335,7 @@ async function signOut(): Promise<void> {
 }
 
 /** One delegated listener per event type for the whole page. */
-function listen(handlers: {
-  action(name: string, el: HTMLElement, event: Event): void;
-  form(name: string, form: HTMLFormElement): void;
-  input(name: string, value: string): void;
-  escape(): void;
-  outside(target: Element): void;
-}): void {
+function listen(handlers: { action(name: string, el: HTMLElement, event: Event): void; form(name: string, form: HTMLFormElement): void; input(name: string, value: string): void; escape(): void; outside(target: Element): void }): void {
   document.addEventListener("click", (event) => {
     const target = event.target as Element;
     handlers.outside(target);
@@ -548,8 +542,7 @@ function startHome(root: HTMLElement, data: HomeData): void {
     return settle(jobs);
   };
 
-  const settle = (jobs: Promise<unknown>[]) =>
-    Promise.all(jobs.map((job) => job.catch((err) => (err instanceof ApiError && err.status === 401 ? failure(err) : fail(err)))));
+  const settle = (jobs: Promise<unknown>[]) => Promise.all(jobs.map((job) => job.catch((err) => (err instanceof ApiError && err.status === 401 ? failure(err) : fail(err)))));
 
   const refresh = (topics: string[]) => {
     const t = new Set(topics);
@@ -611,7 +604,7 @@ function startHome(root: HTMLElement, data: HomeData): void {
   };
 
   // -- actions --
-  const pageAgent = () => (s().route.page === "agent" ? s().agentPage?.agent ?? null : null);
+  const pageAgent = () => (s().route.page === "agent" ? (s().agentPage?.agent ?? null) : null);
 
   const updateAgent = (agent: AgentView) => {
     const agentPage = s().agentPage;
@@ -643,14 +636,7 @@ function startHome(root: HTMLElement, data: HomeData): void {
     try {
       await api("POST", `/api/approvals/held/${encodeURIComponent(id)}`, { decision });
       page.set({ held: s().held.filter((m) => m.id !== id) });
-      note(
-        decision === "allow_once"
-          ? `Allowed. Sent to ${card.to.display}.`
-          : decision === "always_allow"
-            ? `Sent. ${card.from.display} is always allowed now.`
-            : `Not allowed. ${card.from.display} was told.`,
-        true,
-      );
+      note(decision === "allow_once" ? `Allowed. Sent to ${card.to.display}.` : decision === "always_allow" ? `Sent. ${card.from.display} is always allowed now.` : `Not allowed. ${card.from.display} was told.`, true);
       refresh(["approvals", "threads", "agents"]);
     } catch (err) {
       fail(err);
@@ -1251,9 +1237,7 @@ function startHome(root: HTMLElement, data: HomeData): void {
     api<{ people: PersonRow[] }>("GET", "/api/people")
       .then((r) => r.people.find((p) => p.role === "owner")?.name ?? null)
       .catch(() => null)
-      .then((owner) =>
-        note(owner ? `Welcome to Portico. Approved by ${owner} at ${clock(new Date().toISOString())}.` : "Welcome to Portico."),
-      );
+      .then((owner) => note(owner ? `Welcome to Portico. Approved by ${owner} at ${clock(new Date().toISOString())}.` : "Welcome to Portico."));
   }
 
   page.paint();
@@ -1369,8 +1353,7 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
         const r = await api<{ person?: PersonView } | null>("PATCH", "/api/me", { name });
         page.set({ nameForm: null, me: r?.person ?? { ...s().me, name } });
       },
-      (message, err) =>
-        page.set({ nameForm: { ...form, error: err instanceof ApiError && err.status === 409 ? "Name already in use." : message } }),
+      (message, err) => page.set({ nameForm: { ...form, error: err instanceof ApiError && err.status === 409 ? "Name already in use." : message } }),
     );
   };
 
@@ -1530,8 +1513,7 @@ function startSettings(root: HTMLElement, data: SettingsData): void {
               await api("POST", `/api/claims/${encodeURIComponent(id)}`, { decision });
               page.set({
                 claims: s().claims.filter((c) => c.personId !== id),
-                peopleNotice:
-                  decision === "approve" ? `${claim.name} joined.` : `Declined. The invite for ${claim.inviteName} no longer works.`,
+                peopleNotice: decision === "approve" ? `${claim.name} joined.` : `Declined. The invite for ${claim.inviteName} no longer works.`,
               });
               void loadPeople();
             },

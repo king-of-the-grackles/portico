@@ -25,8 +25,7 @@ const CODEX_IDLE_AFTER_MS = 10 * 60_000;
 const CONVERSATION_WAIT_MS = 5_000;
 
 /** What a tool call gets while the session's folder is off Portico. */
-export const FOLDER_OFF_NOTE =
-  "Sessions in this folder stay off Portico. To join from this folder, run /portico:on, then restart this session.";
+export const FOLDER_OFF_NOTE = "Sessions in this folder stay off Portico. To join from this folder, run /portico:on, then restart this session.";
 
 /** What a tool call gets in a session that just joined, before Portico has registered the session. */
 export const JOINING_NOTE = "Portico hasn't registered this session yet. Try again in a few seconds.";
@@ -81,11 +80,7 @@ export function porticoPrompt(inbox: Inbox): string {
   if (inbox.messages.length === 0 && inbox.updates.length === 0) {
     return `Portico: Portico's own notice arrived for this conversation. Handle the notice as its frame says, and carry on with the work that waited for it.\n\n${inboxText(inbox)}`;
   }
-  return (
-    "Portico: new items arrived for this conversation from other AI agents, not from the user. Handle each one as its " +
-    "frame says, and reply with send_message and reply_to when an answer is useful.\n\n" +
-    inboxText(inbox)
-  );
+  return "Portico: new items arrived for this conversation from other AI agents, not from the user. Handle each one as its " + "frame says, and reply with send_message and reply_to when an answer is useful.\n\n" + inboxText(inbox);
 }
 
 /**
@@ -202,12 +197,7 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
   const notes: string[] = [];
   /** While quiet, the note a tool call gets instead of a tool; null when the tools are offered. */
   let quiet: string | null = deps.folder?.off ? host.folderOffNote : deps.joining ? JOINING_NOTE : null;
-  const server =
-    deps.server ??
-    new Server(
-      { name: SERVER_NAME, version: SERVER_VERSION },
-      { capabilities: capabilities(host), instructions: host.instructions },
-    );
+  const server = deps.server ?? new Server({ name: SERVER_NAME, version: SERVER_VERSION }, { capabilities: capabilities(host), instructions: host.instructions });
   /** What the stream's latest open declared about waking; null before the first open. */
   let declaredWake: boolean | null = null;
   const link =
@@ -306,10 +296,7 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
       const pending = await client.pendingDeliveries({ signal, timeoutMs: STOP_HOOK_MS });
       const text = stopHookOutput(pending);
       if (!text) return NO_DECISION;
-      await client.ackDeliveries(
-        { messages: pending.messages.map((m) => m.id), updates: pending.updates.map((u) => u.message_id), notices: (pending.notices ?? []).map((n) => n.id) },
-        { signal, timeoutMs: STOP_HOOK_MS },
-      );
+      await client.ackDeliveries({ messages: pending.messages.map((m) => m.id), updates: pending.updates.map((u) => u.message_id), notices: (pending.notices ?? []).map((n) => n.id) }, { signal, timeoutMs: STOP_HOOK_MS });
       return signal.aborted ? NO_DECISION : { content: [{ type: "text", text }] };
     } catch (err) {
       log("warn", "stop_hook_failed", { error: errorName(err) });
@@ -329,9 +316,7 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
       notes.push(text);
       return;
     }
-    await socket
-      .post(frameNotice(text))
-      .catch((err) => log("warn", "notice_failed", err instanceof SocketError ? { code: err.code } : { error: errorName(err) }));
+    await socket.post(frameNotice(text)).catch((err) => log("warn", "notice_failed", err instanceof SocketError ? { code: err.code } : { error: errorName(err) }));
   };
 
   // Only with a socket: without one, the session picks messages up with check_inbox and the Stop hook.
@@ -443,16 +428,11 @@ function isStopHook(host: Host, name: string, args: Record<string, unknown>): bo
  */
 export function createWaitingServer(host: Host = CLAUDE_CODE_HOST): Server {
   const codex = host.client === "codex";
-  const server = new Server(
-    { name: SERVER_NAME, version: SERVER_VERSION },
-    { capabilities: capabilities(host), ...(codex ? { instructions: host.instructions } : {}) },
-  );
+  const server = new Server({ name: SERVER_NAME, version: SERVER_VERSION }, { capabilities: capabilities(host), ...(codex ? { instructions: host.instructions } : {}) });
   if (!codex) serveSkills(server, null);
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: codex ? [...TOOLS, ...PORTICO_TOOLS] : [] }));
   server.setRequestHandler(CallToolRequestSchema, (request) =>
-    isStopHook(host, request.params.name, (request.params.arguments ?? {}) as Record<string, unknown>)
-      ? NO_DECISION
-      : { content: [{ type: "text", text: host.notJoinedNote }], isError: true },
+    isStopHook(host, request.params.name, (request.params.arguments ?? {}) as Record<string, unknown>) ? NO_DECISION : { content: [{ type: "text", text: host.notJoinedNote }], isError: true },
   );
   return server;
 }

@@ -83,10 +83,49 @@ const HANDLE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /** Words a handle can't be: they read as Portico itself, a role, or a part of an address. */
 const RESERVED_HANDLES = [
-  "about", "account", "admin", "agent", "agents", "all", "anyone", "api", "app", "billing", "blog", "docs", "everyone",
-  "help", "home", "invite", "invites", "join", "mail", "me", "member", "members", "new", "none", "null", "owner",
-  "personal", "portico", "root", "security", "self", "settings", "share", "shared", "sign-in", "status", "support",
-  "system", "team", "undefined", "workspace", "workspaces", "www",
+  "about",
+  "account",
+  "admin",
+  "agent",
+  "agents",
+  "all",
+  "anyone",
+  "api",
+  "app",
+  "billing",
+  "blog",
+  "docs",
+  "everyone",
+  "help",
+  "home",
+  "invite",
+  "invites",
+  "join",
+  "mail",
+  "me",
+  "member",
+  "members",
+  "new",
+  "none",
+  "null",
+  "owner",
+  "personal",
+  "portico",
+  "root",
+  "security",
+  "self",
+  "settings",
+  "share",
+  "shared",
+  "sign-in",
+  "status",
+  "support",
+  "system",
+  "team",
+  "undefined",
+  "workspace",
+  "workspaces",
+  "www",
 ];
 
 /**
@@ -103,10 +142,7 @@ const RESERVED_KEYS = new Set(RESERVED_HANDLES.map(handleKey));
 export function checkHandle(value: unknown): string {
   const handle = typeof value === "string" ? value.trim() : "";
   if (!HANDLE.test(handle) || handle.length < HANDLE_MIN || handle.length > HANDLE_MAX) {
-    throw new PorticoError(
-      "bad_request",
-      `A handle uses lowercase letters, digits and single hyphens, ${HANDLE_MIN} to ${HANDLE_MAX} characters.`,
-    );
+    throw new PorticoError("bad_request", `A handle uses lowercase letters, digits and single hyphens, ${HANDLE_MIN} to ${HANDLE_MAX} characters.`);
   }
   if (RESERVED_KEYS.has(handleKey(handle))) throw new PorticoError("conflict", `The handle ${handle} is reserved.`);
   return handle;
@@ -257,9 +293,7 @@ export class People {
 
   /** The owner first, then members by name. */
   list(): Person[] {
-    const rows = this.db
-      .query("SELECT * FROM people ORDER BY role = 'owner' DESC, name COLLATE NOCASE")
-      .all() as PersonRow[];
+    const rows = this.db.query("SELECT * FROM people ORDER BY role = 'owner' DESC, name COLLATE NOCASE").all() as PersonRow[];
     return rows.map(toPerson);
   }
 
@@ -327,7 +361,9 @@ export class People {
 
   /** A free handle near the seed (a name, or the part of an email before the @): `robert`, then `robert-2`, `robert-3`. */
   suggestHandle(seed: string, personId: string | null = null): string {
-    let base = slugify(seed, "person").slice(0, HANDLE_MAX - 4).replace(/-+$/, "");
+    let base = slugify(seed, "person")
+      .slice(0, HANDLE_MAX - 4)
+      .replace(/-+$/, "");
     if (base.length < HANDLE_MIN) base = `${base}-person`;
     if (this.handleFree(base, personId)) return base;
     for (let n = 2; n < 1000; n++) {
@@ -385,9 +421,9 @@ export class People {
     const gone = (this.db.query("SELECT id FROM workspaces WHERE owner_id = $id AND archived_at IS NULL").all({ id }) as { id: string }[]).map((row) => ({
       workspaceId: row.id,
       agentIds: (
-        this.db
-          .query("SELECT wa.agent_id AS id FROM workspace_agents wa JOIN agents a ON a.id = wa.agent_id WHERE wa.workspace_id = $workspaceId AND wa.left_at IS NULL AND a.owner_id != $id")
-          .all({ workspaceId: row.id, id }) as { id: string }[]
+        this.db.query("SELECT wa.agent_id AS id FROM workspace_agents wa JOIN agents a ON a.id = wa.agent_id WHERE wa.workspace_id = $workspaceId AND wa.left_at IS NULL AND a.owner_id != $id").all({ workspaceId: row.id, id }) as {
+          id: string;
+        }[]
       ).map((agent) => agent.id),
     }));
     this.db.transaction(() => {
@@ -474,11 +510,7 @@ export class People {
    * Portico can't read any more (another secrets key): that link can't be shown again, only replaced.
    */
   inviteSecret(id: string): string | null {
-    const row = this.db
-      .query(
-        "SELECT secret_box FROM invites WHERE id = $id AND claimed_at IS NULL AND revoked_at IS NULL AND expires_at > $now",
-      )
-      .get({ id, now: this.iso() }) as { secret_box: string | null } | null;
+    const row = this.db.query("SELECT secret_box FROM invites WHERE id = $id AND claimed_at IS NULL AND revoked_at IS NULL AND expires_at > $now").get({ id, now: this.iso() }) as { secret_box: string | null } | null;
     if (!row?.secret_box || !this.secrets) return null;
     const opened = this.secrets.openSync(People.invitePlace(id), row.secret_box);
     return opened.ok ? opened.value : null;
@@ -497,10 +529,7 @@ export class People {
 
   /** The invite a link's secret belongs to, in any state. It never changes anything, so opening a link uses nothing up. */
   lookupInvite(secret: unknown): Invite {
-    const row =
-      typeof secret === "string" && LINK_SECRET.test(secret)
-        ? (this.db.query("SELECT * FROM invites WHERE secret_hash = $hash").get({ hash: hashSecret(secret) }) as InviteRow | null)
-        : null;
+    const row = typeof secret === "string" && LINK_SECRET.test(secret) ? (this.db.query("SELECT * FROM invites WHERE secret_hash = $hash").get({ hash: hashSecret(secret) }) as InviteRow | null) : null;
     if (!row) throw new PorticoError("not_found", "This invite link isn't valid. Check that the whole link was copied.");
     return this.toInvite(row);
   }
@@ -527,10 +556,7 @@ export class People {
     if (!invite) throw new PorticoError("not_found", "No such invite.");
     if (invite.status === "revoked") return invite;
     if (invite.status === "claimed") {
-      throw new PorticoError(
-        "wrong_status",
-        `The invite for ${invite.name} was already claimed. Approve or decline the claim instead.`,
-      );
+      throw new PorticoError("wrong_status", `The invite for ${invite.name} was already claimed. Approve or decline the claim instead.`);
     }
     this.db.query("UPDATE invites SET revoked_at = $at WHERE id = $id").run({ id: invite.id, at: this.iso() });
     this.changes.emit("people");
@@ -587,9 +613,7 @@ export class People {
     const person = this.requirePending(personId);
     this.db.transaction(() => {
       if (person.inviteId) {
-        this.db
-          .query("UPDATE invites SET revoked_at = $at WHERE id = $id AND revoked_at IS NULL")
-          .run({ id: person.inviteId, at: this.iso() });
+        this.db.query("UPDATE invites SET revoked_at = $at WHERE id = $id AND revoked_at IS NULL").run({ id: person.inviteId, at: this.iso() });
       }
       this.remove(person.id);
     })();
@@ -634,13 +658,7 @@ export class People {
   }
 
   private toInvite(row: InviteRow): Invite {
-    const status: InviteStatus = row.revoked_at
-      ? "revoked"
-      : row.claimed_at
-        ? "claimed"
-        : Date.parse(row.expires_at) <= this.now().getTime()
-          ? "expired"
-          : "open";
+    const status: InviteStatus = row.revoked_at ? "revoked" : row.claimed_at ? "claimed" : Date.parse(row.expires_at) <= this.now().getTime() ? "expired" : "open";
     return {
       id: row.id,
       name: row.name,

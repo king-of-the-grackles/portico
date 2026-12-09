@@ -149,9 +149,7 @@ describe("a session's live stream", () => {
     });
     const events = sseReader(res);
     expect((await events.next()).event).toBe("hello");
-    const sent = (await (
-      await callAs(p, { token: grok.token }, "POST", "/api/agent/messages", { to: "muse", subject: "Add the doc link", text: "t" })
-    ).json()) as { message: { id: string } };
+    const sent = (await (await callAs(p, { token: grok.token }, "POST", "/api/agent/messages", { to: "muse", subject: "Add the doc link", text: "t" })).json()) as { message: { id: string } };
     await flush();
     await expect(events.next(200)).rejects.toThrow("timed out");
     // The route that took pop-up answers is gone.

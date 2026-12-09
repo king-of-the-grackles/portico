@@ -127,9 +127,7 @@ describe("claims", () => {
 
   test("the owner sees each claim: the claimed name, who the invite was for, and when", async () => {
     const { p, priya } = await claimed();
-    expect(p.people.claims()).toEqual([
-      { personId: priya.id, name: "Priya Shah", inviteName: "Priya", claimedAt: T0.toISOString() },
-    ]);
+    expect(p.people.claims()).toEqual([{ personId: priya.id, name: "Priya Shah", inviteName: "Priya", claimedAt: T0.toISOString() }]);
   });
 
   test("approve activates the person; only the owner approves, and only a pending claim", async () => {

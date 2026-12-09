@@ -8,7 +8,12 @@ const line = (o: unknown) => `${JSON.stringify(o)}\n`;
 const todo = (todos: unknown[]) => ({ type: "assistant", message: { content: [{ type: "tool_use", name: "TodoWrite", input: { todos } }] } });
 const tool = (name: string, input: Record<string, unknown>) => ({
   type: "assistant",
-  message: { content: [{ type: "text", text: "Working on it" }, { type: "tool_use", name, input }] },
+  message: {
+    content: [
+      { type: "text", text: "Working on it" },
+      { type: "tool_use", name, input },
+    ],
+  },
 });
 const title = (aiTitle: string) => ({ type: "ai-title", aiTitle, sessionId: "s-1" });
 // Claude Code's own shapes: TaskCreate gets no task ID; it comes back in the next user entry's toolUseResult.task,
@@ -62,7 +67,15 @@ describe("applyTranscriptLine", () => {
     applyTranscriptLine(line(todo([{ content: "Add tests", activeForm: "Adding tests", status: "completed" }])), state);
     expect(state.task).toBeNull();
     // Without an activeForm, the item's content.
-    applyTranscriptLine(line(todo([{ content: "Ship it", status: "pending" }, { content: "Write docs", status: "in_progress" }])), state);
+    applyTranscriptLine(
+      line(
+        todo([
+          { content: "Ship it", status: "pending" },
+          { content: "Write docs", status: "in_progress" },
+        ]),
+      ),
+      state,
+    );
     expect(state.task).toBe("Write docs");
   });
 

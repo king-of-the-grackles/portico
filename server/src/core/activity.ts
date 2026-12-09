@@ -184,9 +184,7 @@ export class Activity {
    */
   lastAt(kind: ActivityKind, agentId: string, via?: string): string | null {
     const row = this.db
-      .query(
-        `SELECT at FROM activity WHERE agent_id = $agentId AND kind = $kind ${via === undefined ? "" : "AND json_extract(detail, '$.via') = $via"} ORDER BY seq DESC LIMIT 1`,
-      )
+      .query(`SELECT at FROM activity WHERE agent_id = $agentId AND kind = $kind ${via === undefined ? "" : "AND json_extract(detail, '$.via') = $via"} ORDER BY seq DESC LIMIT 1`)
       .get(via === undefined ? { agentId, kind } : { agentId, kind, via }) as { at: string } | null;
     return row?.at ?? null;
   }
@@ -222,9 +220,7 @@ export class Activity {
       bindings.before = filter.before;
     }
     const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-    return (
-      this.db.query(`SELECT * FROM activity ${where} ORDER BY at DESC, rowid DESC LIMIT $limit`).all(bindings) as ActivityRow[]
-    ).map(toEntry);
+    return (this.db.query(`SELECT * FROM activity ${where} ORDER BY at DESC, rowid DESC LIMIT $limit`).all(bindings) as ActivityRow[]).map(toEntry);
   }
 
   /**

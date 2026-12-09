@@ -96,9 +96,7 @@ function send(event: "pageview" | "sign_in_viewed"): void {
       // On the sign-in page, where the visit came from when it started: the address there may have lost its tags
       // and its referrer by now (back from Google's page, or an emailed link).
       body: JSON.stringify(
-        signInPage
-          ? { event, anon_id: id, path: location.pathname, referrer: visit?.ref ?? "", utm: visit?.utm ?? {} }
-          : { event, anon_id: id, path: location.pathname, referrer: moved ? "" : document.referrer, utm: utm() },
+        signInPage ? { event, anon_id: id, path: location.pathname, referrer: visit?.ref ?? "", utm: visit?.utm ?? {} } : { event, anon_id: id, path: location.pathname, referrer: moved ? "" : document.referrer, utm: utm() },
       ),
       keepalive: true,
       credentials: "same-origin",

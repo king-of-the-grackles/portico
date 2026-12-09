@@ -14,7 +14,11 @@ test("a shared Portico joins two people's agents, and each person's own conversa
   const page = await browserAs(alice);
   const porticoName = unique(`E2E Launch ${world.runId}`);
   await page.goto("/");
-  await page.getByRole("link", { name: "New Portico" }).or(page.getByRole("button", { name: "New Portico" })).first().click();
+  await page
+    .getByRole("link", { name: "New Portico" })
+    .or(page.getByRole("button", { name: "New Portico" }))
+    .first()
+    .click();
   await page.getByLabel("Name").fill(porticoName);
   await page.getByRole("checkbox", { name: "probe" }).click();
   await page.getByRole("checkbox", { name: "helper" }).click();

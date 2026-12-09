@@ -32,7 +32,13 @@ describe("a form pressed before the page's script has run", () => {
     p.agents.update(w.chris.id, w.grok.agent.id, { approvalRequired: true });
     const held = p.messages.send(w.dmuse.agent, { to: "chris/grok-bot", subject: "Hello", text: "x" });
     expect(held.message.status).toBe("held");
-    const pages: [string, string | null][] = [["/sign-in", null], ["/setup", null], [`/c/${asked.id}`, null], [`/c/${asked.id}`, cookie], [`/held/${held.message.id}`, cookie]];
+    const pages: [string, string | null][] = [
+      ["/sign-in", null],
+      ["/setup", null],
+      [`/c/${asked.id}`, null],
+      [`/c/${asked.id}`, cookie],
+      [`/held/${held.message.id}`, cookie],
+    ];
     const seen: string[] = [];
     const check = async (app: typeof p.app, path: string, as: string | null) => {
       const html = await (await app.request(path, { headers: as ? { cookie: as } : {} })).text();
@@ -144,7 +150,7 @@ describe("tags a frame must not carry", () => {
     for (const text of [
       "Shipped ❤️ and 👍🏽, see ✔️ below.",
       "한글 텍스트와 ᄀᆞᆷ, and a Braille line ⠓⠑⠇⠇⠕.",
-      "if (a < b && c > d) return <div class=\"x\">ok</div>;",
+      'if (a < b && c > d) return <div class="x">ok</div>;',
       "<message>, <teammate>, </task>, <portico> and <channels> are no frame tags.",
       "x <️ b",
       "<".repeat(500),

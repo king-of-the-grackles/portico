@@ -48,9 +48,14 @@ describe("server", () => {
   });
 
   // An address of this computer's that isn't loopback, where there is one: what another computer on the network reaches.
-  const outside = Object.values(networkInterfaces()).flat().find((a) => a?.family === "IPv4" && !a.internal)?.address;
+  const outside = Object.values(networkInterfaces())
+    .flat()
+    .find((a) => a?.family === "IPv4" && !a.internal)?.address;
   const answers = (host: string, port: number) =>
-    fetch(`http://${host}:${port}/healthz`, { signal: AbortSignal.timeout(2000) }).then((res) => res.status === 200, () => false);
+    fetch(`http://${host}:${port}/healthz`, { signal: AbortSignal.timeout(2000) }).then(
+      (res) => res.status === 200,
+      () => false,
+    );
 
   test.skipIf(!outside)("by default every interface answers; with PORTICO_LISTEN_HOST=127.0.0.1 only this computer does", async () => {
     for (const listenHost of [null, "127.0.0.1"]) {

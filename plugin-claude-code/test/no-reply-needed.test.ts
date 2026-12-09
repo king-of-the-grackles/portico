@@ -22,8 +22,7 @@ async function setup() {
 }
 
 test("the plugin's send_message offers no_reply_needed in Portico's own words", () => {
-  const schema = (tools: { name: string; inputSchema: unknown }[]) =>
-    (tools.find((tool) => tool.name === "send_message")!.inputSchema as { properties: Record<string, unknown> }).properties.no_reply_needed;
+  const schema = (tools: { name: string; inputSchema: unknown }[]) => (tools.find((tool) => tool.name === "send_message")!.inputSchema as { properties: Record<string, unknown> }).properties.no_reply_needed;
   expect(schema(TOOLS)).toEqual({
     type: "boolean",
     description:
@@ -35,9 +34,7 @@ test("the plugin's send_message offers no_reply_needed in Portico's own words", 
 });
 
 test("the plugin's instructions say one sentence about the flag for the sender, and one about the attribute for the receiver", () => {
-  expect(INSTRUCTIONS).toContain(
-    "A message that needs no answer, such as a note, can set no_reply_needed: true: Portico tells the receiver not to reply only to acknowledge, and the task is done once the receiver picks the message up.",
-  );
+  expect(INSTRUCTIONS).toContain("A message that needs no answer, such as a note, can set no_reply_needed: true: Portico tells the receiver not to reply only to acknowledge, and the task is done once the receiver picks the message up.");
   // The short frame carries only the attribute: what it asks of the receiver is said once, here.
   expect(INSTRUCTIONS).toContain('no_reply_needed="true": reply only to report a problem or ask a question, never to acknowledge.');
   expect(INSTRUCTIONS.match(/no_reply_needed/g)).toHaveLength(2);

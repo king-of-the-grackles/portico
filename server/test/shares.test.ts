@@ -1,7 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import { porticoTools } from "../src/agent-api/portico-tools";
 import type { Agent } from "../src/core/types";
-import { addAppAgent, addMember, addOwner, answerConsent, askToJoin, callAs, callPerson, copyProblems, DAY, errorCode, fakeAccounts, joinCodeOn, makePortico, MINUTE, pollJoin, signIn, submitJoinCode, type TestPortico, visibleCopy } from "./helpers";
+import {
+  addAppAgent,
+  addMember,
+  addOwner,
+  answerConsent,
+  askToJoin,
+  callAs,
+  callPerson,
+  copyProblems,
+  DAY,
+  errorCode,
+  fakeAccounts,
+  joinCodeOn,
+  makePortico,
+  MINUTE,
+  pollJoin,
+  signIn,
+  submitJoinCode,
+  type TestPortico,
+  visibleCopy,
+} from "./helpers";
 
 // Signing in verifies each person's address here, as on hosted Portico: a link can be for one address.
 const on = () => makePortico({ accountCheck: fakeAccounts });
@@ -26,8 +46,7 @@ async function world(p: TestPortico = on()) {
 }
 
 /** Allows what an agent of the person's asked, as the person does on the consent page: Allow, with no code. */
-const allow = (p: TestPortico, personId: string, id: string, extra: Record<string, unknown> = {}) =>
-  p.consents.decide(personId, id, { decision: "approve", ...extra });
+const allow = (p: TestPortico, personId: string, id: string, extra: Record<string, unknown> = {}) => p.consents.decide(personId, id, { decision: "approve", ...extra });
 const deny = (p: TestPortico, personId: string, id: string) => p.consents.decide(personId, id, { decision: "deny" });
 
 const names = (p: TestPortico, viewer: Agent) => p.agents.entriesFor(viewer).map((e) => e.address);
@@ -416,7 +435,10 @@ describe("what the security review found", () => {
     const { p, chris, muse, rmuse, launch } = await world();
     const ask = p.consents.ask(muse.agent, "share", launch.id, { email: "attacker@example.com" });
     const join = p.consents.enter(rmuse.agent, p.shares.create(chris.id, launch.id).secret);
-    for (const [token, id] of [[muse.token, `ask-${ask.id}`], [rmuse.token, `join-${join.id}`]] as const) {
+    for (const [token, id] of [
+      [muse.token, `ask-${ask.id}`],
+      [rmuse.token, `join-${join.id}`],
+    ] as const) {
       const res = await callAs(p, { token }, "POST", `/api/agent/approvals/${id}`, { nonce: "anything", decision: "allow_once" });
       expect(res.status).toBeGreaterThanOrEqual(400);
     }
@@ -580,7 +602,10 @@ describe("the Portico tools", () => {
     // The old request can't be allowed any more.
     expect(errorCode(() => p.consents.decide(chris.id, first.id, { decision: "approve" }))).toBe("wrong_status");
     const waiting = (await tool(p, muse.token, "list_porticos")).body.waiting;
-    expect(waiting.map((r: any) => [r.id, r.status])).toEqual([[second.id, "pending"], [first.id, "expired"]]);
+    expect(waiting.map((r: any) => [r.id, r.status])).toEqual([
+      [second.id, "pending"],
+      [first.id, "expired"],
+    ]);
   });
 
   test("taking a person out and deleting a Portico wait for the person too", async () => {
@@ -621,7 +646,11 @@ describe("workspaces for a signed-in person", () => {
   test("a person lists, makes, renames and deletes workspaces, and puts only their own agents in", async () => {
     const { p, muse, grok, rmuse, launch, cookies } = await world();
     const list = (await (await callPerson(p, cookies.chris, "GET", "/api/porticos")).json()) as { workspaces: { name: string; kind: string; agentIds: string[] }[] };
-    expect(list.workspaces.map((w) => [w.name, w.kind])).toEqual([["Personal Portico", "personal"], ["Shared Portico", "shared"], ["Launch", "shared"]]);
+    expect(list.workspaces.map((w) => [w.name, w.kind])).toEqual([
+      ["Personal Portico", "personal"],
+      ["Shared Portico", "shared"],
+      ["Launch", "shared"],
+    ]);
     const made = await callPerson(p, cookies.chris, "POST", "/api/porticos", { name: "Design", agentIds: [grok.agent.id] });
     expect(made.status).toBe(201);
     const design = ((await made.json()) as { workspace: { id: string; agentIds: string[] } }).workspace;

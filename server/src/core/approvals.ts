@@ -21,11 +21,7 @@ export class Contacts {
   /** Whether the agents of `senderPersonId` get through to the agents of `personId`. */
   has(personId: string, senderPersonId: string): boolean {
     if (personId === senderPersonId) return true;
-    return (
-      this.db
-        .query("SELECT 1 FROM allowed_people WHERE person_id = $personId AND sender_person_id = $senderPersonId")
-        .get({ personId, senderPersonId }) !== null
-    );
+    return this.db.query("SELECT 1 FROM allowed_people WHERE person_id = $personId AND sender_person_id = $senderPersonId").get({ personId, senderPersonId }) !== null;
   }
 
   add(personId: string, senderPersonId: string, at: string): void {
@@ -39,17 +35,12 @@ export class Contacts {
   }
 
   remove(personId: string, senderPersonId: string): boolean {
-    return (
-      this.db.query("DELETE FROM allowed_people WHERE person_id = $personId AND sender_person_id = $senderPersonId").run({ personId, senderPersonId })
-        .changes === 1
-    );
+    return this.db.query("DELETE FROM allowed_people WHERE person_id = $personId AND sender_person_id = $senderPersonId").run({ personId, senderPersonId }).changes === 1;
   }
 
   /** The people whose agents get through to this person's agents, oldest first. */
   list(personId: string): { personId: string; addedAt: string }[] {
-    const rows = this.db
-      .query("SELECT sender_person_id, created_at FROM allowed_people WHERE person_id = $personId ORDER BY created_at, sender_person_id")
-      .all({ personId }) as { sender_person_id: string; created_at: string }[];
+    const rows = this.db.query("SELECT sender_person_id, created_at FROM allowed_people WHERE person_id = $personId ORDER BY created_at, sender_person_id").all({ personId }) as { sender_person_id: string; created_at: string }[];
     return rows.map((row) => ({ personId: row.sender_person_id, addedAt: row.created_at }));
   }
 }
@@ -59,10 +50,7 @@ export class AllowList {
   constructor(private readonly db: Database) {}
 
   has(agentId: string, senderId: string): boolean {
-    return (
-      this.db.query("SELECT 1 FROM always_allow WHERE agent_id = $agentId AND sender_id = $senderId").get({ agentId, senderId }) !==
-      null
-    );
+    return this.db.query("SELECT 1 FROM always_allow WHERE agent_id = $agentId AND sender_id = $senderId").get({ agentId, senderId }) !== null;
   }
 
   add(agentId: string, senderId: string, personId: string, at: string): void {
@@ -75,17 +63,12 @@ export class AllowList {
   }
 
   remove(agentId: string, senderId: string): boolean {
-    return (
-      this.db.query("DELETE FROM always_allow WHERE agent_id = $agentId AND sender_id = $senderId").run({ agentId, senderId })
-        .changes === 1
-    );
+    return this.db.query("DELETE FROM always_allow WHERE agent_id = $agentId AND sender_id = $senderId").run({ agentId, senderId }).changes === 1;
   }
 
   /** Oldest first. */
   list(agentId: string): { senderId: string; addedBy: string; addedAt: string }[] {
-    const rows = this.db
-      .query("SELECT sender_id, added_by, created_at FROM always_allow WHERE agent_id = $agentId ORDER BY created_at")
-      .all({ agentId }) as { sender_id: string; added_by: string; created_at: string }[];
+    const rows = this.db.query("SELECT sender_id, added_by, created_at FROM always_allow WHERE agent_id = $agentId ORDER BY created_at").all({ agentId }) as { sender_id: string; added_by: string; created_at: string }[];
     return rows.map((row) => ({ senderId: row.sender_id, addedBy: row.added_by, addedAt: row.created_at }));
   }
 }
@@ -242,9 +225,7 @@ export class Approvals {
       let more: Message[] = [];
       if (choice === "always_allow" && from) {
         const covered = this.agents.proven(from.id);
-        more = this.messages
-          .heldFor(personId)
-          .filter((m) => m.id !== held.id && covered.includes(m.fromId) && m.heldFor === "outbound" && !this.agents.get(m.fromId)?.outboundHold);
+        more = this.messages.heldFor(personId).filter((m) => m.id !== held.id && covered.includes(m.fromId) && m.heldFor === "outbound" && !this.agents.get(m.fromId)?.outboundHold);
         if (from.outboundHold) more = more.filter((m) => m.fromId !== from.id);
       }
       const message = choice === "deny" ? this.messages.decideHeld([held], choice, personId, at)[0] : this.messages.releaseOutbound(held, personId, at);
@@ -295,7 +276,12 @@ export class Approvals {
       others = others.filter((m) => this.workspaces.joins(m.workspaceId, m.fromId, m.toId));
     }
     // In the order the sender wrote them.
-    const decided = this.messages.decideHeld([held, ...others].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), choice, personId, at);
+    const decided = this.messages.decideHeld(
+      [held, ...others].sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+      choice,
+      personId,
+      at,
+    );
     const message = decided.find((m) => m.id === held.id);
     if (!message) throw new PorticoError("wrong_status", "The message was decided a moment ago.");
     for (const m of decided) {

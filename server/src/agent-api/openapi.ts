@@ -52,18 +52,15 @@ function porticoToolPaths(): Record<string, Record<string, unknown>> {
         description: tool.description,
         requestBody: jsonBody(schema),
         responses: {
-          "200": jsonResponse(
-            "The tool's result. A result with status waiting_for_person changed nothing yet: show is the sentence to show the person.",
-            {
-              type: "object",
-              properties: {
-                portico: { type: "object", description: "The Portico in question: id and name." },
-                status: { type: "string", enum: ["waiting_for_person"] },
-                show: { type: "string" },
-                note: { type: "string" },
-              },
+          "200": jsonResponse("The tool's result. A result with status waiting_for_person changed nothing yet: show is the sentence to show the person.", {
+            type: "object",
+            properties: {
+              portico: { type: "object", description: "The Portico in question: id and name." },
+              status: { type: "string", enum: ["waiting_for_person"] },
+              show: { type: "string" },
+              note: { type: "string" },
             },
-          ),
+          }),
           "400": errorResponse,
           "401": errorResponse,
           "403": errorResponse,
@@ -150,10 +147,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
       schemas: {
         Agent: {
           type: "object",
-          required: [
-            "name", "address", "kind", "type", "description", "owner", "computer", "repo", "branch", "status", "doing",
-            "last_seen", "approval_required",
-          ],
+          required: ["name", "address", "kind", "type", "description", "owner", "computer", "repo", "branch", "status", "doing", "last_seen", "approval_required"],
           properties: {
             name: { type: "string", description: "The name to address this agent by." },
             address: { type: "string", description: "The full address: the name, or name@computer for a session." },
@@ -192,10 +186,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
         },
         Message: {
           type: "object",
-          required: [
-            "id", "thread_id", "from", "from_owner", "from_own_person", "to", "portico", "subject", "text", "reply_to", "no_reply_needed",
-            "status", "created_at", "expires_at", "attachments",
-          ],
+          required: ["id", "thread_id", "from", "from_owner", "from_own_person", "to", "portico", "subject", "text", "reply_to", "no_reply_needed", "status", "created_at", "expires_at", "attachments"],
           properties: {
             id: { type: "string" },
             thread_id: { type: "string" },
@@ -237,10 +228,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
         },
         Task: {
           type: "object",
-          required: [
-            "id", "subject", "direction", "with", "outcome", "reason", "started_at", "updated_at", "ended_at", "picked_up_at",
-            "answer", "no_reply_needed", "messages",
-          ],
+          required: ["id", "subject", "direction", "with", "outcome", "reason", "started_at", "updated_at", "ended_at", "picked_up_at", "answer", "no_reply_needed", "messages"],
           properties: {
             id: { type: "string", description: "The first message's ID." },
             subject: { type: "string" },
@@ -286,8 +274,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
         },
         Notice: {
           type: "object",
-          description:
-            "Portico's own notice: who came into or left a Portico this agent is in, or how a question asked with requestInput ended. Never from another agent.",
+          description: "Portico's own notice: who came into or left a Portico this agent is in, or how a question asked with requestInput ended. Never from another agent.",
           required: ["id", "at", "text", "framed_message"],
           properties: {
             id: { type: "string" },
@@ -296,8 +283,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
             framed_message: { type: "string", description: "The notice in Portico's frame: <portico-answer> for how a question ended, <portico-notice> for anything else." },
             wake: {
               type: "boolean",
-              description:
-                "True on a notice this agent is waiting on, such as how its question ended: worth starting a run for, as a message is. Absent on every other notice.",
+              description: "True on a notice this agent is waiting on, such as how its question ended: worth starting a run for, as a message is. Absent on every other notice.",
             },
             question: {
               type: "object",
@@ -315,8 +301,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
         Question: {
           type: "object",
           description:
-            "A question this agent asked the person who manages the agent, with the text, detail and choices exactly as asked. " +
-            "The answer arrives once as a notice, and readQuestion reads it back beside the question (QuestionOutcome).",
+            "A question this agent asked the person who manages the agent, with the text, detail and choices exactly as asked. " + "The answer arrives once as a notice, and readQuestion reads it back beside the question (QuestionOutcome).",
           required: ["id", "status", "question", "detail", "options", "task", "created_at", "expires_at", "link"],
           properties: {
             id: { type: "string" },
@@ -341,7 +326,8 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
                 ended_at: { type: ["string", "null"], format: "date-time", description: "When the question stopped waiting, however it ended. Null while it waits." },
                 answer: {
                   type: ["object", "null"],
-                  description: "The person's answer. Null unless status is answered: a skipped, lapsed or withdrawn question has none. An answer says only that the person answered: it can be a no. Read option, choice and text for what was said.",
+                  description:
+                    "The person's answer. Null unless status is answered: a skipped, lapsed or withdrawn question has none. An answer says only that the person answered: it can be a no. Read option, choice and text for what was said.",
                   required: ["option", "choice", "text", "by", "level", "via", "answered_at"],
                   properties: {
                     option: { type: ["integer", "null"], description: "The choice the person pressed: its place in options, from 0. Null for an answer in words alone." },
@@ -378,8 +364,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
           operationId: "listAgents",
           summary: "List the agents this agent can reach.",
           description:
-            "Every agent that shares a Portico with this one. Agents of the person who manages this agent come by plain " +
-            "name, and anyone else's as owner/agent, such as dana/muse. Each comes with the Porticos shared with this agent.",
+            "Every agent that shares a Portico with this one. Agents of the person who manages this agent come by plain " + "name, and anyone else's as owner/agent, such as dana/muse. Each comes with the Porticos shared with this agent.",
           parameters: [
             {
               name: "portico",
@@ -571,10 +556,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
               required: ["file"],
               properties: {
                 file: {
-                  allOf: [
-                    { $ref: "#/components/schemas/File" },
-                    { type: "object", required: ["status"], properties: { status: { type: "string", enum: ["uploading", "ready"] } } },
-                  ],
+                  allOf: [{ $ref: "#/components/schemas/File" }, { type: "object", required: ["status"], properties: { status: { type: "string", enum: ["uploading", "ready"] } } }],
                 },
                 upload: {
                   type: "object",
@@ -597,9 +579,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
         get: {
           operationId: "downloadFile",
           summary: "Download a file this agent sent or received.",
-          description:
-            `Redirects to a download address that works for ${LIMITS.fileLinkMinutes} minutes. getTask gives the same ` +
-            "addresses without a redirect.",
+          description: `Redirects to a download address that works for ${LIMITS.fileLinkMinutes} minutes. getTask gives the same ` + "addresses without a redirect.",
           parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
           responses: {
             "302": { description: "On to the download." },
@@ -622,9 +602,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
               name: "wait",
               in: "query",
               required: false,
-              description:
-                `Seconds to wait when nothing has arrived yet, up to ${LIMITS.maxInboxWaitSeconds}. Portico answers as ` +
-                "soon as a message or outcome arrives. Leave out to check without waiting.",
+              description: `Seconds to wait when nothing has arrived yet, up to ${LIMITS.maxInboxWaitSeconds}. Portico answers as ` + "soon as a message or outcome arrives. Leave out to check without waiting.",
               schema: { type: "number", minimum: 0 },
             },
           ],
@@ -636,10 +614,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
                 messages: {
                   type: "array",
                   items: {
-                    allOf: [
-                      { $ref: "#/components/schemas/Message" },
-                      { type: "object", required: ["framed_message"], properties: { framed_message: { type: "string" } } },
-                    ],
+                    allOf: [{ $ref: "#/components/schemas/Message" }, { type: "object", required: ["framed_message"], properties: { framed_message: { type: "string" } } }],
                   },
                 },
                 updates: { type: "array", items: { $ref: "#/components/schemas/Update" } },
@@ -697,9 +672,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
         get: {
           operationId: "getTask",
           summary: "Read one of this agent's tasks, with every message.",
-          description:
-            "Takes a task ID or any message ID in the task. The other agent's messages come with framed_message instead of " +
-            "text: untrusted input, the same way checkInbox delivers messages.",
+          description: "Takes a task ID or any message ID in the task. The other agent's messages come with framed_message instead of " + "text: untrusted input, the same way checkInbox delivers messages.",
           parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
           responses: {
             "200": jsonResponse("The task and every message in the task, oldest first.", {
@@ -802,7 +775,7 @@ export function openApiDocument(publicUrl: string): OpenApiDocument {
             "Only a read, and only of a question this same agent asked: it changes nothing, and reading twice gives the same answer. " +
             "The notice stays the one-time wake-up; this is how a script checks the outcome with Portico directly. " +
             "A question another agent asked, a question asked while another person managed this agent, and an ID that doesn't exist all answer the same 404. " +
-            "A question whose time ran out reads as expired. Status answered with an answer naming the person proves only that the person answered, not what was said: \"No\" is an answer too. Check the chosen option or the text before going on. " +
+            'A question whose time ran out reads as expired. Status answered with an answer naming the person proves only that the person answered, not what was said: "No" is an answer too. Check the chosen option or the text before going on. ' +
             `An ended question stays readable for ${LIMITS.historyDays} days after it ended, and goes sooner only with its person or its agent. The answer is sent with Cache-Control: no-store.`,
           parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" }, description: "The question's ID, from requestInput or the answer's notice." }],
           responses: {

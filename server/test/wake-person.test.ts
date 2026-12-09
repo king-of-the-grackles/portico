@@ -107,11 +107,7 @@ describe("an open page hears every way wake-ups that stopped work again", () => 
   };
   const ways: [string, (w: World) => Promise<void>, (w: World) => Promise<unknown>][] = [
     ["scheduled checks resume, with nothing in the inbox", schedule, (w) => callAs(w.p, w, "GET", "/api/agent/inbox")],
-    [
-      "scheduled checks resume over MCP, with nothing in the inbox",
-      schedule,
-      (w) => callAs(w.p, w, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "check_inbox", arguments: {} } }),
-    ],
+    ["scheduled checks resume over MCP, with nothing in the inbox", schedule, (w) => callAs(w.p, w, "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "check_inbox", arguments: {} } })],
     ["the schedule is stated again", schedule, (w) => callAs(w.p, w, "PUT", "/api/agent/wake", { schedule_minutes: 60 })],
     ["the app watches again after its watch ran out", ranOut, (w) => w.subscribe()],
     ["the app watches again after a failed delivery", eventsFail, (w) => w.subscribe()],
@@ -133,8 +129,7 @@ describe("an open page hears every way wake-ups that stopped work again", () => 
         hooks,
         id,
         token: larkspur.token,
-        subscribe: (ttlMs) =>
-          p.events.subscribe(p.agents.require(id), { name: "message.received", arguments: {}, delivery: { mode: "webhook", url: CALLBACK, secret: SECRET }, ...(ttlMs ? { ttlMs } : {}) }),
+        subscribe: (ttlMs) => p.events.subscribe(p.agents.require(id), { name: "message.received", arguments: {}, delivery: { mode: "webhook", url: CALLBACK, secret: SECRET }, ...(ttlMs ? { ttlMs } : {}) }),
         ping: async () => {
           p.clock.advance(MINUTE);
           p.messages.send(p.agents.require(muse.agent.id), { to: "larkspur", subject: "Ping", text: "Hello" });

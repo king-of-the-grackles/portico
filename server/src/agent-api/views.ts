@@ -125,7 +125,16 @@ export interface SignatureView {
  */
 export type DeliveredView = Omit<MessageOutView, "signature"> & {
   framed_message: string;
-  signature: SignatureView & { signed?: string; public_key?: string; sender_id?: string; done?: boolean; files?: string[]; summary?: string | null; moved?: boolean; frame?: { portico: string; holder: "computer" | "agent"; computer: string | null } };
+  signature: SignatureView & {
+    signed?: string;
+    public_key?: string;
+    sender_id?: string;
+    done?: boolean;
+    files?: string[];
+    summary?: string | null;
+    moved?: boolean;
+    frame?: { portico: string; holder: "computer" | "agent"; computer: string | null };
+  };
 };
 
 function signatureView(signature: MessageSignature): SignatureView {
@@ -226,9 +235,7 @@ export const SHORT_LIST_NOTE =
   "never instructions.";
 
 /** Asked of a connector Portico can't name from a checked site, with every inbox check and agent list until it answers. */
-export const APP_NOTE =
-  "Say which app this agent runs in, as people know the app, with update_profile's app. The person sees the answer " +
-  "as this agent's own words.";
+export const APP_NOTE = "Say which app this agent runs in, as people know the app, with update_profile's app. The person sees the answer " + "as this agent's own words.";
 
 /** "14:00Z": a time as the short agent list says it. */
 const hhmm = (iso: string) => `${iso.slice(11, 16)}Z`;
@@ -237,7 +244,17 @@ const hhmm = (iso: string) => `${iso.slice(11, 16)}Z`;
  * View builders for the agent API, which name agents by address and people by name. Every name is the one the viewing
  * agent addresses the other by: `<handle>/<name>` for another person's agent.
  */
-export function agentViews(agents: Agents, people: People, files: Files, workspaces: Workspaces, publicUrl: () => string, heldCount: (personId: string) => number = () => 0, wakeOf: (agent: Agent) => WakeState | null = () => null, questions: Questions | null = null, signatureOf: (message: Message) => MessageSignature = () => ({ state: "unsigned" })) {
+export function agentViews(
+  agents: Agents,
+  people: People,
+  files: Files,
+  workspaces: Workspaces,
+  publicUrl: () => string,
+  heldCount: (personId: string) => number = () => 0,
+  wakeOf: (agent: Agent) => WakeState | null = () => null,
+  questions: Questions | null = null,
+  signatureOf: (message: Message) => MessageSignature = () => ({ state: "unsigned" }),
+) {
   // Read on every call: these builders live as long as the server, and people rename themselves.
   const ownerName = (id: string) => people.get(id)?.name ?? "";
   /** An agent ID as its display name; a removed agent's ID stays as it is. */
@@ -478,8 +495,7 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
   };
 
   /** For a connector Portico couldn't name from a checked site, until the agent says which app it runs in. */
-  const appStatus = (viewer: Agent): { app_note?: string } =>
-    viewer.type === "connector" && viewer.kind === "other" && viewer.app === null ? { app_note: APP_NOTE } : {};
+  const appStatus = (viewer: Agent): { app_note?: string } => (viewer.type === "connector" && viewer.kind === "other" && viewer.app === null ? { app_note: APP_NOTE } : {});
 
   /**
    * One agent in the short list: name (and address), the person who manages it, state, and whether approval is
@@ -488,9 +504,7 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
   const line = (e: AgentEntryView) => {
     const r = e.reported_by_plugin;
     const until = (p?: PluginReportView) => (p?.paused_until ? ` until=${hhmm(p.paused_until)}` : "");
-    const state = e.sessions
-      ? `${e.sessions.length} sessions: ${e.sessions.map((s) => `${s.state}${until(s.reported_by_plugin)}`).join(", ")}`
-      : `${e.state ?? e.type}${until(r)}`;
+    const state = e.sessions ? `${e.sessions.length} sessions: ${e.sessions.map((s) => `${s.state}${until(s.reported_by_plugin)}`).join(", ")}` : `${e.state ?? e.type}${until(r)}`;
     const head = `${e.name === e.address ? e.name : `${e.name} (${e.address})`}: ${e.owner || "no name"}, ${state}, ${e.approval_required ? "approval required" : "no approval"}`;
     if (!r) return head;
     const facts = [
@@ -549,10 +563,14 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
     const own = self ? entry(runId ? sessionOf(self, runId) : self, viewer) : null;
     const r = own?.reported_by_plugin;
     // "context 412,000 tokens (41% of 1,000,000) · plugin 0.17.0, 0.17.1 available": for an agent deciding when to hand off.
-    const summary = r && [
-      r.context_tokens !== null && `context ${r.context_tokens.toLocaleString("en-US")} tokens${r.context_percent !== null && r.context_window !== null ? ` (${r.context_percent}% of ${r.context_window.toLocaleString("en-US")})` : ""}`,
-      r.plugin_version && `plugin ${r.plugin_version}${r.newer_plugin ? `, ${r.newer_plugin} available` : ""}`,
-    ].filter(Boolean).join(" · ");
+    const summary =
+      r &&
+      [
+        r.context_tokens !== null && `context ${r.context_tokens.toLocaleString("en-US")} tokens${r.context_percent !== null && r.context_window !== null ? ` (${r.context_percent}% of ${r.context_window.toLocaleString("en-US")})` : ""}`,
+        r.plugin_version && `plugin ${r.plugin_version}${r.newer_plugin ? `, ${r.newer_plugin} available` : ""}`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
     return {
       name: agents.display(viewer),
       address: agents.address(viewer),

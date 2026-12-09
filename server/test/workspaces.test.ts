@@ -1,20 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { checkHandle, handleKey } from "../src/core/people";
 import type { Agent, Person } from "../src/core/types";
-import {
-  addAppAgent,
-  addComputer,
-  addMember,
-  addOwner,
-  addSession,
-  callAs,
-  callPerson,
-  errorCode,
-  fakeAccounts,
-  makePortico,
-  signIn,
-  together,
-  type TestPortico, acquaint } from "./helpers";
+import { addAppAgent, addComputer, addMember, addOwner, addSession, callAs, callPerson, errorCode, fakeAccounts, makePortico, signIn, together, type TestPortico, acquaint } from "./helpers";
 
 const on = () => makePortico();
 
@@ -152,7 +139,10 @@ describe("workspaces", () => {
     // Its owner reads "Shared Portico" on the pages, and "Personal Portico" for the person's own.
     const cookie = signIn(p, chris);
     const mine = ((await (await callPerson(p, cookie, "GET", "/api/porticos")).json()) as { workspaces: { name: string; starter: boolean }[] }).workspaces;
-    expect(mine.map((w) => [w.name, w.starter])).toEqual([["Personal Portico", false], ["Shared Portico", true]]);
+    expect(mine.map((w) => [w.name, w.starter])).toEqual([
+      ["Personal Portico", false],
+      ["Shared Portico", true],
+    ]);
     // Robert has one of his own and still comes into Chris's: the two never read the same.
     p.workspaces.admit(starter!.id, robert.id);
     expect(p.workspaces.forPerson(robert.id).map((w) => w.name)).toEqual(["Robert's Portico", "Robert's shared Portico", "Chris's shared Portico"]);
@@ -161,7 +151,8 @@ describe("workspaces", () => {
     p.workspaces.addAgent(chris.id, starter!.id, muse.agent.id);
     expect(p.workspaces.agentsIn(starter!.id)).toEqual([muse.agent.id]);
     // Nobody can give a Portico either name.
-    for (const name of ["Shared Portico", "shared", "Personal Portico", "Chris's shared Portico", "Robert's shared Portico", "Robert\u2019s Shared Portico", "Dana's shared Portico", "Chris' shared Portico"]) expect(errorCode(() => p.workspaces.create(chris.id, name))).toBe("conflict");
+    for (const name of ["Shared Portico", "shared", "Personal Portico", "Chris's shared Portico", "Robert's shared Portico", "Robert\u2019s Shared Portico", "Dana's shared Portico", "Chris' shared Portico"])
+      expect(errorCode(() => p.workspaces.create(chris.id, name))).toBe("conflict");
     // Renamed, it is a Portico like any other. Deleted, it stays deleted.
     expect(p.workspaces.rename(chris.id, starter!.id, "Launch")).toMatchObject({ name: "Launch", named: true });
     p.workspaces.remove(chris.id, starter!.id);
@@ -506,8 +497,7 @@ describe("what a person reads with workspaces", () => {
     const shared = say(p, muse.agent, "robert/muse", "Shared");
     const mine = say(p, muse.agent, "grok-bot", "Mine");
     const theirs = say(p, rmuse.agent, "dots", "Theirs");
-    const subjects = async (person: Person) =>
-      (await get<{ tasks: { subject: string }[] }>(p, person, "/api/tasks")).body.tasks.map((t) => t.subject).sort();
+    const subjects = async (person: Person) => (await get<{ tasks: { subject: string }[] }>(p, person, "/api/tasks")).body.tasks.map((t) => t.subject).sort();
     // Chris owns Portico and the workspace, and still doesn't read Robert's own conversation.
     expect(await subjects(chris)).toEqual(["Mine", "Shared"]);
     expect(await subjects(robert)).toEqual(["Shared", "Theirs"]);
@@ -527,8 +517,7 @@ describe("what a person reads with workspaces", () => {
 
   test("a person sees the agents and people of the person's own workspaces, named as the person's agents address them", async () => {
     const { p, chris, robert, maya, dots, scout } = await world();
-    const agents = async (person: Person) =>
-      (await get<{ agents: { display: string }[] }>(p, person, "/api/agents")).body.agents.map((a) => a.display).sort();
+    const agents = async (person: Person) => (await get<{ agents: { display: string }[] }>(p, person, "/api/agents")).body.agents.map((a) => a.display).sort();
     expect(await agents(chris)).toEqual(["grok-bot", "muse", "robert/muse"]);
     expect(await agents(robert)).toEqual(["chris/muse", "dots", "muse"]);
     expect(await agents(maya)).toEqual(["scout"]);

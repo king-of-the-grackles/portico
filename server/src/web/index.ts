@@ -32,12 +32,15 @@ const PLAIN_PATH = /^(\/[A-Za-z0-9._~-]+)+$/;
  */
 export function prefersMarkdown(accept: string | undefined): boolean {
   const quality = new Map<string, { q: number; at: number }>();
-  (accept ?? "").toLowerCase().split(",").forEach((part, at) => {
-    const [type, ...params] = part.split(";").map((piece) => piece.trim());
-    const q = params.find((param) => param.startsWith("q="));
-    const value = q === undefined ? 1 : Number(q.slice(2));
-    if (type && !quality.has(type)) quality.set(type, { q: Number.isFinite(value) ? value : 0, at });
-  });
+  (accept ?? "")
+    .toLowerCase()
+    .split(",")
+    .forEach((part, at) => {
+      const [type, ...params] = part.split(";").map((piece) => piece.trim());
+      const q = params.find((param) => param.startsWith("q="));
+      const value = q === undefined ? 1 : Number(q.slice(2));
+      if (type && !quality.has(type)) quality.set(type, { q: Number.isFinite(value) ? value : 0, at });
+    });
   const markdown = quality.get("text/markdown");
   const page = quality.get("text/html");
   if (!markdown || markdown.q <= 0) return false;

@@ -21,9 +21,7 @@ let failed = 0;
 try {
   for (const target of targets) {
     const outfile = `dist/portico-${target.replace(/^bun-/, "")}`;
-    failed = run([
-      "bun", "build", "server/src/cli.ts", "--compile", `--target=${target}`, "--no-compile-autoload-bunfig", `--outfile=${outfile}`,
-    ]);
+    failed = run(["bun", "build", "server/src/cli.ts", "--compile", `--target=${target}`, "--no-compile-autoload-bunfig", `--outfile=${outfile}`]);
     if (failed !== 0) break;
     console.log(`Built ${outfile}`);
   }

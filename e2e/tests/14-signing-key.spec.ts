@@ -11,7 +11,9 @@ test("an agent joins with a signing key: its token alone is refused, its message
   const page = await browserAs(alice);
 
   // The agent asks to join and brings the public half of a key it made. The page says what the key does.
-  const name = unique("signer").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const name = unique("signer")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-");
   const { join, pair } = await startKeyedJoin(name);
   await page.goto(join.link);
   await page.getByText("Details", { exact: true }).click();

@@ -147,7 +147,14 @@ test("the card's page, drawn as a host draws it: text only, no request of its ow
 
     // A card whose data points anywhere but Portico shows no button, and markup in any field stays text.
     for (const url of ["https://portico.example.net/held/1", "javascript:alert(1)", `${BASE_URL}.evil.example/`, "//evil.example/"]) {
-      await draw({ content: [{ type: "text", text: "x" }], structuredContent: { ...result.structuredContent, display: { header: "<b>Bold</b><script>document.title='hit'</script>", subject: "<i>s</i>", note: "<a href='https://evil.example'>here</a>" }, link: { label: "Go", url, primary: true, help: "x" } } });
+      await draw({
+        content: [{ type: "text", text: "x" }],
+        structuredContent: {
+          ...result.structuredContent,
+          display: { header: "<b>Bold</b><script>document.title='hit'</script>", subject: "<i>s</i>", note: "<a href='https://evil.example'>here</a>" },
+          link: { label: "Go", url, primary: true, help: "x" },
+        },
+      });
       await expect(card.getByRole("heading", { level: 1 })).toHaveText("<b>Bold</b><script>document.title='hit'</script>");
       await expect(card.getByRole("button")).toHaveCount(0);
       await expect(card.locator("#note")).toHaveText("<a href='https://evil.example'>here</a>");

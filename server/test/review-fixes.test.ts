@@ -10,9 +10,7 @@ describe("fixes from the code review", () => {
     const dot = addAppAgent(p, maya, "maya-dot", { kind: "dots" });
     const { agent, token } = addAppAgent(p, chris, "grok", { kind: "grok-bot" });
     together(p, agent, dot.agent);
-    const owners = async () =>
-      ((await (await callAs(p, { token }, "GET", "/api/agent/agents")).json()) as { agents: { name: string; owner: string }[] }).agents
-        .find((a) => a.name === "maya/maya-dot")!.owner;
+    const owners = async () => ((await (await callAs(p, { token }, "GET", "/api/agent/agents")).json()) as { agents: { name: string; owner: string }[] }).agents.find((a) => a.name === "maya/maya-dot")!.owner;
     expect(await owners()).toBe("Maya");
     p.people.rename(maya.id, "Maya Chen");
     expect(await owners()).toBe("Maya Chen");
@@ -40,21 +38,13 @@ describe("fixes from the code review", () => {
     const p = makePortico();
     const res = await p.app.request("http://internal-host:8790/mcp", { method: "POST", body: "{}" });
     expect(res.status).toBe(401);
-    expect(res.headers.get("www-authenticate")).toBe(
-      'Bearer resource_metadata="https://portico.example.com/.well-known/oauth-protected-resource"',
-    );
+    expect(res.headers.get("www-authenticate")).toBe('Bearer resource_metadata="https://portico.example.com/.well-known/oauth-protected-resource"');
   });
 
   test("a held message allowed but never picked up is reported as approved, then expired", () => {
-    expect(frameUpdate({ messageId: "m", to: "muse", subject: "s", status: "expired", decision: "allow_once", held: true })).toContain(
-      "was approved, but expired before the recipient picked the message up",
-    );
-    expect(frameUpdate({ messageId: "m", to: "muse", subject: "s", status: "expired", decision: null, held: true })).toContain(
-      "expired before anyone approved the message",
-    );
-    expect(frameUpdate({ messageId: "m", to: "muse", subject: "s", status: "expired", decision: null, held: false })).toContain(
-      "expired before `muse` picked the message up",
-    );
+    expect(frameUpdate({ messageId: "m", to: "muse", subject: "s", status: "expired", decision: "allow_once", held: true })).toContain("was approved, but expired before the recipient picked the message up");
+    expect(frameUpdate({ messageId: "m", to: "muse", subject: "s", status: "expired", decision: null, held: true })).toContain("expired before anyone approved the message");
+    expect(frameUpdate({ messageId: "m", to: "muse", subject: "s", status: "expired", decision: null, held: false })).toContain("expired before `muse` picked the message up");
   });
 
   test("an unchanged status report, the plugin's heartbeat, doesn't make every page refetch", async () => {

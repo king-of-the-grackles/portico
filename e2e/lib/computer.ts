@@ -36,7 +36,12 @@ export async function joinComputer(page: Page) {
     fetch(`${BASE_URL}${address}`, {
       method,
       signal,
-      headers: { Authorization: `Bearer ${file.token}`, ...(pair ? { DPoP: makeProof(pair, { method, url: `${BASE_URL}${address}`, token: file.token }) } : {}), ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
+      headers: {
+        Authorization: `Bearer ${file.token}`,
+        ...(pair ? { DPoP: makeProof(pair, { method, url: `${BASE_URL}${address}`, token: file.token }) } : {}),
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...headers,
+      },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   const session = async (repo: string) => {

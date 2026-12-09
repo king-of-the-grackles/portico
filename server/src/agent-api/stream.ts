@@ -55,13 +55,7 @@ export class AgentStreams {
   private connections = 0;
 
   /** Registers the run's stream, closing any older one of the same run. Returns a function to call when this stream ends. */
-  connect(
-    agentId: string,
-    runId: string,
-    conn: StreamConnection,
-    mode: ReplaceMode = "notify",
-    info: StreamInfo = NO_INFO,
-  ): () => void {
+  connect(agentId: string, runId: string, conn: StreamConnection, mode: ReplaceMode = "notify", info: StreamInfo = NO_INFO): () => void {
     const entry: OpenStream = { agentId, conn, ...info, order: ++this.connections };
     const old = this.open.get(runId);
     this.open.set(runId, entry);
@@ -218,12 +212,7 @@ export function streamRoutes(deps: StreamRouteDeps): Hono {
       return c.json({ error: "not_allowed", message: "Only sessions on a computer open the live stream." }, 403);
     }
     const computer = principal.computer;
-    const reg = parseRegistration(
-      c.req.header("x-portico-session"),
-      c.req.header("x-portico-folder"),
-      c.req.query("repo"),
-      c.req.header("x-portico-client"),
-    );
+    const reg = parseRegistration(c.req.header("x-portico-session"), c.req.header("x-portico-folder"), c.req.query("repo"), c.req.header("x-portico-client"));
     const { agent, runId } = agents.registerSession(computer, reg);
     // Only a session's stream may declare that it can be woken.
     const info: StreamInfo = { wake: c.req.header("x-portico-wake") === "1" };

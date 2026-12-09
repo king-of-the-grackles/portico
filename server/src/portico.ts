@@ -576,10 +576,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
           lines: [words.asks],
           link: `${settings.publicUrl()}/c/${request.id}`,
           button: { heading, label: "Review", note: `Opens ${new URL(settings.publicUrl()).host}. Only ${owner}, signed in, can answer there.` },
-          after:
-            request.kind === "admit_agent"
-              ? []
-              : [rekey ? "Didn't start this? Choose Don't allow there, or ignore this email." : "Didn't ask an agent for this? Choose Don't allow there, or ignore this email."],
+          after: request.kind === "admit_agent" ? [] : [rekey ? "Didn't start this? Choose Don't allow there, or ignore this email." : "Didn't ask an agent for this? Choose Don't allow there, or ignore this email."],
           // The one-step stop that fits: the agent that asked, or for a request from someone else's agent, the Portico.
           stop:
             request.kind === "admit_agent" && request.workspaceId
@@ -605,15 +602,16 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     if (!receiver || !sender || !person) return;
     const from = quote(agents.addressFor(sender, person.id));
     const to = quote(agents.addressFor(receiver, person.id));
-    const why = m.heldFor === "new_agent"
-      ? `A message from ${from} to ${to} is held. ${newAgentWords(sender, now())} This is that agent's first message to ${to}.`
-      : outbound && sender.unproven
-      ? `A message from ${from} to ${to} is held. ${newAgentWords(sender, now())}`
-      : outbound
-      ? `A message from ${from} to ${to} is held: ${person.name} asked to see what that agent sends to other people's agents first.`
-      : m.heldFor === "first_contact"
-        ? `A message from ${from} to ${to} is held: ${person.name} hasn't allowed messages from the agents of ${personWords(people.get(sender.ownerId) ?? person)} yet.`
-        : `A message from ${from} to ${to} is held: that agent takes messages only once ${person.name} allows each sender.`;
+    const why =
+      m.heldFor === "new_agent"
+        ? `A message from ${from} to ${to} is held. ${newAgentWords(sender, now())} This is that agent's first message to ${to}.`
+        : outbound && sender.unproven
+          ? `A message from ${from} to ${to} is held. ${newAgentWords(sender, now())}`
+          : outbound
+            ? `A message from ${from} to ${to} is held: ${person.name} asked to see what that agent sends to other people's agents first.`
+            : m.heldFor === "first_contact"
+              ? `A message from ${from} to ${to} is held: ${person.name} hasn't allowed messages from the agents of ${personWords(people.get(sender.ownerId) ?? person)} yet.`
+              : `A message from ${from} to ${to} is held: that agent takes messages only once ${person.name} allows each sender.`;
     // Each hold of one message is its own email: a message held on its way out can be held again on arrival.
     mailed(
       "held",
@@ -628,9 +626,10 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
             ? [`That agent is a session on a computer. To stop every session started there, remove the computer in one step in Settings: ${settings.publicUrl()}/settings`]
             : []),
         ],
-        stop: outbound || m.heldFor === "new_agent"
-          ? { line: "To stop that agent for good, revoke the agent in one step on the agent's page:", link: `${settings.publicUrl()}/a/${sender.id}` }
-          : { line: "To stop the sender, take the sender's person out, or pause the Portico, in one step on the Portico's page:", link: porticoPage(m.workspaceId) },
+        stop:
+          outbound || m.heldFor === "new_agent"
+            ? { line: "To stop that agent for good, revoke the agent in one step on the agent's page:", link: `${settings.publicUrl()}/a/${sender.id}` }
+            : { line: "To stop the sender, take the sender's person out, or pause the Portico, in one step on the Portico's page:", link: porticoPage(m.workspaceId) },
       }),
     );
   };
@@ -704,10 +703,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
       "alert",
       mail.notify("alert", `joined:${agent.id}`, person, {
         subject: "A new agent joined Portico",
-        lines: [
-          `An agent named ${quote(agent.name)} joined Portico as one of ${person.name}'s agents just now, allowed in a browser signed in as ${person.name}. That agent can message ${person.name}'s other agents.`,
-          "The agent's page:",
-        ],
+        lines: [`An agent named ${quote(agent.name)} joined Portico as one of ${person.name}'s agents just now, allowed in a browser signed in as ${person.name}. That agent can message ${person.name}'s other agents.`, "The agent's page:"],
         link: page,
         after: [`Nobody at ${person.name}'s end asked an agent to join? Someone else may have sent the link and asked for the code that Portico's page showed.`],
         stop: { line: "To stop the agent at once, revoke the agent in one step on that page:", link: page },
@@ -795,9 +791,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
           "To read the question and answer, open this page and sign in to Portico:",
         ],
         link: questions.link(q.id),
-        after: [
-          `Only ${person.name}, signed in, can answer on that page. The question waits ${waitWords(Date.parse(q.expiresAt) - Date.parse(q.createdAt))}, then lapses, and the agent is told that no answer came.`,
-        ],
+        after: [`Only ${person.name}, signed in, can answer on that page. The question waits ${waitWords(Date.parse(q.expiresAt) - Date.parse(q.createdAt))}, then lapses, and the agent is told that no answer came.`],
         stop: { line: "To stop the agent that asked, revoke the agent in one step on the agent's page:", link: `${settings.publicUrl()}/a/${agent.id}` },
       }),
     );
@@ -870,7 +864,10 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
             "alert",
             mail.notify("alert", `out:${workspace.id}:${person.id}:${now().toISOString()}`, person, {
               subject: "Taken out of a Portico",
-              lines: [`${personWords(people.get(event.byId) ?? person)} took ${person.name} out of ${place}, with every agent ${person.name} had there. Those agents no longer reach anyone through that Portico.`, "Portico's page shows the Porticos left:"],
+              lines: [
+                `${personWords(people.get(event.byId) ?? person)} took ${person.name} out of ${place}, with every agent ${person.name} had there. Those agents no longer reach anyone through that Portico.`,
+                "Portico's page shows the Porticos left:",
+              ],
               link: `${settings.publicUrl()}/`,
               after: [],
             }),
@@ -953,8 +950,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   shares.onShared = (share, workspace) => activity.record("portico_shared", { personId: share.createdBy, workspaceId: workspace.id, detail: { policy: share.agentsPolicy } });
   shares.onEnded = (_share, workspace, byId) => activity.record("portico_share_ended", { personId: byId, workspaceId: workspace.id });
   shares.allowPeople = (personId, senderPersonId) => contacts.add(personId, senderPersonId, now().toISOString());
-  shares.onEntered = (share, workspace, person, entered) =>
-    activity.record("portico_person_joined", { personId: person.id, subjectId: person.id, workspaceId: workspace.id, detail: { agents: String(entered.length), share: share.id } });
+  shares.onEntered = (share, workspace, person, entered) => activity.record("portico_person_joined", { personId: person.id, subjectId: person.id, workspaceId: workspace.id, detail: { agents: String(entered.length), share: share.id } });
 
   /** One line of a Portico's record as one person reads it. */
   const recordLine: Portico["recordLine"] = (entry: Parameters<typeof recordWords>[0], reader: Person, workspace: Workspace) =>
@@ -1014,9 +1010,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
           link: porticoPage(workspace.id),
           after: [],
           stop: {
-            line: owner
-              ? "On that page the owner pauses the Portico, or takes a person or an agent out, in one step:"
-              : `On that page ${person.name} takes ${person.name}'s own agents out, or leaves the Portico, in one step:`,
+            line: owner ? "On that page the owner pauses the Portico, or takes a person or an agent out, in one step:" : `On that page ${person.name} takes ${person.name}'s own agents out, or leaves the Portico, in one step:`,
             link: porticoPage(workspace.id),
           },
         });
@@ -1028,9 +1022,7 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     return sent;
   };
 
-  const accountSignIn: AccountSignIn | null = check
-    ? { projectId: config.descopeProjectId ?? "", account: (token) => accountFrom(check, token) }
-    : null;
+  const accountSignIn: AccountSignIn | null = check ? { projectId: config.descopeProjectId ?? "", account: (token) => accountFrom(check, token) } : null;
   // Signing in makes each account, so there is no setup link to open first.
   if (accountSignIn && !settings.setupDone()) settings.set("setup_done_at", now().toISOString());
 
