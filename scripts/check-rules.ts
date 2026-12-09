@@ -137,12 +137,12 @@ export function repoFiles(root = ROOT): SourceFile[] {
 }
 
 function report(findings: Finding[]) {
-  const escape = (s: string) => s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+  const encode = (s: string) => s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
   for (const f of findings) {
     console.error(f.line > 0 ? `${f.path}:${f.line}: ${f.message}` : `${f.path}: ${f.message}`);
     if (process.env.GITHUB_ACTIONS === "true") {
-      const where = f.path.startsWith("pull request") ? "title=Visible change" : `file=${escape(f.path).replace(/,/g, "%2C").replace(/:/g, "%3A")},line=${f.line}`;
-      console.log(`::error ${where}::${escape(f.message)}`);
+      const where = f.path.startsWith("pull request") ? "title=Visible change" : `file=${encode(f.path).replace(/,/g, "%2C").replace(/:/g, "%3A")},line=${f.line}`;
+      console.log(`::error ${where}::${encode(f.message)}`);
     }
   }
 }
