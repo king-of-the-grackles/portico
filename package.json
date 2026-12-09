@@ -5,6 +5,7 @@
   "workspaces": ["server", "plugin-claude-code"],
   "scripts": {
     "test": "bun test server plugin-claude-code",
+    "rules": "bun scripts/check-rules.ts",
     "build": "bun scripts/build.ts",
     "typecheck": "bun run --cwd server typecheck && tsc --noEmit -p plugin-claude-code"
   },
