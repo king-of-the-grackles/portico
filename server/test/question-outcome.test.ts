@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { openApiDocument } from "../src/agent-api/openapi";
 import { LIMITS } from "../src/core/limits";
-import { addAppAgent, addComputer, addMember, addOwner, addSession, callAs, callPerson, DAY, makePortico, MINUTE, PUBLIC_URL, signIn, type TestPortico } from "./helpers";
+import { addAppAgent, addComputer, addMember, addOwner, addSession, callPerson, DAY, makePortico, MINUTE, PUBLIC_URL, signIn, type TestPortico } from "./helpers";
 
 type Who = { token: string; key?: string };
 

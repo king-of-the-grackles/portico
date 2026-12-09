@@ -1,7 +1,6 @@
 // A new person signs in, an agent asks to join, the person allows it and hands over the code, and the agent shows in
 // the app.
 import { expectWakeWalkthrough, readJoinCode, startJoin, submitJoinCode } from "../../lib/agent";
-import { signIn } from "../../lib/person";
 import { expect, test } from "../lib/recorder";
 
 test("A person signs in, an agent joins, and it shows in the app", async ({ world, rec }) => {

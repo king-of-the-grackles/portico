@@ -178,7 +178,7 @@ export class Approvals {
   private releaseNew(personId: string, covers: (from: Agent) => boolean): void {
     const waiting = this.messages.heldFor(personId).filter((m) => {
       const from = this.agents.get(m.fromId);
-      if (!from || !from.unproven || !covers(from)) return false;
+      if (!from?.unproven || !covers(from)) return false;
       return m.heldFor === "new_agent" || (m.heldFor === "outbound" && !from.outboundHold);
     });
     for (const m of waiting) {

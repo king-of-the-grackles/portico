@@ -10,7 +10,7 @@ import { WindowLimiter } from "../computer-api/limiter";
 import type { Core } from "../core/core";
 import { PorticoError } from "../core/errors";
 import { randomBytes } from "node:crypto";
-import { HOUR_MS, LIMITS } from "../core/limits";
+import { HOUR_MS } from "../core/limits";
 import { AGENT_NAME_MISSING } from "../core/names";
 import type { AgentKind } from "../core/types";
 import { log } from "../log";

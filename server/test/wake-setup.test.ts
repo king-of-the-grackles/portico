@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentPageData } from "../src/api/agents";
-import { LIMITS } from "../src/core/limits";
 import { EventSubscriptions } from "../src/core/events";
 import { grokBotWakeSteps, WAKE_CONFIRM, wakeNote, wakeStateOf, wakeSteps } from "../src/core/wake-setup";
 import { SERVER_INSTRUCTIONS, SKILLS_INSTRUCTIONS } from "../src/agent-api/mcp";
@@ -285,13 +284,13 @@ describe("every app's wake steps, on every surface: what the setup is, and the p
     texts["join page"] = plain(page);
     texts["pasted link"] = plain(pastedLinkIntro());
     texts["join page, whole"] = plain(await (await p.app.request("/join")).text());
-    texts["invites"] = INVITES.map((i) => i.say).join(" ");
+    texts.invites = INVITES.map((i) => i.say).join(" ");
     texts["join skill"] = await joinSkill(u, null);
     texts["share page"] = plain(shareSteps({ publicUrl: u }));
-    texts["instructions"] = `${SERVER_INSTRUCTIONS} ${SKILLS_INSTRUCTIONS}`;
+    texts.instructions = `${SERVER_INSTRUCTIONS} ${SKILLS_INSTRUCTIONS}`;
     const listed = (await (await callAs(p, addAppAgent(p, chris, "lister"), "POST", "/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" })).json()) as { result: { tools: { description: string }[] } };
-    texts["tools"] = listed.result.tools.map((t) => t.description).join(" ");
-    texts["openapi"] = await (await p.app.request("/api/agent/openapi.json")).text();
+    texts.tools = listed.result.tools.map((t) => t.description).join(" ");
+    texts.openapi = await (await p.app.request("/api/agent/openapi.json")).text();
     for (const [where, text] of Object.entries(texts)) {
       expect(text, where).not.toMatch(PRESSURE);
       for (const sentence of text.split(/(?<=[.:;])\s+/).filter((s) => /Muse|Duet/.test(s))) {
@@ -311,7 +310,7 @@ describe("every app's wake steps, on every surface: what the setup is, and the p
     expect(duetOnPage).toContain(`{"schedule_minutes": 60}`);
     expect(duetOnPage).not.toMatch(/webhook/i);
     expect(texts["claude-duet connector steps"]).toContain("call set_inbox_schedule with minutes: 60");
-    expect(texts["invites"]).not.toMatch(/Duet[^.]*can be woken/);
+    expect(texts.invites).not.toMatch(/Duet[^.]*can be woken/);
     expect(texts["join page, whole"]).toContain("Muse checks about once a minute through a waiting address; Claude Duet checks on a schedule.");
     // A Dot subscribes to message.received itself, with no key, and says which name it connected as.
     expect(texts["dots connector steps"]).toMatch(/subscribe this Dot to Portico's message\.received event.*No key or secret is needed/);

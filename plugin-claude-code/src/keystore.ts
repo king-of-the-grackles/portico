@@ -162,7 +162,7 @@ export function saveKey(configPath: string, pair: KeyPair, deps: KeyStoreDeps = 
   const print = thumbprint(pair.x);
   const forced = (deps.env?.PORTICO_KEY_STORAGE ?? process.env.PORTICO_KEY_STORAGE ?? "").trim().toLowerCase() === "file";
   const chain = forced ? null : keychain(deps);
-  if (chain && chain.store(account(print), pack(pair))) {
+  if (chain?.store(account(print), pack(pair))) {
     const back = chain.find(account(print));
     if (typeof back === "object" && unpack(back.secret)?.d === pair.d) return { thumbprint: print, storage: "keychain" };
   }

@@ -49,7 +49,10 @@ function setup(threads: Record<string, FakeThread>, opts: { inbox?: Inbox; noApp
     links.set(threadId, link);
     return { link, reports, wakeChanges: () => wakeChanges };
   };
-  return { codex, acks, bridge, logs, hold: (next: Inbox) => void (inbox = next) };
+  return { codex, acks, bridge, logs, hold: (next: Inbox) => {
+      inbox = next;
+    },
+  };
 }
 
 const idle = { type: "idle" };

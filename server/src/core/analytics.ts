@@ -39,7 +39,7 @@ export function optedOut(header: (name: string) => string | undefined): boolean 
 }
 
 const UTM = ["source", "medium", "campaign", "term", "content"] as const;
-const UTM_VALUE = /^[\w .\-]{1,100}$/;
+const UTM_VALUE = /^[\w .-]{1,100}$/;
 const HOST = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
 /** Every property an attribution can hold: campaign tags, the referring site's host, and the site visit's ID. */
 export const ATTRIBUTION_KEYS = [...UTM.map((name) => `utm_${name}` as const), "$referring_domain", "anon_distinct_id"] as const;

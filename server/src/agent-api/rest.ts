@@ -22,8 +22,8 @@ import { type AgentEnv, bearer, KEY_REPLACED, requireAgent, requireSession, type
 import { jsonBodyLimit } from "./limits";
 import { questionOutcome } from "./question-outcome";
 import { SERVER_VERSION } from "./mcp";
-import { findAgentTask, getAgentTask, listAgentTasks, taskToAskAbout } from "./tasks";
-import { type AgentViews, UNTRUSTED_PROFILES } from "./views";
+import { getAgentTask, listAgentTasks, taskToAskAbout } from "./tasks";
+import type { AgentViews } from "./views";
 import { SHORT_FRAMES_HEADER } from "../core/framing";
 import { runPorticoTool, PORTICO_TOOL_NAMES, type PorticoToolDeps, porticoFilter } from "./portico-tools";
 
@@ -67,14 +67,16 @@ const AckBody = z.object({ messages: AckIds, updates: AckIds, notices: AckIds })
  */
 export async function readJson(c: Context): Promise<unknown> {
   let body: unknown;
+  let notJson = false;
   try {
     body = await c.req.json();
   } catch {
-    throw new PorticoError("bad_request", "The request body must be JSON.");
-  } finally {
-    const stillSignedIn = c.get("signedIn") as (() => boolean) | undefined;
-    if (stillSignedIn && !stillSignedIn()) throw new PorticoError("unauthorized", "Missing or invalid bearer token.");
+    notJson = true;
   }
+  // A revoked credential is answered first, whether or not the body was JSON.
+  const stillSignedIn = c.get("signedIn") as (() => boolean) | undefined;
+  if (stillSignedIn && !stillSignedIn()) throw new PorticoError("unauthorized", "Missing or invalid bearer token.");
+  if (notJson) throw new PorticoError("bad_request", "The request body must be JSON.");
   return body;
 }
 

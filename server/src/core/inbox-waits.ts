@@ -23,7 +23,10 @@ export class InboxWaits {
       const timer = setTimeout(done, ms);
       signal?.addEventListener("abort", done, { once: true });
       let calls = this.waiting.get(agentId);
-      if (!calls) this.waiting.set(agentId, (calls = new Set()));
+      if (!calls) {
+        calls = new Set();
+        this.waiting.set(agentId, calls);
+      }
       calls.add(done);
     });
   }

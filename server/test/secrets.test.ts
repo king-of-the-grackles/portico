@@ -154,7 +154,7 @@ describe("the secrets key", () => {
     expect(secretsKeyBytes(TEST_SECRETS_KEY)).toHaveLength(32);
     expect(secretsKeyBytes(KEY_3)).toHaveLength(32);
     expect(secretsKeyBytes(newSecretsKey())).toHaveLength(32);
-    for (const bad of ["", "short", Buffer.alloc(16).toString("base64"), Buffer.alloc(48).toString("base64"), "not base64 at all!", "a".repeat(64) + "!"]) {
+    for (const bad of ["", "short", Buffer.alloc(16).toString("base64"), Buffer.alloc(48).toString("base64"), "not base64 at all!", `${"a".repeat(64)}!`]) {
       expect(secretsKeyBytes(bad)).toBeNull();
     }
     expect(secretsKeyId(secretsKeyBytes(TEST_SECRETS_KEY)!)).toMatch(/^[0-9a-f]{8}$/);

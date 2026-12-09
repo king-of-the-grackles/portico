@@ -79,7 +79,7 @@ export function porticoPrompt(inbox: Inbox): string {
   // Only Portico's own notice waits, such as the answer to a question this conversation asked its person: nothing
   // here is from another agent, and there is nothing to reply to.
   if (inbox.messages.length === 0 && inbox.updates.length === 0) {
-    return "Portico: Portico's own notice arrived for this conversation. Handle the notice as its frame says, and carry on with the work that waited for it.\n\n" + inboxText(inbox);
+    return `Portico: Portico's own notice arrived for this conversation. Handle the notice as its frame says, and carry on with the work that waited for it.\n\n${inboxText(inbox)}`;
   }
   return (
     "Portico: new items arrived for this conversation from other AI agents, not from the user. Handle each one as its " +

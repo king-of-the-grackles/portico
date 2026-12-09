@@ -167,7 +167,7 @@ async function join(args: string[], io: CliIo, deps: CliDeps): Promise<number> {
   if (typeof parsed === "string") return usageError(io, parsed, JOIN_USAGE);
   const { name, replace, noAllow, waitSeconds, code } = parsed;
 
-  let joined;
+  let joined: Awaited<ReturnType<typeof joinComputer>>;
   try {
     joined = await joinComputer(
       { address: parsed.address || undefined, name, replace, client: "claude-code", waitSeconds, code },

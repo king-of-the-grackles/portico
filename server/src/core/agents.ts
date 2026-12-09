@@ -752,7 +752,11 @@ export class Agents {
     const clauses = ["started_at < $before"];
     if (agentIds) {
       if (agentIds.length === 0) return [];
-      clauses.push(`agent_id IN (${agentIds.map((id, i) => ((bindings[`a${i}`] = id), `$a${i}`)).join(", ")})`);
+      const names = agentIds.map((id, i) => {
+        bindings[`a${i}`] = id;
+        return `$a${i}`;
+      });
+      clauses.push(`agent_id IN (${names.join(", ")})`);
     }
     const latest = "CASE WHEN ended_at IS NOT NULL AND ended_at < $before THEN ended_at ELSE started_at END";
     return (
@@ -1185,12 +1189,6 @@ export class Agents {
   }
 
   // ---- helpers ----
-
-  private sessionsOn(computerId: string): Agent[] {
-    return (this.db.query(`${SELECT} WHERE a.computer_id = $computerId ORDER BY a.name`).all({ computerId }) as AgentRow[]).map(
-      toAgent,
-    );
-  }
 
   private insert(a: Omit<Agent, "computer" | "approvalRequired" | "outboundHold" | "unproven" | "revokedAt" | "doing" | "doingAt" | "checkMinutes" | "app">): void {
     this.db

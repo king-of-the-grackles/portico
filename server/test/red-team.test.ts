@@ -1216,7 +1216,7 @@ describe("red team: what a review found", () => {
   });
 
   test("11. a person's open page hears only the changes that concern that person, and stops when the sign-in ends", async () => {
-    const { p, chris, mallory, muse, grok, cookies } = await world();
+    const { p, chris, mallory, muse, cookies } = await world();
     const erin = p.people.setHandle((await addMember(p, "Erin")).id, "erin");
     const bot = addAppAgent(p, erin, "bot");
     const erinCookie = signIn(p, erin);

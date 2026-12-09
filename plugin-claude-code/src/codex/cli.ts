@@ -121,7 +121,7 @@ async function join(args: string[], io: CodexCliIo, deps: CodexCliDeps): Promise
   const allow = !parsed.noAllow;
 
   const configPath = computerConfigPath(io.env);
-  let joined;
+  let joined: Awaited<ReturnType<typeof joinComputer>>;
   try {
     joined = await joinComputer(
       { address: parsed.address || undefined, name, replace, client: "codex", waitSeconds, code },

@@ -395,7 +395,7 @@ describe("a client known by a document at its own address", () => {
     web.pages.set("https://nokeys.example/c.json", { client_id: "https://nokeys.example/c.json", redirect_uris: ["https://nokeys.example/cb"], token_endpoint_auth_method: "private_key_jwt" });
     web.pages.set("https://html.example/c.json", "<html>not json</html>");
     for (const id of ["https://evil.example/c.json", "https://secret.example/c.json", "https://nokeys.example/c.json", "https://html.example/c.json", "https://gone.example/c.json"]) {
-      const res = await authorize(id, new URL(id).origin + "/cb");
+      const res = await authorize(id, `${new URL(id).origin}/cb`);
       expect([id, res.status, res.headers.get("location")]).toEqual([id, 400, null]);
     }
     expect((p.db.query("SELECT COUNT(*) AS n FROM oauth_clients").get() as { n: number }).n).toBe(0);

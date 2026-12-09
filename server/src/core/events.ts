@@ -375,7 +375,7 @@ export class EventSubscriptions {
     // The secret held until now signs alongside the new one for a while. One Portico can't read any more is dropped:
     // subscribing again is how a subscription gets a secret Portico can use.
     const held = existing ? await this.secrets.open(EventSubscriptions.place(id), existing.secret) : null;
-    const rotating = held !== null && held.ok && held.value !== secret;
+    const rotating = held?.ok && held.value !== secret;
     const lost = held !== null && !held.ok;
     const previous = rotating && held.ok ? await this.secrets.seal(EventSubscriptions.place(id, "previous_secret"), held.value) : null;
     const sealed = await this.secrets.seal(EventSubscriptions.place(id), secret);

@@ -939,7 +939,7 @@ export class Consents {
 
   private asker(id: string, pollSecret: string | null): Row {
     const row = this.row(id);
-    if (!row || !row.poll_hash || !pollSecret || !sameSecret(hashSecret(pollSecret), row.poll_hash)) {
+    if (!row?.poll_hash || !pollSecret || !sameSecret(hashSecret(pollSecret), row.poll_hash)) {
       throw new PorticoError("unauthorized", "Missing or wrong poll secret for this request.");
     }
     return row;

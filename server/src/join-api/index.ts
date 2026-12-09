@@ -8,7 +8,7 @@ import { WindowLimiter } from "../computer-api/limiter";
 import type { ConsentRequest } from "../core/consents";
 import type { Core } from "../core/core";
 import { PorticoError } from "../core/errors";
-import { LIMITS, MINUTE_MS } from "../core/limits";
+import { MINUTE_MS } from "../core/limits";
 import type { Agent, Computer } from "../core/types";
 import { wakeNote, wakeStateOf } from "../core/wake-setup";
 

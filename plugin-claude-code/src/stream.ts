@@ -76,7 +76,6 @@ export class StreamClient {
     this.current = controller;
     const silenceMs = this.opts.silenceMs ?? SILENCE_MS;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let connected = false;
     const arm = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
@@ -105,7 +104,6 @@ export class StreamClient {
         return "retry";
       }
       this.opts.log("info", "stream_connected", {});
-      connected = true;
       const opened = Date.now();
       const healthyMs = this.opts.healthyMs ?? HEALTHY_MS;
       let healthy = false;

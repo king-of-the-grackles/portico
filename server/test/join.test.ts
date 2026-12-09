@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import type { Topic } from "../src/core/changes";
 import { CHATGPT_CREATE, CHATGPT_MISSING_LINE, CHATGPT_PATH, CHATGPT_PATH_TEXT, chatgptFields, chatgptSetupText } from "../src/web/client/render/chatgpt-connector";
 import { LIMITS } from "../src/core/limits";
 import { joinSkill } from "../src/skills";
@@ -13,7 +12,6 @@ import {
   callAs,
   callPerson,
   copyProblems,
-  flush,
   makePortico,
   openSessionStream,
   PUBLIC_URL,
@@ -189,7 +187,7 @@ describe("/join", () => {
     // The step has its own address, which the agent's page and every reminder point at.
     expect(html).toContain('<li id="wake">');
     expect(html).toContain("<code>wake.test</code> says how the test went");
-    expect(html).toContain("call <code>set_inbox_schedule</code> with <code>minutes: " + LIMITS.appCheckMinutes + "</code>");
+    expect(html).toContain(`call <code>set_inbox_schedule</code> with <code>minutes: ${LIMITS.appCheckMinutes}</code>`);
     expect(html).toContain("Never settle for a scheduled check");
     // A connector added from an app's settings registers its own wake URL too, with the tool.
     expect(html).toContain("call <code>set_wake_url</code> with the trigger's <code>url</code> and <code>key</code>");

@@ -431,7 +431,7 @@ describe("a wake URL with no key: Portico issues the secret and signs each wake"
     }
     later.logs = logs.join("\n");
     expect(secret).toMatch(SECRET_SHAPE);
-    expect(later["check_inbox"]).toContain("wake_note");
+    expect(later.check_inbox).toContain("wake_note");
     expect(later["person /api/agents"]).toContain("http_401");
     expect(later.activity).toContain("wake_set");
     expect(later.logs).toContain("wake_sent");

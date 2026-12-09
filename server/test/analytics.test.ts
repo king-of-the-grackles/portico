@@ -852,7 +852,7 @@ describe("server events", () => {
     const maya = await addMember(p);
     const cookie = signIn(p, chris);
     const grok = addAppAgent(p, chris, "grok-bot");
-    const muse = addAppAgent(p, chris, "muse", { approvalRequired: true });
+    addAppAgent(p, chris, "muse", { approvalRequired: true });
     const decide = (person: string, id: string, decision: string) => callPerson(p, person, "POST", `/api/approvals/held/${id}`, { decision });
     const send = () => p.messages.send(grok.agent, { to: "muse", subject: "s", text: "t" }).message;
     expect((await decide(cookie, send().id, "deny")).status).toBe(200);
