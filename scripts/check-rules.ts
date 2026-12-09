@@ -63,15 +63,106 @@ export function deployOnlyInWorkflows(files: SourceFile[]): Finding[] {
 /** An import, `export ... from`, `import()` or `require()` in a file: what it names and the line it starts on. */
 export type Import = { line: number; specifier: string };
 
-const IMPORTS = [
-  /^[ \t]*(?:import|export)\b[^;'"`()=]*?\bfrom\s*(["'])([^"'\n]+)\1/gm, // import { a } from "x", across lines; export * from "x"
-  /^[ \t]*import\s*(["'])([^"'\n]+)\1/gm, // import "x"
-  /\b(?:import|require)\s*\(\s*(["'])([^"'\n]+)\1\s*\)/g, // import("x"), require("x"), typeof import("x")
-];
+type Token = { kind: "word" | "string" | "punct" | "other"; text: string; line: number };
 
-/** What a source file imports, read from its text. */
+/** Words after which a `/` starts a regular expression rather than a division. */
+const BEFORE_REGEX = new Set(["return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await", "instanceof"]);
+
+/**
+ * The file's code as tokens, without comments: a quoted string or a template without `${}` is one "string" token holding
+ * its text, so an import written inside a comment, a string or a template is never read as one.
+ */
+function tokens(source: string): Token[] {
+  const out: Token[] = [];
+  const open: number[] = []; // the brace depth at each `${` still open
+  let depth = 0;
+  let line = 1;
+  let i = 0;
+  /** Reads a string or template body up to its closing `quote` (or `${` in a template), and returns the text. */
+  const body = (quote: string, template: boolean) => {
+    let text = "";
+    for (; i < source.length; i++) {
+      const c = source[i]!;
+      if (c === quote || (!template && c === "\n") || (template && c === "$" && source[i + 1] === "{")) break;
+      if (c === "\\") i++;
+      if (source[i] === "\n") line++;
+      text += source[i] ?? "";
+    }
+    return text;
+  };
+  while (i < source.length) {
+    const c = source[i]!;
+    const last = out.at(-1);
+    if (c === "\n") line++;
+    if (/\s/.test(c)) {
+      i++;
+    } else if (source.startsWith("//", i)) {
+      while (i < source.length && source[i] !== "\n") i++;
+    } else if (source.startsWith("/*", i)) {
+      const stop = source.indexOf("*/", i + 2) < 0 ? source.length : source.indexOf("*/", i + 2) + 2;
+      line += source.slice(i, stop).split("\n").length - 1;
+      i = stop;
+    } else if (c === '"' || c === "'") {
+      const at = line;
+      i++;
+      out.push({ kind: "string", text: body(c, false), line: at });
+      if (source[i] === c) i++; // an unclosed string ends at its line, and the newline is counted
+    } else if (c === "`" || (c === "}" && open.at(-1) === depth)) {
+      const at = line;
+      if (c === "}") open.pop();
+      i++;
+      const part = body("`", true);
+      const more = source[i] === "$";
+      if (more) open.push(depth);
+      i += more ? 2 : 1;
+      out.push({ kind: c === "`" && !more ? "string" : "other", text: part, line: at });
+    } else if (c === "/" && (!last || (last.kind === "punct" && !")]".includes(last.text)) || (last.kind === "word" && BEFORE_REGEX.has(last.text)))) {
+      let inClass = false;
+      for (i++; i < source.length && source[i] !== "\n" && (inClass || source[i] !== "/"); i++) {
+        if (source[i] === "\\") i++;
+        else if (source[i] === "[") inClass = true;
+        else if (source[i] === "]") inClass = false;
+      }
+      for (i++; /[a-z]/i.test(source[i] ?? ""); i++);
+      out.push({ kind: "other", text: "/regex/", line });
+    } else if (/[\w$]/.test(c)) {
+      const word = /^[\w$]+/.exec(source.slice(i, i + 200))![0];
+      out.push({ kind: /^\d/.test(word) ? "other" : "word", text: word, line });
+      i += word.length;
+    } else {
+      if (c === "{") depth++;
+      if (c === "}") depth--;
+      out.push({ kind: "punct", text: c, line });
+      i++;
+    }
+  }
+  return out;
+}
+
+/** The token naming what the import or export starting at token k imports, if one starts there. */
+function specifierAt(t: Token[], k: number): Token | undefined {
+  const token = t[k]!;
+  const next = t[k + 1];
+  if (token.kind !== "word" || t[k - 1]?.text === ".") return undefined;
+  if ((token.text === "import" || token.text === "require") && next?.text === "(") return t[k + 2]; // import("x"), require("x")
+  if (token.text === "import" && next?.kind === "string") return next; // import "x"
+  const declaration =
+    (token.text === "import" && (next?.kind === "word" || next?.text === "{" || next?.text === "*")) ||
+    (token.text === "export" && (next?.text === "{" || next?.text === "*" || (next?.text === "type" && t[k + 2]?.text === "{")));
+  if (!declaration) return undefined;
+  for (let j = k + 1; j < t.length && t[j]!.text !== ";" && t[j]!.text !== "import" && t[j]!.text !== "export"; j++) {
+    if (t[j]!.kind === "word" && t[j]!.text === "from") return t[j + 1];
+  }
+  return undefined;
+}
+
+/** What a source file imports: static and type imports, `export ... from`, `import()`, `typeof import()` and `require()`. */
 export function importsOf(file: SourceFile): Import[] {
-  return IMPORTS.flatMap((pattern) => [...file.text.matchAll(pattern)].map((m) => ({ line: file.text.slice(0, m.index).split("\n").length, specifier: m[2]! })));
+  const t = tokens(file.text);
+  return t.flatMap((token, k) => {
+    const specifier = specifierAt(t, k);
+    return specifier?.kind === "string" ? [{ line: token.line, specifier: specifier.text }] : [];
+  });
 }
 
 /** The folders around server/src/core. They import core; core imports none of them. */

@@ -118,24 +118,43 @@ describe("rule 5: import boundaries", () => {
       "import {",
       "  b,",
       '} from "../b";',
-      'export * from "./c";',
+      'export * from "./c"; export { type C2 } from "./c2";',
       'import "./d";',
-      'const e = await import("./e");',
+      'const e = await import(/* later */ "./e");',
       'type F = typeof import("./f");',
-      'const g = require("./g");',
-      '// see import { y } in "./not-read"',
-      'export const h = "from ./not-read-either";',
+      'const g = require("./g"), h = import(`./h`);',
+      'import { People } from "./people"; import { CSP } from "../web/layout";',
+      "import x = require('./i');",
     );
-    const found = importsOf(sample).sort((a, b) => a.line - b.line);
-    expect(found).toEqual([
+    expect(importsOf(sample)).toEqual([
       { line: 1, specifier: "./a" },
       { line: 2, specifier: "../b" },
       { line: 5, specifier: "./c" },
+      { line: 5, specifier: "./c2" },
       { line: 6, specifier: "./d" },
       { line: 7, specifier: "./e" },
       { line: 8, specifier: "./f" },
       { line: 9, specifier: "./g" },
+      { line: 9, specifier: "./h" },
+      { line: 10, specifier: "./people" },
+      { line: 10, specifier: "../web/layout" },
+      { line: 11, specifier: "./i" },
     ]);
+  });
+
+  test("an import written in a comment, a string, a template or a regular expression is not read", () => {
+    const sample = file(
+      "server/src/core/x.ts",
+      '// import("../web/layout")',
+      '/* import { CSP } from "../web/layout"; */',
+      "const a = 'import { CSP } from \"../web/layout\"';",
+      'const b = `import { CSP } from "../web/layout"; ${ { c: `${"x"}` }.c } import("../web/layout")`;',
+      String.raw`const quote = /["']/; const half = 1 / 2; const re = /import\("\.\.\/web"\)/; const open = "unclosed`,
+      'export const from = "../web/layout"; export function f() { return { import: "../web/x", from: "../web/y" }; }',
+      'const meta = import.meta.dir; const o = { import() {} }; o.import("../web/z");',
+      'import { ok } from "./still-read";',
+    );
+    expect(importsOf(sample)).toEqual([{ line: 8, specifier: "./still-read" }]);
   });
 
   test("the plugin's source never imports from server/; its tests, and packages with server in the name, may", () => {
