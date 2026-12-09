@@ -1,9 +1,9 @@
 // scripts/check-rules.ts: the written rules a script decides (`bun run rules`, and the check "Visible change").
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkFiles, deployOnlyInWorkflows, noFixedPorts, noKillByName, pullRequestFromEvent, repoFiles, smokeFlows, visibleNamesFlows } from "../../scripts/check-rules";
+import { FLOW_NAME, SMOKE_LINE, checkFiles, deployOnlyInWorkflows, noFixedPorts, noKillByName, pullRequestFromEvent, repoFiles, smokeFlows, visibleNamesFlows } from "../../scripts/check-rules";
 
 const root = join(import.meta.dir, "..", "..");
 const file = (path: string, ...lines: string[]) => ({ path, text: lines.join("\n") });
@@ -110,9 +110,10 @@ describe("rule 4: a visible change names its flows", () => {
     }
   });
 
-  test("a labelled pull request without the line fails, and the template's example in a comment doesn't count", () => {
+  test("a labelled pull request without the line fails, and a line in a comment or after one doesn't count", () => {
     const template = "## Can a user see it?\n\n<!--\nThen add the label `visible`:\n\nSmoke flows: join\n-->\n";
-    for (const body of ["", "Just a fix.", template, "<!-- Smoke flows: join"]) {
+    // visible.sh reads no line that starts with a comment, so neither does the check.
+    for (const body of ["", "Just a fix.", template, "<!-- Smoke flows: join", "<!-- picked -->Smoke flows: names"]) {
       const findings = visibleNamesFlows(pr(["visible"], body), flows);
       expect(findings).toHaveLength(1);
       expect(findings[0]).toMatchObject({ path: "pull request #7 text", line: 0 });
@@ -125,6 +126,14 @@ describe("rule 4: a visible change names its flows", () => {
     expect(where(findings)).toEqual(["pull request #7 text:4", "pull request #7 text:5"]);
     expect(findings[0]!.message).toContain('"share" is not a flow');
     expect(findings[0]!.message).toContain("join, names, wake-ups");
+  });
+
+  test("the line and the names are the ones scripts/deploy/visible.sh reads", () => {
+    const visibleSh = readFileSync(join(root, "scripts", "deploy", "visible.sh"), "utf8");
+    const jq = (source: string) => source.replaceAll("\\", "\\\\");
+    expect(visibleSh).toContain(`capture("${jq(SMOKE_LINE.source.replace("(.*)", "(?<names>.*)"))}"; "${SMOKE_LINE.flags}")`);
+    expect(visibleSh).toContain(`ascii_downcase | [scan("${jq(FLOW_NAME.source)}")]`);
+    expect(visibleSh).toContain('split("\\n")[]');
   });
 
   test("the pull request is read from the event payload", () => {
