@@ -58,8 +58,9 @@ Checks before a pull request: `bun run typecheck`, `bun run lint`, `bun run dead
 
 ## Boundaries
 
-`bun run rules` checks which folder may import which (`importBoundaries` in `scripts/check-rules.ts`). A crossing fails
-with the file, the import and the rule; relative paths are resolved, so any spelling of a path counts.
+`bun run rules` checks which folder may import which (`importBoundaries` in `scripts/check-rules.ts`). The TypeScript
+compiler reads the imports, type-only ones included, and relative paths are resolved, so any form or spelling counts. A
+crossing fails with the file, the import and the rule.
 
 | Folder | Imports | Never imports (checked) |
 |---|---|---|
@@ -70,7 +71,7 @@ with the file, the import and the rule; relative paths are resolved, so any spel
 | all of `server/src` | | `server/test`, `server/scripts`, `e2e`, `scripts` |
 
 - `core/core.ts` names the types of the two stream classes in `agent-api` and `api`; they are the only crossings in
-  `KNOWN_CROSSINGS`, and the check fails once one is gone so the list only shrinks.
+  `KNOWN_CROSSINGS`, and the check fails once one is gone, or its file is, so the list only shrinks.
 - Not checked yet: the API folders share helpers from `agent-api` (`rest`, `limits`, `auth`, `question-outcome`) and
   `computer-api/limiter`, and `web` reads `api` (mostly `api/context`). Besides `db.ts`, `commands/doctor.ts` opens the
   database itself. Each needs code moved before it can be a rule.

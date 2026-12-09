@@ -5,9 +5,12 @@
 //                                                         pull_request event (.github/workflows/visible-change.yml)
 //
 // One function per rule. Each takes what it checks and returns findings: the file, the line, and what to do instead.
-// It exits 1 when there is any. Plain Bun, no dependency.
+// It exits 1 when there is any. Plain Bun, and the TypeScript compiler the repository already has to read imports.
 import { readFileSync, readdirSync } from "node:fs";
 import { join, posix } from "node:path";
+import { API } from "typescript/unstable/async";
+import { type Node, type SourceFile as Parsed, isCallExpression, isIdentifier, isNoSubstitutionTemplateLiteral, isStringLiteral } from "typescript/unstable/ast";
+import { createVirtualFileSystem } from "typescript/unstable/fs";
 
 export type SourceFile = { path: string; text: string };
 export type Finding = { path: string; line: number; message: string };
@@ -60,109 +63,60 @@ export function deployOnlyInWorkflows(files: SourceFile[]): Finding[] {
     .flatMap((f) => matchLines(f, [/\b(?:fly|flyctl)\s+deploy\b/, /\bwrangler\s+deploy\b/], message));
 }
 
-/** An import, `export ... from`, `import()` or `require()` in a file: what it names and the line it starts on. */
+/** A module a source file names: an import, an `export ... from`, a `require()` or a reference, and the line it is on. */
 export type Import = { line: number; specifier: string };
 
-type Token = { kind: "word" | "string" | "punct" | "other"; text: string; line: number };
-
-/** Words after which a `/` starts a regular expression rather than a division. */
-const BEFORE_REGEX = new Set(["return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await", "instanceof"]);
+const CODE = /\.[cm]?[jt]sx?$/;
 
 /**
- * The file's code as tokens, without comments: a quoted string or a template without `${}` is one "string" token holding
- * its text, so an import written inside a comment, a string or a template is never read as one.
+ * What each source file imports, as the TypeScript compiler the repository typechecks with reads it (TypeScript 7's
+ * API, which runs the same parser as `tsc`), keyed by path. The compiler's own list of the modules a file names
+ * (`imports`) covers every import and `export ... from`, type-only ones included, `import x = require()`, `import()`
+ * and `import("x")` types, with the escapes in the name decoded. Read beside it: `require()` calls, which the compiler
+ * lists only in JavaScript files, `declare module "./x"` augmentations and `/// <reference path>`. The files are parsed
+ * from their text, given to the compiler as a file system of their own, so a test's sample is read like a real file.
  */
-function tokens(source: string): Token[] {
-  const out: Token[] = [];
-  const open: number[] = []; // the brace depth at each `${` still open
-  let depth = 0;
-  let line = 1;
-  let i = 0;
-  /** Reads a string or template body up to its closing `quote` (or `${` in a template), and returns the text. */
-  const body = (quote: string, template: boolean) => {
-    let text = "";
-    for (; i < source.length; i++) {
-      const c = source[i]!;
-      if (c === quote || (!template && c === "\n") || (template && c === "$" && source[i + 1] === "{")) break;
-      if (c === "\\") i++;
-      if (source[i] === "\n") line++;
-      text += source[i] ?? "";
-    }
-    return text;
-  };
-  while (i < source.length) {
-    const c = source[i]!;
-    const last = out.at(-1);
-    if (c === "\n") line++;
-    if (/\s/.test(c)) {
-      i++;
-    } else if (source.startsWith("//", i)) {
-      while (i < source.length && source[i] !== "\n") i++;
-    } else if (source.startsWith("/*", i)) {
-      const stop = source.indexOf("*/", i + 2) < 0 ? source.length : source.indexOf("*/", i + 2) + 2;
-      line += source.slice(i, stop).split("\n").length - 1;
-      i = stop;
-    } else if (c === '"' || c === "'") {
-      const at = line;
-      i++;
-      out.push({ kind: "string", text: body(c, false), line: at });
-      if (source[i] === c) i++; // an unclosed string ends at its line, and the newline is counted
-    } else if (c === "`" || (c === "}" && open.at(-1) === depth)) {
-      const at = line;
-      if (c === "}") open.pop();
-      i++;
-      const part = body("`", true);
-      const more = source[i] === "$";
-      if (more) open.push(depth);
-      i += more ? 2 : 1;
-      out.push({ kind: c === "`" && !more ? "string" : "other", text: part, line: at });
-    } else if (c === "/" && (!last || (last.kind === "punct" && !")]".includes(last.text)) || (last.kind === "word" && BEFORE_REGEX.has(last.text)))) {
-      let inClass = false;
-      for (i++; i < source.length && source[i] !== "\n" && (inClass || source[i] !== "/"); i++) {
-        if (source[i] === "\\") i++;
-        else if (source[i] === "[") inClass = true;
-        else if (source[i] === "]") inClass = false;
-      }
-      for (i++; /[a-z]/i.test(source[i] ?? ""); i++);
-      out.push({ kind: "other", text: "/regex/", line });
-    } else if (/[\w$]/.test(c)) {
-      const word = /^[\w$]+/.exec(source.slice(i, i + 200))![0];
-      out.push({ kind: /^\d/.test(word) ? "other" : "word", text: word, line });
-      i += word.length;
-    } else {
-      if (c === "{") depth++;
-      if (c === "}") depth--;
-      out.push({ kind: "punct", text: c, line });
-      i++;
-    }
-  }
-  return out;
-}
-
-/** The token naming what the import or export starting at token k imports, if one starts there. */
-function specifierAt(t: Token[], k: number): Token | undefined {
-  const token = t[k]!;
-  const next = t[k + 1];
-  if (token.kind !== "word" || t[k - 1]?.text === ".") return undefined;
-  if ((token.text === "import" || token.text === "require") && next?.text === "(") return t[k + 2]; // import("x"), require("x")
-  if (token.text === "import" && next?.kind === "string") return next; // import "x"
-  const declaration =
-    (token.text === "import" && (next?.kind === "word" || next?.text === "{" || next?.text === "*")) ||
-    (token.text === "export" && (next?.text === "{" || next?.text === "*" || (next?.text === "type" && t[k + 2]?.text === "{")));
-  if (!declaration) return undefined;
-  for (let j = k + 1; j < t.length && t[j]!.text !== ";" && t[j]!.text !== "import" && t[j]!.text !== "export"; j++) {
-    if (t[j]!.kind === "word" && t[j]!.text === "from") return t[j + 1];
-  }
-  return undefined;
-}
-
-/** What a source file imports: static and type imports, `export ... from`, `import()`, `typeof import()` and `require()`. */
-export function importsOf(file: SourceFile): Import[] {
-  const t = tokens(file.text);
-  return t.flatMap((token, k) => {
-    const specifier = specifierAt(t, k);
-    return specifier?.kind === "string" ? [{ line: token.line, specifier: specifier.text }] : [];
+export async function importsOf(files: SourceFile[]): Promise<Map<string, Import[]>> {
+  const code = files.filter((f) => CODE.test(f.path));
+  const root = "/repo";
+  const config = `${root}/tsconfig.json`;
+  const options = { allowJs: true, noResolve: true, noLib: true, types: [] };
+  const fs = createVirtualFileSystem({
+    [config]: JSON.stringify({ compilerOptions: options, files: code.map((f) => `${root}/${f.path}`) }),
+    ...Object.fromEntries(code.map((f) => [`${root}/${f.path}`, f.text])),
   });
+  const api = new API({ cwd: root, fs });
+  try {
+    const program = (await api.updateSnapshot({ openProjects: [config] })).getProject(config)?.program;
+    if (!program) throw new Error("TypeScript opened no project for the files to read");
+    const read = new Map<string, Import[]>();
+    for (const f of code) {
+      const parsed = await program.getSourceFile(`${root}/${f.path}`);
+      if (!parsed) throw new Error(`TypeScript did not parse ${f.path}`);
+      read.set(f.path, modulesNamed(parsed));
+    }
+    return read;
+  } finally {
+    await api.close();
+  }
+}
+
+/** The modules a parsed file names, in the order they appear: see importsOf. */
+function modulesNamed(file: Parsed): Import[] {
+  const names = new Map<number, string>(); // start -> module name; a require() in a JavaScript file is listed twice
+  const add = (node: Node) => {
+    if (isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) names.set(node.getStart(file), node.text);
+  };
+  for (const node of [...file.imports, ...file.moduleAugmentations]) add(node);
+  const visit = (node: Node): undefined => {
+    if (isCallExpression(node) && isIdentifier(node.expression) && node.expression.text === "require" && node.arguments.length === 1) add(node.arguments[0]!);
+    node.forEachChild(visit);
+  };
+  file.forEachChild(visit);
+  for (const ref of file.referencedFiles) names.set(ref.pos, ref.fileName);
+  return [...names]
+    .sort(([a], [b]) => a - b)
+    .map(([start, specifier]) => ({ line: file.getLineAndCharacterOfPosition(start).line + 1, specifier }));
 }
 
 /** The folders around server/src/core. They import core; core imports none of them. */
@@ -189,37 +143,46 @@ export const BOUNDARIES: { from: string; to: string[]; rule: string }[] = [
 
 /**
  * Imports that cross a boundary today and stay until their code moves; any other crossing fails, and so does an entry
- * here once its import is gone. Both are type only: the Core object carries the live streams, whose classes live in
+ * here once its import, or its file, is gone. Both are type only: the Core object carries the live streams, whose classes live in
  * agent-api and api.
  */
 export const KNOWN_CROSSINGS = ["server/src/core/core.ts -> server/src/agent-api/stream", "server/src/core/core.ts -> server/src/api/events"];
 
-/** Rule 5: no folder imports from one its boundary forbids. Relative imports are resolved, so any spelling of a path counts. */
-export function importBoundaries(files: SourceFile[]): Finding[] {
+/**
+ * Rule 5: no folder imports from one its boundary forbids. Relative imports are resolved, so any spelling of a path
+ * counts. A known crossing passes while its import is there; once it is gone, from a changed file or a deleted one,
+ * the entry fails until it is removed.
+ */
+export async function importBoundaries(files: SourceFile[], known = KNOWN_CROSSINGS): Promise<Finding[]> {
   const inside = (path: string, dir: string) => path.startsWith(dir) || path === dir.slice(0, -1);
   const seen = new Set<string>();
-  const findings = files
-    .filter((f) => /\.[cm]?[jt]sx?$/.test(f.path))
-    .flatMap((f) =>
-      importsOf(f).flatMap(({ line, specifier }) => {
-        if (!specifier.startsWith(".")) return [];
-        const target = posix.normalize(posix.join(posix.dirname(f.path), specifier));
-        const crossing = `${f.path} -> ${target.replace(/\.[cm]?[jt]sx?$/, "")}`;
-        if (KNOWN_CROSSINGS.includes(crossing)) return seen.add(crossing), [];
-        return BOUNDARIES.filter((b) => f.path.startsWith(b.from) && b.to.some((dir) => inside(target, dir))).map((b) => ({
-          path: f.path,
-          line,
-          message: `imports ${target} ("${specifier}"), but ${b.rule}.`,
-        }));
-      }),
-    );
-  const gone = KNOWN_CROSSINGS.filter((c) => !seen.has(c) && files.some((f) => f.path === c.split(" -> ")[0]));
-  return [...findings, ...gone.map((c) => ({ path: c.split(" -> ")[0]!, line: 0, message: `no longer imports ${c.split(" -> ")[1]}: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts.` }))];
+  const findings = [...(await importsOf(files))].flatMap(([path, imports]) =>
+    imports.flatMap(({ line, specifier }) => {
+      if (!specifier.startsWith(".")) return [];
+      const target = posix.normalize(posix.join(posix.dirname(path), specifier));
+      const crossing = `${path} -> ${target.replace(CODE, "")}`;
+      if (known.includes(crossing)) return seen.add(crossing), [];
+      return BOUNDARIES.filter((b) => path.startsWith(b.from) && b.to.some((dir) => inside(target, dir))).map((b) => ({
+        path,
+        line,
+        message: `imports ${target} ("${specifier}"), but ${b.rule}.`,
+      }));
+    }),
+  );
+  const stale = known.filter((c) => !seen.has(c)).map((c) => c.split(" -> ") as [string, string]);
+  return [
+    ...findings,
+    ...stale.map(([path, target]) => ({
+      path,
+      line: 0,
+      message: `${files.some((f) => f.path === path) ? "no longer imports" : "is gone, and with it the import of"} ${target}: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts.`,
+    })),
+  ];
 }
 
 /** Rules 1 to 3 and 5 on the repository's files. */
-export function checkFiles(files: SourceFile[]): Finding[] {
-  return [...noKillByName(files), ...noFixedPorts(files), ...deployOnlyInWorkflows(files), ...importBoundaries(files)];
+export async function checkFiles(files: SourceFile[], known = KNOWN_CROSSINGS): Promise<Finding[]> {
+  return [...noKillByName(files), ...noFixedPorts(files), ...deployOnlyInWorkflows(files), ...(await importBoundaries(files, known))];
 }
 
 /** The line and the names scripts/deploy/visible.sh reads, to pick the flows it records after the merge. */
@@ -313,7 +276,7 @@ if (import.meta.main) {
     if (!pr) throw new Error(`${args[1]} is not a pull_request event`);
     findings = visibleNamesFlows(pr, smokeFlows());
   } else {
-    findings = checkFiles(repoFiles());
+    findings = await checkFiles(repoFiles());
   }
   report(findings);
   if (findings.length > 0) {
