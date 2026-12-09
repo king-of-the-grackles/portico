@@ -6,6 +6,12 @@ export function jsonBodyLimit() {
   return bodyLimit({
     maxSize: MAX_BODY_BYTES,
     onError: (c) =>
-      c.json({ error: "too_large", message: `The request body is larger than ${MAX_BODY_BYTES / 1024} KB.` }, 413),
+      c.json(
+        {
+          error: "too_large",
+          message: `The request body is larger than ${MAX_BODY_BYTES / 1024} KB.`,
+        },
+        413,
+      ),
   });
 }

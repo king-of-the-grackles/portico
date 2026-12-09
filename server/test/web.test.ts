@@ -17,7 +17,9 @@ describe("pages", () => {
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/sign-in?next=%2Fa%2Fsome-agent");
     const chris = await addOwner(p);
-    expect((await p.app.request("/settings", { headers: { cookie: signIn(p, chris) } })).status).toBe(200);
+    expect(
+      (await p.app.request("/settings", { headers: { cookie: signIn(p, chris) } })).status,
+    ).toBe(200);
   });
 
   test("pages carry the security headers", async () => {
@@ -31,8 +33,13 @@ describe("pages", () => {
   test("unknown pages are a page, unknown API paths are JSON", async () => {
     const p = makePortico();
     expect((await p.app.request("/nowhere")).headers.get("content-type")).toContain("text/html");
-    expect((await p.app.request("/api/agent/nowhere", { headers: { authorization: "Bearer x" } })).status).toBe(401);
-    expect((await p.app.request("/mcp/nowhere")).headers.get("content-type")).toContain("application/json");
+    expect(
+      (await p.app.request("/api/agent/nowhere", { headers: { authorization: "Bearer x" } }))
+        .status,
+    ).toBe(401);
+    expect((await p.app.request("/mcp/nowhere")).headers.get("content-type")).toContain(
+      "application/json",
+    );
   });
 
   test("next paths stay on Portico", () => {
@@ -58,8 +65,12 @@ describe("assets", () => {
     expect(body).toContain('from "./api.js"');
     expect(body).not.toContain(": HTMLFormElement");
     const etag = res.headers.get("etag")!;
-    expect((await p.app.request("/assets/forms.js", { headers: { "if-none-match": etag } })).status).toBe(304);
-    expect((await p.app.request("/assets/base.css")).headers.get("content-type")).toContain("text/css");
+    expect(
+      (await p.app.request("/assets/forms.js", { headers: { "if-none-match": etag } })).status,
+    ).toBe(304);
+    expect((await p.app.request("/assets/base.css")).headers.get("content-type")).toContain(
+      "text/css",
+    );
     expect((await p.app.request("/assets/nope.js")).status).toBe(404);
   });
 });

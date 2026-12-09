@@ -20,7 +20,10 @@ export function accountRoutes(core: Core): Hono<PersonEnv> {
     const person = core.db.transaction(() => {
       let changed = body.name === undefined ? me : core.people.rename(me.id, body.name as string);
       if (body.handle !== undefined) {
-        changed = core.people.setHandle(me.id, typeof body.handle === "string" ? body.handle.trim().toLowerCase() : body.handle);
+        changed = core.people.setHandle(
+          me.id,
+          typeof body.handle === "string" ? body.handle.trim().toLowerCase() : body.handle,
+        );
         core.changes.about({ people: [me.id] }, "agents", "people", "me");
       }
       return changed;
@@ -31,7 +34,10 @@ export function accountRoutes(core: Core): Hono<PersonEnv> {
   route.post("/password", async (c) => {
     const me = currentPerson(c);
     const body = await jsonObject(c);
-    const { token, expiresAt } = await core.accounts.changePassword(me.id, { current: body.current, next: body.next });
+    const { token, expiresAt } = await core.accounts.changePassword(me.id, {
+      current: body.current,
+      next: body.next,
+    });
     setCookie(c, SESSION_COOKIE, token, sessionCookie(core, expiresAt));
     core.changes.about({ people: [me.id] }, "me");
     return c.body(null, 204);

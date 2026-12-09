@@ -20,7 +20,9 @@ const SCRUBBED = "scrubbed_at";
  * a stop in between, and a rewrite that failed: the next start tries again.
  */
 export function scrubNeeded(db: Database): void {
-  db.query("INSERT INTO settings (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING").run({ key: SCRUB_PENDING });
+  db.query("INSERT INTO settings (key, value) VALUES ($key, '1') ON CONFLICT (key) DO NOTHING").run(
+    { key: SCRUB_PENDING },
+  );
 }
 
 /**
@@ -31,12 +33,17 @@ export function scrubNeeded(db: Database): void {
  */
 export function scrubIfNeeded(db: Database, log: Log): boolean {
   try {
-    const has = (key: string) => db.query("SELECT 1 FROM settings WHERE key = $key").get({ key }) !== null;
+    const has = (key: string) =>
+      db.query("SELECT 1 FROM settings WHERE key = $key").get({ key }) !== null;
     const pending = has(SCRUB_PENDING);
     const first = !pending && !has(SCRUBBED);
     if (!pending && !first) return false;
     const done = () =>
-      db.query("INSERT INTO settings (key, value) VALUES ($key, $at) ON CONFLICT (key) DO UPDATE SET value = $at").run({ key: SCRUBBED, at: new Date().toISOString() });
+      db
+        .query(
+          "INSERT INTO settings (key, value) VALUES ($key, $at) ON CONFLICT (key) DO UPDATE SET value = $at",
+        )
+        .run({ key: SCRUBBED, at: new Date().toISOString() });
     // Zeroing freed bytes is per connection: make sure of it here, whoever opened the database.
     db.run("PRAGMA secure_delete = ON");
     // The rewrite first, and only then the note's removal and the mark: a stop during the rewrite leaves the note, and
@@ -45,7 +52,9 @@ export function scrubIfNeeded(db: Database, log: Log): boolean {
     db.query("DELETE FROM settings WHERE key = $key").run({ key: SCRUB_PENDING });
     done();
     db.run("PRAGMA wal_checkpoint(TRUNCATE)");
-    log("database_scrubbed", { reason: pending ? "stored_secrets_replaced" : "first_start_with_scrubbing" });
+    log("database_scrubbed", {
+      reason: pending ? "stored_secrets_replaced" : "first_start_with_scrubbing",
+    });
     return true;
   } catch (err) {
     try {
@@ -61,12 +70,17 @@ export function scrubIfNeeded(db: Database, log: Log): boolean {
 
 /** At start: session keys an earlier Portico stored as they were become hashes. A raw key never holds a colon. */
 export function hashStoredSessionKeys(db: Database): number {
-  const rows = db.query("SELECT id, session_key FROM agent_runs WHERE session_key NOT LIKE 'h:%'").all() as { id: string; session_key: string }[];
+  const rows = db
+    .query("SELECT id, session_key FROM agent_runs WHERE session_key NOT LIKE 'h:%'")
+    .all() as { id: string; session_key: string }[];
   if (rows.length === 0) return 0;
-  const update = db.query("UPDATE agent_runs SET session_key = $hash WHERE id = $id AND session_key = $was");
+  const update = db.query(
+    "UPDATE agent_runs SET session_key = $hash WHERE id = $id AND session_key = $was",
+  );
   db.transaction(() => {
     scrubNeeded(db);
-    for (const row of rows) update.run({ id: row.id, was: row.session_key, hash: sessionKeyHash(row.session_key) });
+    for (const row of rows)
+      update.run({ id: row.id, was: row.session_key, hash: sessionKeyHash(row.session_key) });
   })();
   return rows.length;
 }
@@ -92,8 +106,14 @@ export function encryptStoredLinkSecrets(deps: {
 } {
   const { db, secrets } = deps;
   const counts = { encrypted: 0, rekeyed: 0, unreadable: 0 };
-  const pass = (table: "invites" | "shares", purpose: string, place: (id: string) => SecretPlace) => {
-    const rows = db.query(`SELECT id, secret_box FROM ${table} WHERE secret_box IS NOT NULL`).all() as { id: string; secret_box: string }[];
+  const pass = (
+    table: "invites" | "shares",
+    purpose: string,
+    place: (id: string) => SecretPlace,
+  ) => {
+    const rows = db
+      .query(`SELECT id, secret_box FROM ${table} WHERE secret_box IS NOT NULL`)
+      .all() as { id: string; secret_box: string }[];
     const update = db.query(`UPDATE ${table} SET secret_box = $next WHERE id = $id`);
     for (const row of rows) {
       let value: string | null;
@@ -103,7 +123,9 @@ export function encryptStoredLinkSecrets(deps: {
         value = opened.ok ? opened.value : null;
         if (value !== null) counts.rekeyed++;
       } else {
-        value = unseal(deps.signingKey, purpose, row.secret_box) ?? (deps.signingKeyOld ? unseal(deps.signingKeyOld, purpose, row.secret_box) : null);
+        value =
+          unseal(deps.signingKey, purpose, row.secret_box) ??
+          (deps.signingKeyOld ? unseal(deps.signingKeyOld, purpose, row.secret_box) : null);
         if (value !== null) counts.encrypted++;
       }
       if (value === null) {
@@ -120,7 +142,8 @@ export function encryptStoredLinkSecrets(deps: {
       pass("invites", INVITE_SEAL, People.invitePlace);
       pass("shares", SHARE_SEAL, Shares.place);
     })();
-    if (counts.encrypted + counts.rekeyed + counts.unreadable > 0) deps.log("stored_link_secrets_checked", { key_id: secrets.keyId, ...counts });
+    if (counts.encrypted + counts.rekeyed + counts.unreadable > 0)
+      deps.log("stored_link_secrets_checked", { key_id: secrets.keyId, ...counts });
   } catch (err) {
     deps.log("stored_link_secrets_failed", { error: err instanceof Error ? err.name : typeof err });
   }
@@ -150,7 +173,9 @@ export interface StoredSecretsDeps {
  * again. Each row is rewritten only if it still holds what was read, so a wake URL set meanwhile is never undone.
  * Never throws: a start goes on whatever a row holds.
  */
-export async function encryptStoredSecrets(deps: StoredSecretsDeps): Promise<{ encrypted: number; rekeyed: number; unreadable: number }> {
+export async function encryptStoredSecrets(
+  deps: StoredSecretsDeps,
+): Promise<{ encrypted: number; rekeyed: number; unreadable: number }> {
   const { db, secrets } = deps;
   const counts = { encrypted: 0, rekeyed: 0, unreadable: 0 };
   /** Null: already under the current key. A string: what to store instead. False: can't be read. */
@@ -166,18 +191,30 @@ export async function encryptStoredSecrets(deps: StoredSecretsDeps): Promise<{ e
     return next;
   };
   try {
-    const wakes = db.query("SELECT agent_id, key FROM wake_urls").all() as { agent_id: string; key: string }[];
+    const wakes = db.query("SELECT agent_id, key FROM wake_urls").all() as {
+      agent_id: string;
+      key: string;
+    }[];
     for (const row of wakes) {
       const next = await renew(WakeUrls.place(row.agent_id), row.key);
       if (next === false) {
         counts.unreadable++;
-        if (deps.wakeUrls.unreadable(row.agent_id, "at_start")) deps.notices.add(row.agent_id, WAKE_KEY_LOST);
+        if (deps.wakeUrls.unreadable(row.agent_id, "at_start"))
+          deps.notices.add(row.agent_id, WAKE_KEY_LOST);
       } else if (next !== null) {
-        db.query("UPDATE wake_urls SET key = $next WHERE agent_id = $agentId AND key = $was").run({ agentId: row.agent_id, was: row.key, next });
+        db.query("UPDATE wake_urls SET key = $next WHERE agent_id = $agentId AND key = $was").run({
+          agentId: row.agent_id,
+          was: row.key,
+          next,
+        });
       }
     }
     // A subscription that ended keeps no secret: nothing to check.
-    const subs = db.query("SELECT id, agent_id, secret, previous_secret FROM event_subscriptions WHERE secret != ''").all() as {
+    const subs = db
+      .query(
+        "SELECT id, agent_id, secret, previous_secret FROM event_subscriptions WHERE secret != ''",
+      )
+      .all() as {
       id: string;
       agent_id: string;
       secret: string;
@@ -187,19 +224,27 @@ export async function encryptStoredSecrets(deps: StoredSecretsDeps): Promise<{ e
       const next = await renew(EventSubscriptions.place(row.id), row.secret);
       if (next === false) {
         counts.unreadable++;
-        if (deps.events.unreadable(row.id, "at_start")) deps.notices.add(row.agent_id, EVENT_SECRET_LOST);
+        if (deps.events.unreadable(row.id, "at_start"))
+          deps.notices.add(row.agent_id, EVENT_SECRET_LOST);
       } else if (next !== null) {
-        db.query("UPDATE event_subscriptions SET secret = $next WHERE id = $id AND secret = $was").run({ id: row.id, was: row.secret, next });
+        db.query(
+          "UPDATE event_subscriptions SET secret = $next WHERE id = $id AND secret = $was",
+        ).run({ id: row.id, was: row.secret, next });
       }
       if (row.previous_secret === null) continue;
       // The secret before a rotation signs alongside for ten minutes: one that can't be read is dropped.
-      const before = await renew(EventSubscriptions.place(row.id, "previous_secret"), row.previous_secret);
+      const before = await renew(
+        EventSubscriptions.place(row.id, "previous_secret"),
+        row.previous_secret,
+      );
       if (before !== null) {
-        db.query("UPDATE event_subscriptions SET previous_secret = $next, previous_until = CASE WHEN $next IS NULL THEN NULL ELSE previous_until END WHERE id = $id AND previous_secret = $was")
-          .run({ id: row.id, was: row.previous_secret, next: before === false ? null : before });
+        db.query(
+          "UPDATE event_subscriptions SET previous_secret = $next, previous_until = CASE WHEN $next IS NULL THEN NULL ELSE previous_until END WHERE id = $id AND previous_secret = $was",
+        ).run({ id: row.id, was: row.previous_secret, next: before === false ? null : before });
       }
     }
-    if (counts.encrypted + counts.rekeyed + counts.unreadable > 0) deps.log("stored_secrets_checked", { key_id: secrets.keyId, ...counts });
+    if (counts.encrypted + counts.rekeyed + counts.unreadable > 0)
+      deps.log("stored_secrets_checked", { key_id: secrets.keyId, ...counts });
   } catch (err) {
     deps.log("stored_secrets_failed", { error: err instanceof Error ? err.name : typeof err });
   } finally {

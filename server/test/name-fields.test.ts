@@ -23,22 +23,38 @@ describe("a space in a name becomes a dash", () => {
 
   test("every agent-name and handle field in the pages carries data-name-field, and no field for a person's name does", () => {
     const files = [...new Bun.Glob("**/*.ts").scanSync(SRC)].sort();
-    const inputs = files.flatMap((file) => inputTags(readFileSync(join(SRC, file), "utf8")).map((tag) => ({ file, tag })));
-    const named = inputs.filter(({ tag }) => /\sname="handle"|\sdata-handle\b|data-input="(edit-name|handle-field)"|\sid="\$\{id\}" name="name"/.test(tag));
+    const inputs = files.flatMap((file) =>
+      inputTags(readFileSync(join(SRC, file), "utf8")).map((tag) => ({ file, tag })),
+    );
+    const named = inputs.filter(({ tag }) =>
+      /\sname="handle"|\sdata-handle\b|data-input="(edit-name|handle-field)"|\sid="\$\{id\}" name="name"/.test(
+        tag,
+      ),
+    );
     // The agent page, Settings' handle, the welcome page, both consent pages (which share one agent-name field): the
     // agent's name and the handle.
     expect(named.length).toBeGreaterThanOrEqual(6);
-    expect(named.filter(({ tag }) => !/\sdata-name-field[\s>]/.test(tag)).map(({ file, tag }) => `${file}: ${tag}`)).toEqual([]);
+    expect(
+      named
+        .filter(({ tag }) => !/\sdata-name-field[\s>]/.test(tag))
+        .map(({ file, tag }) => `${file}: ${tag}`),
+    ).toEqual([]);
     const people = inputs.filter(({ tag }) => /\sautocomplete="name"/.test(tag));
     expect(people.length).toBeGreaterThan(3);
-    expect(people.filter(({ tag }) => tag.includes("data-name-field")).map(({ file, tag }) => `${file}: ${tag}`)).toEqual([]);
+    expect(
+      people
+        .filter(({ tag }) => tag.includes("data-name-field"))
+        .map(({ file, tag }) => `${file}: ${tag}`),
+    ).toEqual([]);
   });
 
   test("the server still refuses an agent's name with a space", async () => {
     const p = makePortico();
     const w = await workedExample(p);
     const cookie = signIn(p, w.chris);
-    const res = await callPerson(p, cookie, "PATCH", `/api/agents/${w.grok.agent.id}`, { name: "launch helper" });
+    const res = await callPerson(p, cookie, "PATCH", `/api/agents/${w.grok.agent.id}`, {
+      name: "launch helper",
+    });
     expect(res.status).toBe(400);
     expect(p.agents.get(w.grok.agent.id)?.name).toBe(w.grok.agent.name);
   });

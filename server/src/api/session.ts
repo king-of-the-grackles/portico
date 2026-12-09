@@ -46,8 +46,18 @@ interface ChallengePayload {
   expiresAt: number;
 }
 
-export function setPasskeyChallenge(c: Context, core: Core, ceremony: Ceremony, challenge: string, personId: string | null): void {
-  const payload: ChallengePayload = { challenge, personId, expiresAt: core.now().getTime() + PASSKEY_CHALLENGE_MS };
+export function setPasskeyChallenge(
+  c: Context,
+  core: Core,
+  ceremony: Ceremony,
+  challenge: string,
+  personId: string | null,
+): void {
+  const payload: ChallengePayload = {
+    challenge,
+    personId,
+    expiresAt: core.now().getTime() + PASSKEY_CHALLENGE_MS,
+  };
   setCookie(c, CHALLENGE_COOKIE, sign(core.config.signingKey, `passkey-${ceremony}`, payload), {
     httpOnly: true,
     secure: core.settings.publicUrl().startsWith("https:"),
@@ -58,17 +68,32 @@ export function setPasskeyChallenge(c: Context, core: Core, ceremony: Ceremony, 
 }
 
 /** The challenge this browser was given for the ceremony, once; then the cookie is cleared. */
-export function takePasskeyChallenge(c: Context, core: Core, ceremony: Ceremony, personId: string | null): string {
+export function takePasskeyChallenge(
+  c: Context,
+  core: Core,
+  ceremony: Ceremony,
+  personId: string | null,
+): string {
   const value = getCookie(c, CHALLENGE_COOKIE);
-  deleteCookie(c, CHALLENGE_COOKIE, { path: "/api", secure: core.settings.publicUrl().startsWith("https:") });
+  deleteCookie(c, CHALLENGE_COOKIE, {
+    path: "/api",
+    secure: core.settings.publicUrl().startsWith("https:"),
+  });
   const purpose = `passkey-${ceremony}`;
-  let payload = value ? verifySigned<ChallengePayload>(core.config.signingKey, purpose, value) : null;
+  let payload = value
+    ? verifySigned<ChallengePayload>(core.config.signingKey, purpose, value)
+    : null;
   if (value && payload === null) {
     // A challenge signed with the data folder's old key, while its file still holds it.
     const old = oldKeyStillHeld(core.config.signingKeyOld);
     payload = old === null ? null : verifySigned<ChallengePayload>(old, purpose, value);
   }
-  if (!payload || payload.expiresAt <= core.now().getTime() || payload.personId !== personId || typeof payload.challenge !== "string") {
+  if (
+    !payload ||
+    payload.expiresAt <= core.now().getTime() ||
+    payload.personId !== personId ||
+    typeof payload.challenge !== "string"
+  ) {
     throw new PorticoError("bad_request", "The passkey request expired. Try again.");
   }
   return payload.challenge;
@@ -84,13 +109,23 @@ export function sessionRoutes(core: Core): Hono<PersonEnv> {
   const signedIn = (c: Context<PersonEnv>, person: Person, next: unknown) => {
     startBrowserSession(c, core, person.id);
     // What this browser says about being counted holds for the person from here on.
-    core.analytics.setOptOut(person.id, optedOut((name) => c.req.header(name)));
-    return c.json({ person: personViews(core, person).person(person), next: afterSignIn(person, next) });
+    core.analytics.setOptOut(
+      person.id,
+      optedOut((name) => c.req.header(name)),
+    );
+    return c.json({
+      person: personViews(core, person).person(person),
+      next: afterSignIn(person, next),
+    });
   };
 
   route.post("/", async (c) => {
     const body = await jsonObject(c);
-    const person = await accounts.signIn({ name: body.name, password: body.password, ip: clientIp(c) });
+    const person = await accounts.signIn({
+      name: body.name,
+      password: body.password,
+      ip: clientIp(c),
+    });
     return signedIn(c, person, body.next);
   });
 
@@ -112,7 +147,10 @@ export function sessionRoutes(core: Core): Hono<PersonEnv> {
   route.post("/passkey", async (c) => {
     const body = await jsonObject(c);
     const challenge = takePasskeyChallenge(c, core, "sign-in", null);
-    const person = await accounts.passkeys.signIn(passkeyRp(core.settings.publicUrl()), { challenge, credential: body.credential });
+    const person = await accounts.passkeys.signIn(passkeyRp(core.settings.publicUrl()), {
+      challenge,
+      credential: body.credential,
+    });
     return signedIn(c, person, body.next);
   });
 

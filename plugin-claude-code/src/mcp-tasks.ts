@@ -20,11 +20,17 @@ export const PEEK_META = "chat.portico/peek";
 export function declaresTasks(params: unknown): boolean {
   const meta = record(record(params)?._meta);
   const extensions = record(record(meta?.[CLIENT_CAPABILITIES])?.extensions);
-  return extensions !== null && Object.hasOwn(extensions, TASKS_EXTENSION) && record(extensions[TASKS_EXTENSION]) !== null;
+  return (
+    extensions !== null &&
+    Object.hasOwn(extensions, TASKS_EXTENSION) &&
+    record(extensions[TASKS_EXTENSION]) !== null
+  );
 }
 
 function record(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 /** A JSON-RPC error the SDK sends as is: its message isn't prefixed, as McpError's would be. */
@@ -46,12 +52,23 @@ export async function taskHandle(
   sent: { message: MessageView; delivery: DeliveryTier; note: string | null },
   signal?: AbortSignal,
 ): Promise<Record<string, unknown> | null> {
-  if (sent.delivery === "held" || sent.message.reply_to !== null || sent.message.no_reply_needed === true) return null;
-  const answer = await client.mcpTask("tasks/get", { taskId: sent.message.id, _meta: { [PEEK_META]: true } }, signal);
+  if (
+    sent.delivery === "held" ||
+    sent.message.reply_to !== null ||
+    sent.message.no_reply_needed === true
+  )
+    return null;
+  const answer = await client.mcpTask(
+    "tasks/get",
+    { taskId: sent.message.id, _meta: { [PEEK_META]: true } },
+    signal,
+  );
   if (!("result" in answer)) return null;
   const { resultType: _type, _meta: _info, ...task } = answer.result;
   if (task.status !== "working" || task.taskId !== sent.message.id) return null;
-  const statusMessage = [task.statusMessage, sent.note].filter((text): text is string => typeof text === "string" && text !== "").join(" ");
+  const statusMessage = [task.statusMessage, sent.note]
+    .filter((text): text is string => typeof text === "string" && text !== "")
+    .join(" ");
   return { resultType: "task", ...task, statusMessage };
 }
 
@@ -60,19 +77,28 @@ export async function taskHandle(
  * "Method not found". `quiet` is the note a tool call gets while the session offers no tools: then there are no tasks.
  */
 export function taskRequests(client: Pick<PorticoClient, "mcpTask">, quiet: () => string | null) {
-  return async (request: JSONRPCRequest, extra: { signal: AbortSignal }): Promise<Record<string, unknown>> => {
+  return async (
+    request: JSONRPCRequest,
+    extra: { signal: AbortSignal },
+  ): Promise<Record<string, unknown>> => {
     if (!TASK_METHODS.includes(request.method)) throw rpcError(-32601, "Method not found");
     if (!declaresTasks(request.params)) {
-      throw rpcError(-32021, "Missing required client capability", { requiredCapabilities: { extensions: { [TASKS_EXTENSION]: {} } } });
+      throw rpcError(-32021, "Missing required client capability", {
+        requiredCapabilities: { extensions: { [TASKS_EXTENSION]: {} } },
+      });
     }
     if (quiet() !== null) throw rpcError(-32602, "Failed to retrieve task: Task not found");
     const params = record(request.params) ?? {};
     const answer = await client.mcpTask(
       request.method,
-      { taskId: params.taskId, ...(params.inputResponses === undefined ? {} : { inputResponses: params.inputResponses }) },
+      {
+        taskId: params.taskId,
+        ...(params.inputResponses === undefined ? {} : { inputResponses: params.inputResponses }),
+      },
       extra.signal,
     );
-    if ("error" in answer) throw rpcError(answer.error.code, answer.error.message, answer.error.data);
+    if ("error" in answer)
+      throw rpcError(answer.error.code, answer.error.message, answer.error.data);
     // Who answered on /mcp is Portico, not this server.
     const { _meta: _info, ...result } = answer.result;
     return result;

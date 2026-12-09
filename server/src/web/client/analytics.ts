@@ -8,9 +8,13 @@
 import { type KeptVisit, readKept, resolveVisit, withSource } from "./visit-id.js";
 
 const KEPT = "portico-anon";
-const privacy = navigator as Navigator & { doNotTrack?: string | null; globalPrivacyControl?: boolean };
+const privacy = navigator as Navigator & {
+  doNotTrack?: string | null;
+  globalPrivacyControl?: boolean;
+};
 const off = privacy.doNotTrack === "1" || privacy.globalPrivacyControl === true;
-const signInPage = document.querySelector('script[src="/assets/analytics.js"][data-view="sign-in"]') !== null;
+const signInPage =
+  document.querySelector('script[src="/assets/analytics.js"][data-view="sign-in"]') !== null;
 
 const query = new URLSearchParams(location.search);
 
@@ -51,7 +55,12 @@ function startVisit(): KeptVisit | null {
     const visit = resolveVisit(query.get("ph_id"), before, Date.now(), () => crypto.randomUUID());
     if (!signInPage) return visit;
     // Where the visit came from is kept with it, so it is still known after a sign-in that left this page.
-    const sourced = withSource(visit, before, { utm: utm(), carriedRef: query.get("ph_ref"), referrer: document.referrer, ownHost: location.hostname });
+    const sourced = withSource(visit, before, {
+      utm: utm(),
+      carriedRef: query.get("ph_ref"),
+      referrer: document.referrer,
+      ownHost: location.hostname,
+    });
     keep(sourced);
     return sourced;
   } catch {
@@ -71,7 +80,10 @@ export function anonId(): string | null {
  * as kept when the visit started. Empty when nothing is reported or nothing is known.
  */
 export function visitSource(): { utm?: Record<string, string>; referrer?: string } {
-  return { ...(visit?.utm ? { utm: visit.utm } : {}), ...(visit?.ref ? { referrer: visit.ref } : {}) };
+  return {
+    ...(visit?.utm ? { utm: visit.utm } : {}),
+    ...(visit?.ref ? { referrer: visit.ref } : {}),
+  };
 }
 
 /** Campaign tags from the address as it is now, the only part of the query that is sent. */
@@ -97,8 +109,20 @@ function send(event: "pageview" | "sign_in_viewed"): void {
       // and its referrer by now (back from Google's page, or an emailed link).
       body: JSON.stringify(
         signInPage
-          ? { event, anon_id: id, path: location.pathname, referrer: visit?.ref ?? "", utm: visit?.utm ?? {} }
-          : { event, anon_id: id, path: location.pathname, referrer: moved ? "" : document.referrer, utm: utm() },
+          ? {
+              event,
+              anon_id: id,
+              path: location.pathname,
+              referrer: visit?.ref ?? "",
+              utm: visit?.utm ?? {},
+            }
+          : {
+              event,
+              anon_id: id,
+              path: location.pathname,
+              referrer: moved ? "" : document.referrer,
+              utm: utm(),
+            },
       ),
       keepalive: true,
       credentials: "same-origin",

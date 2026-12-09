@@ -9,7 +9,10 @@ const script = join(import.meta.dir, "..", "..", "e2e", "lib", "descope-env.sh")
 const bash = Bun.which("bash")!;
 const projects = (entries: Record<string, object>) => JSON.stringify({ projects: entries });
 const FLEET = projects({ "portico-dev": { id: "P-fleet", management_key: "K-fleet" } });
-const FILE = projects({ "portico-dev": { id: "P-file", management_key: "K-file" }, other: { id: "P-other", management_key: "K-other" } });
+const FILE = projects({
+  "portico-dev": { id: "P-file", management_key: "K-file" },
+  other: { id: "P-other", management_key: "K-other" },
+});
 
 /**
  * Sources the script as run.sh does (set -euo pipefail) and prints what it exported, then "clean" when its helper
@@ -24,7 +27,10 @@ function run(opts: { fleet?: string; file?: string; env?: Record<string, string>
   mkdirSync(home);
   for (const tool of ["jq", "cat"]) symlinkSync(Bun.which(tool)!, join(bin, tool));
   if (opts.fleet !== undefined) {
-    writeFileSync(join(bin, "fleet-secret"), `#!${bash}\necho "$*" >>"${dir}/fleet-calls"\n${opts.fleet}\n`);
+    writeFileSync(
+      join(bin, "fleet-secret"),
+      `#!${bash}\necho "$*" >>"${dir}/fleet-calls"\n${opts.fleet}\n`,
+    );
     chmodSync(join(bin, "fleet-secret"), 0o755);
   }
   if (opts.file !== undefined) {
@@ -32,34 +38,63 @@ function run(opts: { fleet?: string; file?: string; env?: Record<string, string>
     writeFileSync(join(home, ".descope", "projects.json"), opts.file);
   }
   const done = Bun.spawnSync(
-    [bash, "-c", `set -euo pipefail; . "$0"; declare -p DESCOPE_PROJECT_ID DESCOPE_MANAGEMENT_KEY; declare -F _e2e_descope_from || echo "\${_e2e_entry-clean}"`, script],
+    [
+      bash,
+      "-c",
+      `set -euo pipefail; . "$0"; declare -p DESCOPE_PROJECT_ID DESCOPE_MANAGEMENT_KEY; declare -F _e2e_descope_from || echo "\${_e2e_entry-clean}"`,
+      script,
+    ],
     { env: { PATH: bin, HOME: home, ...opts.env } },
   );
   const fleetCalls = Bun.file(join(dir, "fleet-calls"));
-  return { code: done.exitCode, out: done.stdout.toString(), err: done.stderr.toString(), fleetCalled: fleetCalls.size > 0 };
+  return {
+    code: done.exitCode,
+    out: done.stdout.toString(),
+    err: done.stderr.toString(),
+    fleetCalled: fleetCalls.size > 0,
+  };
 }
 
-const exported = (id: string, key: string) => `declare -x DESCOPE_PROJECT_ID="${id}"\ndeclare -x DESCOPE_MANAGEMENT_KEY="${key}"\nclean\n`;
+const exported = (id: string, key: string) =>
+  `declare -x DESCOPE_PROJECT_ID="${id}"\ndeclare -x DESCOPE_MANAGEMENT_KEY="${key}"\nclean\n`;
 const prints = (json: string) => `printf '%s' '${json}'`;
 
 describe("e2e/lib/descope-env.sh", () => {
   test("both variables set: used as they are, and nothing else is asked", () => {
-    const r = run({ fleet: prints(FLEET), file: FILE, env: { DESCOPE_PROJECT_ID: "P-env", DESCOPE_MANAGEMENT_KEY: "K-env" } });
+    const r = run({
+      fleet: prints(FLEET),
+      file: FILE,
+      env: { DESCOPE_PROJECT_ID: "P-env", DESCOPE_MANAGEMENT_KEY: "K-env" },
+    });
     expect(r).toEqual({ code: 0, out: exported("P-env", "K-env"), err: "", fleetCalled: false });
   });
 
   test("unset: fleet-secret comes before the old file, asked for the fleet-dev reference", () => {
-    const r = run({ fleet: `[ "$1" = op://fleet-dev/descope/projects_json ] || exit 9\n${prints(FLEET)}`, file: FILE });
+    const r = run({
+      fleet: `[ "$1" = op://fleet-dev/descope/projects_json ] || exit 9\n${prints(FLEET)}`,
+      file: FILE,
+    });
     expect(r).toEqual({ code: 0, out: exported("P-fleet", "K-fleet"), err: "", fleetCalled: true });
   });
 
   test("only one variable set: both are read again", () => {
-    expect(run({ fleet: prints(FLEET), env: { DESCOPE_PROJECT_ID: "P-env" } }).out).toBe(exported("P-fleet", "K-fleet"));
+    expect(run({ fleet: prints(FLEET), env: { DESCOPE_PROJECT_ID: "P-env" } }).out).toBe(
+      exported("P-fleet", "K-fleet"),
+    );
   });
 
   test("a fleet-secret that fails, or answers without the entry, gives way to the old file", () => {
-    for (const fleet of ['echo "fleet-secret: no token" >&2; exit 1', prints(projects({})), "echo not json"]) {
-      expect(run({ fleet, file: FILE })).toEqual({ code: 0, out: exported("P-file", "K-file"), err: "", fleetCalled: true });
+    for (const fleet of [
+      'echo "fleet-secret: no token" >&2; exit 1',
+      prints(projects({})),
+      "echo not json",
+    ]) {
+      expect(run({ fleet, file: FILE })).toEqual({
+        code: 0,
+        out: exported("P-file", "K-file"),
+        err: "",
+        fleetCalled: true,
+      });
     }
   });
 
@@ -68,7 +103,9 @@ describe("e2e/lib/descope-env.sh", () => {
   });
 
   test("E2E_DESCOPE_ENTRY picks another entry", () => {
-    expect(run({ fleet: prints(FLEET), file: FILE, env: { E2E_DESCOPE_ENTRY: "other" } }).out).toBe(exported("P-other", "K-other"));
+    expect(run({ fleet: prints(FLEET), file: FILE, env: { E2E_DESCOPE_ENTRY: "other" } }).out).toBe(
+      exported("P-other", "K-other"),
+    );
   });
 
   test("nothing works: exit 2 with one line that names all three sources and no value", () => {
@@ -78,7 +115,12 @@ describe("e2e/lib/descope-env.sh", () => {
       expect(r.code).toBe(2);
       expect(r.out).toBe("");
       expect(r.err.trim().split("\n")).toHaveLength(1);
-      for (const source of ["DESCOPE_PROJECT_ID and DESCOPE_MANAGEMENT_KEY", "fleet-secret", "/.descope/projects.json"]) expect(r.err).toContain(source);
+      for (const source of [
+        "DESCOPE_PROJECT_ID and DESCOPE_MANAGEMENT_KEY",
+        "fleet-secret",
+        "/.descope/projects.json",
+      ])
+        expect(r.err).toContain(source);
       expect(r.err).not.toContain("P-half");
     }
   });

@@ -3,7 +3,14 @@ import { html } from "hono/html";
 import type { PersonEnv } from "../api/context";
 import { questionCard } from "../api/questions";
 import { personViews } from "../api/views";
-import { appLabel, consentWords, JOIN_WORDS, newAgentWords, quote, utcDay } from "../core/consent-words";
+import {
+  appLabel,
+  consentWords,
+  JOIN_WORDS,
+  newAgentWords,
+  quote,
+  utcDay,
+} from "../core/consent-words";
 import { computerSlug } from "../core/computers";
 import { type ConsentView, isJoin } from "../core/consents";
 import type { Core } from "../core/core";
@@ -114,7 +121,8 @@ ${GO_HOME}`,
       const rekey = request.detail.rekey;
       const computer = rekey?.computerId ? core.computers.get(rekey.computerId) : null;
       const agent = rekey?.agentId ? core.agents.get(rekey.agentId) : null;
-      const copy = (name: string) => `Didn't start this? Then someone may have a copy of ${name}'s access.`;
+      const copy = (name: string) =>
+        `Didn't start this? Then someone may have a copy of ${name}'s access.`;
       const next =
         computer && computer.ownerId === me.id
           ? html`<p>${copy(computer.name)} Remove ${computer.name} to stop it.</p>
@@ -165,8 +173,10 @@ ${signedInAs(me, `/c/${request.id}`)}`,
           // happens anyway, so only the page remembers it), or This wasn't me, which leads to Remove. Once answered,
           // the page says what holds now.
           const change = html`<a href="/settings#computers">Change this in Settings</a>`;
-          if (!computer.unproven) more = html`<p>Messages from its agents go out without asking you first. ${change}</p>`;
-          else if (request.detail.askEach) more = html`<p>You're asked before the first message from each new agent on ${computer.name} goes out. ${change}</p>`;
+          if (!computer.unproven)
+            more = html`<p>Messages from its agents go out without asking you first. ${change}</p>`;
+          else if (request.detail.askEach)
+            more = html`<p>You're asked before the first message from each new agent on ${computer.name} goes out. ${change}</p>`;
           else {
             const answer = (call: string, label: string, kind: string) =>
               html`<form method="dialog" data-api="${call}" data-next="/c/${request.id}"><button type="submit" class="btn ${kind}">${label}</button><p class="notice notice-error" data-error role="alert" hidden></p></form>`;
@@ -189,7 +199,8 @@ ${signedInAs(me, `/c/${request.id}`)}`,
         title = `${name} joined`;
         done = html`${JOIN_WORDS.connected(name, workspace ? `, in ${place}` : "")}`;
         if (view.agent) {
-          if (view.agent.ownerId === me.id && view.agent.revokedAt === null && view.agent.unproven) more = html`<p>${JOIN_WORDS.askedFirst(name)}</p>`;
+          if (view.agent.ownerId === me.id && view.agent.revokedAt === null && view.agent.unproven)
+            more = html`<p>${JOIN_WORDS.askedFirst(name)}</p>`;
           after = html`<p class="help">Not yours? <a href="/a/${view.agent.id}">Sign it out</a>.</p>`;
         }
         break;
@@ -197,16 +208,19 @@ ${signedInAs(me, `/c/${request.id}`)}`,
       case "enter": {
         const mine = workspace ? core.workspaces.agentsOf(workspace.id, me.id).length : 0;
         done = html`${me.name} is in ${place} now, with ${mine === 1 ? "1 agent" : `${mine} agents`}. The share link is used up. The owner of the Portico is told who came in.`;
-        if (workspace) more = html`<p class="help"><a href="/p/${workspace.id}">Open the Portico</a></p>`;
+        if (workspace)
+          more = html`<p class="help"><a href="/p/${workspace.id}">Open the Portico</a></p>`;
         break;
       }
       case "add_agent":
         done = html`The agent ${quote(view.subject ? core.agents.nameFor(view.subject, me.id) : "agent")} is in ${place} now.`;
-        if (workspace) more = html`<p class="help"><a href="/p/${workspace.id}">Open the Portico</a></p>`;
+        if (workspace)
+          more = html`<p class="help"><a href="/p/${workspace.id}">Open the Portico</a></p>`;
         break;
       case "admit_agent":
         done = html`The agent ${quote(view.subject ? core.agents.addressFor(view.subject, me.id) : "agent")} is in ${place} now.`;
-        if (workspace) more = html`<p class="help"><a href="/p/${workspace.id}">Open the Portico</a>, where the owner takes any agent or person out in one step.</p>`;
+        if (workspace)
+          more = html`<p class="help"><a href="/p/${workspace.id}">Open the Portico</a>, where the owner takes any agent or person out in one step.</p>`;
         break;
       case "share": {
         const shareId = request.result?.shareId;
@@ -228,7 +242,8 @@ ${signedInAs(me, `/c/${request.id}`)}`,
       }
       case "create":
         done = html`${place.charAt(0).toUpperCase()}${place.slice(1)} is made.`;
-        if (workspace) more = html`<p class="help"><a href="/p/${workspace.id}">Open the Portico</a></p>`;
+        if (workspace)
+          more = html`<p class="help"><a href="/p/${workspace.id}">Open the Portico</a></p>`;
         break;
       case "remove_agent":
         done = html`The agent ${quote(view.subject ? core.agents.nameFor(view.subject, me.id) : "agent")} is out of ${place}.`;
@@ -274,8 +289,14 @@ ${GO_HOME}`,
    */
   const removePage = (c: Context<PersonEnv>, me: Person, view: ConsentView) => {
     const { request } = view;
-    const offered = request.status === "approved" ? request.detail.rekey === undefined : request.status === "denied" && request.detail.rekey !== undefined;
-    const id = request.kind === "computer" && offered ? (request.computerId ?? request.detail.rekey?.computerId) : null;
+    const offered =
+      request.status === "approved"
+        ? request.detail.rekey === undefined
+        : request.status === "denied" && request.detail.rekey !== undefined;
+    const id =
+      request.kind === "computer" && offered
+        ? (request.computerId ?? request.detail.rekey?.computerId)
+        : null;
     const computer = id ? core.computers.get(id) : null;
     if (!computer || computer.ownerId !== me.id) return null;
     const ran = core.agents.all().some((agent) => agent.computerId === computer.id);
@@ -305,14 +326,28 @@ ${GO_HOME}`,
     // asked from. code-wait.js shows the next page once the code is in, so the page says it updates by itself.
     const app = appLabel(request.agentKind);
     const computer = request.kind === "computer";
-    const name = computer ? computerSlug(request.name ?? "computer") : (request.name ?? "the agent");
+    const name = computer
+      ? computerSlug(request.name ?? "computer")
+      : (request.name ?? "the agent");
     const rekey = request.detail.rekey !== undefined;
-    const title = rekey ? `Give this code to ${name}` : app ? `Give this code to ${app}` : "Give this code to the agent you just asked to join";
-    const back = rekey ? (computer ? `Go back to ${name} and type it in.` : `Go back to ${app ?? name} and type it in.`) : app ? `Go back to ${app} and type it in.` : "Go back to that agent and type it in.";
+    const title = rekey
+      ? `Give this code to ${name}`
+      : app
+        ? `Give this code to ${app}`
+        : "Give this code to the agent you just asked to join";
+    const back = rekey
+      ? computer
+        ? `Go back to ${name} and type it in.`
+        : `Go back to ${app ?? name} and type it in.`
+      : app
+        ? `Go back to ${app} and type it in.`
+        : "Go back to that agent and type it in.";
     // An app agent's join: Allow said "I started this agent", so the page names the one agent the code is for, and
     // the way out says what it means. A computer's join and a new key keep their words.
     const joining = request.kind === "agent" && !rekey;
-    const waits = rekey ? `This page updates when ${name} has its new key.` : `This page updates when ${name} has joined.`;
+    const waits = rekey
+      ? `This page updates when ${name} has its new key.`
+      : `This page updates when ${name} has joined.`;
     return narrowPage(c, {
       title,
       referrer: "no-referrer",
@@ -345,7 +380,12 @@ ${GO_HOME}`,
     if (request.status === "allowed") return showCode(c, view);
     if (request.status !== "pending") return answered(c, me, view);
     if (isJoin(request.kind)) core.consents.opened(request.id);
-    const words = consentWords(view, me.name, (agent) => core.agents.nameFor(agent, me.id), core.now());
+    const words = consentWords(
+      view,
+      me.name,
+      (agent) => core.agents.nameFor(agent, me.id),
+      core.now(),
+    );
     const joins = isJoin(request.kind);
     const rekey = request.detail.rekey !== undefined;
     const what = request.kind === "computer" ? "this computer" : "this agent";
@@ -356,7 +396,9 @@ ${GO_HOME}`,
     const started = html`<time datetime="${request.createdAt}" data-local-time>${utcClock(request.createdAt)}</time>`;
     return narrowPage(c, {
       title: words.title,
-      scripts: needsHandle ? ["forms.js", "welcome.js", "local-time.js"] : ["forms.js", "local-time.js"],
+      scripts: needsHandle
+        ? ["forms.js", "welcome.js", "local-time.js"]
+        : ["forms.js", "local-time.js"],
       styles: ["onboarding.css"],
       main: html`<form class="ask one-box" method="dialog" data-api="POST /api/consents/${request.id}" novalidate>
 <h1>${words.title}</h1>
@@ -402,7 +444,10 @@ ${view.candidates.map(
     : ""
 }
 ${
-  view.share && view.sharedBy && (request.kind === "enter" || request.kind === "agent") && view.sharedBy.id !== me.id
+  view.share &&
+  view.sharedBy &&
+  (request.kind === "enter" || request.kind === "agent") &&
+  view.sharedBy.id !== me.id
     ? html`<label class="tick-line allow-line"><input type="checkbox" name="allow" checked><span><strong>Allow messages from ${view.sharedBy.name}'s agents</strong><span class="help">No question the first time one of those agents writes to yours. Untick to be asked first.</span></span></label>`
     : ""
 }
@@ -411,11 +456,7 @@ ${
     ? html`<label class="tick-line allow-line"><input type="checkbox" name="allow" checked><span><strong>Allow messages from this person's agents</strong><span class="help">No question the first time one of those agents writes to yours. Untick to be asked first.</span></span></label>`
     : ""
 }
-${
-  joins
-    ? ""
-    : html`<p class="quiet">Expires ${expiresIn(request.expiresAt, core.now())}</p>`
-}
+${joins ? "" : html`<p class="quiet">Expires ${expiresIn(request.expiresAt, core.now())}</p>`}
 <p class="notice notice-error" data-error role="alert" hidden></p>
 <div class="actions actions-pair"><button type="submit" name="decision" value="deny" class="btn btn-plain" formnovalidate>Don't allow</button><button type="submit" name="decision" value="approve" class="btn btn-primary">${words.allow}</button></div>
 </form>
@@ -435,7 +476,12 @@ ${joins ? "" : signedInAs(me, back)}`,
     } catch {
       // The person who let a message go on its way out still reads where it stands: the page says who it waits for now.
       const message = core.messages.get({ person: me.id }, id);
-      return message && message.status === "held" && message.decision === null && message.decidedBy === me.id ? message : null;
+      return message &&
+        message.status === "held" &&
+        message.decision === null &&
+        message.decidedBy === me.id
+        ? message
+        : null;
     }
   };
 
@@ -458,14 +504,21 @@ ${joins ? "" : signedInAs(me, back)}`,
     const to = receiver ? core.agents.addressFor(receiver, me.id) : "an agent";
     const receiverOwner = receiver ? core.people.get(receiver.ownerId) : null;
     const named = (person: Person) => `${person.name}${person.handle ? ` (${person.handle})` : ""}`;
-    const manager = facts ? `${named(facts.managedBy)}${facts.managedBy.id === me.id ? ", the person signed in here" : ""}` : "nobody on Portico any more";
+    const manager = facts
+      ? `${named(facts.managedBy)}${facts.managedBy.id === me.id ? ", the person signed in here" : ""}`
+      : "nobody on Portico any more";
     const files = personViews(core, me).message(message).files;
     const newSender = message.heldFor === "new_agent" || (outbound && facts?.newSender === true);
     const mine = sender ? core.agents.nameFor(sender, me.id) : "The agent";
     // One of the person's own agents that nobody vouched for yet: the one-step stop for it, in plain words, under the
     // buttons and again on the page after Don't allow. It leads to the agent's page, where Revoke signs it out.
-    const unvouched = sender && sender.ownerId === me.id && sender.unproven && sender.revokedAt === null ? sender : null;
-    const unvouchedComputer = unvouched?.computerId ? core.computers.get(unvouched.computerId) : null;
+    const unvouched =
+      sender && sender.ownerId === me.id && sender.unproven && sender.revokedAt === null
+        ? sender
+        : null;
+    const unvouchedComputer = unvouched?.computerId
+      ? core.computers.get(unvouched.computerId)
+      : null;
     const stop = unvouched
       ? html`Don't recognize ${mine}? <a href="/a/${unvouched.id}">Sign it out</a>${unvouchedComputer ? html`, or remove ${unvouchedComputer.name} in <a href="/settings#computers">Settings</a>` : ""}.`
       : null;
@@ -491,10 +544,15 @@ ${files.length > 0 ? html`<p class="quiet">Files</p><ul>${files.map((file) => ht
       // ones too, and keep the decision): the page says it was allowed, and then what stopped it.
       const allowed = message.decision === "allow_once" || message.decision === "always_allow";
       const allowedByMe = allowed && message.decidedBy === me.id && message.decidedAt !== null;
-      const at = (iso: string) => html`<time datetime="${iso}" data-local-time>${utcClock(iso, core.now())}</time>`;
-      const allowedWords = allowedByMe && message.decidedAt ? html`You allowed this message at ${at(message.decidedAt)}` : html`This message was allowed`;
+      const at = (iso: string) =>
+        html`<time datetime="${iso}" data-local-time>${utcClock(iso, core.now())}</time>`;
+      const allowedWords =
+        allowedByMe && message.decidedAt
+          ? html`You allowed this message at ${at(message.decidedAt)}`
+          : html`This message was allowed`;
       // What withdraws a message (portico.ts): its Portico paused or deleted, or a person or agent taken out of it.
-      const stopped = "the Portico it came through was paused or deleted, or one of the two agents left it";
+      const stopped =
+        "the Portico it came through was paused or deleted, or one of the two agents left it";
       // Let go on its way out, then held again for this side: `releaseOutbound` keeps who let it go in `decidedBy`, with
       // no decision. Lapsed or withdrawn after that, "nobody decided" would be wrong.
       const letGo = message.decision === null && message.decidedBy !== null;
@@ -502,14 +560,20 @@ ${files.length > 0 ? html`<p class="quiet">Files</p><ul>${files.map((file) => ht
         message.status === "delivered"
           ? { title: "Allowed", line: html`Delivered: ${quote(to)} has the message.` }
           : message.status === "pending"
-            ? { title: "Allowed", line: html`On its way: ${quote(to)} gets the message the next time it checks for messages.` }
+            ? {
+                title: "Allowed",
+                line: html`On its way: ${quote(to)} gets the message the next time it checks for messages.`,
+              }
             : message.status === "held"
               ? {
                   title: `Waiting for ${receiverOwner?.name ?? "the other person"}`,
                   line: html`Not delivered yet. You let it go, and now ${receiverOwner ? named(receiverOwner) : "the other person"} decides whether ${quote(to)} gets it.`,
                 }
               : message.status === "declined"
-                ? { title: "Not allowed", line: html`The message was not delivered.${sender ? html` ${quote(from)} is told.` : ""}` }
+                ? {
+                    title: "Not allowed",
+                    line: html`The message was not delivered.${sender ? html` ${quote(from)} is told.` : ""}`,
+                  }
                 : {
                     title: "Not delivered",
                     line:
@@ -527,7 +591,10 @@ ${files.length > 0 ? html`<p class="quiet">Files</p><ul>${files.map((file) => ht
                   };
       // Opened again later: when the person decided, unless the line above already says it.
       const when =
-        message.decision && message.decidedBy === me.id && message.decidedAt && !(allowed && (message.status === "expired" || message.status === "withdrawn"))
+        message.decision &&
+        message.decidedBy === me.id &&
+        message.decidedAt &&
+        !(allowed && (message.status === "expired" || message.status === "withdrawn"))
           ? html`<p class="quiet">You ${message.decision === "deny" ? "chose Don't allow" : "allowed this message"} at ${at(message.decidedAt)}.</p>`
           : "";
       return narrowPage(c, {
@@ -547,7 +614,9 @@ ${GO_HOME}</div>`,
     const newAgent = message.heldFor === "new_agent";
     const computer = newSender && sender?.computerId ? core.computers.get(sender.computerId) : null;
     // The day the sender joined, in the reader's own time zone once the page's script runs: Today says the same day.
-    const added = sender ? html`<time datetime="${sender.createdAt}" data-local-day>${utcDay(sender.createdAt, core.now())}</time>` : "";
+    const added = sender
+      ? html`<time datetime="${sender.createdAt}" data-local-day>${utcDay(sender.createdAt, core.now())}</time>`
+      : "";
     // Why Portico asks, in one line.
     const why = newAgent
       ? html`${mine} joined Portico on ${added}. This is its first message to ${to}.`
@@ -567,12 +636,24 @@ ${GO_HOME}</div>`,
       outbound && !facts?.newSender
         ? null
         : computer
-          ? { label: `Don't ask again for sessions on ${computer.name}`, covers: `Only if ${computer.name} is your computer. Every session there, now and later. Undo it in Settings.` }
+          ? {
+              label: `Don't ask again for sessions on ${computer.name}`,
+              covers: `Only if ${computer.name} is your computer. Every session there, now and later. Undo it in Settings.`,
+            }
           : newSender
-            ? { label: `Don't ask again for ${mine}`, covers: `Only if you started ${mine}. Its later messages aren't held for being new.` }
+            ? {
+                label: `Don't ask again for ${mine}`,
+                covers: `Only if you started ${mine}. Its later messages aren't held for being new.`,
+              }
             : firstContact
-              ? { label: `Don't ask again for ${facts?.managedBy.name ?? "this person"}'s agents`, covers: `Every agent of ${senderOwner}, now and later.` }
-              : { label: `Don't ask again for ${mine}`, covers: `Its next messages to ${to} come through without a question.` };
+              ? {
+                  label: `Don't ask again for ${facts?.managedBy.name ?? "this person"}'s agents`,
+                  covers: `Every agent of ${senderOwner}, now and later.`,
+                }
+              : {
+                  label: `Don't ask again for ${mine}`,
+                  covers: `Its next messages to ${to} come through without a question.`,
+                };
     // The one question names who writes to whom.
     const question = `Let ${mine} message ${to}?`;
     return narrowPage(c, {
@@ -622,7 +703,14 @@ ${stop ? html`<p class="stop">${stop}</p>` : ""}
       ? html`<p class="notice">${newAgentWords({ createdAt: q.newAgent.addedAt }, core.now())} Not yours? <a href="/a/${q.agent.id}">Revoke the agent</a>.</p>`
       : "";
     if (q.status !== "waiting") {
-      const title = q.status === "answered" ? "Answer sent" : q.status === "skipped" ? "Skipped" : q.status === "expired" ? "This question lapsed" : "This question was withdrawn";
+      const title =
+        q.status === "answered"
+          ? "Answer sent"
+          : q.status === "skipped"
+            ? "Skipped"
+            : q.status === "expired"
+              ? "This question lapsed"
+              : "This question was withdrawn";
       const how =
         q.status === "answered" && q.answer
           ? html`Your answer went to ${name} at <time datetime="${q.answer.at}" data-local-time>${utcClock(q.answer.at, core.now())}</time>. An answer is final.`

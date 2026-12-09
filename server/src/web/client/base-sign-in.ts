@@ -12,8 +12,17 @@ const KEPT_MS = 10 * 60_000;
 /** The page that was kept to go to. */
 function kept(): string | null {
   try {
-    const value = JSON.parse(localStorage.getItem(KEPT_NEXT) ?? "null") as { next?: unknown; at?: unknown } | null;
-    if (value && typeof value.next === "string" && typeof value.at === "number" && Date.now() - value.at < KEPT_MS) return value.next;
+    const value = JSON.parse(localStorage.getItem(KEPT_NEXT) ?? "null") as {
+      next?: unknown;
+      at?: unknown;
+    } | null;
+    if (
+      value &&
+      typeof value.next === "string" &&
+      typeof value.at === "number" &&
+      Date.now() - value.at < KEPT_MS
+    )
+      return value.next;
   } catch {
     // Nothing kept, or nothing readable.
   }
@@ -42,7 +51,11 @@ const flow = document.querySelector("descope-wc");
  * Where analytics is on, the page carries analytics.js: its anonymous ID goes along, so Portico can tie the visit
  * before sign-in to the person. Anywhere else, and whenever that module fails, nothing is added.
  */
-async function visit(): Promise<{ anon_id?: string; utm?: Record<string, string>; referrer?: string }> {
+async function visit(): Promise<{
+  anon_id?: string;
+  utm?: Record<string, string>;
+  referrer?: string;
+}> {
   if (!document.querySelector('script[src="/assets/analytics.js"]')) return {};
   try {
     const { anonId, visitSource } = (await import("./analytics.js")) as {
@@ -61,7 +74,11 @@ flow?.addEventListener("success", (event) => {
   const token = (event as CustomEvent<{ sessionJwt?: string }>).detail?.sessionJwt;
   void (async () => {
     try {
-      const answer = await api<{ next: string }>("POST", "/api/session", { token, next, ...(await visit()) });
+      const answer = await api<{ next: string }>("POST", "/api/session", {
+        token,
+        next,
+        ...(await visit()),
+      });
       try {
         // Portico's own cookie carries the sign-in from here: what Descope's component kept is no longer needed.
         localStorage.removeItem(KEPT_NEXT);
@@ -73,9 +90,15 @@ flow?.addEventListener("success", (event) => {
       }
       location.assign(answer.next);
     } catch (err) {
-      fail(err instanceof ApiError ? err.message : "Something went wrong. Reload the page and try again.");
+      fail(
+        err instanceof ApiError
+          ? err.message
+          : "Something went wrong. Reload the page and try again.",
+      );
     }
   })();
 });
 
-flow?.addEventListener("error", () => fail("Sign-in didn't finish. Reload the page and try again."));
+flow?.addEventListener("error", () =>
+  fail("Sign-in didn't finish. Reload the page and try again."),
+);

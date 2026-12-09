@@ -15,7 +15,12 @@ import {
 } from "./computer";
 import { type PluginConfig, PluginConfigError, parsePluginConfig } from "./config";
 import { errorName, stderrLog as log } from "./log";
-import { createPorticoPlugin, createWaitingServer, type PorticoPlugin, SERVER_VERSION } from "./plugin";
+import {
+  createPorticoPlugin,
+  createWaitingServer,
+  type PorticoPlugin,
+  SERVER_VERSION,
+} from "./plugin";
 import { PorticoClient, type StreamRegistration } from "./portico-client";
 import { SessionLocator } from "./registry";
 import { keyNotice, keyTrouble, sessionSigner } from "./session-key";
@@ -42,10 +47,18 @@ function sessionFolder(): string {
 }
 
 /** The full plugin for a joined computer. With `server`, it takes over a waiting server the session already uses. */
-function joinedPlugin(config: PluginConfig, file: ComputerFile, opts: { server?: Server; joining?: boolean } = {}): PorticoPlugin {
+function joinedPlugin(
+  config: PluginConfig,
+  file: ComputerFile,
+  opts: { server?: Server; joining?: boolean } = {},
+): PorticoPlugin {
   const cwd = sessionFolder();
   const startsOff = isOff(file, cwd);
-  log("info", "plugin_started", { origin: new URL(config.url).origin, computer: config.computer, folder_off: startsOff });
+  log("info", "plugin_started", {
+    origin: new URL(config.url).origin,
+    computer: config.computer,
+    folder_off: startsOff,
+  });
 
   // Stable for this process: a reconnect is the same session, a restart a new one.
   const sessionKey = crypto.randomUUID();
@@ -98,7 +111,10 @@ function joinedPlugin(config: PluginConfig, file: ComputerFile, opts: { server?:
     socket,
     skills: new PorticoSkills({ url: config.url, log }),
     registration: () =>
-      (registration ??= gitInfo(cwd).then(({ repo }) => ({ repo: repo ?? basename(cwd), folderId: folderId(token, cwd) }))),
+      (registration ??= gitInfo(cwd).then(({ repo }) => ({
+        repo: repo ?? basename(cwd),
+        folderId: folderId(token, cwd),
+      }))),
   });
   // A folder that is off Portico hears nothing, this included.
   if (!startsOff) {
@@ -140,7 +156,9 @@ function readConfig(fatal: boolean): { config: PluginConfig; file: ComputerFile 
  * (say, the one that ran it) joins as soon as the file is written, and says so in the session.
  */
 function waiting(): Running {
-  log("info", "plugin_idle", { note: "this computer hasn't joined Portico; no tools until it joins" });
+  log("info", "plugin_idle", {
+    note: "this computer hasn't joined Portico; no tools until it joins",
+  });
   const server = createWaitingServer();
   let initialized = false;
   server.oninitialized = () => {
@@ -187,11 +205,16 @@ async function shutdown(): Promise<void> {
   process.exit(0);
 }
 
-process.on("unhandledRejection", (err) => log("error", "unhandled_rejection", { error: errorName(err) }));
-process.on("uncaughtException", (err) => log("error", "uncaught_exception", { error: errorName(err) }));
+process.on("unhandledRejection", (err) =>
+  log("error", "unhandled_rejection", { error: errorName(err) }),
+);
+process.on("uncaughtException", (err) =>
+  log("error", "uncaught_exception", { error: errorName(err) }),
+);
 // Claude Code closes stdin when the session ends. Without this, the open stream would keep the process alive.
 process.stdin.on("end", () => void shutdown());
 process.stdin.on("close", () => void shutdown());
-for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => void shutdown());
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
+  process.on(signal, () => void shutdown());
 
 await plugin.server.connect(new StdioServerTransport());

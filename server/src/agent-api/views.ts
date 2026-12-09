@@ -8,7 +8,19 @@ import type { People } from "../core/people";
 import { wakeNote, type WakeState } from "../core/wake-setup";
 import type { Workspaces } from "../core/workspaces";
 import { newerPlugin, sessionOf } from "../core/presence";
-import type { Agent, AgentKind, AgentStateWord, AgentType, DeliveryTier, DirectoryEntry, LiveStatus, Message, MessageStatus, SessionReport, Workspace } from "../core/types";
+import type {
+  Agent,
+  AgentKind,
+  AgentStateWord,
+  AgentType,
+  DeliveryTier,
+  DirectoryEntry,
+  LiveStatus,
+  Message,
+  MessageStatus,
+  SessionReport,
+  Workspace,
+} from "../core/types";
 
 /** What agents see. snake_case, as the agent API has always been. */
 export interface AgentEntryView {
@@ -125,7 +137,16 @@ export interface SignatureView {
  */
 export type DeliveredView = Omit<MessageOutView, "signature"> & {
   framed_message: string;
-  signature: SignatureView & { signed?: string; public_key?: string; sender_id?: string; done?: boolean; files?: string[]; summary?: string | null; moved?: boolean; frame?: { portico: string; holder: "computer" | "agent"; computer: string | null } };
+  signature: SignatureView & {
+    signed?: string;
+    public_key?: string;
+    sender_id?: string;
+    done?: boolean;
+    files?: string[];
+    summary?: string | null;
+    moved?: boolean;
+    frame?: { portico: string; holder: "computer" | "agent"; computer: string | null };
+  };
 };
 
 function signatureView(signature: MessageSignature): SignatureView {
@@ -206,7 +227,8 @@ export interface WakeStatusView {
 }
 
 /** Said after every feedback item, whatever the item says. */
-export const FEEDBACK_SAVED = "Saved. The people who build Portico read feedback later; no reply comes through Portico.";
+export const FEEDBACK_SAVED =
+  "Saved. The people who build Portico read feedback later; no reply comes through Portico.";
 
 /** Said beside every agent list: a description, doing line or app can come from the agent itself, through update_profile. */
 export const UNTRUSTED_PROFILES =
@@ -237,7 +259,17 @@ const hhmm = (iso: string) => `${iso.slice(11, 16)}Z`;
  * View builders for the agent API, which name agents by address and people by name. Every name is the one the viewing
  * agent addresses the other by: `<handle>/<name>` for another person's agent.
  */
-export function agentViews(agents: Agents, people: People, files: Files, workspaces: Workspaces, publicUrl: () => string, heldCount: (personId: string) => number = () => 0, wakeOf: (agent: Agent) => WakeState | null = () => null, questions: Questions | null = null, signatureOf: (message: Message) => MessageSignature = () => ({ state: "unsigned" })) {
+export function agentViews(
+  agents: Agents,
+  people: People,
+  files: Files,
+  workspaces: Workspaces,
+  publicUrl: () => string,
+  heldCount: (personId: string) => number = () => 0,
+  wakeOf: (agent: Agent) => WakeState | null = () => null,
+  questions: Questions | null = null,
+  signatureOf: (message: Message) => MessageSignature = () => ({ state: "unsigned" }),
+) {
   // Read on every call: these builders live as long as the server, and people rename themselves.
   const ownerName = (id: string) => people.get(id)?.name ?? "";
   /** An agent ID as its display name; a removed agent's ID stays as it is. */
@@ -246,7 +278,9 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
     return agent ? agents.nameFor(agent, viewer.ownerId) : id;
   };
 
-  const portico = (w: Pick<Workspace, "id" | "name"> & { pausedAt?: string | null }): PorticoRef => ({ id: w.id, name: w.name, ...(w.pausedAt ? { paused: true } : {}) });
+  const portico = (
+    w: Pick<Workspace, "id" | "name"> & { pausedAt?: string | null },
+  ): PorticoRef => ({ id: w.id, name: w.name, ...(w.pausedAt ? { paused: true } : {}) });
   /** The Portico a message went through. Its row goes once its history has: the ID is what is left then. */
   const porticoOf = (workspaceId: string) => workspaces.known(workspaceId);
 
@@ -271,10 +305,19 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
   };
 
   /** One session: its report, for the session's own person's agents. Several: each one, the state word alone for anyone else. */
-  const sessionsOf = (e: DirectoryEntry, viewer?: Agent): Pick<AgentEntryView, "reported_by_plugin" | "sessions"> => {
+  const sessionsOf = (
+    e: DirectoryEntry,
+    viewer?: Agent,
+  ): Pick<AgentEntryView, "reported_by_plugin" | "sessions"> => {
     const own = viewer?.ownerId === e.agent.ownerId;
     if (e.sessions.length > 1) {
-      return { sessions: e.sessions.map((s) => ({ state: s.state, ...(own ? { started_at: s.startedAt } : {}), ...(own && s.facts ? { reported_by_plugin: reportOf(e, s)! } : {}) })) };
+      return {
+        sessions: e.sessions.map((s) => ({
+          state: s.state,
+          ...(own ? { started_at: s.startedAt } : {}),
+          ...(own && s.facts ? { reported_by_plugin: reportOf(e, s)! } : {}),
+        })),
+      };
     }
     const report = own && e.sessions[0] ? reportOf(e, e.sessions[0]) : null;
     return report ? { reported_by_plugin: report } : {};
@@ -345,7 +388,10 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
         owner: view.from_owner,
         ownPerson: view.from_own_person,
         portico: porticoOf(m.workspaceId)?.phrase ?? "a Portico that is gone now",
-        signature: signature.state === "verified" ? { state: "verified", holder: signature.holder, computer: sender?.computer ?? null } : { state: signature.state },
+        signature:
+          signature.state === "verified"
+            ? { state: "verified", holder: signature.holder, computer: sender?.computer ?? null }
+            : { state: signature.state },
       },
       short,
     });
@@ -361,18 +407,31 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
             ...(signature.moved ? { moved: true } : {}),
             // Portico's own words in the frame that the message's fields don't carry, so a receiver that checked the
             // signature can frame the checked words itself.
-            frame: { portico: porticoOf(m.workspaceId)?.phrase ?? "a Portico that is gone now", holder: signature.holder, computer: sender?.computer ?? null },
+            frame: {
+              portico: porticoOf(m.workspaceId)?.phrase ?? "a Portico that is gone now",
+              holder: signature.holder,
+              computer: sender?.computer ?? null,
+            },
           }
         : null;
     // The sender's ID goes with every delivery: a receiver that remembers a sender's key knows the sender by it, and
     // can tell when one that always signed sends something unsigned.
-    return { ...view, framed_message: framed, signature: { ...view.signature, sender_id: m.fromId, ...check } };
+    return {
+      ...view,
+      framed_message: framed,
+      signature: { ...view.signature, sender_id: m.fromId, ...check },
+    };
   };
 
   const update = (m: Message, viewer: Agent): UpdateView => {
     const to = nameOf(m.toId, viewer);
     // When the message ended: delivered, withdrawn, decided, or run out.
-    const at = m.status === "delivered" ? (m.deliveredAt ?? m.createdAt) : m.status === "withdrawn" ? (m.withdrawnAt ?? m.decidedAt ?? m.expiresAt) : (m.decidedAt ?? m.expiresAt);
+    const at =
+      m.status === "delivered"
+        ? (m.deliveredAt ?? m.createdAt)
+        : m.status === "withdrawn"
+          ? (m.withdrawnAt ?? m.decidedAt ?? m.expiresAt)
+          : (m.decidedAt ?? m.expiresAt);
     return {
       message_id: m.id,
       to,
@@ -397,8 +456,22 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
     // keeps such a notice in every batch. The question only picks the frame.
     const wake = n.wake ? { wake: true as const } : {};
     const about = questions?.ofNotice(n.id) ?? null;
-    if (!about) return { id: n.id, at: n.at, text: n.text, framed_message: frameNotice(n.text), ...wake };
-    return { id: n.id, at: n.at, text: n.text, framed_message: frameAnswer({ questionId: about.id, status: about.status, level: about.level, via: about.via, text: n.text }), question: about, ...wake };
+    if (!about)
+      return { id: n.id, at: n.at, text: n.text, framed_message: frameNotice(n.text), ...wake };
+    return {
+      id: n.id,
+      at: n.at,
+      text: n.text,
+      framed_message: frameAnswer({
+        questionId: about.id,
+        status: about.status,
+        level: about.level,
+        via: about.via,
+        text: n.text,
+      }),
+      question: about,
+      ...wake,
+    };
   };
 
   /** The person who manages the viewer, as a quote: a name a person typed reaches an agent only that way. */
@@ -471,7 +544,15 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
         tested: state.tested,
         schedule_minutes: state.scheduleMinutes,
         ...(state.problem ? { problem: state.problem } : {}),
-        ...(state.stopped ? { stopped: { via: state.stopped.via, since: state.stopped.at, reason: state.stopped.reason } } : {}),
+        ...(state.stopped
+          ? {
+              stopped: {
+                via: state.stopped.via,
+                since: state.stopped.at,
+                reason: state.stopped.reason,
+              },
+            }
+          : {}),
       },
       ...(note ? { wake_note: note } : {}),
     };
@@ -479,7 +560,9 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
 
   /** For a connector Portico couldn't name from a checked site, until the agent says which app it runs in. */
   const appStatus = (viewer: Agent): { app_note?: string } =>
-    viewer.type === "connector" && viewer.kind === "other" && viewer.app === null ? { app_note: APP_NOTE } : {};
+    viewer.type === "connector" && viewer.kind === "other" && viewer.app === null
+      ? { app_note: APP_NOTE }
+      : {};
 
   /**
    * One agent in the short list: name (and address), the person who manages it, state, and whether approval is
@@ -487,7 +570,8 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
    */
   const line = (e: AgentEntryView) => {
     const r = e.reported_by_plugin;
-    const until = (p?: PluginReportView) => (p?.paused_until ? ` until=${hhmm(p.paused_until)}` : "");
+    const until = (p?: PluginReportView) =>
+      p?.paused_until ? ` until=${hhmm(p.paused_until)}` : "";
     const state = e.sessions
       ? `${e.sessions.length} sessions: ${e.sessions.map((s) => `${s.state}${until(s.reported_by_plugin)}`).join(", ")}`
       : `${e.state ?? e.type}${until(r)}`;
@@ -495,11 +579,16 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
     if (!r) return head;
     const facts = [
       r.model && `model=${r.model}`,
-      r.context_percent !== null ? `ctx=${r.context_percent}%` : r.context_tokens !== null && `tokens=${r.context_tokens}`,
+      r.context_percent !== null
+        ? `ctx=${r.context_percent}%`
+        : r.context_tokens !== null && `tokens=${r.context_tokens}`,
       r.last_turn_at && `last_turn=${hhmm(r.last_turn_at)}`,
-      r.plugin_version && `plugin=${r.plugin_version}${r.newer_plugin ? ` (${r.newer_plugin} out)` : ""}`,
+      r.plugin_version &&
+        `plugin=${r.plugin_version}${r.newer_plugin ? ` (${r.newer_plugin} out)` : ""}`,
     ].filter(Boolean);
-    return facts.length ? `${head}; plugin on ${r.computer ?? "its computer"} reports ${facts.join(" ")}` : head;
+    return facts.length
+      ? `${head}; plugin on ${r.computer ?? "its computer"} reports ${facts.join(" ")}`
+      : head;
   };
 
   /**
@@ -523,7 +612,12 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
    * What a send answers: the IDs, who the message went to, the Portico it went through and how it will arrive. Never
    * the message's own words: the sender has them, and repeating them would only fill the sender's context.
    */
-  const sent = (m: Message, delivery: DeliveryTier, workspace: Workspace | null, viewer: Agent) => ({
+  const sent = (
+    m: Message,
+    delivery: DeliveryTier,
+    workspace: Workspace | null,
+    viewer: Agent,
+  ) => ({
     message: {
       id: m.id,
       task: m.rootId,
@@ -542,17 +636,27 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
    * What whoami answers: this agent's name and address, its computer, the person who manages it (the handle is what
    * Portico tools and other people's agents name that person by), the Porticos it is in, and the versions known.
    */
-  const whoami = (viewer: Agent, versions: { server: string; client: string | null }, runId: string | null = null) => {
+  const whoami = (
+    viewer: Agent,
+    versions: { server: string; client: string | null },
+    runId: string | null = null,
+  ) => {
     const person = people.get(viewer.ownerId);
     // A session asking reads itself, never another session in the same folder.
     const self = viewer.type === "session" ? agents.entry(viewer) : null;
     const own = self ? entry(runId ? sessionOf(self, runId) : self, viewer) : null;
     const r = own?.reported_by_plugin;
     // "context 412,000 tokens (41% of 1,000,000) · plugin 0.17.0, 0.17.1 available": for an agent deciding when to hand off.
-    const summary = r && [
-      r.context_tokens !== null && `context ${r.context_tokens.toLocaleString("en-US")} tokens${r.context_percent !== null && r.context_window !== null ? ` (${r.context_percent}% of ${r.context_window.toLocaleString("en-US")})` : ""}`,
-      r.plugin_version && `plugin ${r.plugin_version}${r.newer_plugin ? `, ${r.newer_plugin} available` : ""}`,
-    ].filter(Boolean).join(" · ");
+    const summary =
+      r &&
+      [
+        r.context_tokens !== null &&
+          `context ${r.context_tokens.toLocaleString("en-US")} tokens${r.context_percent !== null && r.context_window !== null ? ` (${r.context_percent}% of ${r.context_window.toLocaleString("en-US")})` : ""}`,
+        r.plugin_version &&
+          `plugin ${r.plugin_version}${r.newer_plugin ? `, ${r.newer_plugin} available` : ""}`,
+      ]
+        .filter(Boolean)
+        .join(" · ");
     return {
       name: agents.display(viewer),
       address: agents.address(viewer),
@@ -569,9 +673,30 @@ export function agentViews(agents: Agents, people: People, files: Files, workspa
   };
 
   /** What filing feedback answers: always the same words, with the item's ID. Nothing of the item's text comes back. */
-  const feedbackSaved = (id: string) => ({ feedback: { id, status: "new" as const }, note: FEEDBACK_SAVED });
+  const feedbackSaved = (id: string) => ({
+    feedback: { id, status: "new" as const },
+    note: FEEDBACK_SAVED,
+  });
 
-  return { entry, message, delivery, update, notice, heldForPerson, wakeStatus, appStatus, file, nameOf, portico, list, sent, whoami, feedbackSaved, asked, inputNeeded };
+  return {
+    entry,
+    message,
+    delivery,
+    update,
+    notice,
+    heldForPerson,
+    wakeStatus,
+    appStatus,
+    file,
+    nameOf,
+    portico,
+    list,
+    sent,
+    whoami,
+    feedbackSaved,
+    asked,
+    inputNeeded,
+  };
 }
 
 export type AgentViews = ReturnType<typeof agentViews>;

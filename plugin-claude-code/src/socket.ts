@@ -68,15 +68,25 @@ export class InboxSocket {
         this.deps.connectTimeoutMs ?? 5_000,
       );
       sock.on("error", () =>
-        once(new SocketError(written ? "refused" : "connect_failed", "The inbox socket closed with an error.")),
+        once(
+          new SocketError(
+            written ? "refused" : "connect_failed",
+            "The inbox socket closed with an error.",
+          ),
+        ),
       );
       // An error reply that arrives just before a close still wins: `data` fires before `close`.
       sock.on("data", (chunk) => {
         reply += chunk.toString("utf8");
-        if (ERROR_REPLY.test(reply)) once(new SocketError("refused", "The inbox socket refused the post."));
+        if (ERROR_REPLY.test(reply))
+          once(new SocketError("refused", "The inbox socket refused the post."));
       });
       sock.on("close", () =>
-        once(written ? undefined : new SocketError("refused", "The inbox socket closed before the post was written.")),
+        once(
+          written
+            ? undefined
+            : new SocketError("refused", "The inbox socket closed before the post was written."),
+        ),
       );
       sock.on("connect", () => {
         sock.write(payload, (err) => {

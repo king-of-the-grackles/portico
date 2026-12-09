@@ -21,7 +21,14 @@ interface ComputerRow {
 }
 
 function toComputer(row: ComputerRow): Computer {
-  return { id: row.id, ownerId: row.owner_id, name: row.name, createdAt: row.created_at, lastSeenAt: row.last_seen_at, unproven: row.unproven === 1 };
+  return {
+    id: row.id,
+    ownerId: row.owner_id,
+    name: row.name,
+    createdAt: row.created_at,
+    lastSeenAt: row.last_seen_at,
+    unproven: row.unproven === 1,
+  };
 }
 
 /** Coding agents on a computer: the computer joins, then each session registers itself. */
@@ -97,9 +104,18 @@ export class Computers {
         `INSERT INTO computers (id, owner_id, name, token_hash, created_at, last_seen_at)
          VALUES ($id, $ownerId, $name, $tokenHash, $createdAt, NULL)`,
       )
-      .run({ id: computer.id, ownerId, name: computer.name, tokenHash: hashSecret(token), createdAt: computer.createdAt });
+      .run({
+        id: computer.id,
+        ownerId,
+        name: computer.name,
+        tokenHash: hashSecret(token),
+        createdAt: computer.createdAt,
+      });
     this.log("computer_added", { computer: computer.name });
-    this.activity?.record("computer_joined", { personId: ownerId, detail: { computer: computer.name } });
+    this.activity?.record("computer_joined", {
+      personId: ownerId,
+      detail: { computer: computer.name },
+    });
     this.changes.about({ people: [ownerId] }, "computers", "agents");
     return { computer, token };
   }
@@ -110,7 +126,9 @@ export class Computers {
   /** A new token for the computer, returned only here. The one before stops working. */
   issueToken(id: string): string {
     const token = newToken("pc_");
-    this.db.query("UPDATE computers SET token_hash = $hash WHERE id = $id").run({ id, hash: hashSecret(token) });
+    this.db
+      .query("UPDATE computers SET token_hash = $hash WHERE id = $id")
+      .run({ id, hash: hashSecret(token) });
     return token;
   }
 
@@ -124,20 +142,26 @@ export class Computers {
     const last = this.touchedAt.get(row.id);
     if (last === undefined || at - last >= TOUCH_INTERVAL_MS) {
       this.touchedAt.set(row.id, at);
-      this.db.query("UPDATE computers SET last_seen_at = $at WHERE id = $id").run({ id: row.id, at: new Date(at).toISOString() });
+      this.db
+        .query("UPDATE computers SET last_seen_at = $at WHERE id = $id")
+        .run({ id: row.id, at: new Date(at).toISOString() });
     }
     return toComputer(row);
   }
 
   get(id: string): Computer | null {
-    const row = this.db.query("SELECT * FROM computers WHERE id = $id").get({ id }) as ComputerRow | null;
+    const row = this.db
+      .query("SELECT * FROM computers WHERE id = $id")
+      .get({ id }) as ComputerRow | null;
     return row ? toComputer(row) : null;
   }
 
   /** By name. With an owner, only that person's computers. */
   list(ownerId?: string): Computer[] {
     const rows = ownerId
-      ? this.db.query("SELECT * FROM computers WHERE owner_id = $ownerId ORDER BY name").all({ ownerId })
+      ? this.db
+          .query("SELECT * FROM computers WHERE owner_id = $ownerId ORDER BY name")
+          .all({ ownerId })
       : this.db.query("SELECT * FROM computers ORDER BY name").all();
     return (rows as ComputerRow[]).map(toComputer);
   }
@@ -149,7 +173,9 @@ export class Computers {
    */
   remove(id: string): string[] {
     const ownerId = this.get(id)?.ownerId;
-    const sessions = (this.db.query("SELECT id FROM agents WHERE computer_id = $id").all({ id }) as { id: string }[]).map((row) => row.id);
+    const sessions = (
+      this.db.query("SELECT id FROM agents WHERE computer_id = $id").all({ id }) as { id: string }[]
+    ).map((row) => row.id);
     const clearContent = this.content.gather(sessions);
     // While the sessions' rows are still there: what they asked that still waits is withdrawn in this same step.
     if (ownerId !== undefined && sessions.length > 0) this.onRemoving?.(sessions);
@@ -200,7 +226,9 @@ export class Computers {
   sweep(): { oauthCodes: number; tokens: number } {
     const now = this.iso();
     return this.db.transaction(() => {
-      const oauthCodes = this.db.query("DELETE FROM oauth_codes WHERE expires_at < $now").run({ now }).changes;
+      const oauthCodes = this.db
+        .query("DELETE FROM oauth_codes WHERE expires_at < $now")
+        .run({ now }).changes;
       const tokens = this.db
         .query("DELETE FROM agent_tokens WHERE expires_at IS NOT NULL AND expires_at < $now")
         .run({ now }).changes;
@@ -221,11 +249,21 @@ export class Computers {
    */
   private freeName(proposed: string, ownerId: string): string {
     const base = isReservedName(proposed) ? `${proposed}-computer` : proposed;
-    const keys = new Set((this.db.query("SELECT name FROM computers WHERE owner_id = $ownerId").all({ ownerId }) as { name: string }[]).map((row) => nameKey(row.name)));
+    const keys = new Set(
+      (
+        this.db.query("SELECT name FROM computers WHERE owner_id = $ownerId").all({ ownerId }) as {
+          name: string;
+        }[]
+      ).map((row) => nameKey(row.name)),
+    );
     const taken = (name: string) => keys.has(nameKey(name));
     let name = base;
     for (let n = 2; taken(name); n++) {
-      if (n > MAX_DEDUPE) throw new PorticoError("rate_limited", `Too many computers named ${base}. Remove some first.`);
+      if (n > MAX_DEDUPE)
+        throw new PorticoError(
+          "rate_limited",
+          `Too many computers named ${base}. Remove some first.`,
+        );
       name = `${base}-${n}`;
     }
     return name;

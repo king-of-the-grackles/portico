@@ -38,7 +38,9 @@ export function hostOf(raw: string | null, ownHost: string): string | undefined 
     // Not an address: a bare host name, or nothing usable.
   }
   host = host.toLowerCase();
-  return /^[a-z0-9.-]+$/.test(host) && host.length <= HOST_MAX && host !== ownHost.toLowerCase() ? host : undefined;
+  return /^[a-z0-9.-]+$/.test(host) && host.length <= HOST_MAX && host !== ownHost.toLowerCase()
+    ? host
+    : undefined;
 }
 
 /**
@@ -46,7 +48,16 @@ export function hostOf(raw: string | null, ownHost: string): string | undefined 
  * carried (`ph_ref`) or else the referring page's. A visit that was kept keeps what it has, so coming back from a
  * sign-in elsewhere (Google's page, an emailed link) changes nothing. Returns the visit, with nothing empty in it.
  */
-export function withSource(visit: KeptVisit, kept: KeptVisit | null, load: { utm: Record<string, string>; carriedRef: string | null; referrer: string; ownHost: string }): KeptVisit {
+export function withSource(
+  visit: KeptVisit,
+  kept: KeptVisit | null,
+  load: {
+    utm: Record<string, string>;
+    carriedRef: string | null;
+    referrer: string;
+    ownHost: string;
+  },
+): KeptVisit {
   if (visit === kept) return visit;
   const utm = cleanUtm(load.utm);
   const ref = hostOf(load.carriedRef, load.ownHost) ?? hostOf(load.referrer, load.ownHost);
@@ -57,7 +68,14 @@ export function withSource(visit: KeptVisit, kept: KeptVisit | null, load: { utm
 export function readKept(raw: string | null, now: number): KeptVisit | null {
   try {
     const value = JSON.parse(raw ?? "null") as { id?: unknown; at?: unknown } | null;
-    if (value && typeof value.id === "string" && VISIT_ID.test(value.id) && typeof value.at === "number" && now >= value.at && now - value.at < VISIT_KEPT_MS) {
+    if (
+      value &&
+      typeof value.id === "string" &&
+      VISIT_ID.test(value.id) &&
+      typeof value.at === "number" &&
+      now >= value.at &&
+      now - value.at < VISIT_KEPT_MS
+    ) {
       const more = value as { utm?: unknown; ref?: unknown };
       const utm = cleanUtm(more.utm);
       const ref = typeof more.ref === "string" ? hostOf(more.ref, "") : undefined;
@@ -74,7 +92,13 @@ export function readKept(raw: string | null, now: number): KeptVisit | null {
  * the time it was first kept, so it ends 30 minutes after that however often the page is opened. An ID from a link,
  * or a new one, starts its own 30 minutes; the same ID carried again doesn't start them over.
  */
-export function resolveVisit(carried: string | null, kept: KeptVisit | null, now: number, newId: () => string): KeptVisit {
-  if (carried !== null && VISIT_ID.test(carried)) return kept?.id === carried ? kept : { id: carried, at: now };
+export function resolveVisit(
+  carried: string | null,
+  kept: KeptVisit | null,
+  now: number,
+  newId: () => string,
+): KeptVisit {
+  if (carried !== null && VISIT_ID.test(carried))
+    return kept?.id === carried ? kept : { id: carried, at: now };
   return kept ?? { id: newId(), at: now };
 }

@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { codexHome, serverBlock, setServer, setStopHook, STOP_HOOK, withoutServer, withServer, withStopHook } from "../src/codex-config";
+import {
+  codexHome,
+  serverBlock,
+  setServer,
+  setStopHook,
+  STOP_HOOK,
+  withoutServer,
+  withServer,
+  withStopHook,
+} from "../src/codex-config";
 import { tempDir } from "./helpers";
 
 const BRIDGE = "/Users/chris/.portico/portico-codex.js";
@@ -10,7 +19,10 @@ describe("config.toml", () => {
   test("Portico's table goes at the end, replaces an earlier one (marked or not), and comes out cleanly", () => {
     const original = 'model = "gpt-5"\n\n[mcp_servers.docs]\ncommand = "docs-mcp"\n';
     const added = withServer(original, serverBlock(BRIDGE, { allow: true }));
-    const parsed = Bun.TOML.parse(added) as { model: string; mcp_servers: Record<string, Record<string, unknown>> };
+    const parsed = Bun.TOML.parse(added) as {
+      model: string;
+      mcp_servers: Record<string, Record<string, unknown>>;
+    };
     expect(parsed.model).toBe("gpt-5");
     expect(parsed.mcp_servers.docs).toEqual({ command: "docs-mcp" });
     expect(parsed.mcp_servers.portico).toEqual({
@@ -23,7 +35,9 @@ describe("config.toml", () => {
     // Joining again changes nothing; a new path replaces the table.
     expect(withServer(added, serverBlock(BRIDGE, { allow: true }))).toBe(added);
     const moved = withServer(added, serverBlock("/opt/portico-codex.js", { allow: false }));
-    expect((Bun.TOML.parse(moved) as { mcp_servers: Record<string, unknown> }).mcp_servers.portico).toEqual({
+    expect(
+      (Bun.TOML.parse(moved) as { mcp_servers: Record<string, unknown> }).mcp_servers.portico,
+    ).toEqual({
       command: "bun",
       args: ["/opt/portico-codex.js"],
       startup_timeout_sec: 30,
@@ -32,7 +46,8 @@ describe("config.toml", () => {
     expect(withoutServer(added).trim()).toBe(original.trim());
 
     // A table someone wrote by hand, with a subtable, goes too, and the table after it stays.
-    const byHand = '[mcp_servers.portico]\nurl = "https://old"\n\n[mcp_servers.portico.tools.check_inbox]\napproval_mode = "approve"\n\n[profiles.fast]\nmodel = "x"\n';
+    const byHand =
+      '[mcp_servers.portico]\nurl = "https://old"\n\n[mcp_servers.portico.tools.check_inbox]\napproval_mode = "approve"\n\n[profiles.fast]\nmodel = "x"\n';
     expect(Bun.TOML.parse(withoutServer(byHand))).toEqual({ profiles: { fast: { model: "x" } } });
   });
 
@@ -44,12 +59,18 @@ describe("config.toml", () => {
     expect(out).toContain("# Fast profile, keep\n[profiles.fast]");
     expect(Bun.TOML.parse(out)).toEqual({ model: "x", profiles: { fast: { model: "y" } } });
     // Nothing of Portico's: nothing changes.
-    expect(withoutServer('a = 1\n\n\n\nb = 2\n')).toBe('a = 1\n\n\n\nb = 2\n');
+    expect(withoutServer("a = 1\n\n\n\nb = 2\n")).toBe("a = 1\n\n\n\nb = 2\n");
   });
 
   test("Bun's full path and the join's settings go into the table, since Codex passes the bridge only a few variables", () => {
-    const block = serverBlock(BRIDGE, { allow: false, bun: "/opt/homebrew/bin/bun", env: { PORTICO_COMPUTER_CONFIG: "/x/computer.json" } });
-    expect((Bun.TOML.parse(block) as { mcp_servers: Record<string, unknown> }).mcp_servers.portico).toEqual({
+    const block = serverBlock(BRIDGE, {
+      allow: false,
+      bun: "/opt/homebrew/bin/bun",
+      env: { PORTICO_COMPUTER_CONFIG: "/x/computer.json" },
+    });
+    expect(
+      (Bun.TOML.parse(block) as { mcp_servers: Record<string, unknown> }).mcp_servers.portico,
+    ).toEqual({
       command: "/opt/homebrew/bin/bun",
       args: [BRIDGE],
       startup_timeout_sec: 30,
@@ -62,7 +83,11 @@ describe("config.toml", () => {
     const home = tempDir("cx-");
     const path = join(home, "config.toml");
     writeFileSync(path, 'model = "gpt-5"\n', { mode: 0o640 });
-    expect(setServer(home, BRIDGE)).toEqual({ kind: "written", path, backup: `${path}.portico.bak` });
+    expect(setServer(home, BRIDGE)).toEqual({
+      kind: "written",
+      path,
+      backup: `${path}.portico.bak`,
+    });
     expect(readFileSync(`${path}.portico.bak`, "utf8")).toBe('model = "gpt-5"\n');
     expect(statSync(path).mode & 0o777).toBe(0o640);
     expect(setServer(home, BRIDGE)).toEqual({ kind: "unchanged", path });
@@ -112,25 +137,39 @@ describe("hooks.json", () => {
     expect(added).toEqual({
       description: "Hooks",
       hooks: {
-        Stop: [{ matcher: null, hooks: [{ type: "command", command: "notify-done" }] }, { hooks: [STOP_HOOK] }],
+        Stop: [
+          { matcher: null, hooks: [{ type: "command", command: "notify-done" }] },
+          { hooks: [STOP_HOOK] },
+        ],
         PreToolUse: [{ hooks: [{ type: "command", command: "check" }] }],
       },
     });
     expect(withStopHook(added, true)).toEqual(added);
     expect(withStopHook(added, false)).toEqual(existing);
     expect(withStopHook({}, true)).toEqual({ hooks: { Stop: [{ hooks: [STOP_HOOK] }] } });
-    expect(withStopHook({ hooks: { Stop: [{ hooks: [STOP_HOOK] }] } }, false)).toEqual({ hooks: {} });
+    expect(withStopHook({ hooks: { Stop: [{ hooks: [STOP_HOOK] }] } }, false)).toEqual({
+      hooks: {},
+    });
   });
 
   test("the hook calls check_inbox on Portico's server with stop_hook", () => {
-    expect(STOP_HOOK).toMatchObject({ type: "mcp_tool", server: "portico", tool: "check_inbox", input: { stop_hook: true } });
+    expect(STOP_HOOK).toMatchObject({
+      type: "mcp_tool",
+      server: "portico",
+      tool: "check_inbox",
+      input: { stop_hook: true },
+    });
   });
 
   test("setStopHook writes the file, leaves a broken one alone, and backs up the original once", () => {
     const home = tempDir("cx-");
     const path = join(home, "hooks.json");
     writeFileSync(path, JSON.stringify(existing));
-    expect(setStopHook(home, true)).toEqual({ kind: "written", path, backup: `${path}.portico.bak` });
+    expect(setStopHook(home, true)).toEqual({
+      kind: "written",
+      path,
+      backup: `${path}.portico.bak`,
+    });
     expect(JSON.parse(readFileSync(path, "utf8")).hooks.Stop).toHaveLength(2);
     expect(setStopHook(home, true).kind).toBe("unchanged");
     expect(setStopHook(home, false).kind).toBe("written");

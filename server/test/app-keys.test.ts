@@ -26,7 +26,11 @@ import {
 type P = ReturnType<typeof makePortico>;
 
 const row = (p: P, token: string) =>
-  p.db.query("SELECT expires_at, last_used_at, rotated_at, parent_id FROM agent_tokens WHERE token_hash = $hash").get({ hash: hashSecret(token) }) as {
+  p.db
+    .query(
+      "SELECT expires_at, last_used_at, rotated_at, parent_id FROM agent_tokens WHERE token_hash = $hash",
+    )
+    .get({ hash: hashSecret(token) }) as {
     expires_at: string | null;
     last_used_at: string | null;
     rotated_at: string | null;
@@ -34,11 +38,21 @@ const row = (p: P, token: string) =>
   } | null;
 
 const at = (p: P, offset = 0) => new Date(p.clock.now().getTime() + offset).toISOString();
-const works = async (p: P, token: string) => (await callAs(p, { token }, "GET", "/api/agent/agents")).status === 200;
+const works = async (p: P, token: string) =>
+  (await callAs(p, { token }, "GET", "/api/agent/agents")).status === 200;
 
 async function replace(p: P, token: string) {
   const res = await callAs(p, { token }, "POST", "/api/agent/key");
-  return { res, body: (await res.json()) as { token: string; expires_at: string; previous_key_expires_at: string; error?: string; message?: string } };
+  return {
+    res,
+    body: (await res.json()) as {
+      token: string;
+      expires_at: string;
+      previous_key_expires_at: string;
+      error?: string;
+      message?: string;
+    },
+  };
 }
 
 describe("an app's key", () => {
@@ -48,7 +62,11 @@ describe("an app's key", () => {
     const asked = await askToJoin(p, { kind: "agent", name: "muse", client: "muse" });
     const { token } = await finishJoin(p, signIn(p, chris), asked, { name: "muse" });
     expect(token).toStartWith("pa_");
-    expect(row(p, token)).toMatchObject({ expires_at: at(p, 90 * DAY), last_used_at: null, rotated_at: null });
+    expect(row(p, token)).toMatchObject({
+      expires_at: at(p, 90 * DAY),
+      last_used_at: null,
+      rotated_at: null,
+    });
 
     p.clock.advance(89 * DAY);
     expect(await works(p, token)).toBe(true);
@@ -77,11 +95,21 @@ describe("an app's key", () => {
     before.run("PRAGMA journal_mode = WAL");
     prepare(before, { migrations: DIRECTORY_MIGRATIONS.slice(0, 5) });
     const made = "2026-01-01T00:00:00.000Z";
-    before.query("INSERT INTO people (id, name, handle, role, status, password_hash, created_at) VALUES ('p1', 'Maya', 'maya', 'owner', 'active', 'h', $made)").run({ made });
-    before.query("INSERT INTO agents (id, owner_id, name, kind, type, description, created_at) VALUES ('a1', 'p1', 'muse', 'muse', 'app', '', $made)").run({ made });
+    before
+      .query(
+        "INSERT INTO people (id, name, handle, role, status, password_hash, created_at) VALUES ('p1', 'Maya', 'maya', 'owner', 'active', 'h', $made)",
+      )
+      .run({ made });
+    before
+      .query(
+        "INSERT INTO agents (id, owner_id, name, kind, type, description, created_at) VALUES ('a1', 'p1', 'muse', 'muse', 'app', '', $made)",
+      )
+      .run({ made });
     const old = "pa_an-app-key-from-before-the-upgrade-0000000000000";
     before
-      .query("INSERT INTO agent_tokens (id, agent_id, kind, token_hash, created_at, expires_at) VALUES ('t1', 'a1', 'api', $hash, $made, NULL)")
+      .query(
+        "INSERT INTO agent_tokens (id, agent_id, kind, token_hash, created_at, expires_at) VALUES ('t1', 'a1', 'api', $hash, $made, NULL)",
+      )
       .run({ hash: hashSecret(old), made });
     before.close();
 
@@ -103,7 +131,12 @@ describe("an app's key", () => {
     captureLogs((line) => lines.push(line));
     try {
       const posts = fakeWebhooks();
-      const p = makePortico({ config: { analytics: { key: "phc_test_key", host: "https://ph.example.com", environment: "dev" } }, analyticsPost: posts.post });
+      const p = makePortico({
+        config: {
+          analytics: { key: "phc_test_key", host: "https://ph.example.com", environment: "dev" },
+        },
+        analyticsPost: posts.post,
+      });
       const chris = await addOwner(p);
       const { token: old } = addAppAgent(p, chris, "muse");
       p.clock.advance(HOUR);
@@ -169,12 +202,28 @@ describe("an app's key", () => {
     const chris = await addOwner(p);
     const { computer, token: computerToken } = addComputer(p, chris);
     const session = addSession(p, computer);
-    const sessionCall = await callAs(p, { token: computerToken, key: session.key }, "POST", "/api/agent/key");
+    const sessionCall = await callAs(
+      p,
+      { token: computerToken, key: session.key },
+      "POST",
+      "/api/agent/key",
+    );
     expect(sessionCall.status).toBe(403);
-    expect((await callAs(p, { token: computerToken, key: session.key }, "GET", "/api/agent/agents")).status).toBe(200);
+    expect(
+      (await callAs(p, { token: computerToken, key: session.key }, "GET", "/api/agent/agents"))
+        .status,
+    ).toBe(200);
 
-    const connector = p.agents.create({ ownerId: chris.id, name: "duet", kind: "other", type: "connector" });
-    const access = p.agents.issueToken(connector.id, "access", { clientId: "client-1", expiresAt: at(p, HOUR) });
+    const connector = p.agents.create({
+      ownerId: chris.id,
+      name: "duet",
+      kind: "other",
+      type: "connector",
+    });
+    const access = p.agents.issueToken(connector.id, "access", {
+      clientId: "client-1",
+      expiresAt: at(p, HOUR),
+    });
     const connectorCall = await callAs(p, { token: access }, "POST", "/api/agent/key");
     expect(connectorCall.status).toBe(403);
     expect(((await connectorCall.json()) as { message: string }).message).toContain("OAuth");

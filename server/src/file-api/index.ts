@@ -17,9 +17,18 @@ export function fileRoutes(core: Core): Hono {
   const route = new Hono();
   const { files } = core;
 
-  const requireSigned = (op: "put" | "get", workspaceId: string | null, id: string, exp: string | undefined, sig: string | undefined) => {
+  const requireSigned = (
+    op: "put" | "get",
+    workspaceId: string | null,
+    id: string,
+    exp: string | undefined,
+    sig: string | undefined,
+  ) => {
     if (!files.signed(op, workspaceId, id, exp, sig)) {
-      throw new PorticoError("not_found", "This file address doesn't work, or stopped working. Ask Portico for a new one.");
+      throw new PorticoError(
+        "not_found",
+        "This file address doesn't work, or stopped working. Ask Portico for a new one.",
+      );
     }
   };
 
@@ -28,7 +37,9 @@ export function fileRoutes(core: Core): Hono {
     const id = c.req.param("id");
     requireSigned("put", null, id, c.req.query("exp"), c.req.query("sig"));
     const file = await files.receive(id, c.req.raw.body);
-    return c.json({ file: { id: file.id, name: file.name, type: file.type, size: file.size, status: file.status } });
+    return c.json({
+      file: { id: file.id, name: file.name, type: file.type, size: file.size, status: file.status },
+    });
   });
 
   // Always a download, never a page: no type a browser would render, no sniffing, and no scripts if it rendered anyway.

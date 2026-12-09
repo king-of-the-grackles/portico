@@ -1,6 +1,16 @@
 // Runs before the plugin's dependencies are installed (the join, off, on and leave commands), so it imports only node:*.
 import { createHmac } from "node:crypto";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -46,7 +56,8 @@ export function claudeHome(env: Env): string {
   return env.PORTICO_CLAUDE_HOME?.trim() || join(homedir(), ".claude");
 }
 
-const nonEmpty = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+const nonEmpty = (value: unknown): value is string =>
+  typeof value === "string" && value.trim() !== "";
 
 /** Null when the file is missing. Throws ComputerFileError when it can't be read or isn't a computer file. */
 export function readComputerFile(path: string): ComputerFile | null {
@@ -55,7 +66,9 @@ export function readComputerFile(path: string): ComputerFile | null {
     text = readFileSync(path, "utf8");
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new ComputerFileError(`${path} could not be read (${(err as NodeJS.ErrnoException).code ?? "error"}).`);
+    throw new ComputerFileError(
+      `${path} could not be read (${(err as NodeJS.ErrnoException).code ?? "error"}).`,
+    );
   }
   let data: unknown;
   try {
@@ -80,10 +93,20 @@ export function readComputerFile(path: string): ComputerFile | null {
   }
   const key = record.key as { thumbprint?: unknown; storage?: unknown } | undefined;
   const keyRef =
-    key && typeof key === "object" && typeof key.thumbprint === "string" && /^[A-Za-z0-9_-]{43}$/.test(key.thumbprint) && (key.storage === "keychain" || key.storage === "file")
+    key &&
+    typeof key === "object" &&
+    typeof key.thumbprint === "string" &&
+    /^[A-Za-z0-9_-]{43}$/.test(key.thumbprint) &&
+    (key.storage === "keychain" || key.storage === "file")
       ? { key: { thumbprint: key.thumbprint, storage: key.storage as "keychain" | "file" } }
       : {};
-  return { url: record.url.trim(), computer: record.computer.trim(), token: record.token.trim(), off: off as string[], ...keyRef };
+  return {
+    url: record.url.trim(),
+    computer: record.computer.trim(),
+    token: record.token.trim(),
+    off: off as string[],
+    ...keyRef,
+  };
 }
 
 /** Writes the file with mode 600 through a temp file and a rename, creating its folder with mode 700. */
@@ -160,7 +183,11 @@ export function isOff(file: Pick<ComputerFile, "off">, folder: string): boolean 
 }
 
 /** Records the folder as off, or on, in the local copy. Throws ComputerFileError when there's no computer file. */
-export function setFolderOff(path: string, folder: string, off: boolean): { changed: boolean; file: ComputerFile } {
+export function setFolderOff(
+  path: string,
+  folder: string,
+  off: boolean,
+): { changed: boolean; file: ComputerFile } {
   const current = readComputerFile(path);
   if (!current) throw new ComputerFileError(`No computer file at ${path}. Join Portico first.`);
   const target = realFolder(folder);
@@ -168,7 +195,9 @@ export function setFolderOff(path: string, folder: string, off: boolean): { chan
   if (listed === off) return { changed: false, file: current };
   const file = {
     ...current,
-    off: off ? [...current.off, target] : current.off.filter((entry) => realFolder(entry) !== target),
+    off: off
+      ? [...current.off, target]
+      : current.off.filter((entry) => realFolder(entry) !== target),
   };
   writeComputerFile(path, file);
   return { changed: true, file };

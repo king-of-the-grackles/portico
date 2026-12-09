@@ -7,7 +7,12 @@ import { runBridgeServer } from "./server";
 
 const args = process.argv.slice(2);
 if (args.length > 0) {
-  const io = { env: process.env, cwd: process.cwd(), out: (line: string) => console.log(line), err: (line: string) => console.error(line) };
+  const io = {
+    env: process.env,
+    cwd: process.cwd(),
+    out: (line: string) => console.log(line),
+    err: (line: string) => console.error(line),
+  };
   process.exit(await runCodexCli(args, io, { readCode: terminalCode() }));
 } else {
   await runBridgeServer(process.env);

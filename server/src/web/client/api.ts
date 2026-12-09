@@ -19,11 +19,18 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
     res = await fetch(path, {
       method,
       credentials: "same-origin",
-      headers: body === undefined ? { accept: "application/json" } : { accept: "application/json", "content-type": "application/json" },
+      headers:
+        body === undefined
+          ? { accept: "application/json" }
+          : { accept: "application/json", "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, "offline", "Portico can't be reached. Check the connection and try again.");
+    throw new ApiError(
+      0,
+      "offline",
+      "Portico can't be reached. Check the connection and try again.",
+    );
   }
   if (res.status === 204) return null as T;
   let data: unknown = null;
@@ -34,7 +41,11 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   }
   if (!res.ok) {
     const err = (data ?? {}) as { error?: string; message?: string };
-    throw new ApiError(res.status, err.error ?? "error", err.message ?? "Something went wrong. Try again.");
+    throw new ApiError(
+      res.status,
+      err.error ?? "error",
+      err.message ?? "Something went wrong. Try again.",
+    );
   }
   return data as T;
 }

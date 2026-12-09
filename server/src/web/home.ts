@@ -45,7 +45,11 @@ export function homeData(core: Core, me: Person, route: Route): HomeData {
     me: views.person(me),
     publicUrl: core.settings.publicUrl(),
     agents: agentsInOrder(core.agents, me).map(views.agent),
-    approvals: { held: core.approvals.heldFor(me.id).map(views.held), consents: consentCards(core, me), questions: questionCards(core, me) },
+    approvals: {
+      held: core.approvals.heldFor(me.id).map(views.held),
+      consents: consentCards(core, me),
+      questions: questionCards(core, me),
+    },
     workspaces: workspaceViews(core, me).list(),
     workspacePage,
     route: resolved,
@@ -94,8 +98,12 @@ export function homePage(core: Core): Hono<PersonEnv> {
   route.get("/", (c) => page(c, { page: "today" }));
   route.get("/activity", (c) => page(c, { page: "activity" }));
   route.get("/a/:agentId", (c) => page(c, { page: "agent", id: c.req.param("agentId") }));
-  route.get("/p/:workspaceId", (c) => page(c, { page: "workspace", id: c.req.param("workspaceId") }));
+  route.get("/p/:workspaceId", (c) =>
+    page(c, { page: "workspace", id: c.req.param("workspaceId") }),
+  );
   // The Agents page is gone: each Portico lists its agents, and Settings has every computer's. Old links go home.
-  route.get("/agents", (c) => (c.get("person") ? c.redirect("/", 303) : page(c, { page: "today" })));
+  route.get("/agents", (c) =>
+    c.get("person") ? c.redirect("/", 303) : page(c, { page: "today" }),
+  );
   return route;
 }

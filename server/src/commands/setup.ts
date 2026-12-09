@@ -36,7 +36,9 @@ export async function setupCommand(args: string[], io: CliIo): Promise<number> {
     return 1;
   }
   if (config.descopeProjectId) {
-    io.err("This Portico server signs people in with Descope (PORTICO_DESCOPE_PROJECT_ID): signing in creates each account, so there is no setup link.");
+    io.err(
+      "This Portico server signs people in with Descope (PORTICO_DESCOPE_PROJECT_ID): signing in creates each account, so there is no setup link.",
+    );
     return 1;
   }
   // A missing database means a different folder or PORTICO_DATA_DIR than serve's: a link made here wouldn't work there.
@@ -50,10 +52,13 @@ export async function setupCommand(args: string[], io: CliIo): Promise<number> {
   // which also signs where the chained record begins (core/chain.ts). So the folder is looked at first, and left alone.
   try {
     const look = openReadOnly(DIRECTORY, resolve(io.cwd, config.dbPath));
-    const version = (look.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+    const version = (look.query("PRAGMA user_version").get() as { user_version: number })
+      .user_version;
     look.close();
     if (version < SCHEMA_VERSION) {
-      io.err("This data folder is from an earlier Portico. Start Portico with portico serve once, which upgrades the folder, then run portico setup again.");
+      io.err(
+        "This data folder is from an earlier Portico. Start Portico with portico serve once, which upgrades the folder, then run portico setup again.",
+      );
       return 1;
     }
   } catch (err) {
@@ -85,7 +90,9 @@ export async function setupCommand(args: string[], io: CliIo): Promise<number> {
     io.out(done ? RESET_LINK_LINE : SETUP_LINK_LINE);
     io.out(`  ${base}/setup#${token}`);
     if (!config.publicUrl && !saved && !platformUrl(io.env)) {
-      io.out(`If a browser reaches Portico at another address, use that address in place of ${base}.`);
+      io.out(
+        `If a browser reaches Portico at another address, use that address in place of ${base}.`,
+      );
     }
     return 0;
   } finally {

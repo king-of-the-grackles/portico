@@ -1,9 +1,21 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  CallToolRequestSchema,
+  type CallToolResult,
+  ListToolsRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
 import { frameNotice, InboxDelivery, stopNotice } from "./delivery";
 import { INSTRUCTIONS } from "./instructions";
 import { errorName, type Logger } from "./log";
-import { type DeliveryTier, type Inbox, type MessageView, type PorticoClient, startsTurn, type StatusReport, type StreamRegistration } from "./portico-client";
+import {
+  type DeliveryTier,
+  type Inbox,
+  type MessageView,
+  type PorticoClient,
+  startsTurn,
+  type StatusReport,
+  type StreamRegistration,
+} from "./portico-client";
 import { declaresTasks, TASKS_EXTENSION, taskHandle, taskRequests } from "./mcp-tasks";
 import { type InboxSocket, SocketError } from "./socket";
 import type { SessionWatcher } from "./status";
@@ -29,10 +41,12 @@ export const FOLDER_OFF_NOTE =
   "Sessions in this folder stay off Portico. To join from this folder, run /portico:on, then restart this session.";
 
 /** What a tool call gets in a session that just joined, before Portico has registered the session. */
-export const JOINING_NOTE = "Portico hasn't registered this session yet. Try again in a few seconds.";
+export const JOINING_NOTE =
+  "Portico hasn't registered this session yet. Try again in a few seconds.";
 
 /** What a tool call gets on a computer that hasn't joined Portico. */
-export const NOT_JOINED_NOTE = "This computer hasn't joined Portico. To join, run /portico:join with the Portico server's address, such as /portico:join https://portico.example.com.";
+export const NOT_JOINED_NOTE =
+  "This computer hasn't joined Portico. To join, run /portico:join with the Portico server's address, such as /portico:join https://portico.example.com.";
 
 /** Posted into a session that joined while open: the computer joined Portico, and Portico registered the session. */
 export function joinedNotice(name: string): string {
@@ -120,7 +134,11 @@ export interface ConversationLink {
   /** Resolves once the search for the conversation is over, or after `ms`. */
   settled(ms: number): Promise<void>;
   /** A tool call reached this server. Returns the answer when the call was the link's own, finding the conversation. */
-  called(name: string, args: Record<string, unknown>, meta: Record<string, unknown> | undefined): CallToolResult | null;
+  called(
+    name: string,
+    args: Record<string, unknown>,
+    meta: Record<string, unknown> | undefined,
+  ): CallToolResult | null;
   /** Portico has something for the session. */
   nudge(): void;
 }
@@ -161,7 +179,9 @@ export interface PorticoPluginDeps {
   /** Test override for the pauses before retrying a post the socket didn't take. */
   deliveryRetryMs?: number[];
   /** Test overrides for the live stream. */
-  stream?: Partial<Pick<StreamClientOptions, "silenceMs" | "initialBackoffMs" | "maxBackoffMs" | "random">>;
+  stream?: Partial<
+    Pick<StreamClientOptions, "silenceMs" | "initialBackoffMs" | "maxBackoffMs" | "random">
+  >;
   /** Claude Code only: Portico's skills, read from the Portico server. Absent, the skills list is empty. */
   skills?: PorticoSkills | null;
 }
@@ -173,7 +193,11 @@ export interface PorticoPluginDeps {
  */
 function capabilities(host: Host) {
   const skills = host.client === "claude-code" ? SKILLS_CAPABILITIES : { extensions: {} };
-  return { tools: { listChanged: true }, ...skills, extensions: { ...skills.extensions, [TASKS_EXTENSION]: {} } };
+  return {
+    tools: { listChanged: true },
+    ...skills,
+    extensions: { ...skills.extensions, [TASKS_EXTENSION]: {} },
+  };
 }
 
 export interface PorticoPlugin {
@@ -201,7 +225,11 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
   /** Without a socket: notices waiting for the next tool result. */
   const notes: string[] = [];
   /** While quiet, the note a tool call gets instead of a tool; null when the tools are offered. */
-  let quiet: string | null = deps.folder?.off ? host.folderOffNote : deps.joining ? JOINING_NOTE : null;
+  let quiet: string | null = deps.folder?.off
+    ? host.folderOffNote
+    : deps.joining
+      ? JOINING_NOTE
+      : null;
   const server =
     deps.server ??
     new Server(
@@ -225,49 +253,60 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
   }));
   // Skills are the same in a folder that is off Portico: how-to text, read from the server, and no tool.
   if (host.client === "claude-code") serveSkills(server, deps.skills ?? null);
-  server.setRequestHandler(CallToolRequestSchema, async (request, extra): Promise<CallToolResult> => {
-    const args = (request.params.arguments ?? {}) as Record<string, unknown>;
-    // The link's own call, finding which conversation this server belongs to: not the model's, and never run.
-    const own = link?.called(request.params.name, args, request.params._meta as Record<string, unknown> | undefined);
-    if (own) return own;
-    // Codex's Stop hook, not the model: its answer is read as hook output, so it carries nothing else. The turn is over,
-    // so the conversation shows as available on Portico.
-    if (isStopHook(host, request.params.name, args)) {
-      if (quiet !== null) return NO_DECISION;
-      guessCodexStatus("idle");
-      return stopHook(extra.signal);
-    }
-    // Without Codex's own status, a Portico tool call means the conversation is in a turn.
-    if (quiet === null) guessCodexStatus("busy");
-    // A conversation Portico can wake needn't wait: a turn starts when something arrives.
-    const wakes = link?.canWake === true;
-    const sent: { value?: { message: MessageView; delivery: DeliveryTier; note: string | null } } = {};
-    const result: CallToolResult =
-      quiet !== null
-        ? { content: [{ type: "text", text: quiet }], isError: true }
-        : // A cancelled call (Esc) ends its request, so a waiting check_inbox picks up nothing.
-          await runTool(client, request.params.name, args, extra.signal, {
-            replyHint: socket ? null : wakes ? WAKE_HINT : WAIT_HINT,
-            noWait: wakes,
-            sent: (value) => {
-              sent.value = value;
-            },
-          });
-    // A call that declares MCP's Tasks extension gets a task handle for a conversation it starts. The message is sent
-    // either way: when Portico can't give the handle, the call keeps its usual answer. Notices wait for the next result.
-    if (sent.value && declaresTasks(request.params)) {
-      const handle = await taskHandle(client, sent.value, extra.signal).catch((err) => {
-        log("warn", "task_handle_failed", { error: errorName(err) });
-        return null;
-      });
-      // The SDK checks a tools/call answer as a CallToolResult: a handle passes, with an empty content added.
-      if (handle) return handle as CallToolResult;
-    }
-    for (const text of notes.splice(0)) result.content.push({ type: "text", text });
-    return result;
-  });
+  server.setRequestHandler(
+    CallToolRequestSchema,
+    async (request, extra): Promise<CallToolResult> => {
+      const args = (request.params.arguments ?? {}) as Record<string, unknown>;
+      // The link's own call, finding which conversation this server belongs to: not the model's, and never run.
+      const own = link?.called(
+        request.params.name,
+        args,
+        request.params._meta as Record<string, unknown> | undefined,
+      );
+      if (own) return own;
+      // Codex's Stop hook, not the model: its answer is read as hook output, so it carries nothing else. The turn is over,
+      // so the conversation shows as available on Portico.
+      if (isStopHook(host, request.params.name, args)) {
+        if (quiet !== null) return NO_DECISION;
+        guessCodexStatus("idle");
+        return stopHook(extra.signal);
+      }
+      // Without Codex's own status, a Portico tool call means the conversation is in a turn.
+      if (quiet === null) guessCodexStatus("busy");
+      // A conversation Portico can wake needn't wait: a turn starts when something arrives.
+      const wakes = link?.canWake === true;
+      const sent: {
+        value?: { message: MessageView; delivery: DeliveryTier; note: string | null };
+      } = {};
+      const result: CallToolResult =
+        quiet !== null
+          ? { content: [{ type: "text", text: quiet }], isError: true }
+          : // A cancelled call (Esc) ends its request, so a waiting check_inbox picks up nothing.
+            await runTool(client, request.params.name, args, extra.signal, {
+              replyHint: socket ? null : wakes ? WAKE_HINT : WAIT_HINT,
+              noWait: wakes,
+              sent: (value) => {
+                sent.value = value;
+              },
+            });
+      // A call that declares MCP's Tasks extension gets a task handle for a conversation it starts. The message is sent
+      // either way: when Portico can't give the handle, the call keeps its usual answer. Notices wait for the next result.
+      if (sent.value && declaresTasks(request.params)) {
+        const handle = await taskHandle(client, sent.value, extra.signal).catch((err) => {
+          log("warn", "task_handle_failed", { error: errorName(err) });
+          return null;
+        });
+        // The SDK checks a tools/call answer as a CallToolResult: a handle passes, with an empty content added.
+        if (handle) return handle as CallToolResult;
+      }
+      for (const text of notes.splice(0)) result.content.push({ type: "text", text });
+      return result;
+    },
+  );
   // tasks/get, tasks/update and tasks/cancel go to Portico; any other method is still "Method not found".
-  server.fallbackRequestHandler = taskRequests(client, () => quiet) as NonNullable<Server["fallbackRequestHandler"]>;
+  server.fallbackRequestHandler = taskRequests(client, () => quiet) as NonNullable<
+    Server["fallbackRequestHandler"]
+  >;
 
   /** Codex only: reports the conversation's status, once per change and in order. A failed report is only logged. */
   let lastCodexStatus: StatusReport["status"] | null = null;
@@ -307,7 +346,11 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
       const text = stopHookOutput(pending);
       if (!text) return NO_DECISION;
       await client.ackDeliveries(
-        { messages: pending.messages.map((m) => m.id), updates: pending.updates.map((u) => u.message_id), notices: (pending.notices ?? []).map((n) => n.id) },
+        {
+          messages: pending.messages.map((m) => m.id),
+          updates: pending.updates.map((u) => u.message_id),
+          notices: (pending.notices ?? []).map((n) => n.id),
+        },
         { signal, timeoutMs: STOP_HOOK_MS },
       );
       return signal.aborted ? NO_DECISION : { content: [{ type: "text", text }] };
@@ -321,7 +364,10 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
   const setQuiet = (note: string | null) => {
     const changed = (quiet === null) !== (note === null);
     quiet = note;
-    if (changed) server.sendToolListChanged().catch((err) => log("warn", "tool_list_notice_failed", { error: errorName(err) }));
+    if (changed)
+      server
+        .sendToolListChanged()
+        .catch((err) => log("warn", "tool_list_notice_failed", { error: errorName(err) }));
   };
 
   const post = async (text: string) => {
@@ -331,7 +377,13 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
     }
     await socket
       .post(frameNotice(text))
-      .catch((err) => log("warn", "notice_failed", err instanceof SocketError ? { code: err.code } : { error: errorName(err) }));
+      .catch((err) =>
+        log(
+          "warn",
+          "notice_failed",
+          err instanceof SocketError ? { code: err.code } : { error: errorName(err) },
+        ),
+      );
   };
 
   // Only with a socket: without one, the session picks messages up with check_inbox and the Stop hook.
@@ -346,10 +398,15 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
     : null;
 
   const onHello = (data: unknown) => {
-    const { address, name, handle } = (data ?? {}) as { address?: unknown; name?: unknown; handle?: unknown };
+    const { address, name, handle } = (data ?? {}) as {
+      address?: unknown;
+      name?: unknown;
+      handle?: unknown;
+    };
     if (typeof address === "string") log("info", "session_registered", { address });
     // What this session signs as, and what a message signed for it is addressed to.
-    if (typeof address === "string" && typeof name === "string") client.knownAs?.(address, name, typeof handle === "string" ? handle : null);
+    if (typeof address === "string" && typeof name === "string")
+      client.knownAs?.(address, name, typeof handle === "string" ? handle : null);
     // Portico registered the session, so the folder is on there, whatever the local copy said.
     if (quiet === host.folderOffNote) deps.folder?.record(false);
     setQuiet(null);
@@ -368,11 +425,23 @@ export function createPorticoPlugin(deps: PorticoPluginDeps): PorticoPlugin {
 
   /** The owner renamed the session: other agents now address it by the new name, so Claude hears the new one. */
   const onRenamed = (data: unknown) => {
-    const { address, name, handle } = (data ?? {}) as { address?: unknown; name?: unknown; handle?: unknown };
-    if (typeof address !== "string" || typeof name !== "string" || !SAFE_NAME.test(address) || !SAFE_NAME.test(name)) return;
+    const { address, name, handle } = (data ?? {}) as {
+      address?: unknown;
+      name?: unknown;
+      handle?: unknown;
+    };
+    if (
+      typeof address !== "string" ||
+      typeof name !== "string" ||
+      !SAFE_NAME.test(address) ||
+      !SAFE_NAME.test(name)
+    )
+      return;
     log("info", "session_renamed", { address });
     client.knownAs?.(address, name, typeof handle === "string" ? handle : null);
-    void post(`This session is now \`${name}\` on Portico (address \`${address}\`). Other agents send messages to that name.`);
+    void post(
+      `This session is now \`${name}\` on Portico (address \`${address}\`). Other agents send messages to that name.`,
+    );
   };
 
   const stream: StreamClient = new StreamClient({
@@ -448,9 +517,15 @@ export function createWaitingServer(host: Host = CLAUDE_CODE_HOST): Server {
     { capabilities: capabilities(host), ...(codex ? { instructions: host.instructions } : {}) },
   );
   if (!codex) serveSkills(server, null);
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: codex ? [...TOOLS, ...PORTICO_TOOLS] : [] }));
+  server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: codex ? [...TOOLS, ...PORTICO_TOOLS] : [],
+  }));
   server.setRequestHandler(CallToolRequestSchema, (request) =>
-    isStopHook(host, request.params.name, (request.params.arguments ?? {}) as Record<string, unknown>)
+    isStopHook(
+      host,
+      request.params.name,
+      (request.params.arguments ?? {}) as Record<string, unknown>,
+    )
       ? NO_DECISION
       : { content: [{ type: "text", text: host.notJoinedNote }], isError: true },
   );

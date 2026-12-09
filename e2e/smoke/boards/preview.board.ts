@@ -24,7 +24,10 @@ export default {
       name: "question",
       as: "chris",
       path: "{question}",
-      do: [{ click: "Something else" }, { fill: "Your answer to Grok Bot", with: "Ship on Friday if the review can start today." }],
+      do: [
+        { click: "Something else" },
+        { fill: "Your answer to Grok Bot", with: "Ship on Friday if the review can start today." },
+      ],
       says: "On the question's own page he picks Something else and types his answer. Nothing goes to the agent until Send answer.",
     },
     {

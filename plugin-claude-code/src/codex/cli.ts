@@ -2,7 +2,14 @@
 // Codex starts for each conversation (see server.ts).
 import { realpathSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { computerConfigPath, ComputerFileError, readComputerFile, realFolder, removeComputerFile, writeFileAtomically } from "../computer";
+import {
+  computerConfigPath,
+  ComputerFileError,
+  readComputerFile,
+  realFolder,
+  removeComputerFile,
+  writeFileAtomically,
+} from "../computer";
 import { CommandError, withoutControls } from "../computer-api";
 import { notJoined, switchFolder } from "../folders";
 import { JOIN_USAGE, parseJoinArgs, stillWaiting } from "../cli-run";
@@ -54,7 +61,11 @@ Commands:
   help            Show this message.`;
 
 /** Runs one command and returns the exit code. CommandError and ComputerFileError messages go to `err`. */
-export async function runCodexCli(argv: string[], io: CodexCliIo, deps: CodexCliDeps = {}): Promise<number> {
+export async function runCodexCli(
+  argv: string[],
+  io: CodexCliIo,
+  deps: CodexCliDeps = {},
+): Promise<number> {
   const [command, ...args] = argv;
   try {
     switch (command) {
@@ -125,7 +136,16 @@ async function join(args: string[], io: CodexCliIo, deps: CodexCliDeps): Promise
   try {
     joined = await joinComputer(
       { address: parsed.address || undefined, name, replace, client: "codex", waitSeconds, code },
-      { configPath, fetch: deps.fetch, hostname: deps.hostname, out: io.out, now: deps.now, sleep: deps.sleep, pollMs: deps.pollMs, readCode: deps.readCode },
+      {
+        configPath,
+        fetch: deps.fetch,
+        hostname: deps.hostname,
+        out: io.out,
+        now: deps.now,
+        sleep: deps.sleep,
+        pollMs: deps.pollMs,
+        readCode: deps.readCode,
+      },
     );
   } catch (err) {
     if (!(err instanceof JoinWaiting)) throw err;
@@ -133,9 +153,13 @@ async function join(args: string[], io: CodexCliIo, deps: CodexCliDeps): Promise
     return 0;
   }
   if (joined.already) {
-    io.out(`This computer is already on Portico at ${joined.url} as computer "${withoutControls(joined.computer)}". Nothing to allow.`);
+    io.out(
+      `This computer is already on Portico at ${joined.url} as computer "${withoutControls(joined.computer)}". Nothing to allow.`,
+    );
   } else if (joined.rekeyed) {
-    io.out(`Computer "${withoutControls(joined.computer)}" on Portico at ${joined.url} has a new signing key. Its name, its agents and its token stay unchanged.`);
+    io.out(
+      `Computer "${withoutControls(joined.computer)}" on Portico at ${joined.url} has a new signing key. Its name, its agents and its token stay unchanged.`,
+    );
   } else {
     io.out(`Joined Portico at ${joined.url} as computer "${joined.computer}".`);
     io.out(`Wrote ${joined.path} (mode 600).`);
@@ -147,7 +171,9 @@ async function join(args: string[], io: CodexCliIo, deps: CodexCliDeps): Promise
     );
   }
   for (const folder of joined.unsynced) {
-    io.out(`${folder} was off before, but Portico couldn't be told to keep the folder off. Run off there again.`);
+    io.out(
+      `${folder} was off before, but Portico couldn't be told to keep the folder off. Run off there again.`,
+    );
   }
 
   const home = codexHome(io.env);
@@ -169,7 +195,9 @@ async function join(args: string[], io: CodexCliIo, deps: CodexCliDeps): Promise
     "Without the Stop hook, a message that arrives during a turn waits until Codex checks its inbox.",
   );
   if (hook) io.out(hook);
-  io.out("Next: in Codex, open /hooks and approve the Portico Stop hook. Codex skips a new hook until a person approves the hook.");
+  io.out(
+    "Next: in Codex, open /hooks and approve the Portico Stop hook. Codex skips a new hook until a person approves the hook.",
+  );
   io.out(
     "Then start a new Codex conversation (or restart Codex). Conversations join Portico as <repo>-codex@<computer>, one " +
       "agent per folder; conversations already open don't.",
@@ -184,13 +212,18 @@ async function update(args: string[], io: CodexCliIo, deps: CodexCliDeps): Promi
   if (!file) throw new CommandError(notJoined(configPath));
   let res: Response;
   try {
-    res = await (deps.fetch ?? fetch)(`${file.url}${BRIDGE_PATH}`, { redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    res = await (deps.fetch ?? fetch)(`${file.url}${BRIDGE_PATH}`, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(30_000),
+    });
   } catch {
     throw new CommandError(`Portico at ${file.url} could not be reached. Nothing changed.`);
   }
   const type = res.headers.get("content-type") ?? "";
   if (!res.ok || !type.includes("javascript")) {
-    throw new CommandError(`Portico at ${file.url} didn't send the bridge (HTTP ${res.status}). Nothing changed.`);
+    throw new CommandError(
+      `Portico at ${file.url} didn't send the bridge (HTTP ${res.status}). Nothing changed.`,
+    );
   }
   const bridge = bridgeFile(deps);
   writeFileAtomically(bridge, await res.text(), 0o644);
@@ -198,7 +231,12 @@ async function update(args: string[], io: CodexCliIo, deps: CodexCliDeps): Promi
   return 0;
 }
 
-async function folderSwitch(args: string[], io: CodexCliIo, deps: CodexCliDeps, joins: boolean): Promise<number> {
+async function folderSwitch(
+  args: string[],
+  io: CodexCliIo,
+  deps: CodexCliDeps,
+  joins: boolean,
+): Promise<number> {
   const usage = joins ? "on [folder]" : "off [folder]";
   const option = args.find((arg) => arg.startsWith("--"));
   if (option !== undefined) return usageError(io, `Unknown option: ${option}.`, usage);
@@ -228,7 +266,11 @@ function status(args: string[], io: CodexCliIo): number {
   }
   io.out(`Computer "${file.computer}" on ${file.url}.`);
   io.out(`Computer file: ${path}`);
-  io.out(file.off.length === 0 ? "Folders off Portico: none." : ["Folders off Portico:", ...file.off.map((f) => `  ${f}`)].join("\n"));
+  io.out(
+    file.off.length === 0
+      ? "Folders off Portico: none."
+      : ["Folders off Portico:", ...file.off.map((f) => `  ${f}`)].join("\n"),
+  );
   return 0;
 }
 
@@ -243,11 +285,17 @@ async function leave(args: string[], io: CodexCliIo, deps: CodexCliDeps): Promis
     io.out(`${err.message} Portico wasn't told; remove the computer in Settings › Computers.`);
   }
   if (file) {
-    const told = await tellPortico(file, deps.fetch, proofHeaders(configPath, file, "DELETE", "/api/computer", { now: deps.now }));
+    const told = await tellPortico(
+      file,
+      deps.fetch,
+      proofHeaders(configPath, file, "DELETE", "/api/computer", { now: deps.now }),
+    );
     io.out(told.text);
     // Still on Portico and refused: nothing is removed here either, so there is still something to leave with.
     if (told.outcome === "refused" && file.key) {
-      io.out(`Nothing was removed on this computer: ${configPath} and Portico's entries in Codex's files are as they were. Once the computer is removed in Settings, or the keychain is unlocked, run leave again.`);
+      io.out(
+        `Nothing was removed on this computer: ${configPath} and Portico's entries in Codex's files are as they were. Once the computer is removed in Settings, or the keychain is unlocked, run leave again.`,
+      );
       return 1;
     }
   }
@@ -259,6 +307,8 @@ async function leave(args: string[], io: CodexCliIo, deps: CodexCliDeps): Promis
     io.out("Removed this computer's signing key.");
   }
   for (const line of removeFromCodex(codexHome(io.env))) io.out(line);
-  io.out(`This computer has left Portico. To remove the bridge too, delete ${bridgeFile(deps)} (in ${dirname(bridgeFile(deps))}).`);
+  io.out(
+    `This computer has left Portico. To remove the bridge too, delete ${bridgeFile(deps)} (in ${dirname(bridgeFile(deps))}).`,
+  );
   return 0;
 }

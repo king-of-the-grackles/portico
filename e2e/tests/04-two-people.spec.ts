@@ -4,7 +4,10 @@ import { expect, test, unique } from "../lib/fixtures";
 
 const UNKNOWN_ID = "00000000-0000-4000-8000-000000000000";
 
-test("a shared Portico joins two people's agents, and each person's own conversations stay private", async ({ world, browserAs }) => {
+test("a shared Portico joins two people's agents, and each person's own conversations stay private", async ({
+  world,
+  browserAs,
+}) => {
   const alice = await world.person("alice");
   const probe = await world.agent("alice", "probe");
   await world.agent("alice", "helper");
@@ -14,12 +17,18 @@ test("a shared Portico joins two people's agents, and each person's own conversa
   const page = await browserAs(alice);
   const porticoName = unique(`E2E Launch ${world.runId}`);
   await page.goto("/");
-  await page.getByRole("link", { name: "New Portico" }).or(page.getByRole("button", { name: "New Portico" })).first().click();
+  await page
+    .getByRole("link", { name: "New Portico" })
+    .or(page.getByRole("button", { name: "New Portico" }))
+    .first()
+    .click();
   await page.getByLabel("Name").fill(porticoName);
   await page.getByRole("checkbox", { name: "probe" }).click();
   await page.getByRole("checkbox", { name: "helper" }).click();
   await page.getByRole("button", { name: "Create Portico" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: `${porticoName} Portico`, exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: `${porticoName} Portico`, exact: true }),
+  ).toBeVisible();
   await expect(page).toHaveURL(/\/p\/[0-9a-f-]+$/);
   const porticoId = page.url().split("/p/")[1]!;
 
@@ -48,7 +57,11 @@ test("a shared Portico joins two people's agents, and each person's own conversa
 
   // ---- the two agents exchange a DM through the shared Portico, each naming the other as <handle>/<name> ----
   const subject = unique("Venue for the launch");
-  const sent = await scout.send({ to: `${alice.handle}/probe`, subject, text: "Is the venue booked?" });
+  const sent = await scout.send({
+    to: `${alice.handle}/probe`,
+    subject,
+    text: "Is the venue booked?",
+  });
   expect(sent.portico.id).toBe(porticoId);
   expect(sent.delivery).not.toBe("held");
   const asked = await probe.receive(subject);
@@ -60,7 +73,9 @@ test("a shared Portico joins two people's agents, and each person's own conversa
   // ---- Bob's own conversations: his two agents, in his own Portico ----
   const owl = await world.agent("bob", "owl");
   const secretSubject = unique("Bob's private note");
-  const privateMessage = (await scout.send({ to: "owl", subject: secretSubject, text: "Only Bob's agents read this." })).message;
+  const privateMessage = (
+    await scout.send({ to: "owl", subject: secretSubject, text: "Only Bob's agents read this." })
+  ).message;
   await owl.receive(secretSubject);
   const bobOwn = bobSees.porticos.find((p: any) => p.kind === "own");
 
@@ -68,13 +83,20 @@ test("a shared Portico joins two people's agents, and each person's own conversa
   const bobApi = await world.apiFor(bob);
   expect((await bobApi.get(`/api/threads/${privateMessage.thread_id}`)).status()).toBe(200);
   expect((await bobApi.get(`/api/tasks/${privateMessage.id}`)).status()).toBe(200);
-  const owlId = (await (await bobApi.get("/api/agents")).json()).agents.find((a: any) => a.name === "owl").id;
+  const owlId = (await (await bobApi.get("/api/agents")).json()).agents.find(
+    (a: any) => a.name === "owl",
+  ).id;
   await bobApi.dispose();
 
   // Alice, by the API: each answers exactly like an ID nobody has.
   const aliceApi = await world.apiFor(alice);
   for (const path of ["/api/threads/", "/api/tasks/", "/api/porticos/", "/api/agents/"]) {
-    const real = { "/api/threads/": privateMessage.thread_id, "/api/tasks/": privateMessage.id, "/api/porticos/": bobOwn.id, "/api/agents/": owlId }[path]!;
+    const real = {
+      "/api/threads/": privateMessage.thread_id,
+      "/api/tasks/": privateMessage.id,
+      "/api/porticos/": bobOwn.id,
+      "/api/agents/": owlId,
+    }[path]!;
     const theirs = await aliceApi.get(path + real);
     const nobodys = await aliceApi.get(path + UNKNOWN_ID);
     expect(theirs.status(), `${path}<Bob's>`).toBe(404);
@@ -93,6 +115,16 @@ test("a shared Portico joins two people's agents, and each person's own conversa
   await expect(page.getByText(secretSubject)).toHaveCount(0);
 
   // Alice's agent gets no further than Alice: not the task, and no way to write to Bob's other agent.
-  expect((await probe.raw("GET", `/tasks/${privateMessage.id}`)).status).toBe((await probe.raw("GET", `/tasks/${UNKNOWN_ID}`)).status);
-  expect((await probe.raw("POST", "/messages", { to: `${bob.handle}/owl`, subject: "hello", text: "hello" })).status).toBeGreaterThanOrEqual(400);
+  expect((await probe.raw("GET", `/tasks/${privateMessage.id}`)).status).toBe(
+    (await probe.raw("GET", `/tasks/${UNKNOWN_ID}`)).status,
+  );
+  expect(
+    (
+      await probe.raw("POST", "/messages", {
+        to: `${bob.handle}/owl`,
+        subject: "hello",
+        text: "hello",
+      })
+    ).status,
+  ).toBeGreaterThanOrEqual(400);
 });

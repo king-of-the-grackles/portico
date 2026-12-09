@@ -6,7 +6,11 @@ import { join } from "node:path";
 
 /** Where Codex keeps the app-server's control socket, under its home (CODEX_HOME, default ~/.codex). */
 export function controlSocketPath(env: Record<string, string | undefined>): string {
-  return join(env.CODEX_HOME?.trim() || join(homedir(), ".codex"), "app-server-control", "app-server-control.sock");
+  return join(
+    env.CODEX_HOME?.trim() || join(homedir(), ".codex"),
+    "app-server-control",
+    "app-server-control.sock",
+  );
 }
 
 /** A request the app-server refused, or one that never got an answer. */
@@ -40,7 +44,11 @@ export interface ConnectOptions {
   WebSocket?: typeof WebSocket;
 }
 
-type Pending = { resolve: (value: unknown) => void; reject: (err: AppServerError) => void; timer: ReturnType<typeof setTimeout> };
+type Pending = {
+  resolve: (value: unknown) => void;
+  reject: (err: AppServerError) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
 
 /**
  * Connects and introduces itself. Throws AppServerError when there's no app-server on the socket: Codex's desktop app,
@@ -88,14 +96,21 @@ export async function connectAppServer(opts: ConnectOptions): Promise<AppServer>
   ws.onerror = () => end();
   ws.onclose = () => end();
   ws.onmessage = (event) => {
-    let message: { id?: unknown; method?: unknown; params?: unknown; result?: unknown; error?: { code?: unknown; message?: unknown } };
+    let message: {
+      id?: unknown;
+      method?: unknown;
+      params?: unknown;
+      result?: unknown;
+      error?: { code?: unknown; message?: unknown };
+    };
     try {
       message = JSON.parse(String(event.data));
     } catch {
       return;
     }
     if (typeof message.method === "string") {
-      if (message.id === undefined) for (const listener of notificationListeners) listener(message.method, message.params);
+      if (message.id === undefined)
+        for (const listener of notificationListeners) listener(message.method, message.params);
       return;
     }
     const p = typeof message.id === "number" ? pending.get(message.id) : undefined;
@@ -104,7 +119,12 @@ export async function connectAppServer(opts: ConnectOptions): Promise<AppServer>
     pending.delete(message.id as number);
     if (message.error) {
       const code = typeof message.error.code === "number" ? message.error.code : -1;
-      p.reject(new AppServerError(code, typeof message.error.message === "string" ? message.error.message : "The request failed."));
+      p.reject(
+        new AppServerError(
+          code,
+          typeof message.error.message === "string" ? message.error.message : "The request failed.",
+        ),
+      );
     } else p.resolve(message.result);
   };
 

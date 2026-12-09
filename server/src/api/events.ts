@@ -112,7 +112,10 @@ export function eventRoutes(core: Core, opts: { heartbeatMs?: number } = {}): Ho
         conn.send("hello", { personId: person.id });
         while (open) {
           let timer: ReturnType<typeof setTimeout> | undefined;
-          await Promise.race([new Promise<void>((resolve) => (timer = setTimeout(resolve, heartbeatMs))), ended]);
+          await Promise.race([
+            new Promise<void>((resolve) => (timer = setTimeout(resolve, heartbeatMs))),
+            ended,
+          ]);
           clearTimeout(timer);
           // A session that ended while the page stayed open (signed out elsewhere, run out, the person removed) ends the stream.
           if (open && !conn.live!()) end();

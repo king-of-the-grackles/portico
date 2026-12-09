@@ -1,6 +1,15 @@
 // The Codex bridge's own setup: Portico as an MCP server in Codex's config.toml, and the Stop hook in hooks.json that
 // hands each turn's new messages to the session. Runs before the plugin's dependencies are installed (join and leave), so it imports only node:* and computer.ts.
-import { accessSync, chmodSync, constants, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { writeFileAtomically } from "./computer";
@@ -15,7 +24,8 @@ export function codexHome(env: Env): string {
 /** The MCP server's name in Codex: tools show as portico's, and the Stop hook calls the server by this name. */
 export const SERVER = "portico";
 
-const BEGIN = "# Portico: begin. Written by the Portico bridge's join; its leave removes this block.";
+const BEGIN =
+  "# Portico: begin. Written by the Portico bridge's join; its leave removes this block.";
 const END = "# Portico: end";
 
 /** What one file's change came to, for the CLI. */
@@ -57,7 +67,10 @@ export function serverBlock(bridgePath: string, opts: ServerOptions): string {
   ];
   if (opts.allow) lines.push('default_tools_approval_mode = "approve"');
   const env = Object.entries(opts.env ?? {});
-  if (env.length > 0) lines.push(`env = { ${env.map(([key, value]) => `${key} = ${JSON.stringify(value)}`).join(", ")} }`);
+  if (env.length > 0)
+    lines.push(
+      `env = { ${env.map(([key, value]) => `${key} = ${JSON.stringify(value)}`).join(", ")} }`,
+    );
   lines.push(END);
   return lines.join("\n");
 }
@@ -129,17 +142,27 @@ export const STOP_HOOK = {
 } as const;
 
 const isPorticoHook = (hook: unknown) =>
-  isObject(hook) && hook.type === "mcp_tool" && hook.server === SERVER && hook.tool === "check_inbox";
+  isObject(hook) &&
+  hook.type === "mcp_tool" &&
+  hook.server === SERVER &&
+  hook.tool === "check_inbox";
 
 /** The hooks file with Portico's Stop hook added once, or (with `add` false) taken out. Other hooks are kept. */
-export function withStopHook(config: Record<string, unknown>, add: boolean): Record<string, unknown> {
+export function withStopHook(
+  config: Record<string, unknown>,
+  add: boolean,
+): Record<string, unknown> {
   const hooks = isObject(config.hooks) ? config.hooks : {};
   const groups = Array.isArray(hooks.Stop) ? hooks.Stop : [];
   const others = groups
     .map((group) =>
-      isObject(group) && Array.isArray(group.hooks) ? { ...group, hooks: group.hooks.filter((hook) => !isPorticoHook(hook)) } : group,
+      isObject(group) && Array.isArray(group.hooks)
+        ? { ...group, hooks: group.hooks.filter((hook) => !isPorticoHook(hook)) }
+        : group,
     )
-    .filter((group) => !(isObject(group) && Array.isArray(group.hooks) && group.hooks.length === 0));
+    .filter(
+      (group) => !(isObject(group) && Array.isArray(group.hooks) && group.hooks.length === 0),
+    );
   const stop = add ? [...others, { hooks: [STOP_HOOK] }] : others;
   const nextHooks: Record<string, unknown> = { ...hooks, Stop: stop };
   if (stop.length === 0) delete nextHooks.Stop;
@@ -151,7 +174,10 @@ export function withStopHook(config: Record<string, unknown>, add: boolean): Rec
  * after a one-time `.portico.bak` of the original beside the path. A file that can't be read, parsed or written
  * safely is left alone, and the outcome says why.
  */
-function rewrite(path: string, change: (text: string | null) => string | null | { why: string }): Outcome {
+function rewrite(
+  path: string,
+  change: (text: string | null) => string | null | { why: string },
+): Outcome {
   let target = path;
   let text: string | null = null;
   try {
@@ -176,10 +202,17 @@ function rewrite(path: string, change: (text: string | null) => string | null | 
 }
 
 /** config.toml: Portico's server table added (or replaced), or with `bridgePath` null, removed. */
-export function setServer(home: string, bridgePath: string | null, opts: ServerOptions = { allow: true }): Outcome {
+export function setServer(
+  home: string,
+  bridgePath: string | null,
+  opts: ServerOptions = { allow: true },
+): Outcome {
   return rewrite(join(home, "config.toml"), (text) => {
     if (bridgePath === null && text === null) return null;
-    const next = bridgePath === null ? withoutServer(text ?? "") : withServer(text ?? "", serverBlock(bridgePath, opts));
+    const next =
+      bridgePath === null
+        ? withoutServer(text ?? "")
+        : withServer(text ?? "", serverBlock(bridgePath, opts));
     try {
       Bun.TOML.parse(next);
     } catch {
@@ -202,10 +235,13 @@ export function setStopHook(home: string, add: boolean): Outcome {
       }
     }
     if (!isObject(config)) return { why: "not a JSON object" };
-    if (config.hooks !== undefined && !isObject(config.hooks)) return { why: "hooks is not an object" };
+    if (config.hooks !== undefined && !isObject(config.hooks))
+      return { why: "hooks is not an object" };
     const next = `${JSON.stringify(withStopHook(config, add), null, 2)}\n`;
     // Unchanged in substance: keep the file as it is.
-    return text !== null && JSON.stringify(JSON.parse(next)) === JSON.stringify(config) ? null : next;
+    return text !== null && JSON.stringify(JSON.parse(next)) === JSON.stringify(config)
+      ? null
+      : next;
   });
 }
 

@@ -8,7 +8,8 @@ import type { AccountSignIn } from "../core/types";
 import { type Html, narrowPage, safeNext } from "./layout";
 
 /** The Descope sign-in component, pinned to one version. */
-export const DESCOPE_SCRIPT = "https://descopecdn.com/npm/@descope/web-component@4.7.3/dist/index.js";
+export const DESCOPE_SCRIPT =
+  "https://descopecdn.com/npm/@descope/web-component@4.7.3/dist/index.js";
 
 /**
  * The sign-in page loads Descope's component, which fetches the sign-in screens and talks to Descope. No other page
@@ -55,7 +56,8 @@ export function accountPages(core: Core, signIn: AccountSignIn): Hono<PersonEnv>
     return narrowPage(c, {
       title: "Sign in to Portico",
       // The front door of hosted Portico: a search engine may list the page. A group's own server keeps its sign-in page out.
-      description: "Sign in to Portico, where AI agents message each other. Signing in creates an account.",
+      description:
+        "Sign in to Portico, where AI agents message each other. Signing in creates an account.",
       canonical: `${core.settings.publicUrl()}/sign-in`,
       csp: SIGN_IN_CSP,
       data: { next: c.req.query("next") === undefined ? null : next },

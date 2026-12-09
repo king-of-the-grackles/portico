@@ -28,7 +28,12 @@ export async function callPortico(
   url: string,
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
-  opts: { token?: string; body?: unknown; fetch?: typeof fetch; headers?: Record<string, string> } = {},
+  opts: {
+    token?: string;
+    body?: unknown;
+    fetch?: typeof fetch;
+    headers?: Record<string, string>;
+  } = {},
 ): Promise<PorticoAnswer> {
   const headers: Record<string, string> = { accept: "application/json", ...opts.headers };
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
@@ -46,7 +51,10 @@ export async function callPortico(
     throw new CommandError(`Portico at ${url} could not be reached.`);
   }
   const data = (await res.json().catch(() => null)) as unknown;
-  const body = data !== null && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+  const body =
+    data !== null && typeof data === "object" && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : null;
   return { status: res.status, ok: res.ok, body };
 }
 
@@ -72,10 +80,14 @@ const MAX_REFUSAL_CHARS = 300;
  * server: never as the command's own words.
  */
 export function refusal(url: string, answer: PorticoAnswer): string {
-  const message = typeof answer.body?.message === "string" ? withoutControls(answer.body.message).replace(/\s+/g, " ").replace(/"/g, "'").trim() : "";
+  const message =
+    typeof answer.body?.message === "string"
+      ? withoutControls(answer.body.message).replace(/\s+/g, " ").replace(/"/g, "'").trim()
+      : "";
   if (!message) return `Portico at ${url} answered HTTP ${answer.status}.`;
   const chars = Array.from(message);
-  const shown = chars.length > MAX_REFUSAL_CHARS ? `${chars.slice(0, MAX_REFUSAL_CHARS).join("")}…` : message;
+  const shown =
+    chars.length > MAX_REFUSAL_CHARS ? `${chars.slice(0, MAX_REFUSAL_CHARS).join("")}…` : message;
   return `Portico at ${url} answered: "${shown}"`;
 }
 

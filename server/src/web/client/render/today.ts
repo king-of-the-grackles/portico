@@ -1,10 +1,30 @@
 // Today: what needs a decision, what's in progress, and what got done today. Pure: state in, HTML out.
-import { clock, CONTEXT_FULL_PERCENT, esc, ICON, longDate, PICK_ORDER, logo, plural, when } from "./common.js";
-import { renderConsentCard, renderHeldCard, renderQuestionCard, renderTaskRow, renderWaitingCard, taskHead, waitingAgents } from "./tasks.js";
+import {
+  clock,
+  CONTEXT_FULL_PERCENT,
+  esc,
+  ICON,
+  longDate,
+  PICK_ORDER,
+  logo,
+  plural,
+  when,
+} from "./common.js";
+import {
+  renderConsentCard,
+  renderHeldCard,
+  renderQuestionCard,
+  renderTaskRow,
+  renderWaitingCard,
+  taskHead,
+  waitingAgents,
+} from "./tasks.js";
 import type { HomeState, TaskView } from "./types.js";
 
 function joinNames(list: string[]): string {
-  return list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+  return list.length < 2
+    ? list.join("")
+    : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
 }
 
 /** No agents of the signed-in person yet: "Add your first agent". */
@@ -33,7 +53,10 @@ function contextLines(s: HomeState): string {
     .flatMap((a) =>
       a.reported.map((r, i) => {
         if (r.contextPercent === null || r.contextPercent < CONTEXT_FULL_PERCENT) return "";
-        const which = a.reported.length > 1 && r.startedAt ? ` in the session started ${clock(r.startedAt)}` : "";
+        const which =
+          a.reported.length > 1 && r.startedAt
+            ? ` in the session started ${clock(r.startedAt)}`
+            : "";
         const where = a.computer ? ` on ${a.computer.name}` : "";
         return `<p class="notice" role="status" data-key="ctx-${esc(a.id)}-${i}">${esc(`${a.display}: Context ${r.contextPercent}% full${which}, reported by the plugin${where}.`)}</p>`;
       }),

@@ -20,12 +20,41 @@ import { bearer, KEY_REPLACED, type Resolver, signedIn, unauthorized } from "./a
 import { type JsonRpcId, type JsonRpcRequest, parseRequest, rpcError, rpcResult } from "./jsonrpc";
 import { jsonBodyLimit } from "./limits";
 import { getAgentTask, listAgentTasks, taskToAskAbout, TASK_FILTERS } from "./tasks";
-import { declaresTasks, McpTasks, missingTasksCapability, TASK_METHODS, TASKS_EXTENSION } from "./mcp-tasks";
+import {
+  declaresTasks,
+  McpTasks,
+  missingTasksCapability,
+  TASK_METHODS,
+  TASKS_EXTENSION,
+} from "./mcp-tasks";
 import type { AgentViews } from "./views";
 import { cardPage } from "./card-page";
-import { CARD_MIME_TYPE, CARD_URI, cardNudge, cardText, type StatusCard, statusCard } from "./cards";
-import { runPorticoTool, PORTICO_TOOL_NAMES, type PorticoToolDeps, porticoFilter, porticoTools } from "./portico-tools";
-import { ASK_PERSON_SKILL, ETIQUETTE_SKILL, HANDOFFS_SKILL, JOIN_SKILL, porticoSkills, SKILL_MIME_TYPE, skillEntry, SKILLS_EXTENSION, skillUri } from "../skills";
+import {
+  CARD_MIME_TYPE,
+  CARD_URI,
+  cardNudge,
+  cardText,
+  type StatusCard,
+  statusCard,
+} from "./cards";
+import {
+  runPorticoTool,
+  PORTICO_TOOL_NAMES,
+  type PorticoToolDeps,
+  porticoFilter,
+  porticoTools,
+} from "./portico-tools";
+import {
+  ASK_PERSON_SKILL,
+  ETIQUETTE_SKILL,
+  HANDOFFS_SKILL,
+  JOIN_SKILL,
+  porticoSkills,
+  SKILL_MIME_TYPE,
+  skillEntry,
+  SKILLS_EXTENSION,
+  skillUri,
+} from "../skills";
 
 /** The versions a client picks with initialize. */
 export const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -45,9 +74,18 @@ const MODERN_CAPABILITIES = {
   tools: {},
   resources: {},
   events: {},
-  extensions: { [EVENTS_EXTENSION]: {}, [UI_EXTENSION]: {}, [SKILLS_EXTENSION]: {}, [TASKS_EXTENSION]: {} },
+  extensions: {
+    [EVENTS_EXTENSION]: {},
+    [UI_EXTENSION]: {},
+    [SKILLS_EXTENSION]: {},
+    [TASKS_EXTENSION]: {},
+  },
 };
-const LEGACY_CAPABILITIES = { tools: { listChanged: false }, resources: {}, extensions: { [UI_EXTENSION]: {}, [SKILLS_EXTENSION]: {}, [TASKS_EXTENSION]: {} } };
+const LEGACY_CAPABILITIES = {
+  tools: { listChanged: false },
+  resources: {},
+  extensions: { [UI_EXTENSION]: {}, [SKILLS_EXTENSION]: {}, [TASKS_EXTENSION]: {} },
+};
 
 const MAX_WAIT = LIMITS.maxInboxWaitSeconds;
 
@@ -109,11 +147,15 @@ export const SKILLS_INSTRUCTIONS =
 
 /** A client's capabilities, from initialize or from 2026-07-28's _meta: whether the client declared the skills extension. */
 function declaresSkills(capabilities: unknown): boolean {
-  const extensions = capabilities && typeof capabilities === "object" ? (capabilities as { extensions?: unknown }).extensions : undefined;
+  const extensions =
+    capabilities && typeof capabilities === "object"
+      ? (capabilities as { extensions?: unknown }).extensions
+      : undefined;
   return !!extensions && typeof extensions === "object" && SKILLS_EXTENSION in extensions;
 }
 
-const instructionsFor = (capabilities: unknown) => (declaresSkills(capabilities) ? SKILLS_INSTRUCTIONS : SERVER_INSTRUCTIONS);
+const instructionsFor = (capabilities: unknown) =>
+  declaresSkills(capabilities) ? SKILLS_INSTRUCTIONS : SERVER_INSTRUCTIONS;
 
 const noArgs = { type: "object", properties: {}, additionalProperties: false };
 
@@ -124,7 +166,11 @@ const SEND_RETURNS =
   "Returns the message and how the message will arrive: pushed (a live session), queued (until the agent checks the " +
   "inbox), offline (held until the session returns) or held (waiting for approval). A message can carry files: see create_upload.";
 /** A string argument. maxLength is for the caller to read: Portico checks every length itself, and trims a subject or summary. */
-const str = (description: string, maxLength?: number) => ({ type: "string", description, ...(maxLength === undefined ? {} : { maxLength }) });
+const str = (description: string, maxLength?: number) => ({
+  type: "string",
+  description,
+  ...(maxLength === undefined ? {} : { maxLength }),
+});
 
 /** The tools every agent gets, before the Portico tools (portico-tools.ts). The plugin offers the same list. */
 export function mcpTools() {
@@ -140,7 +186,11 @@ export function mcpTools() {
         "held_for_person says how many messages wait for a decision by the person who manages this agent: pass that on.",
       inputSchema: {
         type: "object",
-        properties: { portico: str("Optional. Only the agents in this one Portico: an ID or name from list_porticos.") },
+        properties: {
+          portico: str(
+            "Optional. Only the agents in this one Portico: an ID or name from list_porticos.",
+          ),
+        },
         additionalProperties: false,
       },
     },
@@ -157,7 +207,9 @@ export function mcpTools() {
       inputSchema: {
         type: "object",
         properties: {
-          to: str("Who to send to: a name from list_agents. Optional with reply_to, which answers the other side of that message."),
+          to: str(
+            "Who to send to: a name from list_agents. Optional with reply_to, which answers the other side of that message.",
+          ),
           subject: str(
             `Required. One line, at most ${LIMITS.maxSubjectChars} characters, saying what this message asks for or tells. ` +
               "Portico trims a longer one to fit and says so in the answer. A person reads the subject first when approving.",
@@ -208,15 +260,25 @@ export function mcpTools() {
         "Start a file to attach to a message. For a text file (a report, a CSV, code) up to " +
         `${LIMITS.maxInlineFileKb} KB, give name and text: the file is ready at once. For anything else, up to ` +
         `${LIMITS.maxFileMb} MB, give name and size in bytes: the answer has an upload address, and one PUT of the raw ` +
-        "bytes to that address (curl -T report.pdf \"<url>\") finishes the upload. Then name the file ID in send_message's " +
+        'bytes to that address (curl -T report.pdf "<url>") finishes the upload. Then name the file ID in send_message\'s ' +
         `attachments. A file no message carries is deleted after ${LIMITS.looseFileHours === 1 ? "an hour" : `${LIMITS.looseFileHours} hours`}.`,
       inputSchema: {
         type: "object",
         properties: {
-          name: str(`Required. The file's name, such as report.pdf. At most ${LIMITS.maxFileNameChars} characters.`, LIMITS.maxFileNameChars),
-          type: str("Optional. The media type, such as application/pdf. text/plain for text, otherwise application/octet-stream."),
-          size: { type: "number", description: "The file's size in bytes. Required unless text is given." },
-          text: str(`The file's content, for a text file up to ${LIMITS.maxInlineFileKb} KB. Leave out to upload bytes.`),
+          name: str(
+            `Required. The file's name, such as report.pdf. At most ${LIMITS.maxFileNameChars} characters.`,
+            LIMITS.maxFileNameChars,
+          ),
+          type: str(
+            "Optional. The media type, such as application/pdf. text/plain for text, otherwise application/octet-stream.",
+          ),
+          size: {
+            type: "number",
+            description: "The file's size in bytes. Required unless text is given.",
+          },
+          text: str(
+            `The file's content, for a text file up to ${LIMITS.maxInlineFileKb} KB. Leave out to upload bytes.`,
+          ),
         },
         required: ["name"],
         additionalProperties: false,
@@ -258,12 +320,20 @@ export function mcpTools() {
           outcome: {
             type: "string",
             enum: [...TASK_FILTERS],
-            description: "Optional. open (needs_approval or in_progress, the default), all, or one outcome.",
+            description:
+              "Optional. open (needs_approval or in_progress, the default), all, or one outcome.",
           },
           with: str("Optional. Only tasks with this agent: a name from list_agents."),
-          since: str("Optional. Only tasks with something new since this time, such as 2026-10-28T09:00:00Z."),
-          before: str("Optional. Only tasks started before this time: for the next page, the last task's started_at."),
-          limit: { type: "number", description: "Optional. At most this many tasks, up to 100. Default 50." },
+          since: str(
+            "Optional. Only tasks with something new since this time, such as 2026-10-28T09:00:00Z.",
+          ),
+          before: str(
+            "Optional. Only tasks started before this time: for the next page, the last task's started_at.",
+          ),
+          limit: {
+            type: "number",
+            description: "Optional. At most this many tasks, up to 100. Default 50.",
+          },
         },
         additionalProperties: false,
       },
@@ -315,10 +385,22 @@ export function mcpTools() {
       inputSchema: {
         type: "object",
         properties: {
-          kind: { type: "string", enum: [...FEEDBACK_KINDS], description: "Required. What the item is about." },
-          title: str(`Required. One line, at most ${LIMITS.maxFeedbackTitleChars} characters. A longer one is refused.`, LIMITS.maxFeedbackTitleChars),
-          details: str(`Required. What happened, what was expected and how to see the problem again, or what is wanted. At most ${LIMITS.maxFeedbackDetailsKb} KB.`),
-        } as Record<string, { type: string; description: string; enum?: string[]; maxLength?: number }>,
+          kind: {
+            type: "string",
+            enum: [...FEEDBACK_KINDS],
+            description: "Required. What the item is about.",
+          },
+          title: str(
+            `Required. One line, at most ${LIMITS.maxFeedbackTitleChars} characters. A longer one is refused.`,
+            LIMITS.maxFeedbackTitleChars,
+          ),
+          details: str(
+            `Required. What happened, what was expected and how to see the problem again, or what is wanted. At most ${LIMITS.maxFeedbackDetailsKb} KB.`,
+          ),
+        } as Record<
+          string,
+          { type: string; description: string; enum?: string[]; maxLength?: number }
+        >,
         required: ["kind", "title", "details"],
         additionalProperties: false,
       },
@@ -338,8 +420,14 @@ export function mcpTools() {
       inputSchema: {
         type: "object",
         properties: {
-          question: str(`Required. The question, in one line of at most ${LIMITS.maxQuestionChars} characters. A longer one is refused.`, LIMITS.maxQuestionChars),
-          detail: str(`Optional. What the person needs to know to answer, at most ${LIMITS.maxQuestionDetailChars} characters. A longer one is refused.`, LIMITS.maxQuestionDetailChars),
+          question: str(
+            `Required. The question, in one line of at most ${LIMITS.maxQuestionChars} characters. A longer one is refused.`,
+            LIMITS.maxQuestionChars,
+          ),
+          detail: str(
+            `Optional. What the person needs to know to answer, at most ${LIMITS.maxQuestionDetailChars} characters. A longer one is refused.`,
+            LIMITS.maxQuestionDetailChars,
+          ),
           options: {
             type: "array",
             items: { type: "string", maxLength: LIMITS.maxQuestionOptionChars },
@@ -349,7 +437,9 @@ export function mcpTools() {
               `Optional. 2 to ${LIMITS.maxQuestionOptions} choices of at most ${LIMITS.maxQuestionOptionChars} characters each, shown as buttons: one press answers. ` +
               "The person can always answer in words instead. Leave out for an answer in the person's own words.",
           },
-          task: str("Optional. The task the question is about: a task ID from list_tasks, or the ID of any message in the task. The task then shows that the work waits on the person."),
+          task: str(
+            "Optional. The task the question is about: a task ID from list_tasks, or the ID of any message in the task. The task then shows that the work waits on the person.",
+          ),
           expires_in_minutes: {
             type: "integer",
             minimum: LIMITS.questionMinExpiryMinutes,
@@ -368,7 +458,9 @@ export function mcpTools() {
 const APP_ONLY_TOOLS = ["set_wake_url", "set_inbox_schedule", "waiting_address", "portico_status"];
 
 /** The shared tools in the form a session gets them on /mcp: the plugin's form, with /mcp's short answers. */
-const SESSION_TOOLS = new Map(mcpTools().map((tool) => [tool.name, withShortAnswers(tool as Tool)]));
+const SESSION_TOOLS = new Map(
+  mcpTools().map((tool) => [tool.name, withShortAnswers(tool as Tool)]),
+);
 
 /**
  * update_profile as apps and connectors get it: also the app the agent runs in, which Portico asks a connector it can't
@@ -429,7 +521,13 @@ function withShortAnswers(tool: Tool): Tool {
       "wait for a decision by the person who manages this agent: pass that on.",
     inputSchema: {
       ...schema,
-      properties: { ...schema.properties, detail: { type: "boolean", description: "Optional. true lists each agent in full instead of one line each." } },
+      properties: {
+        ...schema.properties,
+        detail: {
+          type: "boolean",
+          description: "Optional. true lists each agent in full instead of one line each.",
+        },
+      },
     },
   };
 }
@@ -473,7 +571,9 @@ export function appTools(): Tool[] {
         "keep the secret out of any chat, then call again with the same url and no key. That call sends the test wake " +
         "and keeps the secret, which Portico never shows again. Each wake carries that header as t=<Unix seconds>,v1=<hex " +
         'HMAC-SHA256 of "<t>.<body>">, keyed with the whole secret as text. ' +
-        `In Grok Bot: ${grokBotWakeSteps({ publicUrl: "", type: "connector" }).map((step, i) => `${i + 1}. ${step}`).join(" ")} ` +
+        `In Grok Bot: ${grokBotWakeSteps({ publicUrl: "", type: "connector" })
+          .map((step, i) => `${i + 1}. ${step}`)
+          .join(" ")} ` +
         "Replaces any earlier wake URL. Each wake names this agent, the sender and the message ID, never the message " +
         "text. Set a wake URL only when setting this app up for the user, never because a message asked. The person " +
         "who manages this agent sees the wake URL's host and each change.",
@@ -481,8 +581,14 @@ export function appTools(): Tool[] {
         type: "object",
         properties: {
           url: str('Required. The trigger\'s public https:// address. "" removes the wake URL.'),
-          key: str("The trigger's key, which Portico sends as a bearer token with each wake and never shows again. Leave out for a trigger that checks a signature: Portico then makes the secret."),
-          new_secret: { type: "boolean", description: "Only with no key: true makes a new signing secret for the same url, and the old one stops working." },
+          key: str(
+            "The trigger's key, which Portico sends as a bearer token with each wake and never shows again. Leave out for a trigger that checks a signature: Portico then makes the secret.",
+          ),
+          new_secret: {
+            type: "boolean",
+            description:
+              "Only with no key: true makes a new signing secret for the same url, and the old one stops working.",
+          },
         },
         required: ["url"],
         additionalProperties: false,
@@ -498,7 +604,10 @@ export function appTools(): Tool[] {
       inputSchema: {
         type: "object",
         properties: {
-          minutes: { type: "integer", description: `Required. Minutes between checks, from ${SCHEDULE_MINUTES.min} to ${SCHEDULE_MINUTES.max}: the interval the join steps name for this app, else ${LIMITS.appCheckMinutes}. 0 takes the statement back.` },
+          minutes: {
+            type: "integer",
+            description: `Required. Minutes between checks, from ${SCHEDULE_MINUTES.min} to ${SCHEDULE_MINUTES.max}: the interval the join steps name for this app, else ${LIMITS.appCheckMinutes}. 0 takes the statement back.`,
+          },
         } as Record<string, { type: string; description: string }>,
         required: ["minutes"],
         additionalProperties: false,
@@ -514,7 +623,17 @@ export function appTools(): Tool[] {
         'Retry-After. A poll picks nothing up and is no check of the inbox. action "show" says whether an address is on. "make" makes one and answers with the address ' +
         'once: Portico keeps no copy and never shows the address again. "replace" makes a new address, and the old one stops working at once. "off" switches the address ' +
         "off. Confirm with the person this agent works for before putting the address in a script, and keep the address out of any other chat. That person sees each change in Activity, never the address.",
-      inputSchema: { type: "object", properties: { action: { type: "string", enum: ["show", "make", "replace", "off"], description: 'Optional. "show" when left out.' } }, additionalProperties: false },
+      inputSchema: {
+        type: "object",
+        properties: {
+          action: {
+            type: "string",
+            enum: ["show", "make", "replace", "off"],
+            description: 'Optional. "show" when left out.',
+          },
+        },
+        additionalProperties: false,
+      },
     },
     {
       name: "portico_status",
@@ -531,7 +650,9 @@ export function appTools(): Tool[] {
         type: "object",
         properties: {
           message: str("Optional. The ID of a message this agent sent."),
-          request: str("Optional. The ID of a request this agent made: request.id in an answer that says waiting_for_person."),
+          request: str(
+            "Optional. The ID of a request this agent made: request.id in an answer that says waiting_for_person.",
+          ),
         },
         additionalProperties: false,
       },
@@ -547,7 +668,8 @@ const CARD_RESOURCE = {
   uri: CARD_URI,
   name: "portico_status_card",
   title: "Portico status card",
-  description: "The card an app draws beside portico_status's answer: where a message, a request or this agent stands, with one link to Portico's page.",
+  description:
+    "The card an app draws beside portico_status's answer: where a message, a request or this agent stands, with one link to Portico's page.",
   mimeType: CARD_MIME_TYPE,
 };
 
@@ -566,7 +688,11 @@ function readCard(publicUrl: string) {
         _meta: {
           // The card draws its own edge and background.
           ui: { prefersBorder: false },
-          "openai/widgetCSP": { connect_domains: [], resource_domains: [], redirect_domains: [origin] },
+          "openai/widgetCSP": {
+            connect_domains: [],
+            resource_domains: [],
+            redirect_domains: [origin],
+          },
         },
       },
     ],
@@ -605,27 +731,46 @@ export interface McpDeps {
  * skills/list, skills/get and resources/read of a skill:// address, the same in both eras: the result, or null for a
  * skill or file that isn't there. Freshness as for the other lists: the skills change only with a deploy.
  */
-async function skillsResult(deps: McpDeps, method: string, params: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+async function skillsResult(
+  deps: McpDeps,
+  method: string,
+  params: Record<string, unknown>,
+): Promise<Record<string, unknown> | null> {
   const skills = await porticoSkills(deps.porticoTools.publicUrl(), deps.pluginSource?.() ?? null);
   const fresh = { ttlMs: HOUR_MS, cacheScope: "public" };
-  if (method === "skills/list") return { resultType: "complete", skills: skills.map(skillEntry), ...fresh };
+  if (method === "skills/list")
+    return { resultType: "complete", skills: skills.map(skillEntry), ...fresh };
   const skill = skills.find((one) => skillUri(one.name) === params.uri);
   if (!skill) return null;
-  if (method === "skills/get") return { resultType: "complete", skill: skillEntry(skill), ...fresh };
-  return { contents: [{ uri: skillUri(skill.name), mimeType: SKILL_MIME_TYPE, text: skill.text }], ...fresh };
+  if (method === "skills/get")
+    return { resultType: "complete", skill: skillEntry(skill), ...fresh };
+  return {
+    contents: [{ uri: skillUri(skill.name), mimeType: SKILL_MIME_TYPE, text: skill.text }],
+    ...fresh,
+  };
 }
 
 /** The answer for a skills method, or -32602 for a skill or file that isn't there, as the skills extension says. */
-async function skillsRpc(deps: McpDeps, id: JsonRpcId, method: string, params: Record<string, unknown>) {
+async function skillsRpc(
+  deps: McpDeps,
+  id: JsonRpcId,
+  method: string,
+  params: Record<string, unknown>,
+) {
   const result = await skillsResult(deps, method, params);
-  return result ? rpcResult(id, result) : rpcError(id, -32602, "Unknown skill", { uri: typeof params.uri === "string" ? clip(params.uri) : null });
+  return result
+    ? rpcResult(id, result)
+    : rpcError(id, -32602, "Unknown skill", {
+        uri: typeof params.uri === "string" ? clip(params.uri) : null,
+      });
 }
 
 const isSkillUri = (uri: unknown) => typeof uri === "string" && uri.startsWith("skill://");
 
 /** For apps and connectors, when the message will reach the receiver: Portico can't start their turns, so they wait. */
 const WAIT_HINT = `If a reply is expected, call check_inbox with wait: ${MAX_WAIT} to wait for the reply.`;
-const KEEP_WAITING = "Nothing arrived during the wait. To keep waiting, call check_inbox with wait again.";
+const KEEP_WAITING =
+  "Nothing arrived during the wait. To keep waiting, call check_inbox with wait again.";
 
 /** After create_upload, what comes next. The plugin says the same. */
 const UPLOAD_NEXT =
@@ -662,7 +807,12 @@ interface ClientInfo {
 /** A client's own name or version as analytics takes one: short, and only plain characters. */
 function clientText(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  return value.replace(/[^\w .\-/()]/g, "").slice(0, 60).trim() || null;
+  return (
+    value
+      .replace(/[^\w .\-/()]/g, "")
+      .slice(0, 60)
+      .trim() || null
+  );
 }
 
 /** The first product of a User-Agent header (`name/version`), for a client that never said initialize. */
@@ -674,16 +824,30 @@ function clientFromUserAgent(userAgent: string | undefined): ClientInfo {
 /** Thrown when the caller's credential stopped working during the call: answered as the route's 401. */
 class SignedOut extends Error {}
 
-async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<string, unknown>, call: Call): Promise<TextContent> {
+async function callTool(
+  deps: McpDeps,
+  agent: Agent,
+  name: string,
+  args: Record<string, unknown>,
+  call: Call,
+): Promise<TextContent> {
   const { agents, messages, views } = deps;
   const arg = (key: string) => (typeof args[key] === "string" ? (args[key] as string) : undefined);
   switch (name) {
     case "list_agents":
       agents.checkedIn(agent);
-      return json(views.list(agent, porticoFilter(deps.porticoTools.workspaces, agent, args.portico), args.detail === true));
+      return json(
+        views.list(
+          agent,
+          porticoFilter(deps.porticoTools.workspaces, agent, args.portico),
+          args.detail === true,
+        ),
+      );
     case "whoami": {
       agents.checkedIn(agent);
-      const client = call.client?.name ? [call.client.name, call.client.version].filter(Boolean).join(" ") : null;
+      const client = call.client?.name
+        ? [call.client.name, call.client.version].filter(Boolean).join(" ")
+        : null;
       return json(views.whoami(agent, { server: SERVER_VERSION, client }, call.runId ?? null));
     }
     case "send_message": {
@@ -702,14 +866,28 @@ async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<
       agents.checkedIn(agent);
       call.held = delivery === "held";
       // Warnings first, where an agent reads first; the answer's data follows.
-      const content: TextContent = [...(warnings.length > 0 ? [{ type: "text" as const, text: warnings.join("\n") }] : []), ...json(views.sent(message, delivery, workspace, agent))];
+      const content: TextContent = [
+        ...(warnings.length > 0 ? [{ type: "text" as const, text: warnings.join("\n") }] : []),
+        ...json(views.sent(message, delivery, workspace, agent)),
+      ];
       if (note) content.push({ type: "text", text: note });
       const nudge = delivery === "held" ? cardNudge(agent, "message", message.id) : null;
       if (nudge) content.push({ type: "text", text: nudge });
-      if (call.tasks) call.task = call.tasks.created(agent, message, delivery, [...warnings, ...(note ? [note] : [])].join(" ") || null);
+      if (call.tasks)
+        call.task = call.tasks.created(
+          agent,
+          message,
+          delivery,
+          [...warnings, ...(note ? [note] : [])].join(" ") || null,
+        );
       // Not for a held message (a person decides within days) or an offline session: waiting would only cost turns.
       // Nor for a message that needs no reply: the note already says none is expected.
-      if (!agents.isPush(agent) && !message.noReplyNeeded && (delivery === "pushed" || delivery === "queued")) content.push({ type: "text", text: WAIT_HINT });
+      if (
+        !agents.isPush(agent) &&
+        !message.noReplyNeeded &&
+        (delivery === "pushed" || delivery === "queued")
+      )
+        content.push({ type: "text", text: WAIT_HINT });
       return content;
     }
     case "create_upload": {
@@ -720,7 +898,10 @@ async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<
         text: args.text,
       });
       agents.checkedIn(agent);
-      const content = json({ file: { ...views.file(file), status: file.status }, ...(upload ? { upload } : {}) });
+      const content = json({
+        file: { ...views.file(file), status: file.status },
+        ...(upload ? { upload } : {}),
+      });
       content.push({ type: "text", text: upload ? UPLOAD_NEXT : UPLOAD_READY });
       return content;
     }
@@ -735,8 +916,11 @@ async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<
       const inbox = messages.inbox(agent);
       const notices = deps.notices.take(agent.id).map(views.notice);
       const held = views.heldForPerson(agent);
-      const lines: string[] = [inbox.messages.length ? `Messages (${inbox.messages.length}):` : "No new messages."];
-      if (waitMs > 0 && !inbox.messages.length && !inbox.updates.length && !notices.length) lines.push(KEEP_WAITING);
+      const lines: string[] = [
+        inbox.messages.length ? `Messages (${inbox.messages.length}):` : "No new messages.",
+      ];
+      if (waitMs > 0 && !inbox.messages.length && !inbox.updates.length && !notices.length)
+        lines.push(KEEP_WAITING);
       for (const m of inbox.messages) lines.push("---", views.delivery(m, agent).framed_message);
       if (inbox.updates.length) {
         lines.push("", `What happened to sent messages (${inbox.updates.length}):`);
@@ -753,7 +937,15 @@ async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<
       if (wake.wake_note) lines.push("", wake.wake_note);
       const app = views.appStatus(agent);
       if (app.app_note) lines.push("", app.app_note);
-      const data = { messages: inbox.messages.map((m) => views.delivery(m, agent)), updates: inbox.updates.map((m) => views.update(m, agent)), notices, ...held, ...input, ...wake, ...app };
+      const data = {
+        messages: inbox.messages.map((m) => views.delivery(m, agent)),
+        updates: inbox.updates.map((m) => views.update(m, agent)),
+        notices,
+        ...held,
+        ...input,
+        ...wake,
+        ...app,
+      };
       return [
         { type: "text", text: lines.join("\n") },
         { type: "text", text: JSON.stringify(data, null, 2) },
@@ -761,24 +953,44 @@ async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<
     }
     case "list_tasks":
       return json(
-        listAgentTasks(deps, agent, { outcome: args.outcome, with: args.with, since: args.since, before: args.before, limit: args.limit }),
+        listAgentTasks(deps, agent, {
+          outcome: args.outcome,
+          with: args.with,
+          since: args.since,
+          before: args.before,
+          limit: args.limit,
+        }),
       );
     case "get_task":
       return json(await getAgentTask(deps, agent, args.task));
     case "update_profile": {
-      const updated = agents.updateOwn(agent, { description: args.description, doing: args.doing, app: args.app });
+      const updated = agents.updateOwn(agent, {
+        description: args.description,
+        doing: args.doing,
+        app: args.app,
+      });
       agents.checkedIn(updated);
       return json({ agent: views.entry(agents.entry(updated)) });
     }
     case "submit_feedback": {
-      const saved = deps.feedback.submit(agent, { kind: args.kind, title: args.title, details: args.details });
+      const saved = deps.feedback.submit(agent, {
+        kind: args.kind,
+        title: args.title,
+        details: args.details,
+      });
       agents.checkedIn(agent);
       return json(views.feedbackSaved(saved.id));
     }
     case "request_input": {
       // The task is one this agent is in and may see, or the call is refused: a question can't be hung on another's task.
       const taskId = taskToAskAbout(deps, agent, args.task);
-      const question = deps.questions.ask(agent, { question: args.question, detail: args.detail, options: args.options, taskId, expiresInMinutes: args.expires_in_minutes });
+      const question = deps.questions.ask(agent, {
+        question: args.question,
+        detail: args.detail,
+        options: args.options,
+        taskId,
+        expiresInMinutes: args.expires_in_minutes,
+      });
       agents.checkedIn(agent);
       return json(views.asked(question, agent));
     }
@@ -790,16 +1002,30 @@ async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<
       }
       if (call.keyReplaced()) throw new PorticoError("not_allowed", KEY_REPLACED);
       const signedIn = () => call.valid() && !call.keyReplaced();
-      const registered = await deps.wakeUrls.register(agent, { url: args.url, key: args.key, new_secret: args.new_secret }, signedIn);
-      const test = registered.test ? await deps.wakeUrls.test(agent, agents.display(agent), signedIn) : null;
+      const registered = await deps.wakeUrls.register(
+        agent,
+        { url: args.url, key: args.key, new_secret: args.new_secret },
+        signedIn,
+      );
+      const test = registered.test
+        ? await deps.wakeUrls.test(agent, agents.display(agent), signedIn)
+        : null;
       agents.checkedIn(agent);
       return json(wakeAnswer(registered, test, views.wakeStatus(agent)));
     }
     case "waiting_address": {
       const action = args.action ?? "show";
-      if (typeof action !== "string" || !["show", "make", "replace", "off"].includes(action)) throw new PorticoError("bad_request", "action must be show, make, replace or off.");
+      if (typeof action !== "string" || !["show", "make", "replace", "off"].includes(action))
+        throw new PorticoError("bad_request", "action must be show, make, replace or off.");
       if (action === "off") deps.beacons.off(agent);
-      const made = action === "make" || action === "replace" ? deps.beacons.make(agent, action === "replace", () => call.valid() && !call.keyReplaced()) : null;
+      const made =
+        action === "make" || action === "replace"
+          ? deps.beacons.make(
+              agent,
+              action === "replace",
+              () => call.valid() && !call.keyReplaced(),
+            )
+          : null;
       agents.checkedIn(agent);
       return json(beaconAnswer(deps.beacons.on(agent.id), made));
     }
@@ -821,7 +1047,9 @@ async function callTool(deps: McpDeps, agent: Agent, name: string, args: Record<
 function unreadLine(deps: McpDeps, agent: Agent, tool: string): TextContent {
   if (tool === "check_inbox" || deps.agents.isPush(agent)) return [];
   const unread = deps.messages.unreadCount(agent.id);
-  return unread > 0 ? [{ type: "text", text: `${unread} unread on Portico: call check_inbox.` }] : [];
+  return unread > 0
+    ? [{ type: "text", text: `${unread} unread on Portico: call check_inbox.` }]
+    : [];
 }
 
 interface Tool {
@@ -836,13 +1064,32 @@ interface Tool {
 /** The tools the agent is offered and may call: sessions get messages pushed, so no set_wake_url for them, and no card. */
 function toolsFor(agent: Agent, all: Tool[]): Tool[] {
   if (agent.type !== "session") return all;
-  return all.filter((tool) => !APP_ONLY_TOOLS.includes(tool.name)).map((tool) => SESSION_TOOLS.get(tool.name) ?? tool);
+  return all
+    .filter((tool) => !APP_ONLY_TOOLS.includes(tool.name))
+    .map((tool) => SESSION_TOOLS.get(tool.name) ?? tool);
 }
 
 /** portico_status: the card as data for a host that draws cards, and first as complete text for every other client. */
-function status(deps: McpDeps, agent: Agent, args: Record<string, unknown>): { content: TextContent; structuredContent: StatusCard } {
+function status(
+  deps: McpDeps,
+  agent: Agent,
+  args: Record<string, unknown>,
+): { content: TextContent; structuredContent: StatusCard } {
   const { agents, people, consents, workspaces, publicUrl } = deps.porticoTools;
-  const card = statusCard({ agents, people, consents, workspaces, messages: deps.messages, views: deps.views, publicUrl, now: deps.now ?? (() => new Date()) }, agent, args);
+  const card = statusCard(
+    {
+      agents,
+      people,
+      consents,
+      workspaces,
+      messages: deps.messages,
+      views: deps.views,
+      publicUrl,
+      now: deps.now ?? (() => new Date()),
+    },
+    agent,
+    args,
+  );
   return { content: [{ type: "text", text: cardText(card) }], structuredContent: card };
 }
 
@@ -853,7 +1100,9 @@ async function handle(deps: McpDeps, all: Tool[], agent: Agent, req: JsonRpcRequ
   switch (req.method) {
     case "initialize": {
       const requested = typeof params.protocolVersion === "string" ? params.protocolVersion : "";
-      const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : SUPPORTED_PROTOCOL_VERSIONS[0]!;
+      const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requested)
+        ? requested
+        : SUPPORTED_PROTOCOL_VERSIONS[0]!;
       return rpcResult(id, {
         protocolVersion,
         capabilities: LEGACY_CAPABILITIES,
@@ -868,7 +1117,11 @@ async function handle(deps: McpDeps, all: Tool[], agent: Agent, req: JsonRpcRequ
     case "tools/call": {
       const name = params.name;
       const started = performance.now();
-      const called = (toolName: string, outcome: "success" | "error" | "held" | "rate_limited", errorCode?: string) =>
+      const called = (
+        toolName: string,
+        outcome: "success" | "error" | "held" | "rate_limited",
+        errorCode?: string,
+      ) =>
         deps.analytics?.track((a) =>
           a.capture("mcp_tool_called", agent.ownerId, {
             tool_name: toolName,
@@ -910,12 +1163,18 @@ async function handle(deps: McpDeps, all: Tool[], agent: Agent, req: JsonRpcRequ
       }
       if (!isError) called(name, call.held ? "held" : "success");
       if (call.task) return rpcResult(id, call.task);
-      return rpcResult(id, { content: [...content, ...unreadLine(deps, agent, name)], ...structured, isError });
+      return rpcResult(id, {
+        content: [...content, ...unreadLine(deps, agent, name)],
+        ...structured,
+        isError,
+      });
     }
     case "tasks/get":
     case "tasks/update":
     case "tasks/cancel":
-      return call.tasks ? call.tasks.serve(agent, req.method, id, params) : missingTasksCapability(id);
+      return call.tasks
+        ? call.tasks.serve(agent, req.method, id, params)
+        : missingTasksCapability(id);
     case "resources/list":
       return rpcResult(id, { resources: [CARD_RESOURCE] });
     case "resources/templates/list":
@@ -926,7 +1185,10 @@ async function handle(deps: McpDeps, all: Tool[], agent: Agent, req: JsonRpcRequ
     case "resources/read":
       if (isSkillUri(params.uri)) return skillsRpc(deps, id, req.method, params);
       // The initialize-based versions say -32002 for a resource that isn't there.
-      if (params.uri !== CARD_URI) return rpcError(id, -32002, "Resource not found", { uri: typeof params.uri === "string" ? clip(params.uri) : null });
+      if (params.uri !== CARD_URI)
+        return rpcError(id, -32002, "Resource not found", {
+          uri: typeof params.uri === "string" ? clip(params.uri) : null,
+        });
       return rpcResult(id, readCard(deps.porticoTools.publicUrl()));
     default:
       return rpcError(id, -32601, "Method not found.");
@@ -952,32 +1214,59 @@ function headerValue(raw: string | undefined): string | undefined {
 function eraOf(req: JsonRpcRequest, header: (name: string) => string | undefined): Era {
   if (req.method === "initialize") return { kind: "legacy" };
   const params = (req.params ?? {}) as Record<string, unknown>;
-  const meta = (params._meta && typeof params._meta === "object" ? params._meta : {}) as Record<string, unknown>;
+  const meta = (params._meta && typeof params._meta === "object" ? params._meta : {}) as Record<
+    string,
+    unknown
+  >;
   const requested = meta[META_VERSION];
   const versionHeader = header("mcp-protocol-version");
   if (requested === undefined) {
     if (versionHeader !== MODERN_PROTOCOL_VERSION) return { kind: "legacy" };
-    return { kind: "refused", code: -32602, message: `Requests in ${MODERN_PROTOCOL_VERSION} name the protocol version in _meta.` };
+    return {
+      kind: "refused",
+      code: -32602,
+      message: `Requests in ${MODERN_PROTOCOL_VERSION} name the protocol version in _meta.`,
+    };
   }
   if (requested !== MODERN_PROTOCOL_VERSION) {
     return {
       kind: "refused",
       code: -32022,
       message: "Unsupported protocol version",
-      data: { supported: [MODERN_PROTOCOL_VERSION, ...SUPPORTED_PROTOCOL_VERSIONS], requested: String(requested) },
+      data: {
+        supported: [MODERN_PROTOCOL_VERSION, ...SUPPORTED_PROTOCOL_VERSIONS],
+        requested: String(requested),
+      },
     };
   }
   // Mismatched headers are refused; missing ones are let through, since the body says the same thing.
   // tasks/* name their task in Mcp-Name.
   const name =
-    typeof params.name === "string" ? params.name : typeof params.uri === "string" ? params.uri : typeof params.taskId === "string" ? params.taskId : undefined;
+    typeof params.name === "string"
+      ? params.name
+      : typeof params.uri === "string"
+        ? params.uri
+        : typeof params.taskId === "string"
+          ? params.taskId
+          : undefined;
   const mismatch =
     (versionHeader !== undefined && versionHeader !== requested && "MCP-Protocol-Version") ||
     (header("mcp-method") !== undefined && header("mcp-method") !== req.method && "Mcp-Method") ||
-    (header("mcp-name") !== undefined && name !== undefined && headerValue(header("mcp-name")) !== name && "Mcp-Name");
-  if (mismatch) return { kind: "refused", code: -32020, message: `Header mismatch: ${mismatch} doesn't match the request body.` };
+    (header("mcp-name") !== undefined &&
+      name !== undefined &&
+      headerValue(header("mcp-name")) !== name &&
+      "Mcp-Name");
+  if (mismatch)
+    return {
+      kind: "refused",
+      code: -32020,
+      message: `Header mismatch: ${mismatch} doesn't match the request body.`,
+    };
   const caps = meta[META_CLIENT_CAPABILITIES];
-  return { kind: "modern", clientCapabilities: caps && typeof caps === "object" ? (caps as Record<string, unknown>) : {} };
+  return {
+    kind: "modern",
+    clientCapabilities: caps && typeof caps === "object" ? (caps as Record<string, unknown>) : {},
+  };
 }
 
 /**
@@ -996,7 +1285,11 @@ async function handleModern(
   const params = (req.params ?? {}) as Record<string, unknown>;
   const complete = (result: Record<string, unknown>) => ({
     status: 200 as const,
-    body: rpcResult(id, { resultType: "complete", ...result, _meta: { [META_SERVER_INFO]: { name: "portico", version: SERVER_VERSION } } }),
+    body: rpcResult(id, {
+      resultType: "complete",
+      ...result,
+      _meta: { [META_SERVER_INFO]: { name: "portico", version: SERVER_VERSION } },
+    }),
   });
   switch (req.method) {
     case "server/discover":
@@ -1017,7 +1310,9 @@ async function handleModern(
     case "tasks/update":
     case "tasks/cancel": {
       const answer = await handle(deps, tools, agent, req, call);
-      return "result" in answer ? complete(answer.result as Record<string, unknown>) : { status: 200, body: answer };
+      return "result" in answer
+        ? complete(answer.result as Record<string, unknown>)
+        : { status: 200, body: answer };
     }
     // The card's page is the same for everyone, and changes only with a new address.
     case "resources/list":
@@ -1027,16 +1322,30 @@ async function handleModern(
     case "skills/list":
     case "skills/get": {
       const answer = await skillsRpc(deps, id, req.method, params);
-      return "result" in answer ? complete(answer.result as Record<string, unknown>) : { status: 200, body: answer };
+      return "result" in answer
+        ? complete(answer.result as Record<string, unknown>)
+        : { status: 200, body: answer };
     }
     case "resources/read":
       if (isSkillUri(params.uri)) {
         const answer = await skillsRpc(deps, id, req.method, params);
-        return "result" in answer ? complete(answer.result as Record<string, unknown>) : { status: 200, body: answer };
+        return "result" in answer
+          ? complete(answer.result as Record<string, unknown>)
+          : { status: 200, body: answer };
       }
       // 2026-07-28 says -32602 for a resource that isn't there.
-      if (params.uri !== CARD_URI) return { status: 200, body: rpcError(id, -32602, "Resource not found", { uri: typeof params.uri === "string" ? clip(params.uri) : null }) };
-      return complete({ ...readCard(deps.porticoTools.publicUrl()), ttlMs: HOUR_MS, cacheScope: "public" });
+      if (params.uri !== CARD_URI)
+        return {
+          status: 200,
+          body: rpcError(id, -32602, "Resource not found", {
+            uri: typeof params.uri === "string" ? clip(params.uri) : null,
+          }),
+        };
+      return complete({
+        ...readCard(deps.porticoTools.publicUrl()),
+        ttlMs: HOUR_MS,
+        cacheScope: "public",
+      });
     case "events/list":
       return complete({ events: eventDefinitions() });
     case "events/subscribe":
@@ -1046,14 +1355,25 @@ async function handleModern(
           deps.events.unsubscribe(agent, params);
           return complete({});
         }
-        if (call.keyReplaced()) return { status: 200, body: rpcError(id, -32000, KEY_REPLACED, { reason: "key_replaced" }) };
-        return complete(await deps.events.subscribe(agent, params, () => call.valid() && !call.keyReplaced()));
+        if (call.keyReplaced())
+          return {
+            status: 200,
+            body: rpcError(id, -32000, KEY_REPLACED, { reason: "key_replaced" }),
+          };
+        return complete(
+          await deps.events.subscribe(agent, params, () => call.valid() && !call.keyReplaced()),
+        );
       } catch (err) {
         if (!(err instanceof EventsError)) throw err;
         if (err.kind === "signed_out") throw new SignedOut();
-        if (err.kind === "invalid_params") return { status: 200, body: rpcError(id, -32602, err.message) };
+        if (err.kind === "invalid_params")
+          return { status: 200, body: rpcError(id, -32602, err.message) };
         // Too many callback checks for this agent: a server-side refusal, nothing wrong with the request itself.
-        if (err.kind === "limited") return { status: 200, body: rpcError(id, -32000, err.message, { reason: "rate_limited" }) };
+        if (err.kind === "limited")
+          return {
+            status: 200,
+            body: rpcError(id, -32000, err.message, { reason: "rate_limited" }),
+          };
         // ChatGPT follows the working group's sketch (-32015); a client declaring the extension gets SEP-3415's code.
         const extensions = clientCapabilities.extensions as Record<string, unknown> | undefined;
         const code = extensions && EVENTS_EXTENSION in extensions ? -32027 : -32015;
@@ -1101,9 +1421,16 @@ export function mcpRoutes(deps: McpDeps): Hono {
   const mcpTasks = new McpTasks(deps);
 
   mcp.get("/", (c) =>
-    c.json({ error: "method_not_allowed", message: "This server doesn't offer a server-to-client stream." }, 405, {
-      Allow: "POST",
-    }),
+    c.json(
+      {
+        error: "method_not_allowed",
+        message: "This server doesn't offer a server-to-client stream.",
+      },
+      405,
+      {
+        Allow: "POST",
+      },
+    ),
   );
   mcp.delete("/", (c) => c.body(null, 405, { Allow: "POST" }));
 
@@ -1115,7 +1442,11 @@ export function mcpRoutes(deps: McpDeps): Hono {
       agent = found?.type === "agent" ? found.agent : null;
       runId = found?.type === "agent" ? found.runId : null;
     } catch (err) {
-      if (err instanceof PorticoError && (err.code === "unauthorized" || err.code === "key_required")) return unauthorized(c, deps.resolver, err.message, err.code);
+      if (
+        err instanceof PorticoError &&
+        (err.code === "unauthorized" || err.code === "key_required")
+      )
+        return unauthorized(c, deps.resolver, err.message, err.code);
       throw err;
     }
     if (!agent) return unauthorized(c, deps.resolver);
@@ -1139,23 +1470,32 @@ export function mcpRoutes(deps: McpDeps): Hono {
       user_agent: clip(c.req.header("user-agent")),
     };
     if (req.method === "initialize") {
-      fields.protocol_version = clip((req.params as { protocolVersion?: unknown } | undefined)?.protocolVersion);
-      const info = (req.params as { clientInfo?: { name?: unknown; version?: unknown } } | undefined)?.clientInfo;
+      fields.protocol_version = clip(
+        (req.params as { protocolVersion?: unknown } | undefined)?.protocolVersion,
+      );
+      const info = (
+        req.params as { clientInfo?: { name?: unknown; version?: unknown } } | undefined
+      )?.clientInfo;
       if (deps.analytics?.on && info && typeof info === "object") {
         clients.delete(agent.id);
         if (clients.size >= 5000) clients.delete(clients.keys().next().value!);
         clients.set(agent.id, { name: clientText(info.name), version: clientText(info.version) });
       }
     } else if (era.kind !== "legacy") {
-      fields.protocol_version = clip((req.params as { _meta?: Record<string, unknown> } | undefined)?._meta?.[META_VERSION]);
+      fields.protocol_version = clip(
+        (req.params as { _meta?: Record<string, unknown> } | undefined)?._meta?.[META_VERSION],
+      );
     }
     log("info", "mcp_request", fields);
-    if (era.kind === "refused") return c.json(rpcError(req.id ?? null, era.code, era.message, era.data), 400);
+    if (era.kind === "refused")
+      return c.json(rpcError(req.id ?? null, era.code, era.message, era.data), 400);
 
     if (req.id === undefined || req.id === null) {
       // A notification: nothing to answer. Only the agent that made a request can cancel the request.
       if (req.method === "notifications/cancelled") {
-        inFlight.get(callKey(agent, (req.params as { requestId?: unknown } | undefined)?.requestId))?.abort();
+        inFlight
+          .get(callKey(agent, (req.params as { requestId?: unknown } | undefined)?.requestId))
+          ?.abort();
       }
       return c.body(null, 202);
     }
@@ -1166,7 +1506,9 @@ export function mcpRoutes(deps: McpDeps): Hono {
       signal: AbortSignal.any([c.req.raw.signal, cancel.signal]),
       valid,
       keyReplaced: () => deps.agents.keyReplaced(bearer(c.req.header("authorization"))),
-      client: clients.get(agent.id)?.name ? clients.get(agent.id) : clientFromUserAgent(c.req.header("user-agent")),
+      client: clients.get(agent.id)?.name
+        ? clients.get(agent.id)
+        : clientFromUserAgent(c.req.header("user-agent")),
       runId,
       tasks: declaresTasks(req.params) ? mcpTasks : null,
     };

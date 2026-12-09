@@ -2,7 +2,13 @@ import { Database } from "bun:sqlite";
 import { readdirSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { DAY_MS, LIMITS } from "./core/limits";
-import { CONTENT_ENCRYPTION, CONTENT_MIGRATIONS, DIRECTORY_ENCRYPTION, DIRECTORY_MIGRATIONS, type Migration } from "./migrations";
+import {
+  CONTENT_ENCRYPTION,
+  CONTENT_MIGRATIONS,
+  DIRECTORY_ENCRYPTION,
+  DIRECTORY_MIGRATIONS,
+  type Migration,
+} from "./migrations";
 
 /**
  * The directory, `<data folder>/portico.db`: who is on Portico and who reaches whom. People, sign-ins, computers,
@@ -542,7 +548,8 @@ export class SchemaMismatchError extends Error {
   }
 }
 
-const pragma = (db: Database, name: string) => Object.values(db.query(`PRAGMA ${name}`).get() as Record<string, number>)[0]!;
+const pragma = (db: Database, name: string) =>
+  Object.values(db.query(`PRAGMA ${name}`).get() as Record<string, number>)[0]!;
 
 /** Databases this process made or upgraded when it opened them, with the version each was at before (0: made new). */
 const OPENED_FROM = new WeakMap<Database, number>();
@@ -564,7 +571,9 @@ export function backupPath(path: string, version: number, at: Date): string {
 /** The version and time a copy's name says, for a name backupPath made beside `file` (a file name, no folder); else null. */
 export function backupOf(name: string, file: string): { version: number; at: Date } | null {
   if (!name.startsWith(`${file}.v`)) return null;
-  const match = /^(\d+)-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z\.bak$/.exec(name.slice(file.length + 2));
+  const match = /^(\d+)-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z\.bak$/.exec(
+    name.slice(file.length + 2),
+  );
   if (!match) return null;
   const at = new Date(`${match[2]}T${match[3]}:${match[4]}:${match[5]}.${match[6]}Z`);
   return Number.isNaN(at.getTime()) ? null : { version: Number(match[1]), at };
@@ -579,7 +588,11 @@ export const BACKUP_KEEP_MS = LIMITS.migrationBackupDays * DAY_MS;
  * current version, so the upgrade the copy was made for went through, and the copy is BACKUP_KEEP_MS old. The server
  * asks only once it has served for an hour (server.ts), so a start that fails right after an upgrade keeps every copy.
  */
-export function backupDue(copy: { kind: DbKind; version: number; at: Date }, live: { version: number }, now: Date): boolean {
+export function backupDue(
+  copy: { kind: DbKind; version: number; at: Date },
+  live: { version: number },
+  now: Date,
+): boolean {
   const latest = copy.kind.baseVersion + copy.kind.migrations.length;
   if (live.version !== latest || copy.version >= live.version) return false;
   return now.getTime() - copy.at.getTime() >= BACKUP_KEEP_MS;
@@ -631,7 +644,9 @@ export function prepare(
   const latest = kind.baseVersion + migrations.length;
   let version = pragma(db, "user_version");
   const applicationId = pragma(db, "application_id");
-  const tables = (db.query("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'").get() as { n: number }).n;
+  const tables = (
+    db.query("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'").get() as { n: number }
+  ).n;
   if (version === 0 && applicationId === 0 && tables === 0) {
     db.transaction(() => {
       for (const statement of kind.schema) db.run(statement);
@@ -642,7 +657,12 @@ export function prepare(
     OPENED_FROM.set(db, 0);
   } else {
     // An earlier Portico never set an application ID; the other kind has its own.
-    if (applicationId !== kind.applicationId) throw new SchemaMismatchError(version, applicationId === 0 ? "older" : "wrong_kind", kind.name);
+    if (applicationId !== kind.applicationId)
+      throw new SchemaMismatchError(
+        version,
+        applicationId === 0 ? "older" : "wrong_kind",
+        kind.name,
+      );
     if (version < kind.baseVersion) throw new SchemaMismatchError(version, "older", kind.name);
     if (version > latest) throw new SchemaMismatchError(version, "newer", kind.name);
     if (version === latest) return;
@@ -664,7 +684,10 @@ export function prepare(
       db.transaction(() => {
         migration(db);
         const broken = (db.query("PRAGMA foreign_key_check").all() as unknown[]).length;
-        if (broken > brokenBefore) throw new Error(`migration to version ${next} broke ${broken - brokenBefore} foreign keys`);
+        if (broken > brokenBefore)
+          throw new Error(
+            `migration to version ${next} broke ${broken - brokenBefore} foreign keys`,
+          );
         db.run(`PRAGMA user_version = ${next}`);
       })();
     } finally {
@@ -708,9 +731,15 @@ export function openReadOnly(kind: DbKind, path: string): Database {
     db.run("PRAGMA busy_timeout = 5000");
     const version = pragma(db, "user_version");
     const applicationId = pragma(db, "application_id");
-    if (applicationId !== kind.applicationId) throw new SchemaMismatchError(version, applicationId === 0 ? "older" : "wrong_kind", kind.name);
+    if (applicationId !== kind.applicationId)
+      throw new SchemaMismatchError(
+        version,
+        applicationId === 0 ? "older" : "wrong_kind",
+        kind.name,
+      );
     if (version < kind.baseVersion) throw new SchemaMismatchError(version, "older", kind.name);
-    if (version > kind.baseVersion + kind.migrations.length) throw new SchemaMismatchError(version, "newer", kind.name);
+    if (version > kind.baseVersion + kind.migrations.length)
+      throw new SchemaMismatchError(version, "newer", kind.name);
   } catch (err) {
     db.close();
     throw err;

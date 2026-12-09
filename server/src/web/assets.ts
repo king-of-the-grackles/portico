@@ -64,7 +64,11 @@ async function build(path: string): Promise<{ body: string; type: string; etag: 
     body = js;
     type = "text/javascript; charset=utf-8";
   }
-  const asset = { body, type, etag: `"${createHash("sha256").update(body).digest("base64url").slice(0, 16)}"` };
+  const asset = {
+    body,
+    type,
+    etag: `"${createHash("sha256").update(body).digest("base64url").slice(0, 16)}"`,
+  };
   built.set(path, asset);
   return asset;
 }
@@ -75,8 +79,13 @@ export function assetRoutes(): Hono {
   route.get("/*", async (c) => {
     const asset = await build(c.req.path.replace(/^\/assets\//, ""));
     if (!asset) return c.text("Not found", 404);
-    if (c.req.header("if-none-match") === asset.etag) return c.body(null, 304, { ETag: asset.etag });
-    return c.body(asset.body, 200, { "Content-Type": asset.type, "Cache-Control": "no-cache", ETag: asset.etag });
+    if (c.req.header("if-none-match") === asset.etag)
+      return c.body(null, 304, { ETag: asset.etag });
+    return c.body(asset.body, 200, {
+      "Content-Type": asset.type,
+      "Cache-Control": "no-cache",
+      ETag: asset.etag,
+    });
   });
   return route;
 }

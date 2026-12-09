@@ -175,7 +175,14 @@ export class Activity {
       });
     })();
     if (row.workspaceId !== null) this.onChained?.(row.workspaceId);
-    this.changes.about({ people: [fields.personId, fields.subjectId], agents: [fields.agentId, fields.otherId], workspaces: [fields.workspaceId] }, "activity");
+    this.changes.about(
+      {
+        people: [fields.personId, fields.subjectId],
+        agents: [fields.agentId, fields.otherId],
+        workspaces: [fields.workspaceId],
+      },
+      "activity",
+    );
   }
 
   /**
@@ -196,19 +203,40 @@ export class Activity {
    * no agent at all when `withUnattached` is set (a computer joining). With `forPerson` and `ownUnattached`, that person's own
    * entries about no agent show too: the person's computer joining, a join the person turned down.
    */
-  list(filter: { agentIds?: string[]; withUnattached?: boolean; before?: string; limit?: number; forPerson?: string; ownUnattached?: boolean } = {}): ActivityEntry[] {
+  list(
+    filter: {
+      agentIds?: string[];
+      withUnattached?: boolean;
+      before?: string;
+      limit?: number;
+      forPerson?: string;
+      ownUnattached?: boolean;
+    } = {},
+  ): ActivityEntry[] {
     const clauses: string[] = [];
     // A reader's list never says that a message of someone else's agent was held on its way out.
-    const bindings: Record<string, string | number> = { limit: Math.min(Math.max(filter.limit ?? 100, 1), 500) };
+    const bindings: Record<string, string | number> = {
+      limit: Math.min(Math.max(filter.limit ?? 100, 1), 500),
+    };
     if (filter.agentIds) {
       const names = filter.agentIds.map((id, i) => {
         bindings[`a${i}`] = id;
         return `$a${i}`;
       });
-      const about = names.length > 0 ? `agent_id IN (${names.join(", ")}) OR other_id IN (${names.join(", ")})` : "0";
+      const about =
+        names.length > 0
+          ? `agent_id IN (${names.join(", ")}) OR other_id IN (${names.join(", ")})`
+          : "0";
       // What is about no agent at all (a computer joining, a join turned down) shows to the person it happened to.
-      const own = filter.forPerson && filter.ownUnattached ? " OR (agent_id IS NULL AND other_id IS NULL AND person_id IS $forPerson)" : "";
-      clauses.push(filter.withUnattached ? `(${about} OR (agent_id IS NULL AND other_id IS NULL))` : `(${about}${own})`);
+      const own =
+        filter.forPerson && filter.ownUnattached
+          ? " OR (agent_id IS NULL AND other_id IS NULL AND person_id IS $forPerson)"
+          : "";
+      clauses.push(
+        filter.withUnattached
+          ? `(${about} OR (agent_id IS NULL AND other_id IS NULL))`
+          : `(${about}${own})`,
+      );
     }
     // Entries from before, when a stored message that no longer matched its signature was told to people: now an
     // alarm for whoever runs Portico, and shown to nobody.
@@ -223,7 +251,9 @@ export class Activity {
     }
     const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
     return (
-      this.db.query(`SELECT * FROM activity ${where} ORDER BY at DESC, rowid DESC LIMIT $limit`).all(bindings) as ActivityRow[]
+      this.db
+        .query(`SELECT * FROM activity ${where} ORDER BY at DESC, rowid DESC LIMIT $limit`)
+        .all(bindings) as ActivityRow[]
     ).map(toEntry);
   }
 
@@ -232,7 +262,10 @@ export class Activity {
    * only the entries written after that one (its `seq`). An alert shows only to the person it is for (`forPerson`),
    * and so does anything about a message held on its way out: that is the sender's person's alone.
    */
-  recordOf(workspaceId: string, opts: { forPerson?: string; after?: number; limit?: number } = {}): ActivityEntry[] {
+  recordOf(
+    workspaceId: string,
+    opts: { forPerson?: string; after?: number; limit?: number } = {},
+  ): ActivityEntry[] {
     const rows = this.db
       .query(
         `SELECT * FROM activity WHERE workspace_id = $workspaceId AND seq > $after
@@ -240,12 +273,20 @@ export class Activity {
            AND (json_extract(detail, '$.for') IS NOT 'outbound' OR subject_id IS $forPerson)
          ORDER BY at DESC, rowid DESC LIMIT $limit`,
       )
-      .all({ workspaceId, after: opts.after ?? 0, forPerson: opts.forPerson ?? null, limit: Math.min(Math.max(opts.limit ?? 50, 1), 200) }) as ActivityRow[];
+      .all({
+        workspaceId,
+        after: opts.after ?? 0,
+        forPerson: opts.forPerson ?? null,
+        limit: Math.min(Math.max(opts.limit ?? 50, 1), 200),
+      }) as ActivityRow[];
     return rows.map(toEntry);
   }
 
   /** How many entries of a kind about one agent the record has since a time: for "told once a day". */
-  count(kind: ActivityKind, fields: { agentId?: string; otherId?: string; subjectId?: string; since: string }): number {
+  count(
+    kind: ActivityKind,
+    fields: { agentId?: string; otherId?: string; subjectId?: string; since: string },
+  ): number {
     return (
       this.db
         .query(
@@ -253,7 +294,13 @@ export class Activity {
              AND ($agentId IS NULL OR agent_id = $agentId) AND ($otherId IS NULL OR other_id = $otherId)
              AND ($subjectId IS NULL OR subject_id = $subjectId)`,
         )
-        .get({ kind, since: fields.since, agentId: fields.agentId ?? null, otherId: fields.otherId ?? null, subjectId: fields.subjectId ?? null }) as { n: number }
+        .get({
+          kind,
+          since: fields.since,
+          agentId: fields.agentId ?? null,
+          otherId: fields.otherId ?? null,
+          subjectId: fields.subjectId ?? null,
+        }) as { n: number }
     ).n;
   }
 

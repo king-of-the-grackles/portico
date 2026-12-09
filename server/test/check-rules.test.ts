@@ -20,11 +20,14 @@ import {
 
 const root = join(import.meta.dir, "..", "..");
 const file = (path: string, ...lines: string[]) => ({ path, text: lines.join("\n") });
-const where = (findings: { path: string; line: number }[]) => findings.map((f) => `${f.path}:${f.line}`);
+const where = (findings: { path: string; line: number }[]) =>
+  findings.map((f) => `${f.path}:${f.line}`);
 
 describe("rule 1: no stopping processes by name", () => {
   test("stopping by the process ID passes", () => {
-    expect(noKillByName([file("e2e/local.sh", 'echo $! > "$PID_FILE"', 'kill "$(cat "$PID_FILE")"')])).toEqual([]);
+    expect(
+      noKillByName([file("e2e/local.sh", 'echo $! > "$PID_FILE"', 'kill "$(cat "$PID_FILE")"')]),
+    ).toEqual([]);
   });
 
   test("pkill and killall fail in scripts/, e2e/ and server/scripts/, with the file and the line", () => {
@@ -33,7 +36,11 @@ describe("rule 1: no stopping processes by name", () => {
       file("scripts/build.ts", 'Bun.spawnSync(["killall", "bun"]);'),
       file("server/scripts/dev-seed.ts", "", "", "// then: pkill bun"),
     ]);
-    expect(where(findings)).toEqual(["e2e/local.sh:2", "scripts/build.ts:1", "server/scripts/dev-seed.ts:3"]);
+    expect(where(findings)).toEqual([
+      "e2e/local.sh:2",
+      "scripts/build.ts:1",
+      "server/scripts/dev-seed.ts:3",
+    ]);
     expect(findings[0]!.message).toContain("process by the ID");
   });
 
@@ -69,8 +76,19 @@ describe("rule 2: no fixed ports", () => {
       "vite --port 5173",
       "app.listen(3000);",
     );
-    expect(where(noFixedPorts([sample]))).toEqual(["e2e/run.sh:1", "e2e/run.sh:2", "e2e/run.sh:3", "e2e/run.sh:4", "e2e/run.sh:5", "e2e/run.sh:6", "e2e/run.sh:7", "e2e/run.sh:8"]);
-    expect(noFixedPorts([file("scripts/build.ts", "const url = 'http://0.0.0.0:3000';")])).toHaveLength(1);
+    expect(where(noFixedPorts([sample]))).toEqual([
+      "e2e/run.sh:1",
+      "e2e/run.sh:2",
+      "e2e/run.sh:3",
+      "e2e/run.sh:4",
+      "e2e/run.sh:5",
+      "e2e/run.sh:6",
+      "e2e/run.sh:7",
+      "e2e/run.sh:8",
+    ]);
+    expect(
+      noFixedPorts([file("scripts/build.ts", "const url = 'http://0.0.0.0:3000';")]),
+    ).toHaveLength(1);
   });
 
   test("only scripts/ and e2e/ are this rule's", () => {
@@ -100,19 +118,34 @@ describe("rule 3: deploy commands stay in workflows", () => {
       file("docs/README.md", "fly deploy"),
       file("CLAUDE.md", "Agents never run `fly deploy`"),
     ]);
-    expect(where(findings)).toEqual(["scripts/release.sh:2", "fly.dev.toml:1", "e2e/README.md:1", "docs/README.md:1", "CLAUDE.md:1"]);
+    expect(where(findings)).toEqual([
+      "scripts/release.sh:2",
+      "fly.dev.toml:1",
+      "e2e/README.md:1",
+      "docs/README.md:1",
+      "CLAUDE.md:1",
+    ]);
     expect(findings[0]!.message).toContain(".github/workflows/");
   });
 });
 
 test("checkFiles runs rules 1 to 3 and 5 together", async () => {
-  expect((await checkFiles([file("e2e/x.sh", "pkill bun", "PORT=3000", "fly deploy")], [])).map((f) => f.line)).toEqual([1, 2, 3]);
-  expect(where(await checkFiles([file("server/src/core/x.ts", 'import { CSP } from "../web/layout";')], []))).toEqual(["server/src/core/x.ts:1"]);
+  expect(
+    (await checkFiles([file("e2e/x.sh", "pkill bun", "PORT=3000", "fly deploy")], [])).map(
+      (f) => f.line,
+    ),
+  ).toEqual([1, 2, 3]);
+  expect(
+    where(
+      await checkFiles([file("server/src/core/x.ts", 'import { CSP } from "../web/layout";')], []),
+    ),
+  ).toEqual(["server/src/core/x.ts:1"]);
 });
 
 describe("rule 5: import boundaries", () => {
   /** What the file imports, as [line, module name]. */
-  const read = async (sample: { path: string; text: string }) => ((await importsOf([sample])).get(sample.path) ?? []).map((i) => [i.line, i.specifier]);
+  const read = async (sample: { path: string; text: string }) =>
+    ((await importsOf([sample])).get(sample.path) ?? []).map((i) => [i.line, i.specifier]);
   /** Rule 5 without the repository's known crossings. */
   const boundaries = (...files: { path: string; text: string }[]) => importBoundaries(files, []);
   /** A four-digit \u escape, spelled in two parts so that no tool on the way to this file decodes it. */
@@ -196,7 +229,16 @@ describe("rule 5: import boundaries", () => {
   });
 
   test("a JavaScript file's require(), import() and JSDoc @import are read", async () => {
-    expect(await read(file("server/src/core/x.js", 'const a = require("./a");', '/** @import { T } from "./b" */', 'import("./c");'))).toEqual([
+    expect(
+      await read(
+        file(
+          "server/src/core/x.js",
+          'const a = require("./a");',
+          '/** @import { T } from "./b" */',
+          'import("./c");',
+        ),
+      ),
+    ).toEqual([
       [1, "./a"],
       [2, "./b"],
       [3, "./c"],
@@ -251,20 +293,49 @@ describe("rule 5: import boundaries", () => {
 
   test("the plugin's source never imports from server/; its tests, and packages with server in the name, may", async () => {
     const findings = await boundaries(
-      file("plugin-claude-code/src/a.ts", 'import { Server } from "@modelcontextprotocol/sdk/server/index.js";', 'import { x } from "../../server/src/core/x";'),
-      file("plugin-claude-code/src/codex/b.ts", 'import { y } from "../../../server/src/web/layout";'),
-      file("plugin-claude-code/test/a.test.ts", 'import { createApp } from "../../server/src/app";'),
+      file(
+        "plugin-claude-code/src/a.ts",
+        'import { Server } from "@modelcontextprotocol/sdk/server/index.js";',
+        'import { x } from "../../server/src/core/x";',
+      ),
+      file(
+        "plugin-claude-code/src/codex/b.ts",
+        'import { y } from "../../../server/src/web/layout";',
+      ),
+      file(
+        "plugin-claude-code/test/a.test.ts",
+        'import { createApp } from "../../server/src/app";',
+      ),
     );
-    expect(where(findings)).toEqual(["plugin-claude-code/src/a.ts:2", "plugin-claude-code/src/codex/b.ts:1"]);
+    expect(where(findings)).toEqual([
+      "plugin-claude-code/src/a.ts:2",
+      "plugin-claude-code/src/codex/b.ts:1",
+    ]);
     expect(findings[0]!.message).toContain("the plugin's source never imports from server/");
   });
 
   test("core never imports the folders around it, however the path is written, and the message says file, import and rule", async () => {
     const findings = await boundaries(
-      file("server/src/core/a.ts", 'import { CSP } from "../web/layout";', 'import type { PersonEnv } from "../../src/api/context";', 'export { x } from "./../oauth";', 'import { y } from "../commands/doctor";'),
-      file("server/src/core/b.ts", 'import { People } from "./people";', 'import { log } from "../log";', 'import { Portico } from "../db";'),
+      file(
+        "server/src/core/a.ts",
+        'import { CSP } from "../web/layout";',
+        'import type { PersonEnv } from "../../src/api/context";',
+        'export { x } from "./../oauth";',
+        'import { y } from "../commands/doctor";',
+      ),
+      file(
+        "server/src/core/b.ts",
+        'import { People } from "./people";',
+        'import { log } from "../log";',
+        'import { Portico } from "../db";',
+      ),
     );
-    expect(where(findings)).toEqual(["server/src/core/a.ts:1", "server/src/core/a.ts:2", "server/src/core/a.ts:3", "server/src/core/a.ts:4"]);
+    expect(where(findings)).toEqual([
+      "server/src/core/a.ts:1",
+      "server/src/core/a.ts:2",
+      "server/src/core/a.ts:3",
+      "server/src/core/a.ts:4",
+    ]);
     expect(findings[0]!.message).toBe(
       'imports server/src/web/layout ("../web/layout"), but server/src/core never imports from web, api, agent-api, computer-api, join-api, file-api, feedback-api, oauth or commands, which import core: move what core needs into core.',
     );
@@ -272,35 +343,89 @@ describe("rule 5: import boundaries", () => {
 
   test("the outer folders import core, and only the boundaries listed are checked", async () => {
     expect(
-      await boundaries(file("server/src/web/a.ts", 'import { x } from "../core/x";', 'import { requirePerson } from "../api/context";'), file("server/src/api/b.ts", 'import { readJson } from "../agent-api/rest";')),
+      await boundaries(
+        file(
+          "server/src/web/a.ts",
+          'import { x } from "../core/x";',
+          'import { requirePerson } from "../api/context";',
+        ),
+        file("server/src/api/b.ts", 'import { readJson } from "../agent-api/rest";'),
+      ),
     ).toEqual([]);
   });
 
   test("server/src never imports from server/test, server/scripts, e2e or scripts; tests import server/src", async () => {
     const findings = await boundaries(
-      file("server/src/app.ts", 'import { a } from "../test/helpers";', 'import { b } from "../scripts/dev-seed";', 'import { c } from "../../e2e/lib/x";', 'import { d } from "../../scripts/check-rules";'),
-      file("server/test/app.test.ts", 'import { createApp } from "../src/app";', 'import { e } from "../../scripts/check-rules";'),
+      file(
+        "server/src/app.ts",
+        'import { a } from "../test/helpers";',
+        'import { b } from "../scripts/dev-seed";',
+        'import { c } from "../../e2e/lib/x";',
+        'import { d } from "../../scripts/check-rules";',
+      ),
+      file(
+        "server/test/app.test.ts",
+        'import { createApp } from "../src/app";',
+        'import { e } from "../../scripts/check-rules";',
+      ),
     );
-    expect(where(findings)).toEqual(["server/src/app.ts:1", "server/src/app.ts:2", "server/src/app.ts:3", "server/src/app.ts:4"]);
-    expect(findings[2]!.message).toContain("server/src never imports from server/test, server/scripts, e2e or scripts");
+    expect(where(findings)).toEqual([
+      "server/src/app.ts:1",
+      "server/src/app.ts:2",
+      "server/src/app.ts:3",
+      "server/src/app.ts:4",
+    ]);
+    expect(findings[2]!.message).toContain(
+      "server/src never imports from server/test, server/scripts, e2e or scripts",
+    );
   });
 
   test("a known crossing passes while its import is there, and fails once the import or its file is gone", async () => {
-    const both = file("server/src/core/core.ts", 'import type { AgentStreams } from "../agent-api/stream";', 'import type { PersonStreams } from "../api/events";');
+    const both = file(
+      "server/src/core/core.ts",
+      'import type { AgentStreams } from "../agent-api/stream";',
+      'import type { PersonStreams } from "../api/events";',
+    );
     expect(await importBoundaries([both])).toEqual([]);
-    const one = file("server/src/core/core.ts", 'import type { AgentStreams } from "../agent-api/stream";');
+    const one = file(
+      "server/src/core/core.ts",
+      'import type { AgentStreams } from "../agent-api/stream";',
+    );
     expect(await importBoundaries([one])).toEqual([
-      { path: "server/src/core/core.ts", line: 0, message: "no longer imports server/src/api/events: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts." },
+      {
+        path: "server/src/core/core.ts",
+        line: 0,
+        message:
+          "no longer imports server/src/api/events: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts.",
+      },
     ]);
-    expect(await importBoundaries([file("server/src/core/other.ts", "export const x = 1;")])).toEqual([
-      { path: "server/src/core/core.ts", line: 0, message: "is gone, and with it the import of server/src/agent-api/stream: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts." },
-      { path: "server/src/core/core.ts", line: 0, message: "is gone, and with it the import of server/src/api/events: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts." },
+    expect(
+      await importBoundaries([file("server/src/core/other.ts", "export const x = 1;")]),
+    ).toEqual([
+      {
+        path: "server/src/core/core.ts",
+        line: 0,
+        message:
+          "is gone, and with it the import of server/src/agent-api/stream: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts.",
+      },
+      {
+        path: "server/src/core/core.ts",
+        line: 0,
+        message:
+          "is gone, and with it the import of server/src/api/events: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts.",
+      },
     ]);
-    expect(await boundaries(file("server/src/core/other.ts", 'import type { PersonStreams } from "../api/events";'))).toHaveLength(1);
+    expect(
+      await boundaries(
+        file("server/src/core/other.ts", 'import type { PersonStreams } from "../api/events";'),
+      ),
+    ).toHaveLength(1);
   });
 
   test("only source files are read", async () => {
-    expect(await boundaries(file("server/src/core/notes.md", 'import { CSP } from "../web/layout";'))).toEqual([]);
+    expect(
+      await boundaries(file("server/src/core/notes.md", 'import { CSP } from "../web/layout";')),
+    ).toEqual([]);
   });
 });
 
@@ -313,15 +438,29 @@ describe("rule 4: a visible change names its flows", () => {
   });
 
   test("a labelled pull request naming flows that exist passes, written as visible.sh reads it", () => {
-    for (const line of ["Smoke flows: join", "- **Smoke flows:** `join`, wake-ups", "> smoke flow: NAMES", "Smoke flows: join, join"]) {
-      expect(visibleNamesFlows(pr(["visible"], `## What changed\r\n\r\n${line}\r\n`), flows)).toEqual([]);
+    for (const line of [
+      "Smoke flows: join",
+      "- **Smoke flows:** `join`, wake-ups",
+      "> smoke flow: NAMES",
+      "Smoke flows: join, join",
+    ]) {
+      expect(
+        visibleNamesFlows(pr(["visible"], `## What changed\r\n\r\n${line}\r\n`), flows),
+      ).toEqual([]);
     }
   });
 
   test("a labelled pull request without the line fails, and a line in a comment or after one doesn't count", () => {
-    const template = "## Can a user see it?\n\n<!--\nThen add the label `visible`:\n\nSmoke flows: join\n-->\n";
+    const template =
+      "## Can a user see it?\n\n<!--\nThen add the label `visible`:\n\nSmoke flows: join\n-->\n";
     // visible.sh reads no line that starts with a comment, so neither does the check.
-    for (const body of ["", "Just a fix.", template, "<!-- Smoke flows: join", "<!-- picked -->Smoke flows: names"]) {
+    for (const body of [
+      "",
+      "Just a fix.",
+      template,
+      "<!-- Smoke flows: join",
+      "<!-- picked -->Smoke flows: names",
+    ]) {
       const findings = visibleNamesFlows(pr(["visible"], body), flows);
       expect(findings).toHaveLength(1);
       expect(findings[0]).toMatchObject({ path: "pull request #7 text", line: 0 });
@@ -330,7 +469,10 @@ describe("rule 4: a visible change names its flows", () => {
   });
 
   test("a flow that doesn't exist, or a line naming none, fails at that line", () => {
-    const findings = visibleNamesFlows(pr(["visible"], "<!--\nnote\n-->\nSmoke flows: join, share\nSmoke flows:"), flows);
+    const findings = visibleNamesFlows(
+      pr(["visible"], "<!--\nnote\n-->\nSmoke flows: join, share\nSmoke flows:"),
+      flows,
+    );
     expect(where(findings)).toEqual(["pull request #7 text:4", "pull request #7 text:5"]);
     expect(findings[0]!.message).toContain('"share" is not a flow');
     expect(findings[0]!.message).toContain("join, names, wake-ups");
@@ -339,14 +481,23 @@ describe("rule 4: a visible change names its flows", () => {
   test("the line and the names are the ones scripts/deploy/visible.sh reads", () => {
     const visibleSh = readFileSync(join(root, "scripts", "deploy", "visible.sh"), "utf8");
     const jq = (source: string) => source.replaceAll("\\", "\\\\");
-    expect(visibleSh).toContain(`capture("${jq(SMOKE_LINE.source.replace("(.*)", "(?<names>.*)"))}"; "${SMOKE_LINE.flags}")`);
+    expect(visibleSh).toContain(
+      `capture("${jq(SMOKE_LINE.source.replace("(.*)", "(?<names>.*)"))}"; "${SMOKE_LINE.flags}")`,
+    );
     expect(visibleSh).toContain(`ascii_downcase | [scan("${jq(FLOW_NAME.source)}")]`);
     expect(visibleSh).toContain('split("\\n")[]');
   });
 
   test("the pull request is read from the event payload", () => {
-    const event = { action: "labeled", pull_request: { number: 12, body: null, labels: [{ name: "visible" }, { name: "bug" }] } };
-    expect(pullRequestFromEvent(event)).toEqual({ number: 12, labels: ["visible", "bug"], body: "" });
+    const event = {
+      action: "labeled",
+      pull_request: { number: 12, body: null, labels: [{ name: "visible" }, { name: "bug" }] },
+    };
+    expect(pullRequestFromEvent(event)).toEqual({
+      number: 12,
+      labels: ["visible", "bug"],
+      body: "",
+    });
     expect(pullRequestFromEvent({ ref: "refs/heads/main" })).toBeNull();
   });
 
@@ -359,8 +510,17 @@ describe("rule 4: a visible change names its flows", () => {
     const dir = mkdtempSync(join(tmpdir(), "portico-rules-event-"));
     const run = (body: string) => {
       const event = join(dir, "event.json");
-      writeFileSync(event, JSON.stringify({ action: "edited", pull_request: { number: 3, body, labels: [{ name: "visible" }] } }));
-      const done = Bun.spawnSync([process.execPath, join(root, "scripts", "check-rules.ts"), "--pull-request", event], { env: { PATH: process.env.PATH! } });
+      writeFileSync(
+        event,
+        JSON.stringify({
+          action: "edited",
+          pull_request: { number: 3, body, labels: [{ name: "visible" }] },
+        }),
+      );
+      const done = Bun.spawnSync(
+        [process.execPath, join(root, "scripts", "check-rules.ts"), "--pull-request", event],
+        { env: { PATH: process.env.PATH! } },
+      );
       return { code: done.exitCode, stderr: done.stderr.toString() };
     };
     try {
@@ -378,7 +538,20 @@ describe("the files checked", () => {
   let repo: string;
   beforeAll(() => {
     repo = mkdtempSync(join(tmpdir(), "portico-rules-"));
-    const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repo });
+    const git = (...args: string[]) =>
+      Bun.spawnSync(
+        [
+          "git",
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@example.com",
+          "-c",
+          "commit.gpgsign=false",
+          ...args,
+        ],
+        { cwd: repo },
+      );
     git("init", "-q", "-b", "main");
     mkdirSync(join(repo, "scripts"));
     writeFileSync(join(repo, ".gitignore"), "ignored/\n");
@@ -394,8 +567,13 @@ describe("the files checked", () => {
   afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
   test("tracked and new files are read; ignored and binary files, and the rules script itself, are not", async () => {
-    const paths = repoFiles(repo).map((f) => f.path).sort();
+    const paths = repoFiles(repo)
+      .map((f) => f.path)
+      .sort();
     expect(paths).toEqual([".gitignore", "scripts/new.sh", "scripts/tracked.sh"]);
-    expect(where(await checkFiles(repoFiles(repo), [])).sort()).toEqual(["scripts/new.sh:1", "scripts/tracked.sh:1"]);
+    expect(where(await checkFiles(repoFiles(repo), [])).sort()).toEqual([
+      "scripts/new.sh:1",
+      "scripts/tracked.sh:1",
+    ]);
   });
 });

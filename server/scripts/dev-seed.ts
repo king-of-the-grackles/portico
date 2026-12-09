@@ -56,8 +56,17 @@ export async function previewLines(p: Portico): Promise<string[]> {
     done: false,
   });
   // One finished, in "Chris and Robert".
-  const deck = p.messages.send(w.dots.agent, { to: "chris/grok-bot", subject: "The investor deck", text: "Could you send the latest investor deck?" });
-  p.messages.send(w.grok.agent, { to: "robert/dots", subject: "Re: The investor deck", text: "Here it is: the March version, with the new numbers.", replyTo: deck.message.id });
+  const deck = p.messages.send(w.dots.agent, {
+    to: "chris/grok-bot",
+    subject: "The investor deck",
+    text: "Could you send the latest investor deck?",
+  });
+  p.messages.send(w.grok.agent, {
+    to: "robert/dots",
+    subject: "Re: The investor deck",
+    text: "Here it is: the March version, with the new numbers.",
+    replyTo: deck.message.id,
+  });
 
   // A question for Chris about the task, waiting.
   const task = findAgentTask(p, w.grok.agent, asked.message.id).task;
@@ -70,8 +79,13 @@ export async function previewLines(p: Portico): Promise<string[]> {
 
   // From here on grok-bot asks Chris about messages from others: Dana's muse writes, and the message waits for him.
   p.agents.update(w.chris.id, w.grok.agent.id, { approvalRequired: true });
-  const held = p.messages.send(w.dmuse.agent, { to: "chris/grok-bot", subject: "The press list", text: "May I have the press list for the launch?" });
-  if (held.message.status !== "held") throw new Error(`The seed's held message came through as ${held.message.status}.`);
+  const held = p.messages.send(w.dmuse.agent, {
+    to: "chris/grok-bot",
+    subject: "The press list",
+    text: "May I have the press list for the launch?",
+  });
+  if (held.message.status !== "held")
+    throw new Error(`The seed's held message came through as ${held.message.status}.`);
 
   // An agent asking to join, nobody's yet: its page waits for someone to press Allow.
   const { request: join } = p.consents.startJoin({ kind: "agent", name: "atlas" }, "local");
@@ -94,17 +108,26 @@ export async function previewLines(p: Portico): Promise<string[]> {
  * for a data folder with a database in it, for Descope sign-in and for a public URL off this computer.
  */
 export function previewConfig(env: Record<string, string | undefined>): PorticoConfig {
-  const config = loadConfig({ ...env, PORTICO_SECRETS_KEY: env.PORTICO_SECRETS_KEY?.trim() || newSecretsKey(), PORTICO_LISTEN_HOST: PREVIEW_HOST });
-  if (existsSync(config.dbPath)) throw new Error(`${config.dbPath} exists already. The seed only goes into a new data folder.`);
-  if (config.descopeProjectId !== null) throw new Error("The seed makes people with local accounts. Unset PORTICO_DESCOPE_PROJECT_ID.");
-  if (config.publicUrl !== null && !isLocalUrl(config.publicUrl)) throw new Error(`The seed is for a Portico on this computer, not ${config.publicUrl}.`);
+  const config = loadConfig({
+    ...env,
+    PORTICO_SECRETS_KEY: env.PORTICO_SECRETS_KEY?.trim() || newSecretsKey(),
+    PORTICO_LISTEN_HOST: PREVIEW_HOST,
+  });
+  if (existsSync(config.dbPath))
+    throw new Error(`${config.dbPath} exists already. The seed only goes into a new data folder.`);
+  if (config.descopeProjectId !== null)
+    throw new Error("The seed makes people with local accounts. Unset PORTICO_DESCOPE_PROJECT_ID.");
+  if (config.publicUrl !== null && !isLocalUrl(config.publicUrl))
+    throw new Error(`The seed is for a Portico on this computer, not ${config.publicUrl}.`);
   return config;
 }
 
 if (import.meta.main) {
   const out = process.argv[2];
   if (!out) {
-    console.error("Usage: PORTICO_DATA_DIR=<new folder> PORT=<port> bun server/scripts/dev-seed.ts <out file>");
+    console.error(
+      "Usage: PORTICO_DATA_DIR=<new folder> PORT=<port> bun server/scripts/dev-seed.ts <out file>",
+    );
     process.exit(1);
   }
   let config: PorticoConfig;

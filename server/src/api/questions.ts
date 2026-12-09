@@ -43,9 +43,13 @@ export function questionRoutes(core: Core): Hono<PersonEnv> {
     const me = currentPerson(c);
     const body = await jsonObject(c);
     const id = c.req.param("id");
-    if (body.decision !== "answer" && body.decision !== "skip") throw new PorticoError("bad_request", "decision must be answer or skip.");
+    if (body.decision !== "answer" && body.decision !== "skip")
+      throw new PorticoError("bad_request", "decision must be answer or skip.");
     // The path is this page: the browser the person is signed in with.
-    const question = body.decision === "skip" ? core.questions.skip(me.id, id, "web") : core.questions.answer(me.id, id, { option: body.option, text: body.text }, "web");
+    const question =
+      body.decision === "skip"
+        ? core.questions.skip(me.id, id, "web")
+        : core.questions.answer(me.id, id, { option: body.option, text: body.text }, "web");
     log("info", "input_decided", { question_id: question.id, status: question.status });
     return c.json({ question: personViews(core, me).question(question), next: `/q/${id}` });
   });

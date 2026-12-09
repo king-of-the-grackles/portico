@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { copyProblems } from "../../server/test/helpers";
 import {
@@ -19,7 +28,9 @@ const folder = () => realpathSync(tempDir());
 
 describe("the allow rule in Claude Code's settings", () => {
   test("the file is settings.json in the Claude home", () => {
-    expect(claudeSettingsPath({ PORTICO_CLAUDE_HOME: "/x/.claude" })).toBe("/x/.claude/settings.json");
+    expect(claudeSettingsPath({ PORTICO_CLAUDE_HOME: "/x/.claude" })).toBe(
+      "/x/.claude/settings.json",
+    );
   });
 
   test("adds the rule, keeping every other key in order and the file's mode, after a one-time backup", () => {
@@ -100,7 +111,11 @@ describe("the allow rule in Claude Code's settings", () => {
     const target = join(dir, "dotfiles", "settings.json");
     const path = join(dir, "settings.json");
     symlinkSync(target, path);
-    expect(allowPorticoTools(path)).toEqual({ kind: "manual", path, why: "a symlink to a missing file" });
+    expect(allowPorticoTools(path)).toEqual({
+      kind: "manual",
+      path,
+      why: "a symlink to a missing file",
+    });
     expect(lstatSync(path).isSymbolicLink()).toBe(true);
     expect(existsSync(target)).toBe(false);
     expect(existsSync(`${path}.portico.bak`)).toBe(false);
@@ -113,7 +128,11 @@ describe("the allow rule in Claude Code's settings", () => {
     writeFileSync(path, "{}");
     chmodSync(dir, 0o500);
     try {
-      expect(allowPorticoTools(path)).toEqual({ kind: "manual", path, why: "not writable (EACCES)" });
+      expect(allowPorticoTools(path)).toEqual({
+        kind: "manual",
+        path,
+        why: "not writable (EACCES)",
+      });
       expect(readFileSync(path, "utf8")).toBe("{}");
     } finally {
       chmodSync(dir, 0o700);
@@ -127,7 +146,11 @@ describe("the allow rule in Claude Code's settings", () => {
     writeFileSync(path, '{ "theme": "dark" }\n');
     chmodSync(path, 0o444);
     try {
-      expect(allowPorticoTools(path)).toEqual({ kind: "manual", path, why: "not writable (EACCES)" });
+      expect(allowPorticoTools(path)).toEqual({
+        kind: "manual",
+        path,
+        why: "not writable (EACCES)",
+      });
       expect(readFileSync(path, "utf8")).toBe('{ "theme": "dark" }\n');
       expect(statSync(path).mode & 0o777).toBe(0o444);
       expect(existsSync(`${path}.portico.bak`)).toBe(false);
@@ -156,7 +179,10 @@ describe("taking the allow rule out again", () => {
     const path = join(folder(), "settings.json");
     writeFileSync(
       path,
-      JSON.stringify({ model: "opus", permissions: { allow: ["Bash(git status)", PORTICO_ALLOW_RULE], deny: ["Read(.env)"] } }),
+      JSON.stringify({
+        model: "opus",
+        permissions: { allow: ["Bash(git status)", PORTICO_ALLOW_RULE], deny: ["Read(.env)"] },
+      }),
     );
     chmodSync(path, 0o640);
     expect(removePorticoAllowRule(path)).toEqual({ kind: "removed", path });
@@ -169,9 +195,17 @@ describe("taking the allow rule out again", () => {
 
   test("a missing file, or one without the rule, is left alone", () => {
     const dir = folder();
-    expect(removePorticoAllowRule(join(dir, "none.json"))).toEqual({ kind: "absent", path: join(dir, "none.json") });
+    expect(removePorticoAllowRule(join(dir, "none.json"))).toEqual({
+      kind: "absent",
+      path: join(dir, "none.json"),
+    });
     const path = join(dir, "settings.json");
-    for (const text of ["", "{}", '{ "permissions": {} }', '{ "permissions": { "allow": ["Bash(ls)"] } }']) {
+    for (const text of [
+      "",
+      "{}",
+      '{ "permissions": {} }',
+      '{ "permissions": { "allow": ["Bash(ls)"] } }',
+    ]) {
       writeFileSync(path, text);
       expect(removePorticoAllowRule(path)).toEqual({ kind: "absent", path });
       expect(readFileSync(path, "utf8")).toBe(text);
@@ -199,12 +233,18 @@ describe("taking the allow rule out again", () => {
       `${path} was left unchanged (not valid JSON). Remove "${PORTICO_ALLOW_RULE}" from permissions.allow in that file by hand.`,
     );
     writeFileSync(path, '{ "permissions": { "allow": "all" } }');
-    expect(removePorticoAllowRule(path)).toEqual({ kind: "manual", path, why: "permissions.allow is not a list" });
+    expect(removePorticoAllowRule(path)).toEqual({
+      kind: "manual",
+      path,
+      why: "permissions.allow is not a list",
+    });
   });
 
   test("the CLI lines follow the copy rules", () => {
     const path = "/h/.claude/settings.json";
-    expect(removeLine({ kind: "removed", path })).toBe(`Removed ${PORTICO_ALLOW_RULE} from permissions.allow in ${path}.`);
+    expect(removeLine({ kind: "removed", path })).toBe(
+      `Removed ${PORTICO_ALLOW_RULE} from permissions.allow in ${path}.`,
+    );
     expect(removeLine({ kind: "absent", path })).toBeNull();
     expect(copyProblems(removeLine({ kind: "removed", path })!)).toEqual([]);
     expect(copyProblems(removeLine({ kind: "manual", path, why: "not valid JSON" })!)).toEqual([]);

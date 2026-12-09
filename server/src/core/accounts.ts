@@ -25,7 +25,9 @@ let passwordCost: { memoryCost: number; timeCost: number } | null = null;
  * thirty times runs in milliseconds instead of seconds, and never comes near a test timeout on a busy machine. A hash
  * carries its own cost, so checking one made this way is as cheap. A server never calls this.
  */
-export function setPasswordCostForTests(cost: { memoryCost: number; timeCost: number } | null): void {
+export function setPasswordCostForTests(
+  cost: { memoryCost: number; timeCost: number } | null,
+): void {
   passwordCost = cost;
 }
 
@@ -46,10 +48,16 @@ const MAX_PASSWORD_CHARS = 1000;
 /** A new password as typed: 12 characters or more. Returned unchanged; spaces count. */
 export function checkNewPassword(value: unknown): string {
   if (typeof value !== "string" || Array.from(value).length < LIMITS.minPasswordChars) {
-    throw new PorticoError("bad_request", `A password needs ${LIMITS.minPasswordChars} characters or more.`);
+    throw new PorticoError(
+      "bad_request",
+      `A password needs ${LIMITS.minPasswordChars} characters or more.`,
+    );
   }
   if (Array.from(value).length > MAX_PASSWORD_CHARS) {
-    throw new PorticoError("bad_request", `A password can be at most ${MAX_PASSWORD_CHARS} characters.`);
+    throw new PorticoError(
+      "bad_request",
+      `A password can be at most ${MAX_PASSWORD_CHARS} characters.`,
+    );
   }
   return value;
 }
@@ -111,8 +119,14 @@ class FailureLimiter {
   check(key: string, what: string): void {
     const recent = this.recent(key);
     if (recent.length < this.max) return;
-    const minutes = Math.max(1, Math.ceil((recent[0]! + this.windowMs - this.now().getTime()) / MINUTE_MS));
-    throw new PorticoError("rate_limited", `Too many failed ${what} attempts. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`);
+    const minutes = Math.max(
+      1,
+      Math.ceil((recent[0]! + this.windowMs - this.now().getTime()) / MINUTE_MS),
+    );
+    throw new PorticoError(
+      "rate_limited",
+      `Too many failed ${what} attempts. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`,
+    );
   }
 
   fail(key: string): void {
@@ -159,7 +173,10 @@ class PasswordChecks {
     } else if (this.waiting.length < this.queue) {
       turn = new Promise((resolve) => this.waiting.push(resolve));
     } else {
-      throw new PorticoError("rate_limited", "Too many sign in attempts right now. Try again in a minute.");
+      throw new PorticoError(
+        "rate_limited",
+        "Too many sign in attempts right now. Try again in a minute.",
+      );
     }
     return turn.then(check).finally(() => {
       // A finished check hands its place straight to the next one waiting.
@@ -200,9 +217,18 @@ export class Accounts {
     this.now = deps.now ?? (() => new Date());
     this.newId = deps.newId ?? (() => crypto.randomUUID());
     this.signInFailures = new FailureLimiter(SIGN_IN_FAILURES, SIGN_IN_WINDOW_MS, this.now);
-    this.addressAttempts = new FailureLimiter(SIGN_IN_ATTEMPTS_PER_ADDRESS, SIGN_IN_WINDOW_MS, this.now);
+    this.addressAttempts = new FailureLimiter(
+      SIGN_IN_ATTEMPTS_PER_ADDRESS,
+      SIGN_IN_WINDOW_MS,
+      this.now,
+    );
     this.passwordChecks = new PasswordChecks(MAX_PASSWORD_CHECKS, MAX_PASSWORD_CHECKS_WAITING);
-    this.passkeys = new Passkeys({ db: this.db, people: this.people, now: this.now, newId: this.newId });
+    this.passkeys = new Passkeys({
+      db: this.db,
+      people: this.people,
+      now: this.now,
+      newId: this.newId,
+    });
   }
 
   // ---- browser sessions ----
@@ -217,7 +243,13 @@ export class Accounts {
         `INSERT INTO web_sessions (id, token_hash, person_id, created_at, expires_at, last_used_at)
          VALUES ($id, $hash, $personId, $at, $expiresAt, $at)`,
       )
-      .run({ id: this.newId(), hash: hashSecret(token), personId, at: at.toISOString(), expiresAt });
+      .run({
+        id: this.newId(),
+        hash: hashSecret(token),
+        personId,
+        at: at.toISOString(),
+        expiresAt,
+      });
     return { token, expiresAt };
   }
 
@@ -225,12 +257,16 @@ export class Accounts {
   personForSession(token: string | undefined): Person | null {
     if (!token) return null;
     const row = this.db
-      .query("SELECT id, person_id, expires_at, last_used_at FROM web_sessions WHERE token_hash = $hash")
+      .query(
+        "SELECT id, person_id, expires_at, last_used_at FROM web_sessions WHERE token_hash = $hash",
+      )
       .get({ hash: hashSecret(token) }) as WebSessionRow | null;
     const now = this.now();
     if (!row || Date.parse(row.expires_at) <= now.getTime()) return null;
     if (now.getTime() - Date.parse(row.last_used_at) >= TOUCH_INTERVAL_MS) {
-      this.db.query("UPDATE web_sessions SET last_used_at = $at WHERE id = $id").run({ id: row.id, at: now.toISOString() });
+      this.db
+        .query("UPDATE web_sessions SET last_used_at = $at WHERE id = $id")
+        .run({ id: row.id, at: now.toISOString() });
     }
     return this.people.get(row.person_id);
   }
@@ -238,13 +274,21 @@ export class Accounts {
   /** Whether the session with this token still stands for the person: read only, so a page left open keeps nothing alive. */
   sessionLive(token: string | undefined, personId: string): boolean {
     if (!token) return false;
-    const row = this.db.query("SELECT person_id, expires_at FROM web_sessions WHERE token_hash = $hash").get({ hash: hashSecret(token) }) as { person_id: string; expires_at: string } | null;
-    return row !== null && row.person_id === personId && Date.parse(row.expires_at) > this.now().getTime();
+    const row = this.db
+      .query("SELECT person_id, expires_at FROM web_sessions WHERE token_hash = $hash")
+      .get({ hash: hashSecret(token) }) as { person_id: string; expires_at: string } | null;
+    return (
+      row !== null &&
+      row.person_id === personId &&
+      Date.parse(row.expires_at) > this.now().getTime()
+    );
   }
 
   endSession(token: string | undefined): void {
     if (!token) return;
-    this.db.query("DELETE FROM web_sessions WHERE token_hash = $hash").run({ hash: hashSecret(token) });
+    this.db
+      .query("DELETE FROM web_sessions WHERE token_hash = $hash")
+      .run({ hash: hashSecret(token) });
   }
 
   /** Signs the person out everywhere, except the session with `keepToken`. */
@@ -272,8 +316,12 @@ export class Accounts {
   async signIn(input: { name: unknown; password: unknown; ip: string }): Promise<Person> {
     const name = typeof input.name === "string" ? input.name.replace(/\s+/g, " ").trim() : "";
     const password = typeof input.password === "string" ? input.password : "";
-    if (name === "" || password === "") throw new PorticoError("bad_request", "Enter a name and password.");
-    if (Array.from(name).length > MAX_PERSON_NAME || Array.from(password).length > MAX_PASSWORD_CHARS) {
+    if (name === "" || password === "")
+      throw new PorticoError("bad_request", "Enter a name and password.");
+    if (
+      Array.from(name).length > MAX_PERSON_NAME ||
+      Array.from(password).length > MAX_PASSWORD_CHARS
+    ) {
       throw new PorticoError("unauthorized", "Wrong name or password.");
     }
     const address = input.ip.slice(0, MAX_SIGN_IN_ADDRESS_CHARS);
@@ -319,7 +367,10 @@ export class Accounts {
    * removes the person's passkeys and ends every browser session, this one included; the caller signs this browser
    * back in with the session returned.
    */
-  async changePassword(personId: string, input: { current: unknown; next: unknown }): Promise<{ token: string; expiresAt: string }> {
+  async changePassword(
+    personId: string,
+    input: { current: unknown; next: unknown },
+  ): Promise<{ token: string; expiresAt: string }> {
     const next = checkNewPassword(input.next);
     await this.confirmPassword(personId, input.current);
     const hash = await hashPassword(next);
@@ -349,7 +400,9 @@ export class Accounts {
     this.db.transaction(() => {
       if (opts.reset) this.db.query("DELETE FROM setup_links WHERE used_at IS NULL").run();
       this.db
-        .query("INSERT INTO setup_links (id, token_hash, created_at, expires_at) VALUES ($id, $hash, $at, $expiresAt)")
+        .query(
+          "INSERT INTO setup_links (id, token_hash, created_at, expires_at) VALUES ($id, $hash, $at, $expiresAt)",
+        )
         .run({ id: this.newId(), hash: hashSecret(token), at: at.toISOString(), expiresAt });
     })();
     return { token, expiresAt };
@@ -361,7 +414,10 @@ export class Accounts {
    * owner out everywhere and revokes what the owner account made (revokeOwnerCredentials), so whoever forced the
    * recovery keeps no way back in. Everything is checked before the link is used up.
    */
-  async setUp(settings: Settings, input: SetupInput): Promise<{ person: Person; recovered: boolean }> {
+  async setUp(
+    settings: Settings,
+    input: SetupInput,
+  ): Promise<{ person: Person; recovered: boolean }> {
     const token = typeof input.token === "string" ? input.token : "";
     this.setupLink(token);
     const password = checkNewPassword(input.password);
@@ -372,7 +428,9 @@ export class Accounts {
       this.db.transaction(() => {
         this.useSetupLink(token);
         this.people.setPasswordHash(owner.id, hash);
-        this.db.query("DELETE FROM passkeys WHERE person_id = $personId").run({ personId: owner.id });
+        this.db
+          .query("DELETE FROM passkeys WHERE person_id = $personId")
+          .run({ personId: owner.id });
         this.endSessionsFor(owner.id);
         this.revokeOwnerCredentials(owner.id);
       })();
@@ -389,7 +447,12 @@ export class Accounts {
     const hash = await hashPassword(password);
     const person = this.db.transaction(() => {
       this.useSetupLink(token);
-      const owner = this.people.create({ name, role: "owner", status: "active", passwordHash: hash });
+      const owner = this.people.create({
+        name,
+        role: "owner",
+        status: "active",
+        passwordHash: hash,
+      });
       settings.set("public_url", publicUrl);
       settings.set("setup_done_at", this.now().toISOString());
       return owner;
@@ -409,13 +472,29 @@ export class Accounts {
   private revokeOwnerCredentials(ownerId: string): void {
     const owner = { personId: ownerId };
     const ownerAgents = "SELECT id FROM agents WHERE owner_id = $personId";
-    this.db.query("UPDATE computers SET token_hash = 'revoked:' || id WHERE owner_id = $personId").run(owner);
+    this.db
+      .query("UPDATE computers SET token_hash = 'revoked:' || id WHERE owner_id = $personId")
+      .run(owner);
     this.db.query(`DELETE FROM agent_tokens WHERE agent_id IN (${ownerAgents})`).run(owner);
-    this.db.query(`DELETE FROM oauth_codes WHERE used_at IS NULL AND agent_id IN (${ownerAgents})`).run(owner);
-    endWakeUps(this.db, (this.db.query(ownerAgents).all(owner) as { id: string }[]).map((agent) => agent.id), { wakeUrls: "all" });
-    this.db.query("UPDATE consent_requests SET status = 'expired' WHERE status = 'pending' AND person_id = $personId").run(owner);
+    this.db
+      .query(`DELETE FROM oauth_codes WHERE used_at IS NULL AND agent_id IN (${ownerAgents})`)
+      .run(owner);
+    endWakeUps(
+      this.db,
+      (this.db.query(ownerAgents).all(owner) as { id: string }[]).map((agent) => agent.id),
+      { wakeUrls: "all" },
+    );
+    this.db
+      .query(
+        "UPDATE consent_requests SET status = 'expired' WHERE status = 'pending' AND person_id = $personId",
+      )
+      .run(owner);
     // A join the owner's session allowed, still waiting for its code: the code dies, so nothing joins with it.
-    this.db.query("UPDATE consent_requests SET status = 'expired', code = NULL WHERE status = 'allowed' AND decided_by = $personId").run(owner);
+    this.db
+      .query(
+        "UPDATE consent_requests SET status = 'expired', code = NULL WHERE status = 'allowed' AND decided_by = $personId",
+      )
+      .run(owner);
   }
 
   /** The usable link with this secret. Throws not_found for an unknown one, wrong_status for one used or expired. */
@@ -426,13 +505,22 @@ export class Accounts {
           .get({ hash: hashSecret(token) }) as SetupLinkRow | null)
       : null;
     if (!row) {
-      throw new PorticoError("not_found", "This setup link doesn't work. Run portico setup on the host for a new link.");
+      throw new PorticoError(
+        "not_found",
+        "This setup link doesn't work. Run portico setup on the host for a new link.",
+      );
     }
     if (row.used_at !== null) {
-      throw new PorticoError("wrong_status", "This setup link was already used. Run portico setup --reset on the host for a new link.");
+      throw new PorticoError(
+        "wrong_status",
+        "This setup link was already used. Run portico setup --reset on the host for a new link.",
+      );
     }
     if (Date.parse(row.expires_at) <= this.now().getTime()) {
-      throw new PorticoError("wrong_status", "This setup link has expired. Run portico setup on the host for a new link.");
+      throw new PorticoError(
+        "wrong_status",
+        "This setup link has expired. Run portico setup on the host for a new link.",
+      );
     }
     return row;
   }
@@ -440,7 +528,9 @@ export class Accounts {
   /** Marks the link used; call inside the transaction that acts on it, so two tabs can't both use it. */
   private useSetupLink(token: string): void {
     const row = this.setupLink(token);
-    this.db.query("UPDATE setup_links SET used_at = $at WHERE id = $id").run({ id: row.id, at: this.now().toISOString() });
+    this.db
+      .query("UPDATE setup_links SET used_at = $at WHERE id = $id")
+      .run({ id: row.id, at: this.now().toISOString() });
   }
 
   /** Every minute: forgets sign-in limiter keys with nothing left in the window. */
@@ -454,8 +544,12 @@ export class Accounts {
     const now = this.now().toISOString();
     this.signInFailures.sweep();
     this.passkeys.sweep();
-    const sessions = this.db.query("DELETE FROM web_sessions WHERE expires_at <= $now").run({ now }).changes;
-    const links = this.db.query("DELETE FROM setup_links WHERE expires_at <= $now").run({ now }).changes;
+    const sessions = this.db
+      .query("DELETE FROM web_sessions WHERE expires_at <= $now")
+      .run({ now }).changes;
+    const links = this.db
+      .query("DELETE FROM setup_links WHERE expires_at <= $now")
+      .run({ now }).changes;
     return sessions + links;
   }
 }
@@ -495,7 +589,13 @@ interface PasskeyRow {
 }
 
 function toPasskey(row: PasskeyRow): Passkey {
-  return { id: row.id, personId: row.person_id, name: row.name, createdAt: row.created_at, lastUsedAt: row.last_used_at };
+  return {
+    id: row.id,
+    personId: row.person_id,
+    name: row.name,
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at,
+  };
 }
 
 /** How long a passkey request (its challenge) lasts. */
@@ -508,7 +608,10 @@ function cleanPasskeyName(value: unknown): string {
   const name = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
   if (name === "") return "Passkey";
   if (Array.from(name).length > MAX_PASSKEY_NAME || /[\u0000-\u001f\u007f]/.test(name)) {
-    throw new PorticoError("bad_request", `A passkey name can be at most ${MAX_PASSKEY_NAME} characters on one line.`);
+    throw new PorticoError(
+      "bad_request",
+      `A passkey name can be at most ${MAX_PASSKEY_NAME} characters on one line.`,
+    );
   }
   return name;
 }
@@ -551,7 +654,10 @@ export class Passkeys {
   }
 
   /** Options for navigator.credentials.create(): a discoverable credential, so sign in needs no name. */
-  registrationOptions(person: Person, rp: PasskeyRp): Promise<PublicKeyCredentialCreationOptionsJSON> {
+  registrationOptions(
+    person: Person,
+    rp: PasskeyRp,
+  ): Promise<PublicKeyCredentialCreationOptionsJSON> {
     const existing = this.db
       .query("SELECT * FROM passkeys WHERE person_id = $personId")
       .all({ personId: person.id }) as PasskeyRow[];
@@ -563,13 +669,20 @@ export class Passkeys {
       userID: new TextEncoder().encode(person.id),
       attestationType: "none",
       timeout: PASSKEY_CHALLENGE_MS,
-      excludeCredentials: existing.map((row) => ({ id: row.credential_id, transports: JSON.parse(row.transports) as string[] })),
+      excludeCredentials: existing.map((row) => ({
+        id: row.credential_id,
+        transports: JSON.parse(row.transports) as string[],
+      })),
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
     });
   }
 
   /** Checks the browser's answer to registrationOptions and stores the passkey. */
-  async add(person: Person, rp: PasskeyRp, input: { challenge: string; credential: unknown; name: unknown }): Promise<Passkey> {
+  async add(
+    person: Person,
+    rp: PasskeyRp,
+    input: { challenge: string; credential: unknown; name: unknown },
+  ): Promise<Passkey> {
     const name = cleanPasskeyName(input.name);
     const credential = credentialJson(input.credential);
     this.useChallenge(input.challenge);
@@ -585,9 +698,12 @@ export class Passkeys {
     } catch {
       throw new PorticoError("bad_request", "The passkey couldn't be added. Try again.");
     }
-    if (!result.verified) throw new PorticoError("bad_request", "The passkey couldn't be added. Try again.");
+    if (!result.verified)
+      throw new PorticoError("bad_request", "The passkey couldn't be added. Try again.");
     const verified = result.registrationInfo.credential;
-    if (this.db.query("SELECT 1 FROM passkeys WHERE credential_id = $id").get({ id: verified.id })) {
+    if (
+      this.db.query("SELECT 1 FROM passkeys WHERE credential_id = $id").get({ id: verified.id })
+    ) {
       throw new PorticoError("conflict", "This passkey is already added.");
     }
     const row: PasskeyRow = {
@@ -612,21 +728,32 @@ export class Passkeys {
 
   /** Removes one of the person's own passkeys. */
   remove(personId: string, id: string): void {
-    const { changes } = this.db.query("DELETE FROM passkeys WHERE id = $id AND person_id = $personId").run({ id, personId });
+    const { changes } = this.db
+      .query("DELETE FROM passkeys WHERE id = $id AND person_id = $personId")
+      .run({ id, personId });
     if (changes === 0) throw new PorticoError("not_found", "No such passkey.");
   }
 
   /** Options for navigator.credentials.get(): any passkey for Portico, picked by the browser. */
   signInOptions(rp: PasskeyRp): Promise<PublicKeyCredentialRequestOptionsJSON> {
-    return generateAuthenticationOptions({ rpID: rp.id, userVerification: "required", timeout: PASSKEY_CHALLENGE_MS });
+    return generateAuthenticationOptions({
+      rpID: rp.id,
+      userVerification: "required",
+      timeout: PASSKEY_CHALLENGE_MS,
+    });
   }
 
   /** The person whose passkey signed the challenge. */
   async signIn(rp: PasskeyRp, input: { challenge: string; credential: unknown }): Promise<Person> {
     const credential = credentialJson(input.credential);
-    const row = this.db.query("SELECT * FROM passkeys WHERE credential_id = $id").get({ id: credential.id }) as PasskeyRow | null;
+    const row = this.db
+      .query("SELECT * FROM passkeys WHERE credential_id = $id")
+      .get({ id: credential.id }) as PasskeyRow | null;
     if (!row) {
-      throw new PorticoError("unauthorized", "This passkey isn't registered with Portico. Sign in with a name and password.");
+      throw new PorticoError(
+        "unauthorized",
+        "This passkey isn't registered with Portico. Sign in with a name and password.",
+      );
     }
     this.useChallenge(input.challenge);
     let result: Awaited<ReturnType<typeof verifyAuthenticationResponse>>;
@@ -647,17 +774,21 @@ export class Passkeys {
     } catch {
       throw new PorticoError("unauthorized", "The passkey couldn't be checked. Try again.");
     }
-    if (!result.verified) throw new PorticoError("unauthorized", "The passkey couldn't be checked. Try again.");
-    this.db
-      .query("UPDATE passkeys SET counter = $counter, last_used_at = $at WHERE id = $id")
-      .run({ id: row.id, counter: result.authenticationInfo.newCounter, at: this.now().toISOString() });
+    if (!result.verified)
+      throw new PorticoError("unauthorized", "The passkey couldn't be checked. Try again.");
+    this.db.query("UPDATE passkeys SET counter = $counter, last_used_at = $at WHERE id = $id").run({
+      id: row.id,
+      counter: result.authenticationInfo.newCounter,
+      at: this.now().toISOString(),
+    });
     return this.people.require(row.person_id);
   }
 
   /** Forgets used challenges that have expired anyway. */
   sweep(): void {
     const now = this.now().getTime();
-    for (const [challenge, until] of this.usedChallenges) if (until <= now) this.usedChallenges.delete(challenge);
+    for (const [challenge, until] of this.usedChallenges)
+      if (until <= now) this.usedChallenges.delete(challenge);
   }
 
   private useChallenge(challenge: string): void {

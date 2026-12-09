@@ -18,7 +18,9 @@ function toolText(tool: Tool): string {
   const { properties = {}, ...schema } = inputSchema;
   return [
     `${name}: ${description}`,
-    ...Object.entries(properties).map(([property, spec]) => `  ${property}: ${JSON.stringify(spec)}`),
+    ...Object.entries(properties).map(
+      ([property, spec]) => `  ${property}: ${JSON.stringify(spec)}`,
+    ),
     `  ${JSON.stringify(schema)}`,
     ...(Object.keys(rest).length ? [`  ${JSON.stringify(rest)}`] : []),
   ].join("\n");

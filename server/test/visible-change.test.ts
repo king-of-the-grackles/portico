@@ -5,21 +5,52 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Step, CAPTION_LINE_CHARS, VIDEO, captions, problem, stepsMarkdown, videoFilter, wrap } from "../../e2e/smoke/lib/captions";
+import {
+  type Step,
+  CAPTION_LINE_CHARS,
+  VIDEO,
+  captions,
+  problem,
+  stepsMarkdown,
+  videoFilter,
+  wrap,
+} from "../../e2e/smoke/lib/captions";
 
 const root = join(import.meta.dir, "..", "..");
 const script = join(root, "scripts", "deploy", "visible.sh");
 const gateScript = join(root, "scripts", "deploy", "gate.sh");
 const text = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "");
 const mainOnly = { custom_branch_policies: true, protected_branches: false };
-const reviewed = { protection_rules: [{ type: "branch_policy" }, { type: "required_reviewers", reviewers: [{ type: "User" }] }] };
-const unreviewed = [undefined, { protection_rules: [] }, { protection_rules: [{ type: "branch_policy" }] }, { protection_rules: [{ type: "required_reviewers", reviewers: [] }] }];
+const reviewed = {
+  protection_rules: [
+    { type: "branch_policy" },
+    { type: "required_reviewers", reviewers: [{ type: "User" }] },
+  ],
+};
+const unreviewed = [
+  undefined,
+  { protection_rules: [] },
+  { protection_rules: [{ type: "branch_policy" }] },
+  { protection_rules: [{ type: "required_reviewers", reviewers: [] }] },
+];
 
 describe("scripts/deploy/visible.sh", () => {
   let repo: string;
   let commits: string[];
   const git = (...args: string[]) => {
-    const run = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repo });
+    const run = Bun.spawnSync(
+      [
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd: repo },
+    );
     if (run.exitCode !== 0) throw new Error(run.stderr.toString());
     return run.stdout.toString().trim();
   };
@@ -36,7 +67,12 @@ describe("scripts/deploy/visible.sh", () => {
   });
   afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
-  const pull = (number: number, labels: string[], body = "", merged = true) => ({ number, merged_at: merged ? "2026-11-24T00:00:00Z" : null, labels: labels.map((name) => ({ name })), body });
+  const pull = (number: number, labels: string[], body = "", merged = true) => ({
+    number,
+    merged_at: merged ? "2026-11-24T00:00:00Z" : null,
+    labels: labels.map((name) => ({ name })),
+    body,
+  });
 
   /** Runs the script for live..two with GitHub's answers read from files. `pulls` is per commit: [one, two]. */
   function run(pulls: (unknown[] | null)[], opts: { live?: string } = {}) {
@@ -44,11 +80,17 @@ describe("scripts/deploy/visible.sh", () => {
     const out = join(api, "output");
     const summary = join(api, "summary");
     pulls.forEach((answer, i) => {
-      if (answer !== null) writeFileSync(join(api, `commits_${commits[i + 1]}_pulls.json`), JSON.stringify(answer));
+      if (answer !== null)
+        writeFileSync(join(api, `commits_${commits[i + 1]}_pulls.json`), JSON.stringify(answer));
     });
     const done = Bun.spawnSync(["bash", script, commits[2]!, opts.live ?? commits[0]!], {
       cwd: repo,
-      env: { PATH: process.env.PATH!, VISIBLE_API_DIR: api, GITHUB_OUTPUT: out, GITHUB_STEP_SUMMARY: summary },
+      env: {
+        PATH: process.env.PATH!,
+        VISIBLE_API_DIR: api,
+        GITHUB_OUTPUT: out,
+        GITHUB_STEP_SUMMARY: summary,
+      },
     });
     const read = (file: string) => {
       try {
@@ -57,8 +99,18 @@ describe("scripts/deploy/visible.sh", () => {
         return "";
       }
     };
-    const outputs = Object.fromEntries(read(out).split("\n").filter(Boolean).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
-    const result = { code: done.exitCode, stderr: done.stderr.toString(), outputs, summary: read(summary) };
+    const outputs = Object.fromEntries(
+      read(out)
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+    );
+    const result = {
+      code: done.exitCode,
+      stderr: done.stderr.toString(),
+      outputs,
+      summary: read(summary),
+    };
     rmSync(api, { recursive: true, force: true });
     return result;
   }
@@ -99,7 +151,12 @@ describe("scripts/deploy/visible.sh", () => {
     // GitHub gives no answer for a commit.
     expect(run([[pull(21, [])], null]).outputs.visible).toBe("true");
     // The live commit is unknown, unreadable, or not in the history.
-    for (const live of ["missing", "unreadable", "0123456789abcdef0123456789abcdef01234567", "; rm -rf /"]) {
+    for (const live of [
+      "missing",
+      "unreadable",
+      "0123456789abcdef0123456789abcdef01234567",
+      "; rm -rf /",
+    ]) {
       const r = run([[], []], { live });
       expect(r.code).toBe(0);
       expect(r.outputs.visible).toBe("true");
@@ -117,7 +174,19 @@ describe("scripts/deploy/gate.sh", () => {
   let repo: string;
   let commits: string[];
   const git = (...args: string[]) => {
-    const run = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repo });
+    const run = Bun.spawnSync(
+      [
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd: repo },
+    );
     if (run.exitCode !== 0) throw new Error(run.stderr.toString());
     return run.stdout.toString().trim();
   };
@@ -125,7 +194,11 @@ describe("scripts/deploy/gate.sh", () => {
   beforeAll(() => {
     repo = mkdtempSync(join(tmpdir(), "portico-gate-"));
     git("init", "-q", "-b", "main");
-    commits = ["live", "fix: a plain change (#51)", "feat: a <b>new</b> `screen` $(touch pwned) (#52)"].map((subject) => {
+    commits = [
+      "live",
+      "fix: a plain change (#51)",
+      "feat: a <b>new</b> `screen` $(touch pwned) (#52)",
+    ].map((subject) => {
       writeFileSync(join(repo, "file"), subject);
       git("add", "file");
       git("commit", "-q", "-m", subject);
@@ -140,7 +213,9 @@ describe("scripts/deploy/gate.sh", () => {
     const api = mkdtempSync(join(tmpdir(), "portico-gate-api-"));
     const out = join(api, "output");
     const summary = join(api, "summary");
-    for (const [name, answer] of Object.entries(environments)) if (answer !== undefined) writeFileSync(join(api, `environments_${name}.json`), JSON.stringify(answer));
+    for (const [name, answer] of Object.entries(environments))
+      if (answer !== undefined)
+        writeFileSync(join(api, `environments_${name}.json`), JSON.stringify(answer));
     const done = Bun.spawnSync(["bash", gateScript, commits[2]!, plan.live ?? commits[0]!], {
       cwd: repo,
       env: {
@@ -163,13 +238,26 @@ describe("scripts/deploy/gate.sh", () => {
         return "";
       }
     };
-    const result = { code: done.exitCode, stderr: done.stderr.toString(), output: read(out), summary: read(summary) };
+    const result = {
+      code: done.exitCode,
+      stderr: done.stderr.toString(),
+      output: read(out),
+      summary: read(summary),
+    };
     rmSync(api, { recursive: true, force: true });
     return result;
   }
-  const plain = { protection_rules: [{ type: "branch_policy" }], deployment_branch_policy: mainOnly };
+  const plain = {
+    protection_rules: [{ type: "branch_policy" }],
+    deployment_branch_policy: mainOnly,
+  };
   const onlyMain = { branch_policies: [{ name: "main", type: "branch" }] };
-  const today = { production: plain, "production-migration": reviewed, "production_deployment-branch-policies": onlyMain, "production-migration_deployment-branch-policies": onlyMain };
+  const today = {
+    production: plain,
+    "production-migration": reviewed,
+    "production_deployment-branch-policies": onlyMain,
+    "production-migration_deployment-branch-policies": onlyMain,
+  };
 
   test("a plain change waits: the gate names a reviewed environment and says what goes out", () => {
     const r = gate(today);
@@ -184,7 +272,9 @@ describe("scripts/deploy/gate.sh", () => {
     expect(r.summary).toContain(`Commit to deploy: \`${commits[2]}\``);
     expect(r.summary).toContain(`Commit live now: \`${commits[0]}\``);
     expect(r.summary).toContain("What goes out: 2 commit(s)");
-    expect(r.summary).toContain(`[\`${commits[1]!.slice(0, 7)}\`](https://github.com/o/r/commit/${commits[1]}) fix: a plain change (#51)`);
+    expect(r.summary).toContain(
+      `[\`${commits[1]!.slice(0, 7)}\`](https://github.com/o/r/commit/${commits[1]}) fix: a plain change (#51)`,
+    );
     expect(r.summary).toContain("**Visible to users: no.**");
     expect(r.summary).toContain("**Database migration: no.**");
     expect(r.summary).toContain("the image running now is deployed again automatically");
@@ -192,16 +282,33 @@ describe("scripts/deploy/gate.sh", () => {
   });
 
   test("visible, migration, or both: still one environment and one approval, and the summary says which it is", () => {
-    for (const [migration, visible] of [["false", "false"], ["false", "true"], ["true", "false"], ["true", "true"]] as const) {
+    for (const [migration, visible] of [
+      ["false", "false"],
+      ["false", "true"],
+      ["true", "false"],
+      ["true", "true"],
+    ] as const) {
       const r = gate(today, { migration, visible, flows: "join" });
       expect(r.code).toBe(0);
-      expect(r.output).toBe("gate_environment=production-migration\ndeploy_environment=production\n");
+      expect(r.output).toBe(
+        "gate_environment=production-migration\ndeploy_environment=production\n",
+      );
       expect(r.summary.match(/Production is waiting for one approval/g)).toHaveLength(1);
-      expect(r.summary).toContain("One approval, in the environment `production-migration`, covers all of the above.");
-      expect(r.summary).toContain(`**Visible to users: ${visible === "true" ? "yes" : "no"}.** Why: the visible reason.`);
-      expect(r.summary).toContain(`**Database migration: ${migration === "true" ? "yes" : "no"}.** Why: the plan's reason.`);
-      expect(r.summary.includes(`e2e/smoke.sh --commit ${commits[2]!.slice(0, 12)} join`)).toBe(visible === "true");
-      expect(r.summary.includes("snapshot of the production volume is taken before the deploy")).toBe(migration === "true");
+      expect(r.summary).toContain(
+        "One approval, in the environment `production-migration`, covers all of the above.",
+      );
+      expect(r.summary).toContain(
+        `**Visible to users: ${visible === "true" ? "yes" : "no"}.** Why: the visible reason.`,
+      );
+      expect(r.summary).toContain(
+        `**Database migration: ${migration === "true" ? "yes" : "no"}.** Why: the plan's reason.`,
+      );
+      expect(r.summary.includes(`e2e/smoke.sh --commit ${commits[2]!.slice(0, 12)} join`)).toBe(
+        visible === "true",
+      );
+      expect(
+        r.summary.includes("snapshot of the production volume is taken before the deploy"),
+      ).toBe(migration === "true");
       expect(r.summary.includes("**not rolled back automatically**")).toBe(migration === "true");
     }
   });
@@ -209,7 +316,10 @@ describe("scripts/deploy/gate.sh", () => {
   test("with no required reviewer anywhere, the deploy is refused and no environment is named", () => {
     for (const production of unreviewed) {
       for (const migration of unreviewed) {
-        const r = gate({ production, "production-migration": migration }, { migration: "true", visible: "true" });
+        const r = gate(
+          { production, "production-migration": migration },
+          { migration: "true", visible: "true" },
+        );
         expect(r.code).toBe(1);
         expect(r.stderr).toContain("not deploying to production");
         expect(r.output).toBe("");
@@ -222,16 +332,58 @@ describe("scripts/deploy/gate.sh", () => {
   });
 
   test("the gate is the first environment with a reviewer, and the deploy job's is the other one only when it will not ask", () => {
-    expect(gate(today).output).toBe("gate_environment=production-migration\ndeploy_environment=production\n");
-    expect(gate({ production: reviewed, "production-migration": plain, "production-migration_deployment-branch-policies": onlyMain }).output).toBe("gate_environment=production\ndeploy_environment=production-migration\n");
+    expect(gate(today).output).toBe(
+      "gate_environment=production-migration\ndeploy_environment=production\n",
+    );
+    expect(
+      gate({
+        production: reviewed,
+        "production-migration": plain,
+        "production-migration_deployment-branch-policies": onlyMain,
+      }).output,
+    ).toBe("gate_environment=production\ndeploy_environment=production-migration\n");
     // No environment that GitHub described as having no reviewer and as open to main alone: the deploy job sits in
     const anyBranch = { protection_rules: [], deployment_branch_policy: null };
-    const protectedOnly = { protection_rules: [], deployment_branch_policy: { custom_branch_policies: false, protected_branches: true } };
-    const others: [unknown, unknown][] = [undefined, reviewed, { protection_rules: [{ type: "required_reviewers", reviewers: [] }], deployment_branch_policy: mainOnly }, { message: "Not Found" }, "nonsense", anyBranch, protectedOnly].map((other) => [other, onlyMain]);
-    for (const branches of [undefined, { branch_policies: [] }, { branch_policies: [{ name: "main", type: "branch" }, { name: "agent/*", type: "branch" }] }, { branch_policies: [{ name: "*", type: "branch" }] }, { branch_policies: [{ name: "main", type: "tag" }] }, { message: "Not Found" }]) others.push([plain, branches]);
+    const protectedOnly = {
+      protection_rules: [],
+      deployment_branch_policy: { custom_branch_policies: false, protected_branches: true },
+    };
+    const others: [unknown, unknown][] = [
+      undefined,
+      reviewed,
+      {
+        protection_rules: [{ type: "required_reviewers", reviewers: [] }],
+        deployment_branch_policy: mainOnly,
+      },
+      { message: "Not Found" },
+      "nonsense",
+      anyBranch,
+      protectedOnly,
+    ].map((other) => [other, onlyMain]);
+    for (const branches of [
+      undefined,
+      { branch_policies: [] },
+      {
+        branch_policies: [
+          { name: "main", type: "branch" },
+          { name: "agent/*", type: "branch" },
+        ],
+      },
+      { branch_policies: [{ name: "*", type: "branch" }] },
+      { branch_policies: [{ name: "main", type: "tag" }] },
+      { message: "Not Found" },
+    ])
+      others.push([plain, branches]);
     for (const [other, branches] of others) {
-      for (const [first, second] of [["production", "production-migration"], ["production-migration", "production"]] as const) {
-        const r = gate({ [first]: reviewed, [second]: other, [`${second}_deployment-branch-policies`]: branches });
+      for (const [first, second] of [
+        ["production", "production-migration"],
+        ["production-migration", "production"],
+      ] as const) {
+        const r = gate({
+          [first]: reviewed,
+          [second]: other,
+          [`${second}_deployment-branch-policies`]: branches,
+        });
         const gateIs = other === reviewed ? "production" : first;
         expect(r.output).toBe(`gate_environment=${gateIs}\ndeploy_environment=${gateIs}\n`);
         expect(r.summary).toContain("**GitHub will ask a second time when the deploy starts**");
@@ -241,7 +393,12 @@ describe("scripts/deploy/gate.sh", () => {
   });
 
   test("an unknown live commit can't be listed, and what a commit says is never run", () => {
-    for (const live of ["missing", "unreadable", "0123456789abcdef0123456789abcdef01234567", "; rm -rf /"]) {
+    for (const live of [
+      "missing",
+      "unreadable",
+      "0123456789abcdef0123456789abcdef01234567",
+      "; rm -rf /",
+    ]) {
       const r = gate(today, { live, migration: "true", visible: "true" });
       expect(r.code).toBe(0);
       expect(r.summary).toContain("What goes out: can't be listed.");
@@ -249,7 +406,9 @@ describe("scripts/deploy/gate.sh", () => {
     const r = gate(today);
     expect(r.summary).toContain("feat: a bnew/b screen $(touch pwned) (#52)");
     expect(Bun.spawnSync(["ls", repo]).stdout.toString()).not.toContain("pwned");
-    expect(gate(today, { live: commits[2] }).summary).toContain("What goes out: nothing new.** This is the commit already live; approving deploys nothing");
+    expect(gate(today, { live: commits[2] }).summary).toContain(
+      "What goes out: nothing new.** This is the commit already live; approving deploys nothing",
+    );
     expect(r.summary).toContain("**Production never goes backwards:**");
   });
 
@@ -265,7 +424,19 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
   let repo: string;
   const at: Record<string, string> = {};
   const git = (...args: string[]) => {
-    const run = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repo });
+    const run = Bun.spawnSync(
+      [
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { cwd: repo },
+    );
     if (run.exitCode !== 0) throw new Error(run.stderr.toString());
     return run.stdout.toString().trim();
   };
@@ -291,27 +462,54 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
   function ahead(live: string, opts: { target?: string; migration?: string } = {}) {
     const dir = mkdtempSync(join(tmpdir(), "portico-ahead-out-"));
     const summary = join(dir, "summary");
-    const env = { PATH: process.env.PATH!, AHEAD_LIVE_COMMIT: live, GITHUB_STEP_SUMMARY: summary, MIGRATION: opts.migration ?? "false" };
-    const done = Bun.spawnSync(["bash", aheadScript, opts.target ?? at.approved!], { cwd: repo, env });
+    const env = {
+      PATH: process.env.PATH!,
+      AHEAD_LIVE_COMMIT: live,
+      GITHUB_STEP_SUMMARY: summary,
+      MIGRATION: opts.migration ?? "false",
+    };
+    const done = Bun.spawnSync(["bash", aheadScript, opts.target ?? at.approved!], {
+      cwd: repo,
+      env,
+    });
     const written = text(summary);
     rmSync(dir, { recursive: true, force: true });
-    return { code: done.exitCode, stdout: done.stdout.toString(), stderr: done.stderr.toString(), summary: written };
+    return {
+      code: done.exitCode,
+      stdout: done.stdout.toString(),
+      stderr: done.stderr.toString(),
+      summary: written,
+    };
   }
 
   test("point 4: production never goes backwards: only a commit ahead of the live one goes on", () => {
-    for (const live of [at.older!, at.older!.slice(0, 12)]) expect(ahead(live)).toMatchObject({ code: 0, summary: "" });
+    for (const live of [at.older!, at.older!.slice(0, 12)])
+      expect(ahead(live)).toMatchObject({ code: 0, summary: "" });
     for (const live of [at.newer!, at.side!]) {
       const r = ahead(live, { migration: "true" });
       expect(r.code).toBe(1);
-      expect(r.summary).toContain("### Production deploy stopped: this commit is not ahead of what is live");
-      expect(r.summary).toContain(`production now runs \`${live}\`, which is not behind this commit`);
+      expect(r.summary).toContain(
+        "### Production deploy stopped: this commit is not ahead of what is live",
+      );
+      expect(r.summary).toContain(
+        `production now runs \`${live}\`, which is not behind this commit`,
+      );
       expect(r.summary).toContain("Nothing was deployed.");
     }
-    expect(ahead(at.approved!.slice(0, 7), { migration: "true" }).summary).toContain("production already runs this commit.");
+    expect(ahead(at.approved!.slice(0, 7), { migration: "true" }).summary).toContain(
+      "production already runs this commit.",
+    );
   });
 
   test("point 4: a live commit that can't be read stops it too, unless the plan already took the careful path", () => {
-    for (const live of ["", "unknown", "0123456789abcdef0123456789abcdef01234567", "$(touch pwned)", "--help", "main"]) {
+    for (const live of [
+      "",
+      "unknown",
+      "0123456789abcdef0123456789abcdef01234567",
+      "$(touch pwned)",
+      "--help",
+      "main",
+    ]) {
       const stopped = ahead(live);
       expect(stopped.code).toBe(1);
       expect(stopped.summary).toContain("can't be read or is not in this repository");
@@ -326,19 +524,50 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
   // both. `github` is a folder that stands in for GitHub: the record, the runs in flight, their jobs.
   let github: string;
   const calls = () => text(join(github, "calls")).trim().split("\n").filter(Boolean);
-  const put = (key: string, answer: unknown) => writeFileSync(join(github, `${key}.json`), typeof answer === "string" ? answer : JSON.stringify(answer));
+  const put = (key: string, answer: unknown) =>
+    writeFileSync(
+      join(github, `${key}.json`),
+      typeof answer === "string" ? answer : JSON.stringify(answer),
+    );
   const recordIs = (sha: string) => put("record", { object: { sha } });
   /** Runs one action for a commit. A record that GitHub accepts is written back, as GitHub would. */
   function newest(action: string, sha: string, runId = "100") {
     const before = calls().length;
-    const done = Bun.spawnSync(["bash", join(root, "scripts", "deploy", "newest-passed.sh"), action, sha], { cwd: repo, env: { PATH: process.env.PATH!, NEWEST_API_DIR: github, GITHUB_RUN_ID: runId, GITHUB_STEP_SUMMARY: join(github, "summary") } });
+    const done = Bun.spawnSync(
+      ["bash", join(root, "scripts", "deploy", "newest-passed.sh"), action, sha],
+      {
+        cwd: repo,
+        env: {
+          PATH: process.env.PATH!,
+          NEWEST_API_DIR: github,
+          GITHUB_RUN_ID: runId,
+          GITHUB_STEP_SUMMARY: join(github, "summary"),
+        },
+      },
+    );
     const made = calls().slice(before);
     if (done.exitCode === 0 && action === "record" && made.length > 0) recordIs(sha);
     return { ok: done.exitCode === 0, stderr: done.stderr.toString(), made };
   }
-  const run = (id: number, sha: string, more: Record<string, unknown> = {}) => ({ id, display_title: `Deploy ${sha}`, head_branch: "main", path: ".github/workflows/deploy.yml", event: "workflow_run", ...more });
-  const flying = (status: string, runs: unknown[], page = 1) => put(`runs_${status}_${page}`, { workflow_runs: runs });
-  const jobs = (id: number, approval?: string | null, recorded = "success") => put(`jobs_${id}`, { jobs: [{ name: "Newest commit that passed", conclusion: recorded }, ...(approval === undefined ? [] : [{ name: "Wait for the approval", conclusion: approval }])] });
+  const run = (id: number, sha: string, more: Record<string, unknown> = {}) => ({
+    id,
+    display_title: `Deploy ${sha}`,
+    head_branch: "main",
+    path: ".github/workflows/deploy.yml",
+    event: "workflow_run",
+    ...more,
+  });
+  const flying = (status: string, runs: unknown[], page = 1) =>
+    put(`runs_${status}_${page}`, { workflow_runs: runs });
+  const jobs = (id: number, approval?: string | null, recorded = "success") =>
+    put(`jobs_${id}`, {
+      jobs: [
+        { name: "Newest commit that passed", conclusion: recorded },
+        ...(approval === undefined
+          ? []
+          : [{ name: "Wait for the approval", conclusion: approval }]),
+      ],
+    });
   const cancelled = (id: number) => `POST actions/runs/${id}/cancel`;
   const fresh = () => {
     if (github) rmSync(github, { recursive: true, force: true });
@@ -348,15 +577,22 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
 
   test("ordering 1, A then B: B takes the record, A's waiting run is cancelled, and only B may ask or deploy", () => {
     fresh();
-    expect(newest("record", at.approved!).made).toEqual([`POST git/refs {"ref":"refs/heads/deploy/passed","sha":"${at.approved}"}`]);
+    expect(newest("record", at.approved!).made).toEqual([
+      `POST git/refs {"ref":"refs/heads/deploy/passed","sha":"${at.approved}"}`,
+    ]);
     expect(newest("is", at.approved!).ok).toBe(true);
     flying("waiting", [run(7, at.approved!)]);
     jobs(7, null);
-    expect(newest("record", at.newer!).made).toEqual([`PATCH git/refs/heads/deploy/passed {"sha":"${at.newer}","force":false}`]);
+    expect(newest("record", at.newer!).made).toEqual([
+      `PATCH git/refs/heads/deploy/passed {"sha":"${at.newer}","force":false}`,
+    ]);
     expect(newest("sweep", at.newer!).made).toEqual([cancelled(7)]);
     expect(newest("is", at.newer!).ok).toBe(true);
     // Approved in that same moment, A still deploys nothing: its deploy job asks the record first.
-    expect(newest("is", at.approved!)).toMatchObject({ ok: false, stderr: expect.stringContaining(`A newer commit, \`${at.newer}\`, has already passed`) });
+    expect(newest("is", at.approved!)).toMatchObject({
+      ok: false,
+      stderr: expect.stringContaining(`A newer commit, \`${at.newer}\`, has already passed`),
+    });
   });
 
   test("ordering 2, B then A (A's CI was slow), and A run again later: A stops at every place the record is asked", () => {
@@ -381,9 +617,13 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
     recordIs(at.older!);
     writeFileSync(join(github, "record.code"), "422");
     const refused = newest("record", at.approved!);
-    expect(refused.made).toEqual([`PATCH git/refs/heads/deploy/passed {"sha":"${at.approved}","force":false}`]);
+    expect(refused.made).toEqual([
+      `PATCH git/refs/heads/deploy/passed {"sha":"${at.approved}","force":false}`,
+    ]);
     expect(refused.ok).toBe(false);
-    expect(refused.stderr).toContain("GitHub did not record this commit as the newest that passed (422)");
+    expect(refused.stderr).toContain(
+      "GitHub did not record this commit as the newest that passed (422)",
+    );
     // Between the record and the approval job: A's run is in flight with no approval job yet. B cancels the run.
     fresh();
     recordIs(at.newer!);
@@ -411,13 +651,26 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
     for (const record of [undefined, at.older!, at.approved!, at.newer!]) {
       put("main", { object: { sha: at.newer } });
       if (record) recordIs(record);
-      expect(newest("head", at.approved!)).toMatchObject({ ok: false, made: [], stderr: expect.stringContaining(`main is now at \`${at.newer}\``) });
+      expect(newest("head", at.approved!)).toMatchObject({
+        ok: false,
+        made: [],
+        stderr: expect.stringContaining(`main is now at \`${at.newer}\``),
+      });
       expect(newest("head", at.newer!)).toMatchObject({ ok: true, made: [] });
     }
-    for (const answer of [undefined, "nonsense", { object: {} }, { object: { sha: "$(touch pwned)" } }, { object: { sha: at.newer!.slice(0, 12) } }]) {
+    for (const answer of [
+      undefined,
+      "nonsense",
+      { object: {} },
+      { object: { sha: "$(touch pwned)" } },
+      { object: { sha: at.newer!.slice(0, 12) } },
+    ]) {
       if (answer) put("main", answer);
       else rmSync(join(github, "main.json"));
-      expect(newest("head", at.newer!)).toMatchObject({ ok: false, stderr: expect.stringContaining("GitHub did not say which commit main is at") });
+      expect(newest("head", at.newer!)).toMatchObject({
+        ok: false,
+        stderr: expect.stringContaining("GitHub did not say which commit main is at"),
+      });
     }
   });
 
@@ -428,7 +681,9 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
     jobs(7, null);
     jobs(300, null);
     expect(newest("sweep", at.newer!, "200")).toMatchObject({ ok: true, made: [] });
-    expect(readFileSync(join(root, ".github", "workflows", "deploy.yml"), "utf8")).toContain("    concurrency:\n      group: production-approval\n      cancel-in-progress: true\n");
+    expect(readFileSync(join(root, ".github", "workflows", "deploy.yml"), "utf8")).toContain(
+      "    concurrency:\n      group: production-approval\n      cancel-in-progress: true\n",
+    );
   });
 
   test("ordering 4, B fails the suite after A waits: B never records, so A's approval stays and A may deploy", () => {
@@ -438,7 +693,8 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
     flying("waiting", [run(7, at.approved!)]);
     jobs(7, null);
     expect(newest("is", at.approved!).ok).toBe(true);
-    for (const action of ["sweep", "is"]) expect(newest(action, at.newer!)).toMatchObject({ ok: false, made: [] });
+    for (const action of ["sweep", "is"])
+      expect(newest(action, at.newer!)).toMatchObject({ ok: false, made: [] });
     expect(calls()).toEqual([]);
   });
 
@@ -446,7 +702,10 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
     fresh();
     recordIs(at.newer!);
     expect(newest("is", at.approved!).ok).toBe(false);
-    flying("waiting", Array.from({ length: 100 }, (_, i) => run(1000 + i, at.side!)));
+    flying(
+      "waiting",
+      Array.from({ length: 100 }, (_, i) => run(1000 + i, at.side!)),
+    );
     flying("waiting", [run(7, at.approved!), run(8, at.older!)], 2);
     jobs(7, null);
     jobs(8, null);
@@ -456,8 +715,24 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
   test("the sweep cancels only older commits' runs of main's own workflow, and stops when GitHub leaves a doubt", () => {
     fresh();
     recordIs(at.approved!);
-    const others = [run(100, at.older!), run(1, at.newer!), run(2, at.side!), run(300, at.approved!), run(4, at.older!, { head_branch: "agent/x" }), run(5, at.older!, { path: ".github/workflows/deploy.yml@refs/heads/x" })];
-    const odd = [{ id: 6, display_title: "Deploy $(touch pwned)", head_branch: "main", path: ".github/workflows/deploy.yml" }, { ...run(8, at.older!), display_title: at.older }, run(9, "0123456789abcdef0123456789abcdef01234567")];
+    const others = [
+      run(100, at.older!),
+      run(1, at.newer!),
+      run(2, at.side!),
+      run(300, at.approved!),
+      run(4, at.older!, { head_branch: "agent/x" }),
+      run(5, at.older!, { path: ".github/workflows/deploy.yml@refs/heads/x" }),
+    ];
+    const odd = [
+      {
+        id: 6,
+        display_title: "Deploy $(touch pwned)",
+        head_branch: "main",
+        path: ".github/workflows/deploy.yml",
+      },
+      { ...run(8, at.older!), display_title: at.older },
+      run(9, "0123456789abcdef0123456789abcdef01234567"),
+    ];
     flying("in_progress", [...others, ...odd]);
     expect(newest("sweep", at.approved!)).toMatchObject({ ok: true, made: [] });
     expect(Bun.spawnSync(["ls", repo]).stdout.toString()).not.toContain("pwned");
@@ -470,14 +745,23 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
     writeFileSync(join(github, "cancel_7.code"), "409");
     expect(newest("sweep", at.approved!).ok).toBe(true);
     put("runs_waiting_1", "nonsense");
-    expect(newest("sweep", at.approved!).stderr).toContain("GitHub did not list the runs that are waiting");
+    expect(newest("sweep", at.approved!).stderr).toContain(
+      "GitHub did not list the runs that are waiting",
+    );
   });
 
   test("a record that can't be read, or is on another line of history, stops every action", () => {
-    for (const record of ["nonsense", { object: {} }, { object: { sha: "$(touch pwned)" } }, { object: { sha: at.side } }, { object: { sha: "0123456789abcdef0123456789abcdef01234567" } }]) {
+    for (const record of [
+      "nonsense",
+      { object: {} },
+      { object: { sha: "$(touch pwned)" } },
+      { object: { sha: at.side } },
+      { object: { sha: "0123456789abcdef0123456789abcdef01234567" } },
+    ]) {
       fresh();
       put("record", record);
-      for (const action of ["record", "sweep", "is"]) expect(newest(action, at.approved!)).toMatchObject({ ok: false, made: [] });
+      for (const action of ["record", "sweep", "is"])
+        expect(newest(action, at.approved!)).toMatchObject({ ok: false, made: [] });
     }
     expect(Bun.spawnSync(["ls", repo]).stdout.toString()).not.toContain("pwned");
   });
@@ -492,33 +776,60 @@ describe("the Deploy workflow's one wait in front of production", () => {
     const next = rest.slice(3).search(/\n  [a-z0-9-]+:\n/);
     return next === -1 ? rest : rest.slice(0, next + 3);
   };
-  const jobNames = [...workflow.slice(workflow.indexOf("\njobs:\n")).matchAll(/\n  ([a-z0-9-]+):\n/g)].map((m) => m[1]!);
+  const jobNames = [
+    ...workflow.slice(workflow.indexOf("\njobs:\n")).matchAll(/\n  ([a-z0-9-]+):\n/g),
+  ].map((m) => m[1]!);
   /** A job's steps, each from its "- " to the next one's, without the comment lines. */
   const steps = (name: string) => {
-    const text = job(name).split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
-    return text.slice(text.indexOf("\n    steps:\n")).split(/\n      - /).slice(1);
+    const text = job(name)
+      .split("\n")
+      .filter((l) => !l.trim().startsWith("#"))
+      .join("\n");
+    return text
+      .slice(text.indexOf("\n    steps:\n"))
+      .split(/\n      - /)
+      .slice(1);
   };
   const ENVIRONMENTS = `fromJSON('["production", "production-migration"]')`;
 
   test("there is exactly one job that waits for a person, the same for every kind of deploy, and it holds nothing", () => {
-    expect(jobNames).toEqual(["dev", "newest-passed", "plan-production", "approve-production", "deploy-production"]);
+    expect(jobNames).toEqual([
+      "dev",
+      "newest-passed",
+      "plan-production",
+      "approve-production",
+      "deploy-production",
+    ]);
     const environments = [...workflow.matchAll(/^    environment: (.*)$/gm)].map((m) => m[1]);
-    expect(environments).toEqual(["dev", "${{ needs.plan-production.outputs.gate_environment }}", "${{ needs.plan-production.outputs.deploy_environment }}"]);
+    expect(environments).toEqual([
+      "dev",
+      "${{ needs.plan-production.outputs.gate_environment }}",
+      "${{ needs.plan-production.outputs.deploy_environment }}",
+    ]);
     // The old second wait is gone, and the environment no longer depends on what the deploy carries.
     expect(workflow).not.toContain("visible-change");
     expect(workflow).not.toContain("watch-dev");
     for (const name of ["approve-production", "deploy-production"]) {
-      for (const line of job(name).split("\n").filter((l) => /^    (environment|if):/.test(l))) expect(line).not.toMatch(/migration ==|visible ==/);
+      for (const line of job(name)
+        .split("\n")
+        .filter((l) => /^    (environment|if):/.test(l)))
+        expect(line).not.toMatch(/migration ==|visible ==/);
     }
     const approve = job("approve-production");
     expect(approve).toContain("    needs: plan-production\n");
-    expect(steps("approve-production")).toEqual(['name: Approved\n        id: approved\n        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >>"$GITHUB_OUTPUT"\n']);
+    expect(steps("approve-production")).toEqual([
+      'name: Approved\n        id: approved\n        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >>"$GITHUB_OUTPUT"\n',
+    ]);
     expect(approve).not.toContain("secrets.");
     const condition = approve.slice(approve.indexOf("    if: >-"), approve.indexOf("    runs-on:"));
     expect(condition).toContain("needs.plan-production.result == 'success'");
-    expect(condition).toContain("needs.plan-production.outputs.attempt == format('{0}', github.run_attempt)");
+    expect(condition).toContain(
+      "needs.plan-production.outputs.attempt == format('{0}', github.run_attempt)",
+    );
     expect(condition).not.toContain("||");
-    expect(condition).toContain(`contains(${ENVIRONMENTS}, needs.plan-production.outputs.gate_environment)`);
+    expect(condition).toContain(
+      `contains(${ENVIRONMENTS}, needs.plan-production.outputs.gate_environment)`,
+    );
     expect(condition).not.toContain("always()");
     expect(condition).not.toContain("cancelled()");
   });
@@ -528,61 +839,100 @@ describe("the Deploy workflow's one wait in front of production", () => {
     expect(workflow.match(/^\s*group: /gm)).toHaveLength(3);
     expect(workflow.slice(0, workflow.indexOf("\njobs:\n"))).not.toMatch(/^concurrency:/m);
     const dev = job("dev");
-    const order = ["- name: Deploy\n", "- name: Run the suite", "- name: Dev ran this commit to the end of the suite"].map((step) => dev.indexOf(step));
+    const order = [
+      "- name: Deploy\n",
+      "- name: Run the suite",
+      "- name: Dev ran this commit to the end of the suite",
+    ].map((step) => dev.indexOf(step));
     expect(order.every((at) => at > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(dev).toContain("    concurrency:\n      group: deploy\n      cancel-in-progress: false\n");
+    expect(dev).toContain(
+      "    concurrency:\n      group: deploy\n      cancel-in-progress: false\n",
+    );
     const call = (action: string) => `scripts/deploy/newest-passed.sh ${action} "$DEPLOY_SHA"`;
     // Dev only gets the head of main: asked inside the job that holds dev, before any step that has dev's token.
-    expect(steps("dev")[1]).toBe(`name: Still the head of main\n        env:\n          GH_TOKEN: \${{ github.token }}\n        run: ${call("head")}\n`);
+    expect(steps("dev")[1]).toBe(
+      `name: Still the head of main\n        env:\n          GH_TOKEN: \${{ github.token }}\n        run: ${call("head")}\n`,
+    );
     expect(steps("dev")[0]).not.toContain("secrets.");
-    expect(dev.slice(dev.indexOf("    if: >-"), dev.indexOf("    runs-on:"))).toContain("&& github.event.workflow_run.head_sha == github.sha)\n");
+    expect(dev.slice(dev.indexOf("    if: >-"), dev.indexOf("    runs-on:"))).toContain(
+      "&& github.event.workflow_run.head_sha == github.sha)\n",
+    );
     const record = job("newest-passed");
     expect(record).toContain("    needs: dev\n");
     expect(record).toContain("    permissions:\n      contents: write\n      actions: write\n");
     expect(workflow.match(/: write$/gm)).toHaveLength(2);
-    expect(steps("newest-passed").map((step) => step.split("\n").at(-2)!.trim())).toEqual(["persist-credentials: false", `run: ${call("record")}`, `run: ${call("sweep")}`]);
-    for (const word of ["secrets.", "environment:", "continue-on-error", "if:", "bun ", "npm "]) expect(record).not.toContain(word);
+    expect(steps("newest-passed").map((step) => step.split("\n").at(-2)!.trim())).toEqual([
+      "persist-credentials: false",
+      `run: ${call("record")}`,
+      `run: ${call("sweep")}`,
+    ]);
+    for (const word of ["secrets.", "environment:", "continue-on-error", "if:", "bun ", "npm "])
+      expect(record).not.toContain(word);
     expect(job("plan-production")).toContain("    needs: newest-passed\n");
-    expect(steps("plan-production").at(-1)).toBe(`name: This commit is the newest that passed\n        id: newest\n        env:\n          GH_TOKEN: \${{ github.token }}\n        run: |\n          ${call("is")}\n          echo "attempt=$GITHUB_RUN_ATTEMPT" >>"$GITHUB_OUTPUT"\n`);
-    expect(job("plan-production")).toContain("      attempt: ${{ steps.newest.outputs.attempt }}\n");
+    expect(steps("plan-production").at(-1)).toBe(
+      `name: This commit is the newest that passed\n        id: newest\n        env:\n          GH_TOKEN: \${{ github.token }}\n        run: |\n          ${call("is")}\n          echo "attempt=$GITHUB_RUN_ATTEMPT" >>"$GITHUB_OUTPUT"\n`,
+    );
+    expect(job("plan-production")).toContain(
+      "      attempt: ${{ steps.newest.outputs.attempt }}\n",
+    );
     const deploy = steps("deploy-production");
-    expect(deploy[2]).toBe(`name: This commit is still the newest that passed\n        id: newest\n        env:\n          GH_TOKEN: \${{ github.token }}\n        run: ${call("is")}\n`);
+    expect(deploy[2]).toBe(
+      `name: This commit is still the newest that passed\n        id: newest\n        env:\n          GH_TOKEN: \${{ github.token }}\n        run: ${call("is")}\n`,
+    );
     expect(deploy.slice(0, 3).join("")).not.toContain("secrets.");
-    expect(workflow).toContain("\nrun-name: Deploy ${{ github.event.workflow_run.head_sha || github.sha }}\n");
-    expect(workflow).toContain("  DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}\n");
+    expect(workflow).toContain(
+      "\nrun-name: Deploy ${{ github.event.workflow_run.head_sha || github.sha }}\n",
+    );
+    expect(workflow).toContain(
+      "  DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}\n",
+    );
     const script = readFileSync(join(root, "scripts", "deploy", "newest-passed.sh"), "utf8");
-    expect(script).toContain('RECORD_JOB="Newest commit that passed"\nAPPROVAL_JOB="Wait for the approval"\nTITLE_PREFIX="Deploy "\n');
+    expect(script).toContain(
+      'RECORD_JOB="Newest commit that passed"\nAPPROVAL_JOB="Wait for the approval"\nTITLE_PREFIX="Deploy "\n',
+    );
     expect(record).toContain("    name: Newest commit that passed\n");
     // The sweep lists every page before it cancels anything.
-    expect(script.indexOf('done < <(sort -u <<<"$listed")')).toBeGreaterThan(script.lastIndexOf("page=$((page + 1))"));
+    expect(script.indexOf('done < <(sort -u <<<"$listed")')).toBeGreaterThan(
+      script.lastIndexOf("page=$((page + 1))"),
+    );
     expect(job("approve-production")).toContain("    name: Wait for the approval\n");
     expect(script).toContain('\\"force\\":false');
   });
 
   test("point 3: a production deploy that has started is never cancelled, and two never overlap", () => {
     const production = job("deploy-production");
-    expect(production).toContain("    concurrency:\n      group: production-deploy\n      cancel-in-progress: false\n");
+    expect(production).toContain(
+      "    concurrency:\n      group: production-deploy\n      cancel-in-progress: false\n",
+    );
     expect(workflow.match(/^\s*group: production-deploy$/gm)).toHaveLength(1);
     expect(workflow.match(/cancel-in-progress: false$/gm)).toHaveLength(2);
     // Every step that can reach production is in this one job: the token is asked for nowhere else outside dev's job.
-    for (const step of [...steps("approve-production")]) expect(step).not.toContain("FLY_API_TOKEN");
+    for (const step of [...steps("approve-production")])
+      expect(step).not.toContain("FLY_API_TOKEN");
     for (const step of steps("dev")) expect(step).not.toMatch(/PRODUCTION_APP|fly\.hosted\.toml/);
   });
 
   test("point 4: the deploy job reads the live commit again before any step that holds the token", () => {
     const list = steps("deploy-production");
-    const ahead = list.findIndex((step) => step.includes('run: scripts/deploy/still-ahead.sh "$DEPLOY_SHA" "$PRODUCTION_URL"'));
+    const ahead = list.findIndex((step) =>
+      step.includes('run: scripts/deploy/still-ahead.sh "$DEPLOY_SHA" "$PRODUCTION_URL"'),
+    );
     expect(ahead).toBe(1);
     expect(list[0]).toMatch(/^uses: actions\/checkout@v7\n[\s\S]*fetch-depth: 0/);
     expect(list[ahead]).not.toMatch(/\n\s+if:|continue-on-error/);
-    const withToken = list.map((step, i) => (step.includes("secrets.") ? i : -1)).filter((i) => i >= 0);
+    const withToken = list
+      .map((step, i) => (step.includes("secrets.") ? i : -1))
+      .filter((i) => i >= 0);
     expect(withToken.length).toBeGreaterThan(3);
     expect(Math.min(...withToken)).toBeGreaterThan(ahead);
     for (const step of list.slice(ahead + 1)) {
       const condition = step.match(/\n\s+if: (.*)/)?.[1] ?? "";
       if (condition.includes("always()")) expect(step.split("\n")[0]).toBe("name: Summary");
-      else if (condition.includes("failure()")) expect(condition).toContain("steps.deploy.outcome == 'failure' || steps.smoke.outcome == 'failure'");
+      else if (condition.includes("failure()"))
+        expect(condition).toContain(
+          "steps.deploy.outcome == 'failure' || steps.smoke.outcome == 'failure'",
+        );
     }
     expect(job("deploy-production")).toContain("AHEAD_OUTCOME: ${{ steps.ahead.outcome }}");
   });
@@ -590,17 +940,30 @@ describe("the Deploy workflow's one wait in front of production", () => {
   test("point 5: no job that can reach production's token runs before the approval, in the same try of the run", () => {
     const production = job("deploy-production");
     expect(production).toContain("    needs: [plan-production, approve-production]\n");
-    const condition = production.slice(production.indexOf("    if: >-"), production.indexOf("    runs-on:"));
+    const condition = production.slice(
+      production.indexOf("    if: >-"),
+      production.indexOf("    runs-on:"),
+    );
     expect(condition).toContain("needs.plan-production.result == 'success'");
     expect(condition).toContain("needs.approve-production.result == 'success'");
-    expect(condition).toContain("needs.approve-production.outputs.attempt == format('{0}', github.run_attempt)");
-    expect(job("approve-production")).toContain("      attempt: ${{ steps.approved.outputs.attempt }}\n");
-    expect(condition).toContain(`contains(${ENVIRONMENTS}, needs.plan-production.outputs.deploy_environment)`);
+    expect(condition).toContain(
+      "needs.approve-production.outputs.attempt == format('{0}', github.run_attempt)",
+    );
+    expect(job("approve-production")).toContain(
+      "      attempt: ${{ steps.approved.outputs.attempt }}\n",
+    );
+    expect(condition).toContain(
+      `contains(${ENVIRONMENTS}, needs.plan-production.outputs.deploy_environment)`,
+    );
     // Never always() or a bare !cancelled(): a failed suite, plan or gate check, or an approval that was cancelled,
     expect(condition).not.toMatch(/always\(\)|cancelled\(\)|\|\|/);
     // The names the workflow accepts are the ones the script can answer with.
-    expect(readFileSync(gateScript, "utf8")).toContain("GATE_ENVIRONMENTS=(production production-migration)");
-    for (const name of ["dev", "newest-passed", "plan-production", "approve-production"]) for (const step of steps(name)) expect(step).not.toMatch(/-a "\$PRODUCTION_APP"|fly\.hosted\.toml/);
+    expect(readFileSync(gateScript, "utf8")).toContain(
+      "GATE_ENVIRONMENTS=(production production-migration)",
+    );
+    for (const name of ["dev", "newest-passed", "plan-production", "approve-production"])
+      for (const step of steps(name))
+        expect(step).not.toMatch(/-a "\$PRODUCTION_APP"|fly\.hosted\.toml/);
   });
 
   test("the plan is a job of its own after dev's suite, on a computer that ran nothing else, and holds no secret", () => {
@@ -609,10 +972,18 @@ describe("the Deploy workflow's one wait in front of production", () => {
     expect(plan).toContain('run: scripts/deploy/gate.sh "$DEPLOY_SHA" "$LIVE_COMMIT"');
     expect(plan).toContain("gate_environment: ${{ steps.gate.outputs.gate_environment }}");
     expect(plan).toContain("deploy_environment: ${{ steps.gate.outputs.deploy_environment }}");
-    for (const name of ["MIGRATION", "PLAN_REASON", "VISIBLE", "VISIBLE_REASON", "SMOKE_FLOWS"]) expect(plan).toContain(`          ${name}: \${{ steps.`);
+    for (const name of ["MIGRATION", "PLAN_REASON", "VISIBLE", "VISIBLE_REASON", "SMOKE_FLOWS"])
+      expect(plan).toContain(`          ${name}: \${{ steps.`);
     // What it says decides where the approval is asked: nothing is installed or run in it but main's own scripts,
-    expect(steps("plan-production").map((step) => step.split("\n")[0])).toEqual(["uses: actions/checkout@v7", "name: Compare with the commit live now", "name: Look for a visible change", "name: Check the gate and say what is waiting", "name: This commit is the newest that passed"]);
-    for (const word of ["secrets.", "continue-on-error", "bun ", "npm ", "always()"]) expect(plan).not.toContain(word);
+    expect(steps("plan-production").map((step) => step.split("\n")[0])).toEqual([
+      "uses: actions/checkout@v7",
+      "name: Compare with the commit live now",
+      "name: Look for a visible change",
+      "name: Check the gate and say what is waiting",
+      "name: This commit is the newest that passed",
+    ]);
+    for (const word of ["secrets.", "continue-on-error", "bun ", "npm ", "always()"])
+      expect(plan).not.toContain(word);
     expect(plan).not.toMatch(/\n\s+(if|environment|concurrency):/);
     expect(job("dev")).not.toMatch(/\n    outputs:/);
     expect(workflow).not.toContain("needs.dev.outputs");
@@ -620,15 +991,24 @@ describe("the Deploy workflow's one wait in front of production", () => {
 
   test("a manual run takes the same path: nothing after the first condition looks at how the run was started", () => {
     expect(workflow.match(/github\.event_name/g)).toHaveLength(2);
-    for (const name of ["plan-production", "approve-production", "deploy-production"]) expect(job(name)).not.toContain("github.event_name");
+    for (const name of ["plan-production", "approve-production", "deploy-production"])
+      expect(job(name)).not.toContain("github.event_name");
     for (const step of steps("dev")) expect(step).not.toContain("github.event_name");
   });
 
   test("what a migration changes is kept: the snapshot first, and no automatic rollback after it", () => {
     const production = job("deploy-production");
-    expect(production).toContain("- name: Snapshot the volume before a migration\n        id: snapshot\n        if: env.MIGRATION == 'true'");
-    expect(production).toContain("if: failure() && env.MIGRATION == 'false' && (steps.deploy.outcome == 'failure' || steps.smoke.outcome == 'failure')");
-    const order = ["- name: Snapshot the volume before a migration", "- name: Build the image", "- name: Deploy\n"].map((step) => production.indexOf(step));
+    expect(production).toContain(
+      "- name: Snapshot the volume before a migration\n        id: snapshot\n        if: env.MIGRATION == 'true'",
+    );
+    expect(production).toContain(
+      "if: failure() && env.MIGRATION == 'false' && (steps.deploy.outcome == 'failure' || steps.smoke.outcome == 'failure')",
+    );
+    const order = [
+      "- name: Snapshot the volume before a migration",
+      "- name: Build the image",
+      "- name: Deploy\n",
+    ].map((step) => production.indexOf(step));
     expect(order.every((at) => at > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
@@ -644,13 +1024,22 @@ describe("the Deploy workflow's one wait in front of production", () => {
 });
 
 describe("the recording's captions (e2e/smoke/lib/captions.ts)", () => {
-  const step = (at: number, says: string, hold = 4.7, shot: string | null = "01-x.png"): Step => ({ at, says, hold, shot });
+  const step = (at: number, says: string, hold = 4.7, shot: string | null = "01-x.png"): Step => ({
+    at,
+    says,
+    hold,
+    shot,
+  });
 
   test("a sentence wraps at spaces to the bar's width", () => {
-    const lines = wrap("An agent called research-helper asks to join. The person opens its link and is asked to allow it.");
+    const lines = wrap(
+      "An agent called research-helper asks to join. The person opens its link and is asked to allow it.",
+    );
     expect(lines.length).toBe(3);
     for (const line of lines) expect(line.length).toBeLessThanOrEqual(CAPTION_LINE_CHARS);
-    expect(lines.join(" ")).toBe("An agent called research-helper asks to join. The person opens its link and is asked to allow it.");
+    expect(lines.join(" ")).toBe(
+      "An agent called research-helper asks to join. The person opens its link and is asked to allow it.",
+    );
     expect(wrap("  ")).toEqual([]);
   });
 
@@ -662,7 +1051,8 @@ describe("the recording's captions (e2e/smoke/lib/captions.ts)", () => {
       [14.7, 25],
     ]);
     expect(caps[1]!.lines).toEqual(["2 of 3", "Two."]);
-    for (let i = 1; i < caps.length; i++) expect(caps[i]!.from).toBeGreaterThanOrEqual(caps[i - 1]!.to);
+    for (let i = 1; i < caps.length; i++)
+      expect(caps[i]!.from).toBeGreaterThanOrEqual(caps[i - 1]!.to);
   });
 
   test("a recording outside what is wanted is refused with the reason", () => {
@@ -673,15 +1063,25 @@ describe("the recording's captions (e2e/smoke/lib/captions.ts)", () => {
     expect(problem({ steps: [], total: 50 })).toContain("no steps");
     expect(problem({ steps: five.slice(0, 2), total: 50 })).toContain("2 screenshots");
     // Every screenshot is a file of its own, and five is what one message should hold.
-    expect(problem({ steps: [...five, step(40, "A sixth.")], total: 50 })).toContain("6 screenshots: 3 to 5");
+    expect(problem({ steps: [...five, step(40, "A sixth.")], total: 50 })).toContain(
+      "6 screenshots: 3 to 5",
+    );
     expect(problem({ steps: five, total: 12 })).toContain("12 seconds");
     expect(problem({ steps: five, total: 140 })).toContain("140 seconds");
-    expect(problem({ steps: [...five.slice(0, 4), step(40, "word ".repeat(60))], total: 50 })).toContain("does not fit");
+    expect(
+      problem({ steps: [...five.slice(0, 4), step(40, "word ".repeat(60))], total: 50 }),
+    ).toContain("does not fit");
   });
 
   test("the video filter doubles the phone, adds the bar, and reads caption text from files", () => {
-    const filter = videoFilter(captions([step(1, "It's 5:00, isn't it?")], 30), "/tmp/out dir/captions-ab", "/usr/share/fonts/a:b.ttf");
-    expect(filter).toStartWith(`scale=${VIDEO.width}:${VIDEO.height}:flags=lanczos,pad=${VIDEO.width}:${VIDEO.height + VIDEO.bar}:0:0`);
+    const filter = videoFilter(
+      captions([step(1, "It's 5:00, isn't it?")], 30),
+      "/tmp/out dir/captions-ab",
+      "/usr/share/fonts/a:b.ttf",
+    );
+    expect(filter).toStartWith(
+      `scale=${VIDEO.width}:${VIDEO.height}:flags=lanczos,pad=${VIDEO.width}:${VIDEO.height + VIDEO.bar}:0:0`,
+    );
     expect(filter).toContain("textfile=/tmp/out dir/captions-ab/0.txt");
     expect(filter).toContain("fontfile=/usr/share/fonts/a\\:b.ttf");
     expect(filter).toContain("enable='between(t,0,30)'");

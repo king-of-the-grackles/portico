@@ -15,7 +15,12 @@ export interface KeyWrapper {
   readonly name: string;
   wrap(workspaceId: string, key: Uint8Array): string;
   /** The key, and whether it would be wrapped the same way today (false: wrap it again, the wrapping key changed). */
-  unwrap(workspaceId: string, wrapped: string): { ok: true; key: Uint8Array; current: boolean } | { ok: false; reason: "unknown_key" | "damaged" | "plain" };
+  unwrap(
+    workspaceId: string,
+    wrapped: string,
+  ):
+    | { ok: true; key: Uint8Array; current: boolean }
+    | { ok: false; reason: "unknown_key" | "damaged" | "plain" };
 }
 
 const KEY_BYTES = 32;
@@ -44,7 +49,8 @@ export class LocalKeyWrapper implements KeyWrapper {
 }
 
 /** What a read gives in place of text Portico can no longer open. Portico's own words, never an agent's. */
-export const UNREADABLE_TEXT = "(Portico can no longer read this text: the key that encrypted it is gone, or the stored text was changed.)";
+export const UNREADABLE_TEXT =
+  "(Portico can no longer read this text: the key that encrypted it is gone, or the stored text was changed.)";
 
 /** A Portico's data key can't be had: the stored one doesn't open, or the Portico is gone. Nothing is written in plain instead. */
 export class ContentKeyError extends Error {
@@ -110,22 +116,41 @@ export class ContentKeys {
   private key(workspaceId: string, create: boolean): Held | null {
     const open = this.held.get(workspaceId);
     if (open) return open;
-    let row = this.db.query("SELECT wrapper, wrapped FROM workspace_keys WHERE workspace_id = $id").get({ id: workspaceId }) as { wrapper: string; wrapped: string } | null;
+    let row = this.db
+      .query("SELECT wrapper, wrapped FROM workspace_keys WHERE workspace_id = $id")
+      .get({ id: workspaceId }) as { wrapper: string; wrapped: string } | null;
     if (!row) {
       if (!create) return null;
-      if (this.db.query("SELECT 1 FROM workspaces WHERE id = $id").get({ id: workspaceId }) === null) throw new ContentKeyError(workspaceId, "no_portico");
+      if (
+        this.db.query("SELECT 1 FROM workspaces WHERE id = $id").get({ id: workspaceId }) === null
+      )
+        throw new ContentKeyError(workspaceId, "no_portico");
       const bytes = new Uint8Array(randomBytes(KEY_BYTES));
       // Another process (portico encrypt beside a running server) may have made one a moment ago: the first row stays.
       this.db
-        .query("INSERT INTO workspace_keys (workspace_id, wrapper, wrapped, key_id, created_at) VALUES ($id, $wrapper, $wrapped, $keyId, $at) ON CONFLICT (workspace_id) DO NOTHING")
-        .run({ id: workspaceId, wrapper: this.wrapper.name, wrapped: this.wrapper.wrap(workspaceId, bytes), keyId: secretsKeyId(bytes), at: this.now().toISOString() });
-      row = this.db.query("SELECT wrapper, wrapped FROM workspace_keys WHERE workspace_id = $id").get({ id: workspaceId }) as { wrapper: string; wrapped: string };
+        .query(
+          "INSERT INTO workspace_keys (workspace_id, wrapper, wrapped, key_id, created_at) VALUES ($id, $wrapper, $wrapped, $keyId, $at) ON CONFLICT (workspace_id) DO NOTHING",
+        )
+        .run({
+          id: workspaceId,
+          wrapper: this.wrapper.name,
+          wrapped: this.wrapper.wrap(workspaceId, bytes),
+          keyId: secretsKeyId(bytes),
+          at: this.now().toISOString(),
+        });
+      row = this.db
+        .query("SELECT wrapper, wrapped FROM workspace_keys WHERE workspace_id = $id")
+        .get({ id: workspaceId }) as { wrapper: string; wrapped: string };
       this.log("content_key_created", { workspace_id: workspaceId, wrapper: this.wrapper.name });
     }
     if (row.wrapper !== this.wrapper.name) throw new ContentKeyError(workspaceId, "other_wrapper");
     const unwrapped = this.wrapper.unwrap(workspaceId, row.wrapped);
     if (!unwrapped.ok) throw new ContentKeyError(workspaceId, unwrapped.reason);
-    const held: Held = { secrets: new Secrets(unwrapped.key), bytes: unwrapped.key, id: secretsKeyId(unwrapped.key) };
+    const held: Held = {
+      secrets: new Secrets(unwrapped.key),
+      bytes: unwrapped.key,
+      id: secretsKeyId(unwrapped.key),
+    };
     // Kept open in memory only once its row is sure to stay. Inside a caller's transaction on the directory the row
     // may be this transaction's own, made a moment ago: if the transaction is rolled back the row goes, and a key
     // still held here would seal later writes under a key stored nowhere. So in a transaction the row is read each time.
@@ -135,7 +160,12 @@ export class ContentKeys {
 
   /** Whether the Portico has a key stored. */
   has(workspaceId: string): boolean {
-    return this.held.has(workspaceId) || this.db.query("SELECT 1 FROM workspace_keys WHERE workspace_id = $id").get({ id: workspaceId }) !== null;
+    return (
+      this.held.has(workspaceId) ||
+      this.db
+        .query("SELECT 1 FROM workspace_keys WHERE workspace_id = $id")
+        .get({ id: workspaceId }) !== null
+    );
   }
 
   /** Seals one value for its place, under the place's Portico's key (made on first use). Throws ContentKeyError when the key can't be had. */
@@ -144,7 +174,10 @@ export class ContentKeys {
   }
 
   /** Opens one sealed value, or says why not. Never throws. */
-  tryOpen(place: ContentPlace, stored: string): { ok: true; value: string } | { ok: false; reason: string } {
+  tryOpen(
+    place: ContentPlace,
+    stored: string,
+  ): { ok: true; value: string } | { ok: false; reason: string } {
     try {
       const held = this.key(place.portico, false);
       if (!held) return { ok: false, reason: "no_key" };
@@ -166,7 +199,13 @@ export class ContentKeys {
     if (!this.reported.has(mark)) {
       if (this.reported.size >= 10_000) this.reported.clear();
       this.reported.add(mark);
-      this.log("content_unreadable", { workspace_id: place.portico, table: place.table, column: place.column, row: place.row, reason: opened.reason });
+      this.log("content_unreadable", {
+        workspace_id: place.portico,
+        table: place.table,
+        column: place.column,
+        row: place.row,
+        reason: opened.reason,
+      });
     }
     return UNREADABLE_TEXT;
   }
@@ -188,7 +227,9 @@ export class ContentKeys {
    * that wants the key gone before the row.
    */
   destroy(workspaceId: string): boolean {
-    const gone = this.db.query("DELETE FROM workspace_keys WHERE workspace_id = $id").run({ id: workspaceId }).changes > 0;
+    const gone =
+      this.db.query("DELETE FROM workspace_keys WHERE workspace_id = $id").run({ id: workspaceId })
+        .changes > 0;
     this.held.delete(workspaceId);
     if (gone) this.log("content_key_destroyed", { workspace_id: workspaceId });
     return gone;
@@ -202,19 +243,30 @@ export class ContentKeys {
   rewrap(): { rewrapped: number; unreadable: number } {
     const counts = { rewrapped: 0, unreadable: 0 };
     try {
-      const rows = this.db.query("SELECT workspace_id, wrapper, wrapped FROM workspace_keys").all() as { workspace_id: string; wrapper: string; wrapped: string }[];
+      const rows = this.db
+        .query("SELECT workspace_id, wrapper, wrapped FROM workspace_keys")
+        .all() as { workspace_id: string; wrapper: string; wrapped: string }[];
       for (const row of rows) {
         if (row.wrapper !== this.wrapper.name) continue;
         const unwrapped = this.wrapper.unwrap(row.workspace_id, row.wrapped);
         if (!unwrapped.ok) {
           counts.unreadable++;
-          this.log("content_key_unreadable", { workspace_id: row.workspace_id, reason: unwrapped.reason });
+          this.log("content_key_unreadable", {
+            workspace_id: row.workspace_id,
+            reason: unwrapped.reason,
+          });
           continue;
         }
         if (unwrapped.current) continue;
         this.db
-          .query("UPDATE workspace_keys SET wrapped = $next WHERE workspace_id = $id AND wrapped = $was")
-          .run({ id: row.workspace_id, was: row.wrapped, next: this.wrapper.wrap(row.workspace_id, unwrapped.key) });
+          .query(
+            "UPDATE workspace_keys SET wrapped = $next WHERE workspace_id = $id AND wrapped = $was",
+          )
+          .run({
+            id: row.workspace_id,
+            was: row.wrapped,
+            next: this.wrapper.wrap(row.workspace_id, unwrapped.key),
+          });
         counts.rewrapped++;
       }
       if (counts.rewrapped + counts.unreadable > 0) this.log("content_keys_checked", counts);

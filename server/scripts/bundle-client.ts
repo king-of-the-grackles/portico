@@ -27,7 +27,10 @@ export async function bridgeSource(): Promise<string> {
 export async function bundleSource(dir: string = CLIENT_DIR): Promise<string> {
   const entries: [string, string][] = [];
   for (const path of listClientModules(dir)) {
-    entries.push([path, transpileClient(await Bun.file(join(dir, path.replace(/\.js$/, ".ts"))).text())]);
+    entries.push([
+      path,
+      transpileClient(await Bun.file(join(dir, path.replace(/\.js$/, ".ts"))).text()),
+    ]);
   }
   return `${HEADER}export const CLIENT_BUNDLE: Record<string, string> | null = ${JSON.stringify(Object.fromEntries(entries), null, 0)};\n`;
 }
@@ -35,7 +38,10 @@ export async function bundleSource(dir: string = CLIENT_DIR): Promise<string> {
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const outIndex = args.indexOf("--out");
-  const out = outIndex >= 0 ? args[outIndex + 1]! : join(import.meta.dir, "..", "src", "web", "client-bundle.gen.ts");
+  const out =
+    outIndex >= 0
+      ? args[outIndex + 1]!
+      : join(import.meta.dir, "..", "src", "web", "client-bundle.gen.ts");
   if (args.includes("--restore")) {
     await Bun.write(out, STUB);
     await Bun.write(BRIDGE_OUT, BRIDGE_STUB);

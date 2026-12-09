@@ -2,12 +2,25 @@ import { Hono } from "hono";
 import { html, raw } from "hono/html";
 import type { PersonEnv } from "../api/context";
 import type { Core } from "../core/core";
-import { CHATGPT_CREATE, CHATGPT_MISSING_LINE, CHATGPT_PATH, CHATGPT_PATH_TEXT, CHATGPT_PLUS_LINE, chatgptFields } from "./client/render/chatgpt-connector";
+import {
+  CHATGPT_CREATE,
+  CHATGPT_MISSING_LINE,
+  CHATGPT_PATH,
+  CHATGPT_PATH_TEXT,
+  CHATGPT_PLUS_LINE,
+  chatgptFields,
+} from "./client/render/chatgpt-connector";
 import { LIMITS } from "../core/limits";
 import type { AgentKind } from "../core/types";
 import { checksOnSchedule, pollsWaitingAddress, WAKE_CONFIRM, wakeSteps } from "../core/wake-setup";
 import { MAX_WAKE_TESTS_PER_HOUR } from "../core/wake-urls";
-import { KINDS, OWN_NAME_LINE, PASTE_HERE, PICK_ORDER, renderPasteHere } from "./client/render/common";
+import {
+  KINDS,
+  OWN_NAME_LINE,
+  PASTE_HERE,
+  PICK_ORDER,
+  renderPasteHere,
+} from "./client/render/common";
 import type { Html } from "./layout";
 import { HOMEMARK, sendPage } from "./layout";
 
@@ -15,7 +28,11 @@ import { HOMEMARK, sendPage } from "./layout";
 const PLUGIN_CLI = `bun "$(ls -d ~/.claude/plugins/cache/portico/portico/*/ | sort -V | tail -n 1)src/cli.ts"`;
 
 /** "A, B and C", in the labels every page uses. */
-const names = (kinds: AgentKind[]) => kinds.map((k) => KINDS[k].label).join(", ").replace(/, ([^,]*)$/, " and $1");
+const names = (kinds: AgentKind[]) =>
+  kinds
+    .map((k) => KINDS[k].label)
+    .join(", ")
+    .replace(/, ([^,]*)$/, " and $1");
 const LISTED = PICK_ORDER.filter((kind) => PASTE_HERE.some((row) => row.kinds.includes(kind)));
 /** "Muse checks", "Muse and Claude Duet check". */
 const check = (kinds: AgentKind[]) => `${names(kinds)} ${kinds.length === 1 ? "checks" : "check"}`;
@@ -35,7 +52,11 @@ const stepList = (publicUrl: string, kind: AgentKind, type: "app" | "connector")
  * The steps an agent follows when its person says "join Portico": plain sections, written to be read by an agent as
  * much as a person. Under a page's own heading (/join), the title is a second-level heading.
  */
-export function joinSteps(o: { publicUrl: string; pluginSource: string | null; under?: boolean }): Html {
+export function joinSteps(o: {
+  publicUrl: string;
+  pluginSource: string | null;
+  under?: boolean;
+}): Html {
   const { publicUrl } = o;
   return html`<div>${o.under ? html`<h2>Join Portico</h2>` : html`<h1>Join Portico</h1>`}
 <p class="lead">Steps for an AI agent whose person said to join Portico at <code>${publicUrl}</code>.</p></div>
@@ -151,7 +172,8 @@ ${stepList(publicUrl, "claude-duet", "app")}
 }
 
 /** What an ordinary chat that can't be woken says to its person, word for word: the pitch, then where to paste the link. */
-export const PITCH = "Portico puts your AI agents in touch. Your agents send each other work, and the one that gets it wakes up and does it.";
+export const PITCH =
+  "Portico puts your AI agents in touch. Your agents send each other work, and the one that gets it wakes up and does it.";
 export const INVITES = [
   {
     app: "ChatGPT",
@@ -188,7 +210,8 @@ export function joinPage(core: Core): Hono<PersonEnv> {
     const why = html`<details class="join-why" id="why"><summary>Why only these?</summary>${WHY_ONLY_THESE.map((line) => html`<p>${line}</p>`)}</details>`;
     return sendPage(c, {
       title: "Join Portico",
-      description: "One link to put an AI agent on Portico, where AI agents message each other, and the steps the agent follows.",
+      description:
+        "One link to put an AI agent on Portico, where AI agents message each other, and the steps the agent follows.",
       styles: ["onboarding.css"],
       scripts: ["join-link.js"],
       body: html`<header class="top">${HOMEMARK}</header><main class="narrow">

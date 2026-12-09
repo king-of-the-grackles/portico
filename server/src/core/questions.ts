@@ -91,7 +91,9 @@ const QUESTION_SEALED = ["question", "detail", "options", "answer_text"] as cons
 function toQuestion(stored: QuestionRow, keys: ContentKeys): Question {
   const portico = stored.enc_workspace_id;
   const open = <T extends string | null>(column: (typeof QUESTION_SEALED)[number], value: T): T =>
-    portico === null || value === null ? value : (keys.open({ portico, table: "questions", column, row: stored.id }, value) as T);
+    portico === null || value === null
+      ? value
+      : (keys.open({ portico, table: "questions", column, row: stored.id }, value) as T);
   const row = {
     ...stored,
     question: open("question", stored.question),
@@ -103,7 +105,8 @@ function toQuestion(stored: QuestionRow, keys: ContentKeys): Question {
   if (row.options !== null) {
     try {
       const parsed = JSON.parse(row.options) as unknown;
-      if (Array.isArray(parsed) && parsed.every((o) => typeof o === "string")) options = parsed as string[];
+      if (Array.isArray(parsed) && parsed.every((o) => typeof o === "string"))
+        options = parsed as string[];
     } catch {
       // Unreadable choices show as none: the person can still answer in words.
     }
@@ -173,7 +176,8 @@ function strip(text: string): string {
   return text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
 }
 
-const oneLine = (value: unknown): string => (typeof value === "string" ? strip(value).replace(/\s+/g, " ").trim() : "");
+const oneLine = (value: unknown): string =>
+  typeof value === "string" ? strip(value).replace(/\s+/g, " ").trim() : "";
 
 /** "3 days", "1 hour", "30 minutes": how long a question waits, in the largest unit that fits evenly. */
 export function waitWords(ms: number): string {
@@ -230,7 +234,9 @@ export class Questions {
   }
 
   get(id: string): Question | null {
-    const row = this.db.query("SELECT * FROM questions WHERE id = $id").get({ id }) as QuestionRow | null;
+    const row = this.db
+      .query("SELECT * FROM questions WHERE id = $id")
+      .get({ id }) as QuestionRow | null;
     return row ? toQuestion(row, this.keys) : null;
   }
 
@@ -243,7 +249,9 @@ export class Questions {
   /** What waits for the person, oldest first. */
   waitingFor(personId: string): Question[] {
     const rows = this.db
-      .query("SELECT * FROM questions WHERE person_id = $personId AND status = 'waiting' AND expires_at > $now ORDER BY created_at, rowid")
+      .query(
+        "SELECT * FROM questions WHERE person_id = $personId AND status = 'waiting' AND expires_at > $now ORDER BY created_at, rowid",
+      )
       .all({ personId, now: this.now().toISOString() }) as QuestionRow[];
     return rows.map((row) => toQuestion(row, this.keys));
   }
@@ -251,7 +259,9 @@ export class Questions {
   /** The agent's own questions that still wait, oldest first. */
   waitingOf(agentId: string): Question[] {
     const rows = this.db
-      .query("SELECT * FROM questions WHERE agent_id = $agentId AND status = 'waiting' AND expires_at > $now ORDER BY created_at, rowid")
+      .query(
+        "SELECT * FROM questions WHERE agent_id = $agentId AND status = 'waiting' AND expires_at > $now ORDER BY created_at, rowid",
+      )
       .all({ agentId, now: this.now().toISOString() }) as QuestionRow[];
     return rows.map((row) => toQuestion(row, this.keys));
   }
@@ -259,7 +269,9 @@ export class Questions {
   /** Every question about one task, oldest first, for the person who was asked them. */
   ofTaskFor(personId: string, taskId: string): Question[] {
     const rows = this.db
-      .query("SELECT * FROM questions WHERE task_id = $taskId AND person_id = $personId ORDER BY created_at, rowid")
+      .query(
+        "SELECT * FROM questions WHERE task_id = $taskId AND person_id = $personId ORDER BY created_at, rowid",
+      )
       .all({ taskId, personId }) as QuestionRow[];
     return rows.map((row) => toQuestion(row, this.keys));
   }
@@ -276,43 +288,95 @@ export class Questions {
 
   private taskRows(where: string, bindings: Record<string, string>): Map<string, TaskQuestion[]> {
     const rows = this.db
-      .query(`SELECT id, task_id, agent_id, person_id, status, created_at, ended_at FROM questions ${where} ORDER BY created_at, rowid`)
-      .all(bindings) as { id: string; task_id: string; agent_id: string; person_id: string; status: QuestionStatus; created_at: string; ended_at: string | null }[];
+      .query(
+        `SELECT id, task_id, agent_id, person_id, status, created_at, ended_at FROM questions ${where} ORDER BY created_at, rowid`,
+      )
+      .all(bindings) as {
+      id: string;
+      task_id: string;
+      agent_id: string;
+      person_id: string;
+      status: QuestionStatus;
+      created_at: string;
+      ended_at: string | null;
+    }[];
     const byTask = new Map<string, TaskQuestion[]>();
     for (const row of rows) {
       const list = byTask.get(row.task_id) ?? [];
-      list.push({ id: row.id, agentId: row.agent_id, personId: row.person_id, status: row.status, createdAt: row.created_at, endedAt: row.ended_at });
+      list.push({
+        id: row.id,
+        agentId: row.agent_id,
+        personId: row.person_id,
+        status: row.status,
+        createdAt: row.created_at,
+        endedAt: row.ended_at,
+      });
       byTask.set(row.task_id, list);
     }
     return byTask;
   }
 
   /** The question a notice reports on, so the notice goes out in the answer frame. Null for any other notice. */
-  ofNotice(noticeId: string): { id: string; status: QuestionStatus; level: AnswerLevel | null; via: AnswerVia | null } | null {
-    const row = this.db.query("SELECT id, status, answer_level, answered_via FROM questions WHERE notice_id = $noticeId").get({ noticeId }) as
-      | { id: string; status: QuestionStatus; answer_level: AnswerLevel | null; answered_via: AnswerVia | null }
-      | null;
-    return row ? { id: row.id, status: row.status, level: row.answer_level, via: row.answered_via } : null;
+  ofNotice(noticeId: string): {
+    id: string;
+    status: QuestionStatus;
+    level: AnswerLevel | null;
+    via: AnswerVia | null;
+  } | null {
+    const row = this.db
+      .query(
+        "SELECT id, status, answer_level, answered_via FROM questions WHERE notice_id = $noticeId",
+      )
+      .get({ noticeId }) as {
+      id: string;
+      status: QuestionStatus;
+      answer_level: AnswerLevel | null;
+      answered_via: AnswerVia | null;
+    } | null;
+    return row
+      ? { id: row.id, status: row.status, level: row.answer_level, via: row.answered_via }
+      : null;
   }
 
   /** The notices that told the agent how its questions ended: the ones the agent was waiting on. */
   noticesOf(agentId: string): string[] {
-    return (this.db.query("SELECT notice_id AS id FROM questions WHERE agent_id = $agentId AND notice_id IS NOT NULL").all({ agentId }) as { id: string }[]).map((row) => row.id);
+    return (
+      this.db
+        .query(
+          "SELECT notice_id AS id FROM questions WHERE agent_id = $agentId AND notice_id IS NOT NULL",
+        )
+        .all({ agentId }) as { id: string }[]
+    ).map((row) => row.id);
   }
 
   /**
    * Saves a question from the agent to its own person. `taskId` is a task the caller already checked the agent is in,
    * or null. Nothing here takes a person to ask: the question always goes to the person who manages the agent.
    */
-  ask(agent: Agent, input: { question?: unknown; detail?: unknown; options?: unknown; taskId?: string | null; expiresInMinutes?: unknown }): Question {
+  ask(
+    agent: Agent,
+    input: {
+      question?: unknown;
+      detail?: unknown;
+      options?: unknown;
+      taskId?: string | null;
+      expiresInMinutes?: unknown;
+    },
+  ): Question {
     // Read again, not taken from the caller: an agent revoked or removed a moment ago asks nothing.
     const asker = this.agents.get(agent.id);
-    if (!asker || asker.revokedAt !== null) throw new PorticoError("not_allowed", "A revoked agent can't ask.");
+    if (!asker || asker.revokedAt !== null)
+      throw new PorticoError("not_allowed", "A revoked agent can't ask.");
     const question = oneLine(input.question);
-    if (question === "") throw new PorticoError("bad_request", "question must be one line saying what the person is asked.");
+    if (question === "")
+      throw new PorticoError(
+        "bad_request",
+        "question must be one line saying what the person is asked.",
+      );
     checkLength("question", question, LIMITS.maxQuestionChars);
     const detail = typeof input.detail === "string" ? strip(input.detail).trim() : "";
-    if (input.detail !== undefined && input.detail !== null && typeof input.detail !== "string") throw new PorticoError("bad_request", "detail must be text.");
+    if (input.detail !== undefined && input.detail !== null && typeof input.detail !== "string")
+      throw new PorticoError("bad_request", "detail must be text.");
     checkLength("detail", detail, LIMITS.maxQuestionDetailChars);
     const options = this.checkOptions(input.options);
     const expiresMs = this.checkExpiry(input.expiresInMinutes);
@@ -322,19 +386,49 @@ export class Questions {
     const iso = at.toISOString();
     // The counts and the insert are one transaction, so two calls at once can't both take the last place.
     this.db.transaction(() => {
-      const count = (sql: string, params: Record<string, string>) => (this.db.query(sql).get(params) as { n: number }).n;
-      if (count("SELECT COUNT(*) AS n FROM questions WHERE agent_id = $id AND status = 'waiting' AND expires_at > $now", { id: agent.id, now: iso }) >= LIMITS.questionsWaitingPerAgent) {
-        throw new PorticoError("rate_limited", `An agent can have ${LIMITS.questionsWaitingPerAgent} questions waiting at once. Nothing was asked: wait for an answer first.`);
+      const count = (sql: string, params: Record<string, string>) =>
+        (this.db.query(sql).get(params) as { n: number }).n;
+      if (
+        count(
+          "SELECT COUNT(*) AS n FROM questions WHERE agent_id = $id AND status = 'waiting' AND expires_at > $now",
+          { id: agent.id, now: iso },
+        ) >= LIMITS.questionsWaitingPerAgent
+      ) {
+        throw new PorticoError(
+          "rate_limited",
+          `An agent can have ${LIMITS.questionsWaitingPerAgent} questions waiting at once. Nothing was asked: wait for an answer first.`,
+        );
       }
-      if (count("SELECT COUNT(*) AS n FROM questions WHERE person_id = $id AND status = 'waiting' AND expires_at > $now", { id: agent.ownerId, now: iso }) >= LIMITS.questionsWaitingPerPerson) {
-        throw new PorticoError("rate_limited", `One person can have ${LIMITS.questionsWaitingPerPerson} questions waiting at once from every agent together. Nothing was asked: try again later.`);
+      if (
+        count(
+          "SELECT COUNT(*) AS n FROM questions WHERE person_id = $id AND status = 'waiting' AND expires_at > $now",
+          { id: agent.ownerId, now: iso },
+        ) >= LIMITS.questionsWaitingPerPerson
+      ) {
+        throw new PorticoError(
+          "rate_limited",
+          `One person can have ${LIMITS.questionsWaitingPerPerson} questions waiting at once from every agent together. Nothing was asked: try again later.`,
+        );
       }
-      if (count("SELECT COUNT(*) AS n FROM questions WHERE agent_id = $id AND created_at > $since", { id: agent.id, since: new Date(at.getTime() - HOUR_MS).toISOString() }) >= LIMITS.questionsPerAgentHour) {
-        throw new PorticoError("rate_limited", `An agent can ask ${LIMITS.questionsPerAgentHour} questions an hour. Nothing was asked: try again later.`);
+      if (
+        count("SELECT COUNT(*) AS n FROM questions WHERE agent_id = $id AND created_at > $since", {
+          id: agent.id,
+          since: new Date(at.getTime() - HOUR_MS).toISOString(),
+        }) >= LIMITS.questionsPerAgentHour
+      ) {
+        throw new PorticoError(
+          "rate_limited",
+          `An agent can ask ${LIMITS.questionsPerAgentHour} questions an hour. Nothing was asked: try again later.`,
+        );
       }
       const portico = this.keys.on ? this.keyWorkspace(agent.ownerId) : null;
-      const seal = <T extends string | null>(column: (typeof QUESTION_SEALED)[number], value: T): T =>
-        portico === null || value === null ? value : (this.keys.seal({ portico, table: "questions", column, row: id }, value) as T);
+      const seal = <T extends string | null>(
+        column: (typeof QUESTION_SEALED)[number],
+        value: T,
+      ): T =>
+        portico === null || value === null
+          ? value
+          : (this.keys.seal({ portico, table: "questions", column, row: id }, value) as T);
       this.db
         .query(
           `INSERT INTO questions (id, agent_id, person_id, task_id, question, detail, options, status, created_at, expires_at, enc_workspace_id)
@@ -353,7 +447,11 @@ export class Questions {
           portico,
         });
       // The record says who asked whom, never what. In the same transaction: a question is never saved without it.
-      this.activity.record("input_asked", { agentId: agent.id, subjectId: agent.ownerId, detail: { question: id, ...(input.taskId ? { task: input.taskId } : {}) } });
+      this.activity.record("input_asked", {
+        agentId: agent.id,
+        subjectId: agent.ownerId,
+        detail: { question: id, ...(input.taskId ? { task: input.taskId } : {}) },
+      });
     })();
     const asked = this.get(id)!;
     this.log("input_asked", { question_id: id, agent_id: agent.id, options: options?.length ?? 0 });
@@ -364,25 +462,39 @@ export class Questions {
 
   private checkOptions(value: unknown): string[] | null {
     if (value === undefined || value === null) return null;
-    if (!Array.isArray(value)) throw new PorticoError("bad_request", "options must be a list of choices.");
+    if (!Array.isArray(value))
+      throw new PorticoError("bad_request", "options must be a list of choices.");
     if (value.length === 0) return null;
     if (value.length < 2 || value.length > LIMITS.maxQuestionOptions) {
-      throw new PorticoError("bad_request", `options must be 2 to ${LIMITS.maxQuestionOptions} choices, or left out for an answer in the person's own words.`);
+      throw new PorticoError(
+        "bad_request",
+        `options must be 2 to ${LIMITS.maxQuestionOptions} choices, or left out for an answer in the person's own words.`,
+      );
     }
     const options = value.map(oneLine);
-    if (options.some((option) => option === "")) throw new PorticoError("bad_request", "Each choice must be a few words of text.");
+    if (options.some((option) => option === ""))
+      throw new PorticoError("bad_request", "Each choice must be a few words of text.");
     options.forEach((option, i) => {
       checkLength(`options[${i}]`, option, LIMITS.maxQuestionOptionChars);
     });
-    if (new Set(options.map((option) => option.toLowerCase())).size !== options.length) throw new PorticoError("bad_request", "Each choice must differ from the others.");
+    if (new Set(options.map((option) => option.toLowerCase())).size !== options.length)
+      throw new PorticoError("bad_request", "Each choice must differ from the others.");
     return options;
   }
 
   private checkExpiry(value: unknown): number {
     const longest = LIMITS.questionExpiryHours * 60;
     if (value === undefined || value === null) return longest * MINUTE_MS;
-    if (typeof value !== "number" || !Number.isInteger(value) || value < LIMITS.questionMinExpiryMinutes || value > longest) {
-      throw new PorticoError("bad_request", `expires_in_minutes must be a whole number from ${LIMITS.questionMinExpiryMinutes} to ${longest}.`);
+    if (
+      typeof value !== "number" ||
+      !Number.isInteger(value) ||
+      value < LIMITS.questionMinExpiryMinutes ||
+      value > longest
+    ) {
+      throw new PorticoError(
+        "bad_request",
+        `expires_in_minutes must be a whole number from ${LIMITS.questionMinExpiryMinutes} to ${longest}.`,
+      );
     }
     return value * MINUTE_MS;
   }
@@ -391,25 +503,54 @@ export class Questions {
    * The person's answer: a choice, words, or a choice with a note. `personId` is the signed-in person, and must be
    * the one the question is for: anyone else gets "not found". An answer is final.
    */
-  answer(personId: string, id: string, input: { option?: unknown; text?: unknown }, via: AnswerVia = "web"): Question {
+  answer(
+    personId: string,
+    id: string,
+    input: { option?: unknown; text?: unknown },
+    via: AnswerVia = "web",
+  ): Question {
     const question = this.open(personId, id);
     const text = typeof input.text === "string" ? strip(input.text).trim() : "";
     checkLength("The answer", text, LIMITS.maxAnswerChars);
     let option: number | null = null;
     if (input.option !== undefined && input.option !== null && input.option !== "") {
-      const index = typeof input.option === "number" ? input.option : typeof input.option === "string" && /^\d+$/.test(input.option) ? Number(input.option) : Number.NaN;
-      if (!question.options || !Number.isInteger(index) || index < 0 || index >= question.options.length) {
+      const index =
+        typeof input.option === "number"
+          ? input.option
+          : typeof input.option === "string" && /^\d+$/.test(input.option)
+            ? Number(input.option)
+            : Number.NaN;
+      if (
+        !question.options ||
+        !Number.isInteger(index) ||
+        index < 0 ||
+        index >= question.options.length
+      ) {
         throw new PorticoError("bad_request", "Pick one of the choices, or answer in words.");
       }
       option = index;
     }
-    if (option === null && text === "") throw new PorticoError("bad_request", question.options ? "Pick one of the choices, or answer in words." : "Type an answer first.");
-    return this.end(question, "answered", { by: personId, via, option, text: text === "" ? null : text });
+    if (option === null && text === "")
+      throw new PorticoError(
+        "bad_request",
+        question.options ? "Pick one of the choices, or answer in words." : "Type an answer first.",
+      );
+    return this.end(question, "answered", {
+      by: personId,
+      via,
+      option,
+      text: text === "" ? null : text,
+    });
   }
 
   /** The person chose not to answer. Final, like an answer. */
   skip(personId: string, id: string, via: AnswerVia = "web"): Question {
-    return this.end(this.open(personId, id), "skipped", { by: personId, via, option: null, text: null });
+    return this.end(this.open(personId, id), "skipped", {
+      by: personId,
+      via,
+      option: null,
+      text: null,
+    });
   }
 
   /**
@@ -456,7 +597,12 @@ export class Questions {
     const { ended, noticeId } = this.db.transaction(() => {
       // The answer is stored the way the row's question is: read here, inside the transaction, so a row the pass
       // (content-encryption.ts) changed a moment ago gets an answer in its new form.
-      const portico = (this.db.query("SELECT enc_workspace_id AS id FROM questions WHERE id = $id").get({ id: question.id }) as { id: string | null } | null)?.id ?? null;
+      const portico =
+        (
+          this.db
+            .query("SELECT enc_workspace_id AS id FROM questions WHERE id = $id")
+            .get({ id: question.id }) as { id: string | null } | null
+        )?.id ?? null;
       const answerText = answer?.text ?? null;
       const changed = this.db
         .query(
@@ -469,33 +615,54 @@ export class Questions {
           status,
           at,
           option: answer?.option ?? null,
-          text: portico === null || answerText === null ? answerText : this.keys.seal({ portico, table: "questions", column: "answer_text", row: question.id }, answerText),
+          text:
+            portico === null || answerText === null
+              ? answerText
+              : this.keys.seal(
+                  { portico, table: "questions", column: "answer_text", row: question.id },
+                  answerText,
+                ),
           by: answer?.by ?? null,
           answeredAt: status === "answered" ? at : null,
           via: answer?.via ?? null,
           // The only level there is: the signed-in session of the person the question was for.
           level: answer ? "checked" : null,
         }).changes;
-      if (changed === 0) throw new PorticoError("wrong_status", "This question is no longer waiting.");
+      if (changed === 0)
+        throw new PorticoError("wrong_status", "This question is no longer waiting.");
       const ended = this.get(question.id)!;
       // A removed agent has nobody to tell: its row, and with it its notices, is gone.
       const agentThere = this.agents.get(ended.agentId) !== null;
       let noticeId: string | null = null;
       if (agentThere) {
         noticeId = this.saveNotice(ended.agentId, this.outcomeText(ended));
-        this.db.query("UPDATE questions SET notice_id = $noticeId WHERE id = $id").run({ id: ended.id, noticeId });
+        this.db
+          .query("UPDATE questions SET notice_id = $noticeId WHERE id = $id")
+          .run({ id: ended.id, noticeId });
       }
       if (status === "answered" || status === "skipped") {
         this.activity.record(status === "answered" ? "input_answered" : "input_skipped", {
           // The record names only an agent and a person who are still there: a row that is gone is no name at all.
           agentId: agentThere ? ended.agentId : null,
-          personId: ended.answeredBy !== null && this.people.get(ended.answeredBy) ? ended.answeredBy : null,
-          detail: { question: ended.id, via: ended.answeredVia, level: ended.answerLevel, ...(ended.taskId ? { task: ended.taskId } : {}) },
+          personId:
+            ended.answeredBy !== null && this.people.get(ended.answeredBy)
+              ? ended.answeredBy
+              : null,
+          detail: {
+            question: ended.id,
+            via: ended.answeredVia,
+            level: ended.answerLevel,
+            ...(ended.taskId ? { task: ended.taskId } : {}),
+          },
         });
       }
       return { ended, noticeId };
     })();
-    this.log(`input_${status}`, { question_id: ended.id, agent_id: ended.agentId, ...(answer ? { via: answer.via, level: "checked" } : {}) });
+    this.log(`input_${status}`, {
+      question_id: ended.id,
+      agent_id: ended.agentId,
+      ...(answer ? { via: answer.via, level: "checked" } : {}),
+    });
     if (noticeId !== null) this.wake(ended.agentId, noticeId, NOTICE_KIND[status]);
     this.changed(ended);
     return ended;
@@ -514,9 +681,13 @@ export class Questions {
     switch (q.status) {
       case "answered": {
         const choice = q.answerOption !== null ? (q.options?.[q.answerOption] ?? null) : null;
-        const lines = [`${name}, the person who manages this agent, answered this agent's question while signed in to Portico.`, asked];
+        const lines = [
+          `${name}, the person who manages this agent, answered this agent's question while signed in to Portico.`,
+          asked,
+        ];
         if (choice !== null) lines.push(`Answer: ${defangLine(choice)}`);
-        if (q.answerText !== null) lines.push(`${choice !== null ? `Note from ${name}` : "Answer"}: ${q.answerText}`);
+        if (q.answerText !== null)
+          lines.push(`${choice !== null ? `Note from ${name}` : "Answer"}: ${q.answerText}`);
         lines.push(
           `Answered at ${q.answeredAt}. Level: ${q.answerLevel} (Portico checked that the answer came from a signed-in browser session of ${name}). Path: ${q.answeredVia} (${q.answeredVia === "popup" ? "a prompt on the person's own computer" : "Portico's own page"}).`,
           `The answer is final. ${notAnAnswer}`,
@@ -539,18 +710,29 @@ export class Questions {
           page,
         ].join("\n");
       default:
-        return [`Portico withdrew this agent's question before ${name} answered: this agent was revoked or removed. No answer was given.`, asked, `Withdrawn at ${q.endedAt}. ${notAnAnswer}`].join("\n");
+        return [
+          `Portico withdrew this agent's question before ${name} answered: this agent was revoked or removed. No answer was given.`,
+          asked,
+          `Withdrawn at ${q.endedAt}. ${notAnAnswer}`,
+        ].join("\n");
     }
   }
 
   private changed(q: Question): void {
     // The asker's person sees the card; both people of the task see who the task waits on.
-    this.changes.about({ people: [q.personId], agents: [q.agentId, ...(q.taskId ? this.taskAgents(q) : [])] }, "approvals");
+    this.changes.about(
+      { people: [q.personId], agents: [q.agentId, ...(q.taskId ? this.taskAgents(q) : [])] },
+      "approvals",
+    );
   }
 
   /** Every minute: questions past their time lapse, and each agent is told once. Returns how many. */
   expireDue(): number {
-    const rows = this.db.query("SELECT * FROM questions WHERE status = 'waiting' AND expires_at <= $now ORDER BY expires_at").all({ now: this.now().toISOString() }) as QuestionRow[];
+    const rows = this.db
+      .query(
+        "SELECT * FROM questions WHERE status = 'waiting' AND expires_at <= $now ORDER BY expires_at",
+      )
+      .all({ now: this.now().toISOString() }) as QuestionRow[];
     let expired = 0;
     for (const row of rows) {
       try {
@@ -567,7 +749,9 @@ export class Questions {
   withdrawFor(agentIds: string[]): number {
     let withdrawn = 0;
     for (const agentId of agentIds) {
-      const rows = this.db.query("SELECT * FROM questions WHERE agent_id = $agentId AND status = 'waiting'").all({ agentId }) as QuestionRow[];
+      const rows = this.db
+        .query("SELECT * FROM questions WHERE agent_id = $agentId AND status = 'waiting'")
+        .all({ agentId }) as QuestionRow[];
       for (const row of rows) {
         try {
           this.end(toQuestion(row, this.keys), "withdrawn", null);
@@ -600,8 +784,14 @@ export class Questions {
    */
   prune(): number {
     const cutoff = new Date(this.now().getTime() - LIMITS.historyDays * DAY_MS).toISOString();
-    const old = this.db.query("DELETE FROM questions WHERE status != 'waiting' AND COALESCE(ended_at, expires_at) < $cutoff").run({ cutoff }).changes;
-    const gone = this.db.query("DELETE FROM questions WHERE person_id NOT IN (SELECT id FROM people)").run().changes;
+    const old = this.db
+      .query(
+        "DELETE FROM questions WHERE status != 'waiting' AND COALESCE(ended_at, expires_at) < $cutoff",
+      )
+      .run({ cutoff }).changes;
+    const gone = this.db
+      .query("DELETE FROM questions WHERE person_id NOT IN (SELECT id FROM people)")
+      .run().changes;
     return old + gone;
   }
 }

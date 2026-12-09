@@ -29,7 +29,8 @@ export interface SkillEntry {
 
 export const skillUri = (name: string) => `skill://${name}/SKILL.md`;
 
-export const sha256 = (text: string) => `sha256:${new Bun.CryptoHasher("sha256").update(text).digest("hex")}`;
+export const sha256 = (text: string) =>
+  `sha256:${new Bun.CryptoHasher("sha256").update(text).digest("hex")}`;
 
 export function skillEntry(skill: Skill): SkillEntry {
   const uri = skillUri(skill.name);

@@ -3,7 +3,17 @@ import { PorticoClient } from "../src/portico-client";
 import type { OwnSession } from "../src/registry";
 import { SessionWatcher } from "../src/status";
 import { runTool } from "../src/tools";
-import { agentAt, captureLog, connected, joinTestComputer, startPortico, startSession, type TestPortico, waitFor, computerNamed } from "./helpers";
+import {
+  agentAt,
+  captureLog,
+  connected,
+  joinTestComputer,
+  startPortico,
+  startSession,
+  type TestPortico,
+  waitFor,
+  computerNamed,
+} from "./helpers";
 
 let p: TestPortico;
 let token: string;
@@ -48,7 +58,15 @@ async function computerPlugin(opts: SessionOpts) {
     log: logs.log,
     pollMs: 20,
   });
-  const s = await startSession(p, { token, key: opts.key, repo: opts.repo, folderId: opts.folderId, client, watcher, log: logs.log });
+  const s = await startSession(p, {
+    token,
+    key: opts.key,
+    repo: opts.repo,
+    folderId: opts.folderId,
+    client,
+    watcher,
+    log: logs.log,
+  });
   cleanup.push(s.stop);
   return s;
 }
@@ -62,12 +80,26 @@ test("a plugin registers as <repo>-claude@<computer> and reports its status", as
   const doing = "Secret plan · Adding tests";
   const folderId = "a".repeat(64);
   await computerPlugin({ key: "key-aaaaaaaa", repo: "dialog", folderId, doing });
-  await waitFor(() => connected(p, "dialog-claude@macbook") && presence("dialog-claude@macbook")?.status === "busy", 3000);
-  expect(presence("dialog-claude@macbook")).toMatchObject({ status: "busy", doing, repo: "dialog", branch: "main" });
-  expect(logs.lines).toContainEqual({ level: "info", msg: "session_registered", fields: { address: "dialog-claude@macbook" } });
+  await waitFor(
+    () =>
+      connected(p, "dialog-claude@macbook") && presence("dialog-claude@macbook")?.status === "busy",
+    3000,
+  );
+  expect(presence("dialog-claude@macbook")).toMatchObject({
+    status: "busy",
+    doing,
+    repo: "dialog",
+    branch: "main",
+  });
+  expect(logs.lines).toContainEqual({
+    level: "info",
+    msg: "session_registered",
+    fields: { address: "dialog-claude@macbook" },
+  });
   // Nothing private in the logs: not the doing text, the folder ID, the session key or the token.
   const logged = JSON.stringify(logs.lines);
-  for (const secret of ["Secret plan", folderId, "key-aaaaaaaa", token]) expect(logged).not.toContain(secret);
+  for (const secret of ["Secret plan", folderId, "key-aaaaaaaa", token])
+    expect(logged).not.toContain(secret);
 });
 
 test("a tool call before the session registers says so, rather than blaming the token", async () => {
@@ -84,10 +116,22 @@ test("a tool call before the session registers says so, rather than blaming the 
 });
 
 test("two plugins on one computer, in different folders, both stay connected", async () => {
-  await computerPlugin({ key: "key-aaaaaaaa", repo: "dialog", folderId: "a".repeat(64), status: "busy" });
-  await computerPlugin({ key: "key-bbbbbbbb", repo: "dialog", folderId: "b".repeat(64), status: "waiting" });
+  await computerPlugin({
+    key: "key-aaaaaaaa",
+    repo: "dialog",
+    folderId: "a".repeat(64),
+    status: "busy",
+  });
+  await computerPlugin({
+    key: "key-bbbbbbbb",
+    repo: "dialog",
+    folderId: "b".repeat(64),
+    status: "waiting",
+  });
   await waitFor(
-    () => presence("dialog-claude@macbook")?.status === "busy" && presence("dialog-claude-2@macbook")?.status === "waiting",
+    () =>
+      presence("dialog-claude@macbook")?.status === "busy" &&
+      presence("dialog-claude-2@macbook")?.status === "waiting",
     3000,
   );
   await Bun.sleep(150);
@@ -136,10 +180,16 @@ test("the status watcher starts on the first hello, resends on a later hello, an
 });
 
 test("a removed computer's session is told to join again", async () => {
-  const { sock } = await computerPlugin({ key: "key-aaaaaaaa", repo: "dialog", folderId: "a".repeat(64) });
+  const { sock } = await computerPlugin({
+    key: "key-aaaaaaaa",
+    repo: "dialog",
+    folderId: "a".repeat(64),
+  });
   await waitFor(() => connected(p, "dialog-claude@macbook"), 3000);
   p.agents.forget(p.computers.remove(computerNamed(p, "macbook")!.id));
   await waitFor(() => sock.posts.length === 1, 3000);
   expect(sock.posts[0]!.content).toContain("Portico no longer accepts this computer's token");
-  expect(sock.posts[0]!.content).toContain("Join again with /portico:join and the server's address");
+  expect(sock.posts[0]!.content).toContain(
+    "Join again with /portico:join and the server's address",
+  );
 });

@@ -19,7 +19,9 @@ function dash(field: HTMLInputElement): boolean {
 }
 
 function nameField(target: EventTarget | null): HTMLInputElement | null {
-  return target instanceof HTMLInputElement && target.hasAttribute("data-name-field") ? target : null;
+  return target instanceof HTMLInputElement && target.hasAttribute("data-name-field")
+    ? target
+    : null;
 }
 
 /** Listens on the whole page in the capture phase, so a name field holds its dashes before the page's own listeners read it. */

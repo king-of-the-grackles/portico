@@ -9,7 +9,9 @@ import { type Recording, captions, problem, stepsMarkdown, videoFilter } from ".
 const out = process.argv[2];
 if (!out) throw new Error("usage: bun smoke/render.ts <output folder>");
 
-const rec: Recording & { video: string } = JSON.parse(fs.readFileSync(path.join(out, "steps.json"), "utf8"));
+const rec: Recording & { video: string } = JSON.parse(
+  fs.readFileSync(path.join(out, "steps.json"), "utf8"),
+);
 const wrong = problem(rec);
 if (wrong) {
   console.error(`smoke: ${wrong}`);
@@ -29,7 +31,31 @@ try {
   // H.264 High with yuv420p and the index up front: what an iPhone plays, in a chat or from Files.
   execFileSync(
     "ffmpeg",
-    ["-y", "-loglevel", "error", "-i", rec.video, "-vf", videoFilter(caps, capDir, font), "-c:v", "libx264", "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p", "-r", "30", "-crf", "23", "-movflags", "+faststart", "-an", path.join(out, "smoke.mp4")],
+    [
+      "-y",
+      "-loglevel",
+      "error",
+      "-i",
+      rec.video,
+      "-vf",
+      videoFilter(caps, capDir, font),
+      "-c:v",
+      "libx264",
+      "-profile:v",
+      "high",
+      "-level",
+      "4.2",
+      "-pix_fmt",
+      "yuv420p",
+      "-r",
+      "30",
+      "-crf",
+      "23",
+      "-movflags",
+      "+faststart",
+      "-an",
+      path.join(out, "smoke.mp4"),
+    ],
     { stdio: "inherit" },
   );
 } finally {
@@ -43,4 +69,6 @@ fs.rmSync(path.join(out, "raw"), { recursive: true, force: true });
 fs.rmSync(path.join(out, "steps.json"), { force: true });
 
 const size = fs.statSync(path.join(out, "smoke.mp4")).size;
-console.log(`smoke: ${rec.flow}: smoke.mp4 (${Math.round(rec.total)} s, ${(size / 1e6).toFixed(1)} MB), ${rec.steps.filter((s) => s.shot).length} screenshots and steps.md in ${out}`);
+console.log(
+  `smoke: ${rec.flow}: smoke.mp4 (${Math.round(rec.total)} s, ${(size / 1e6).toFixed(1)} MB), ${rec.steps.filter((s) => s.shot).length} screenshots and steps.md in ${out}`,
+);

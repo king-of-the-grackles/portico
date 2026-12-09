@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { parseRegistration, sessionBaseName } from "../src/core/agents";
-import { addAppAgent, addComputer, addMember, addOwner, addSession, DAY, errorCode, HOUR, makePortico } from "./helpers";
+import {
+  addAppAgent,
+  addComputer,
+  addMember,
+  addOwner,
+  addSession,
+  DAY,
+  errorCode,
+  HOUR,
+  makePortico,
+} from "./helpers";
 
 describe("addresses and the agent list", () => {
   test("a session is name@computer, shown by its short name while that name is unique", async () => {
@@ -67,7 +77,12 @@ describe("addresses and the agent list", () => {
     addSession(p, computer, { repo: "gone" });
     addAppAgent(p, chris, "muse");
     for (const a of [busy, idle]) p.agentStreams.connect(a.id, a.id, { send() {}, close() {} });
-    p.presence.report(busy.id, busy.id, { status: "busy", doing: "Fixing", repo: "busy", branch: "main" }, p.now().toISOString());
+    p.presence.report(
+      busy.id,
+      busy.id,
+      { status: "busy", doing: "Fixing", repo: "busy", branch: "main" },
+      p.now().toISOString(),
+    );
     const entries = p.agents.entriesForPerson(chris.id);
     expect(entries.map((e) => [e.display, e.status])).toEqual([
       ["busy-claude", "busy"],
@@ -96,7 +111,8 @@ describe("session registration", () => {
     const chris = await addOwner(p);
     const { computer } = addComputer(p, chris);
     const folderId = "b".repeat(64);
-    const reg = (key: string) => p.agents.registerSession(computer, { key, repo: "api", folderId, client: "claude-code" });
+    const reg = (key: string) =>
+      p.agents.registerSession(computer, { key, repo: "api", folderId, client: "claude-code" });
     const first = reg("key-00001");
     expect(first).toMatchObject({ created: true });
     expect(first.agent.name).toBe("api-claude");
@@ -116,7 +132,10 @@ describe("session registration", () => {
     expect(p.agents.all().map((a) => a.name)).toEqual(["api-claude"]);
     expect(p.agents.runCount(first.agent.id)).toBe(3);
     expect(p.agents.runs(first.agent.id).map((r) => r.id)).toContain(third.runId);
-    expect(p.agents.sessionByKey(computer.id, "key-00002")).toMatchObject({ runId: second.runId, agent: { id: first.agent.id } });
+    expect(p.agents.sessionByKey(computer.id, "key-00002")).toMatchObject({
+      runId: second.runId,
+      agent: { id: first.agent.id },
+    });
     expect(sessionBaseName("My Repo!")).toBe("my-repo-claude");
     const long = sessionBaseName("a-very-long-repository-name-that-goes-on-and-on");
     expect(`${long}-99`.length).toBeLessThanOrEqual(40);
@@ -127,10 +146,24 @@ describe("session registration", () => {
     const p = makePortico();
     const chris = await addOwner(p);
     const { computer } = addComputer(p, chris);
-    const one = p.agents.registerSession(computer, { key: "key-00001", repo: "api", folderId: "1".repeat(64) });
-    const two = p.agents.registerSession(computer, { key: "key-00002", repo: "api", folderId: "2".repeat(64) });
+    const one = p.agents.registerSession(computer, {
+      key: "key-00001",
+      repo: "api",
+      folderId: "1".repeat(64),
+    });
+    const two = p.agents.registerSession(computer, {
+      key: "key-00002",
+      repo: "api",
+      folderId: "2".repeat(64),
+    });
     expect([one.agent.name, two.agent.name]).toEqual(["api-claude", "api-claude-2"]);
-    expect(p.agents.registerSession(computer, { key: "key-00003", repo: "api", folderId: "2".repeat(64) }).agent.id).toBe(two.agent.id);
+    expect(
+      p.agents.registerSession(computer, {
+        key: "key-00003",
+        repo: "api",
+        folderId: "2".repeat(64),
+      }).agent.id,
+    ).toBe(two.agent.id);
   });
 
   test("a run that ends leaves the agent; the agent is offline only once every run has ended", async () => {
@@ -142,8 +175,18 @@ describe("session registration", () => {
     const b = p.agents.registerSession(computer, { key: "key-00002", repo: "api", folderId });
     const closeA = p.agentStreams.connect(a.agent.id, a.runId, { send() {}, close() {} });
     p.agentStreams.connect(b.agent.id, b.runId, { send() {}, close() {} });
-    p.presence.report(a.agent.id, a.runId, { status: "busy", doing: "Tests", repo: "api", branch: "main" }, p.now().toISOString());
-    p.presence.report(b.agent.id, b.runId, { status: "idle", doing: null, repo: "api", branch: "main" }, p.now().toISOString());
+    p.presence.report(
+      a.agent.id,
+      a.runId,
+      { status: "busy", doing: "Tests", repo: "api", branch: "main" },
+      p.now().toISOString(),
+    );
+    p.presence.report(
+      b.agent.id,
+      b.runId,
+      { status: "idle", doing: null, repo: "api", branch: "main" },
+      p.now().toISOString(),
+    );
     expect(p.agents.entry(a.agent).status).toBe("busy");
     closeA();
     p.agents.seen(a.agent.id, a.runId);
@@ -158,13 +201,43 @@ describe("session registration", () => {
     const chris = await addOwner(p);
     const { computer } = addComputer(p, chris);
     const folderId = "c".repeat(64);
-    const { agent } = p.agents.registerSession(computer, { key: "key-running", repo: "api", folderId, client: "claude-code" });
+    const { agent } = p.agents.registerSession(computer, {
+      key: "key-running",
+      repo: "api",
+      folderId,
+      client: "claude-code",
+    });
     p.agents.update(chris.id, agent.id, { joinFromFolder: false });
     expect(p.agents.joinsFromFolder(p.agents.require(agent.id))).toBe(false);
-    expect(errorCode(() => p.agents.registerSession(computer, { key: "key-new-one", repo: "api", folderId, client: "claude-code" }))).toBe("folder_off");
-    expect(p.agents.registerSession(computer, { key: "key-running", repo: "api", folderId, client: "claude-code" }).agent.id).toBe(agent.id);
+    expect(
+      errorCode(() =>
+        p.agents.registerSession(computer, {
+          key: "key-new-one",
+          repo: "api",
+          folderId,
+          client: "claude-code",
+        }),
+      ),
+    ).toBe("folder_off");
+    expect(
+      p.agents.registerSession(computer, {
+        key: "key-running",
+        repo: "api",
+        folderId,
+        client: "claude-code",
+      }).agent.id,
+    ).toBe(agent.id);
     p.agents.update(chris.id, agent.id, { joinFromFolder: true });
-    expect(errorCode(() => p.agents.registerSession(computer, { key: "key-new-one", repo: "api", folderId, client: "claude-code" }))).toBeNull();
+    expect(
+      errorCode(() =>
+        p.agents.registerSession(computer, {
+          key: "key-new-one",
+          repo: "api",
+          folderId,
+          client: "claude-code",
+        }),
+      ),
+    ).toBeNull();
   });
 
   test("Codex in a folder is its own agent, apart from Claude Code there; its conversations share it", async () => {
@@ -172,24 +245,56 @@ describe("session registration", () => {
     const chris = await addOwner(p);
     const { computer } = addComputer(p, chris);
     const folderId = "d".repeat(64);
-    const claude = p.agents.registerSession(computer, { key: "key-claude1", repo: "api", folderId, client: "claude-code" });
-    const codex = p.agents.registerSession(computer, { key: "key-codex01", repo: "api", folderId, client: "codex" });
+    const claude = p.agents.registerSession(computer, {
+      key: "key-claude1",
+      repo: "api",
+      folderId,
+      client: "claude-code",
+    });
+    const codex = p.agents.registerSession(computer, {
+      key: "key-codex01",
+      repo: "api",
+      folderId,
+      client: "codex",
+    });
     expect(codex).toMatchObject({ created: true });
-    expect(codex.agent).toMatchObject({ name: "api-codex", kind: "codex", type: "session", description: "Codex in api on macbook" });
+    expect(codex.agent).toMatchObject({
+      name: "api-codex",
+      kind: "codex",
+      type: "session",
+      description: "Codex in api on macbook",
+    });
     expect(codex.agent.id).not.toBe(claude.agent.id);
-    const next = p.agents.registerSession(computer, { key: "key-codex02", repo: "api", folderId, client: "codex" });
+    const next = p.agents.registerSession(computer, {
+      key: "key-codex02",
+      repo: "api",
+      folderId,
+      client: "codex",
+    });
     expect(next).toMatchObject({ created: false });
     expect(next.agent.id).toBe(codex.agent.id);
     expect(sessionBaseName("My Repo!", "codex")).toBe("my-repo-codex");
-    expect(`${sessionBaseName("a-very-long-repository-name-that-goes-on-and-on", "codex")}-99`.length).toBeLessThanOrEqual(40);
+    expect(
+      `${sessionBaseName("a-very-long-repository-name-that-goes-on-and-on", "codex")}-99`.length,
+    ).toBeLessThanOrEqual(40);
   });
 
   test("Codex sessions aren't pushed to: connected they're queued, gone they're offline", async () => {
     const p = makePortico();
     const chris = await addOwner(p);
     const { computer } = addComputer(p, chris);
-    const { agent: codex } = p.agents.registerSession(computer, { key: "key-codex01", repo: "api", folderId: "e".repeat(64), client: "codex" });
-    const { agent: claude } = p.agents.registerSession(computer, { key: "key-claude1", repo: "api", folderId: "e".repeat(64), client: "claude-code" });
+    const { agent: codex } = p.agents.registerSession(computer, {
+      key: "key-codex01",
+      repo: "api",
+      folderId: "e".repeat(64),
+      client: "codex",
+    });
+    const { agent: claude } = p.agents.registerSession(computer, {
+      key: "key-claude1",
+      repo: "api",
+      folderId: "e".repeat(64),
+      client: "claude-code",
+    });
     expect(p.agents.isPush(codex)).toBe(false);
     expect(p.agents.isPush(claude)).toBe(true);
     expect(p.agents.tier(codex)).toBe("offline");
@@ -214,7 +319,11 @@ describe("session registration", () => {
     const { agent: old } = addSession(p, computer, { repo: "old" });
     const { agent: live } = addSession(p, computer, { repo: "live" });
     p.clock.advance(31 * DAY);
-    const { runId } = p.agents.registerSession(computer, { key: "key-live-again", repo: "live", folderId: live.folderId! });
+    const { runId } = p.agents.registerSession(computer, {
+      key: "key-live-again",
+      repo: "live",
+      folderId: live.folderId!,
+    });
     expect(p.agents.pruneRuns()).toBe(2);
     expect(p.agents.all().map((a) => a.name)).toEqual(["live-claude", "old-claude"]);
     expect(p.agents.runs(live.id).map((r) => r.id)).toEqual([runId]);
@@ -228,15 +337,32 @@ describe("labels", () => {
     const chris = await addOwner(p);
     const { computer: mac } = addComputer(p, chris, "macbook");
     const { computer: studio } = addComputer(p, chris, "studio");
-    const a = p.agents.registerSession(mac, { key: "key-00001", repo: "portico", folderId: "1".repeat(64) }).agent;
+    const a = p.agents.registerSession(mac, {
+      key: "key-00001",
+      repo: "portico",
+      folderId: "1".repeat(64),
+    }).agent;
     expect(p.agents.label(a)).toBe("Claude Code (portico)");
-    const b = p.agents.registerSession(studio, { key: "key-00002", repo: "portico", folderId: "2".repeat(64) }).agent;
+    const b = p.agents.registerSession(studio, {
+      key: "key-00002",
+      repo: "portico",
+      folderId: "2".repeat(64),
+    }).agent;
     expect(p.agents.label(b)).toBe("Claude Code (portico on studio)");
-    const c = p.agents.registerSession(mac, { key: "key-00003", repo: "portico", folderId: "3".repeat(64) }).agent;
-    expect([p.agents.label(p.agents.require(a.id)), p.agents.label(c)]).toEqual(["Claude Code (portico-claude)", "Claude Code (portico-claude-2)"]);
+    const c = p.agents.registerSession(mac, {
+      key: "key-00003",
+      repo: "portico",
+      folderId: "3".repeat(64),
+    }).agent;
+    expect([p.agents.label(p.agents.require(a.id)), p.agents.label(c)]).toEqual([
+      "Claude Code (portico-claude)",
+      "Claude Code (portico-claude-2)",
+    ]);
     const grok = addAppAgent(p, chris, "chris-grokbot", { kind: "grok-bot" }).agent;
     expect(p.agents.label(grok)).toBe("Grok Bot");
-    expect(p.agents.label(addAppAgent(p, chris, "other-bot", { kind: "other" }).agent)).toBe("other-bot");
+    expect(p.agents.label(addAppAgent(p, chris, "other-bot", { kind: "other" }).agent)).toBe(
+      "other-bot",
+    );
   });
 });
 
@@ -247,12 +373,19 @@ describe("what an agent's manager can change", () => {
     const { agent: muse } = addAppAgent(p, chris, "muse");
     addAppAgent(p, chris, "grok");
     const portico = p.workspaces.personal(chris.id).name;
-    const renamed = p.agents.update(chris.id, muse.id, { name: "muse-work", description: "  Calendar and email  " });
+    const renamed = p.agents.update(chris.id, muse.id, {
+      name: "muse-work",
+      description: "  Calendar and email  ",
+    });
     expect(renamed).toMatchObject({ name: "muse-work", description: "Calendar and email" });
     // A new agent name renames the agent only: the Portico it is in keeps its own name.
     expect(p.workspaces.personal(chris.id).name).toBe(portico);
-    expect(() => p.agents.update(chris.id, muse.id, { name: "grok" })).toThrow("The name grok is already in use.");
-    expect(errorCode(() => p.agents.update(chris.id, muse.id, { name: "Not Valid" }))).toBe("bad_request");
+    expect(() => p.agents.update(chris.id, muse.id, { name: "grok" })).toThrow(
+      "The name grok is already in use.",
+    );
+    expect(errorCode(() => p.agents.update(chris.id, muse.id, { name: "Not Valid" }))).toBe(
+      "bad_request",
+    );
   });
 
   test("a session's name only has to be free on its own computer", async () => {
@@ -268,13 +401,20 @@ describe("what an agent's manager can change", () => {
     const chris = await addOwner(p);
     const maya = await addMember(p);
     addSession(p, addComputer(p, chris).computer, { repo: "portico" });
-    expect(() => p.agents.create({ ownerId: chris.id, name: "portico-claude", kind: "muse", type: "app" })).toThrow(
-      "The name portico-claude is already in use.",
-    );
+    expect(() =>
+      p.agents.create({ ownerId: chris.id, name: "portico-claude", kind: "muse", type: "app" }),
+    ).toThrow("The name portico-claude is already in use.");
     const { agent } = addAppAgent(p, chris, "chris-muse");
-    expect(errorCode(() => p.agents.update(chris.id, agent.id, { name: "portico-claude" }))).toBe("conflict");
+    expect(errorCode(() => p.agents.update(chris.id, agent.id, { name: "portico-claude" }))).toBe(
+      "conflict",
+    );
     // Another person's names sit behind that person's handle, so the same name is free there and reaches nobody else.
-    const theirs = p.agents.create({ ownerId: maya.id, name: "portico-claude", kind: "muse", type: "app" });
+    const theirs = p.agents.create({
+      ownerId: maya.id,
+      name: "portico-claude",
+      kind: "muse",
+      type: "app",
+    });
     expect(p.agents.nameFor(theirs, chris.id)).toBe("maya/portico-claude");
   });
 
@@ -283,9 +423,13 @@ describe("what an agent's manager can change", () => {
     const chris = await addOwner(p);
     const maya = await addMember(p);
     const { agent } = addAppAgent(p, maya, "maya-dot", { kind: "dots" });
-    expect(errorCode(() => p.agents.update(chris.id, agent.id, { approvalRequired: true }))).toBe("not_allowed");
+    expect(errorCode(() => p.agents.update(chris.id, agent.id, { approvalRequired: true }))).toBe(
+      "not_allowed",
+    );
     expect(errorCode(() => p.agents.remove(chris.id, agent.id))).toBe("not_allowed");
-    expect(p.agents.update(maya.id, agent.id, { approvalRequired: true }).approvalRequired).toBe(true);
+    expect(p.agents.update(maya.id, agent.id, { approvalRequired: true }).approvalRequired).toBe(
+      true,
+    );
   });
 
   test("removing an agent signs it out: its token fails and its stream closes", async () => {
@@ -304,8 +448,15 @@ describe("tokens", () => {
   test("expired tokens and refresh tokens don't sign an agent in", async () => {
     const p = makePortico();
     const chris = await addOwner(p);
-    const agent = p.agents.create({ ownerId: chris.id, name: "dots", kind: "dots", type: "connector" });
-    const access = p.agents.issueToken(agent.id, "access", { expiresAt: new Date(p.now().getTime() + HOUR).toISOString() });
+    const agent = p.agents.create({
+      ownerId: chris.id,
+      name: "dots",
+      kind: "dots",
+      type: "connector",
+    });
+    const access = p.agents.issueToken(agent.id, "access", {
+      expiresAt: new Date(p.now().getTime() + HOUR).toISOString(),
+    });
     const refresh = p.agents.issueToken(agent.id, "refresh");
     expect(access.startsWith("pt_")).toBe(true);
     expect(p.agents.byToken(access)?.id).toBe(agent.id);

@@ -227,5 +227,7 @@ p { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; text-wrap: prett
 /** The page, with Portico's public URL written in: the one place its button may lead. */
 export function cardPage(publicUrl: string): string {
   // JSON inside a script: "<" is written as an escape, so no value can end the script.
-  return PAGE.replace("__PORTICO_ORIGIN__", () => JSON.stringify(new URL(publicUrl).origin).replace(/</g, "\\u003c"));
+  return PAGE.replace("__PORTICO_ORIGIN__", () =>
+    JSON.stringify(new URL(publicUrl).origin).replace(/</g, "\\u003c"),
+  );
 }

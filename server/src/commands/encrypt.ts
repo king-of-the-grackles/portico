@@ -33,10 +33,16 @@ const USAGE = "Usage: portico encrypt [--dry-run]";
  */
 /** Copies of the directory and of each Portico's content database saved before an upgrade (backupPath in db.ts). */
 function plainCopies(dbPath: string, dataDir: string): number {
-  const count = (dir: string, file: string) => (existsSync(dir) ? readdirSync(dir).filter((name) => backupOf(name, file) !== null).length : 0);
+  const count = (dir: string, file: string) =>
+    existsSync(dir) ? readdirSync(dir).filter((name) => backupOf(name, file) !== null).length : 0;
   const root = join(dataDir, CONTENT_FOLDER);
-  const folders = existsSync(root) ? readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()) : [];
-  return count(dirname(dbPath), basename(dbPath)) + folders.reduce((sum, entry) => sum + count(join(root, entry.name), "content.db"), 0);
+  const folders = existsSync(root)
+    ? readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory())
+    : [];
+  return (
+    count(dirname(dbPath), basename(dbPath)) +
+    folders.reduce((sum, entry) => sum + count(join(root, entry.name), "content.db"), 0)
+  );
 }
 
 export async function encryptCommand(args: string[], io: CliIo): Promise<number> {
@@ -57,7 +63,9 @@ export async function encryptCommand(args: string[], io: CliIo): Promise<number>
   }
   const dbPath = resolve(io.cwd, config.dbPath);
   if (!existsSync(dbPath)) {
-    io.err(`No Portico database at ${config.dbPath}. Set PORTICO_DATA_DIR to the data folder Portico uses.`);
+    io.err(
+      `No Portico database at ${config.dbPath}. Set PORTICO_DATA_DIR to the data folder Portico uses.`,
+    );
     return 1;
   }
   let db: ReturnType<typeof openDb>;
@@ -76,29 +84,56 @@ export async function encryptCommand(args: string[], io: CliIo): Promise<number>
   // This command may be what upgrades the data folder, before any start of the server does: then it signs where the
   // chained record begins (core/chain.ts), as the server would, with the server's own key.
   if (!dryRun) {
-    const marks = new Checkpoints({ db, secrets: Secrets.from(config.secretsKey!, config.secretsKeyOld), publicUrl: () => config.publicUrl ?? "" }).marks;
+    const marks = new Checkpoints({
+      db,
+      secrets: Secrets.from(config.secretsKey!, config.secretsKeyOld),
+      publicUrl: () => config.publicUrl ?? "",
+    }).marks;
     if (openedFrom(db) !== undefined) signDirectoryStart(db, marks);
     content.marks = marks;
   }
   try {
-    const keys = new ContentKeys({ db, wrapper: new LocalKeyWrapper(Secrets.from(config.secretsKey!, config.secretsKeyOld)), on: config.contentEncryption, log: logInfo });
+    const keys = new ContentKeys({
+      db,
+      wrapper: new LocalKeyWrapper(Secrets.from(config.secretsKey!, config.secretsKeyOld)),
+      on: config.contentEncryption,
+      log: logInfo,
+    });
     if (!dryRun) keys.rewrap();
-    const result = await runContentEncryptionPass({ db, content, keys, store: fileStoreFor({ dataDir, files: config.files }), encryptFiles: config.fileEncryption, dryRun, log: logInfo });
+    const result = await runContentEncryptionPass({
+      db,
+      content,
+      keys,
+      store: fileStoreFor({ dataDir, files: config.files }),
+      encryptFiles: config.fileEncryption,
+      dryRun,
+      log: logInfo,
+    });
     for (const line of passWords(result)) io.out(line);
-    if (config.contentEncryption !== config.fileEncryption) io.out(`Files follow PORTICO_FILE_ENCRYPTION, which is ${config.fileEncryption ? "on" : "off"}.`);
+    if (config.contentEncryption !== config.fileEncryption)
+      io.out(
+        `Files follow PORTICO_FILE_ENCRYPTION, which is ${config.fileEncryption ? "on" : "off"}.`,
+      );
     // What the pass doesn't change and that still holds plain text: said, and it decides how the command ends.
     const copies = result.direction === "encrypt" ? plainCopies(dbPath, dataDir) : 0;
     const orphans = result.direction === "encrypt" ? content.orphans().length : 0;
     if (copies > 0) {
-      io.out(`${copies} copies of the databases saved before an upgrade are beside them (.bak) and may hold plain text. Portico deletes each a week after its upgrade; delete them by hand to be rid of them sooner.`);
+      io.out(
+        `${copies} copies of the databases saved before an upgrade are beside them (.bak) and may hold plain text. Portico deletes each a week after its upgrade; delete them by hand to be rid of them sooner.`,
+      );
     }
-    if (orphans > 0) io.out(`${orphans} folders of Porticos that no longer exist are still in the data folder, with whatever they held. The server's daily sweep deletes them.`);
+    if (orphans > 0)
+      io.out(
+        `${orphans} folders of Porticos that no longer exist are still in the data folder, with whatever they held. The server's daily sweep deletes them.`,
+      );
     if (result.busy) return 3;
     if (result.failed > 0) return 2;
     if (dryRun) return 0;
     if (result.unreadable > 0 || result.pending > 0 || result.left > result.skipped) return 2;
     if (result.skipped + result.uploadsLeft + copies + orphans === 0) return 0;
-    io.out("Ending with 4: everything this command can change is done. What the lines above name is still stored; Portico deletes each by itself, by the time its line says.");
+    io.out(
+      "Ending with 4: everything this command can change is done. What the lines above name is still stored; Portico deletes each by itself, by the time its line says.",
+    );
     return 4;
   } finally {
     content.close();

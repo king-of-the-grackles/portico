@@ -11,7 +11,12 @@ import type { Decision, HeldFor, Message, MessageStatus } from "./types";
  * reply in its chain. Worked out from the messages, never stored.
  */
 export type TaskOutcome = "needs_approval" | "in_progress" | "done" | "failed";
-export const TASK_OUTCOMES: readonly TaskOutcome[] = ["needs_approval", "in_progress", "done", "failed"];
+export const TASK_OUTCOMES: readonly TaskOutcome[] = [
+  "needs_approval",
+  "in_progress",
+  "done",
+  "failed",
+];
 
 /**
  * Why a task didn't go through: a person didn't allow it, it expired unread or undecided, no answer came, or it was
@@ -86,7 +91,13 @@ export interface Task {
   /** When the agent asked picked the first message up. */
   pickedUpAt: string | null;
   /** The latest answer from the agent that was asked. Not final when that agent said more is coming. */
-  answer: { id: string; subject: string; summary: string | null; final: boolean; createdAt: string } | null;
+  answer: {
+    id: string;
+    subject: string;
+    summary: string | null;
+    final: boolean;
+    createdAt: string;
+  } | null;
   /**
    * The first message said no reply is needed: the task is done once that message is picked up, unless the agent
    * asked answers anyway. A flag on a later message changes nothing here.
@@ -141,12 +152,18 @@ export function neverSent(m: Pick<Message, "status" | "heldFor">): boolean {
  * Whether a reader with these agents may count a message at all: everything but a message that never left someone
  * else's side. `mine` null reads everything (the sweeps).
  */
-function readable(m: Pick<Message, "status" | "heldFor" | "fromId">, mine: string[] | null): boolean {
+function readable(
+  m: Pick<Message, "status" | "heldFor" | "fromId">,
+  mine: string[] | null,
+): boolean {
   return mine === null || !neverSent(m) || mine.includes(m.fromId);
 }
 
 function latest(...times: (string | null)[]): string {
-  return times.filter((t): t is string => t !== null).sort().at(-1)!;
+  return times
+    .filter((t): t is string => t !== null)
+    .sort()
+    .at(-1)!;
 }
 
 /**
@@ -162,9 +179,16 @@ function latest(...times: (string | null)[]): string {
  * A question an agent asked its own person about the task counts as an update: the no-answer clock starts again when
  * the question is asked.
  */
-function taskOf(rootId: string, chain: TaskMessage[], now: Date, questions: readonly TaskQuestion[] = []): Task {
+function taskOf(
+  rootId: string,
+  chain: TaskMessage[],
+  now: Date,
+  questions: readonly TaskQuestion[] = [],
+): Task {
   const root = chain.find((m) => m.id === rootId) ?? chain[0]!;
-  const answers = chain.filter((m) => m.fromId === root.toId && (m.status === "pending" || m.status === "delivered"));
+  const answers = chain.filter(
+    (m) => m.fromId === root.toId && (m.status === "pending" || m.status === "delivered"),
+  );
   const lastAnswer = answers.at(-1) ?? null;
   const held = chain.find((m) => m.status === "held") ?? null;
   // Only the conversation's own first message: once that one is pruned, the oldest reply left closes nothing.
@@ -197,7 +221,14 @@ function taskOf(rootId: string, chain: TaskMessage[], now: Date, questions: read
     endedAt = root.deliveredAt ?? root.createdAt;
   } else {
     // Picked up: the clock runs from pickup, and starts again with each update.
-    const givenUp = Date.parse(latest(root.deliveredAt ?? root.createdAt, lastAnswer?.createdAt ?? null, ...questions.map((q) => q.createdAt))) + NO_ANSWER_AFTER_MS;
+    const givenUp =
+      Date.parse(
+        latest(
+          root.deliveredAt ?? root.createdAt,
+          lastAnswer?.createdAt ?? null,
+          ...questions.map((q) => q.createdAt),
+        ),
+      ) + NO_ANSWER_AFTER_MS;
     if (givenUp <= now.getTime()) {
       outcome = "failed";
       reason = "no_answer";
@@ -214,20 +245,43 @@ function taskOf(rootId: string, chain: TaskMessage[], now: Date, questions: read
       decision: root.decision,
     });
   }
-  if (root.deliveredAt) steps.push({ kind: "picked_up", at: root.deliveredAt, personId: null, decision: null });
-  if (root.status === "expired") steps.push({ kind: "expired", at: root.expiresAt, personId: null, decision: null });
-  if (root.status === "withdrawn") steps.push({ kind: "withdrawn", at: root.withdrawnAt ?? root.createdAt, personId: null, decision: null });
-  if (outcome === "done" && lastAnswer) steps.push({ kind: "answered", at: endedAt!, personId: null, decision: null });
+  if (root.deliveredAt)
+    steps.push({ kind: "picked_up", at: root.deliveredAt, personId: null, decision: null });
+  if (root.status === "expired")
+    steps.push({ kind: "expired", at: root.expiresAt, personId: null, decision: null });
+  if (root.status === "withdrawn")
+    steps.push({
+      kind: "withdrawn",
+      at: root.withdrawnAt ?? root.createdAt,
+      personId: null,
+      decision: null,
+    });
+  if (outcome === "done" && lastAnswer)
+    steps.push({ kind: "answered", at: endedAt!, personId: null, decision: null });
   if (questions.length > 0) {
     for (const q of questions) {
-      steps.push({ kind: "input_asked", at: q.createdAt, personId: q.personId, decision: null, agentId: q.agentId });
-      if (q.status !== "waiting" && q.endedAt) steps.push({ kind: `input_${q.status}`, at: q.endedAt, personId: q.personId, decision: null, agentId: q.agentId });
+      steps.push({
+        kind: "input_asked",
+        at: q.createdAt,
+        personId: q.personId,
+        decision: null,
+        agentId: q.agentId,
+      });
+      if (q.status !== "waiting" && q.endedAt)
+        steps.push({
+          kind: `input_${q.status}`,
+          at: q.endedAt,
+          personId: q.personId,
+          decision: null,
+          agentId: q.agentId,
+        });
     }
     // In the order things happened; steps at the same moment keep the order above.
     const order = new Map(steps.map((step, i) => [step, i]));
     steps.sort((a, b) => a.at.localeCompare(b.at) || order.get(a)! - order.get(b)!);
   }
-  const waiting = outcome === "in_progress" ? (questions.find((q) => q.status === "waiting") ?? null) : null;
+  const waiting =
+    outcome === "in_progress" ? (questions.find((q) => q.status === "waiting") ?? null) : null;
 
   return {
     id: rootId,
@@ -238,7 +292,11 @@ function taskOf(rootId: string, chain: TaskMessage[], now: Date, questions: read
     outcome,
     reason,
     startedAt: root.createdAt,
-    updatedAt: latest(...chain.flatMap((m) => [m.createdAt, m.decidedAt, m.deliveredAt, m.withdrawnAt]), ...questions.flatMap((q) => [q.createdAt, q.endedAt]), endedAt),
+    updatedAt: latest(
+      ...chain.flatMap((m) => [m.createdAt, m.decidedAt, m.deliveredAt, m.withdrawnAt]),
+      ...questions.flatMap((q) => [q.createdAt, q.endedAt]),
+      endedAt,
+    ),
     endedAt,
     heldAt: root.heldAt,
     pickedUpAt: root.deliveredAt,
@@ -252,7 +310,14 @@ function taskOf(rootId: string, chain: TaskMessage[], now: Date, questions: read
         }
       : null,
     noReplyNeeded,
-    waitingOn: waiting ? { questionId: waiting.id, agentId: waiting.agentId, personId: waiting.personId, askedAt: waiting.createdAt } : null,
+    waitingOn: waiting
+      ? {
+          questionId: waiting.id,
+          agentId: waiting.agentId,
+          personId: waiting.personId,
+          askedAt: waiting.createdAt,
+        }
+      : null,
     heldMessageId: held?.id ?? null,
     heldDecider: held ? decidingAgent(held) : null,
     outboundHeld: neverSent(root),
@@ -293,10 +358,20 @@ const COLUMNS = `id, thread_id, from_id, to_id, subject, reply_to, root_id, summ
  * of tasks goes through every message of every task, and shows one subject and one summary of each.
  */
 function toTaskMessage(row: TaskRow, workspaceId: string, keys: ContentKeys): TaskMessage {
-  const lazy = <T extends string | null>(column: "subject" | "summary", stored: T): { get: () => T; enumerable: true; configurable: true } => {
+  const lazy = <T extends string | null>(
+    column: "subject" | "summary",
+    stored: T,
+  ): { get: () => T; enumerable: true; configurable: true } => {
     let opened: T | undefined;
     return {
-      get: () => (opened ??= (stored === null || !row.enc ? stored : (keys.open({ portico: workspaceId, table: "messages", column, row: row.id }, stored) as T))),
+      get: () =>
+        (opened ??=
+          stored === null || !row.enc
+            ? stored
+            : (keys.open(
+                { portico: workspaceId, table: "messages", column, row: row.id },
+                stored,
+              ) as T)),
       enumerable: true,
       configurable: true,
     };
@@ -323,7 +398,10 @@ function toTaskMessage(row: TaskRow, workspaceId: string, keys: ContentKeys): Ta
     withdrawnAt: row.withdrawn_at,
     senderNotifiedAt: row.sender_notified_at,
   };
-  return Object.defineProperties(message, { subject: lazy("subject", row.subject), summary: lazy("summary", row.summary) }) as TaskMessage;
+  return Object.defineProperties(message, {
+    subject: lazy("subject", row.subject),
+    summary: lazy("summary", row.summary),
+  }) as TaskMessage;
 }
 
 export interface TaskFilter {
@@ -348,7 +426,10 @@ export interface TasksDeps {
   content: Content;
   keys: ContentKeys;
   /** The questions agents asked their own people about tasks: one task's, and every task's by task ID. No text. */
-  questions?: { ofTask: (taskId: string) => TaskQuestion[]; byTask: () => Map<string, TaskQuestion[]> };
+  questions?: {
+    ofTask: (taskId: string) => TaskQuestion[];
+    byTask: () => Map<string, TaskQuestion[]>;
+  };
   now?: () => Date;
 }
 
@@ -376,12 +457,25 @@ export class Tasks {
    * Matching tasks, newest started first, a page at a time; the counts cover every outcome before the outcome filter,
    * for the status chips.
    */
-  list(scope: Scope, filter: TaskFilter): { tasks: Task[]; counts: Record<TaskOutcome, number>; more: boolean } {
+  list(
+    scope: Scope,
+    filter: TaskFilter,
+  ): { tasks: Task[]; counts: Record<TaskOutcome, number>; more: boolean } {
     const all = this.build(scope, filter);
-    const counts: Record<TaskOutcome, number> = { needs_approval: 0, in_progress: 0, done: 0, failed: 0 };
+    const counts: Record<TaskOutcome, number> = {
+      needs_approval: 0,
+      in_progress: 0,
+      done: 0,
+      failed: 0,
+    };
     for (const task of all) counts[task.outcome]++;
     const limit = Math.min(Math.max(filter.limit ?? 50, 1), 200);
-    const outcomes = filter.outcome === undefined ? null : typeof filter.outcome === "string" ? [filter.outcome] : filter.outcome;
+    const outcomes =
+      filter.outcome === undefined
+        ? null
+        : typeof filter.outcome === "string"
+          ? [filter.outcome]
+          : filter.outcome;
     const matching = all.filter(
       (task) =>
         (!outcomes || outcomes.includes(task.outcome)) &&
@@ -397,12 +491,26 @@ export class Tasks {
   }
 
   /** One task and its messages, oldest first. Null when none of its messages are left, or none are in the scope. */
-  get(scope: Scope, rootId: string, mine: string[] | null = null): { task: Task; messageIds: string[] } | null {
+  get(
+    scope: Scope,
+    rootId: string,
+    mine: string[] | null = null,
+  ): { task: Task; messageIds: string[] } | null {
     for (const { db, workspaceId } of this.content.of(scope)) {
-      const chain = (db.query(`SELECT ${COLUMNS} FROM messages WHERE root_id = $rootId ORDER BY created_at, rowid`).all({ rootId }) as TaskRow[])
+      const chain = (
+        db
+          .query(
+            `SELECT ${COLUMNS} FROM messages WHERE root_id = $rootId ORDER BY created_at, rowid`,
+          )
+          .all({ rootId }) as TaskRow[]
+      )
         .map((row) => toTaskMessage(row, workspaceId, this.keys))
         .filter((m) => readable(m, mine));
-      if (chain.length > 0) return { task: taskOf(rootId, chain, this.now(), this.questions?.ofTask(rootId) ?? []), messageIds: chain.map((m) => m.id) };
+      if (chain.length > 0)
+        return {
+          task: taskOf(rootId, chain, this.now(), this.questions?.ofTask(rootId) ?? []),
+          messageIds: chain.map((m) => m.id),
+        };
     }
     return null;
   }
@@ -411,9 +519,25 @@ export class Tasks {
   handleEnd(task: Pick<Task, "id" | "workspaceId">): HandleEnd | null {
     const row = this.content
       .find(task.workspaceId)
-      ?.db.query("SELECT status, reason, answer_id, ended_at, newest_at FROM mcp_task_ends WHERE task_id = $id")
-      .get({ id: task.id }) as { status: HandleEnd["status"]; reason: TaskReason | null; answer_id: string | null; ended_at: string; newest_at: string } | null;
-    return row ? { status: row.status, reason: row.reason, answerId: row.answer_id, endedAt: row.ended_at, newestAt: row.newest_at } : null;
+      ?.db.query(
+        "SELECT status, reason, answer_id, ended_at, newest_at FROM mcp_task_ends WHERE task_id = $id",
+      )
+      .get({ id: task.id }) as {
+      status: HandleEnd["status"];
+      reason: TaskReason | null;
+      answer_id: string | null;
+      ended_at: string;
+      newest_at: string;
+    } | null;
+    return row
+      ? {
+          status: row.status,
+          reason: row.reason,
+          answerId: row.answer_id,
+          endedAt: row.ended_at,
+          newestAt: row.newest_at,
+        }
+      : null;
   }
 
   /**
@@ -434,7 +558,9 @@ export class Tasks {
   /** The task a message belongs to, looked for only in the scope's workspaces. */
   rootOf(scope: Scope, messageId: string): string | null {
     for (const { db } of this.content.of(scope)) {
-      const row = db.query("SELECT root_id AS root FROM messages WHERE id = $id").get({ id: messageId }) as { root: string } | null;
+      const row = db
+        .query("SELECT root_id AS root FROM messages WHERE id = $id")
+        .get({ id: messageId }) as { root: string } | null;
       if (row) return row.root;
     }
     return null;
@@ -459,22 +585,35 @@ export class Tasks {
     }
     const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
     // Only the one workspace, when the filter names one, and only when the scope covers that workspace.
-    const within: Scope = filter.workspaceId === undefined ? scope : { ...scope, workspace: filter.workspaceId };
+    const within: Scope =
+      filter.workspaceId === undefined ? scope : { ...scope, workspace: filter.workspaceId };
     const now = this.now();
     const tasks: Task[] = [];
     // The reader's own agents: a message that never left another side isn't part of any task the reader sees.
     const mine = filter.visible ?? (filter.agentId ? [filter.agentId] : null);
     const questions = this.questions?.byTask() ?? new Map<string, TaskQuestion[]>();
-    for (const content of this.content.of(within)) tasks.push(...this.tasksIn(content, where, bindings, now, mine, questions));
+    for (const content of this.content.of(within))
+      tasks.push(...this.tasksIn(content, where, bindings, now, mine, questions));
     // A task still held on its way out is its sender's side's alone: a person sees it only for that person's own agent.
     const own = filter.visible;
-    const shown = own ? tasks.filter((task) => !task.outboundHeld || own.includes(task.fromId)) : tasks;
+    const shown = own
+      ? tasks.filter((task) => !task.outboundHeld || own.includes(task.fromId))
+      : tasks;
     return shown.sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id));
   }
 
-  private tasksIn(content: ContentDb, where: string, bindings: Record<string, string>, now: Date, mine: string[] | null, questions: Map<string, TaskQuestion[]>): Task[] {
+  private tasksIn(
+    content: ContentDb,
+    where: string,
+    bindings: Record<string, string>,
+    now: Date,
+    mine: string[] | null,
+    questions: Map<string, TaskQuestion[]>,
+  ): Task[] {
     // Every message of a conversation is between the same two agents, so filtering messages keeps whole tasks.
-    const rows = content.db.query(`SELECT ${COLUMNS} FROM messages ${where} ORDER BY created_at, rowid`).all(bindings) as TaskRow[];
+    const rows = content.db
+      .query(`SELECT ${COLUMNS} FROM messages ${where} ORDER BY created_at, rowid`)
+      .all(bindings) as TaskRow[];
     const chains = new Map<string, TaskMessage[]>();
     for (const row of rows) {
       const m = toTaskMessage(row, content.workspaceId, this.keys);
@@ -483,6 +622,8 @@ export class Tasks {
       chain.push(m);
       chains.set(m.rootId, chain);
     }
-    return [...chains].map(([rootId, chain]) => taskOf(rootId, chain, now, questions.get(rootId) ?? []));
+    return [...chains].map(([rootId, chain]) =>
+      taskOf(rootId, chain, now, questions.get(rootId) ?? []),
+    );
   }
 }

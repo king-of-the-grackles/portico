@@ -113,7 +113,10 @@ export function stringPieces(source: string): { text: string; line: number }[] {
         depth--;
       }
     }
-    if (!/\s/.test(ch)) regexOk = /[=(,:;!&|?{}[+\-*%<>~^]/.test(ch) || (ch === "n" && /\breturn$/.test(source.slice(Math.max(0, i - 6), i + 1)));
+    if (!/\s/.test(ch))
+      regexOk =
+        /[=(,:;!&|?{}[+\-*%<>~^]/.test(ch) ||
+        (ch === "n" && /\breturn$/.test(source.slice(Math.max(0, i - 6), i + 1)));
     i++;
   }
   return pieces;
@@ -131,7 +134,8 @@ export function filesUnder(dir: string, endings: string[]): string[] {
   return found.sort();
 }
 
-const SQL = /\b(SELECT|INSERT (INTO|OR)|UPDATE \w+ SET|DELETE FROM|CREATE (TABLE|INDEX|UNIQUE)|ALTER TABLE|REFERENCES|PRIMARY KEY|JOIN \w+|WHERE|ORDER BY)\b/;
+const SQL =
+  /\b(SELECT|INSERT (INTO|OR)|UPDATE \w+ SET|DELETE FROM|CREATE (TABLE|INDEX|UNIQUE)|ALTER TABLE|REFERENCES|PRIMARY KEY|JOIN \w+|WHERE|ORDER BY)\b/;
 
 /** The words that break the word rule for Porticos, in copy a person or an agent can see. Empty when the copy is clean. */
 export function wordProblems(copy: string): string[] {
@@ -139,14 +143,22 @@ export function wordProblems(copy: string): string[] {
     // The place is "a Portico": nothing visible calls it a workspace.
     [/\bworkspaces?\b/gi, "says workspace"],
     // "This Portico" would be the place being looked at, which is always named. An installation is a Portico server.
-    [/\bthis Portico\b(?! server)/gi, "says this Portico: name the Portico, or say this Portico server"],
-    [/\bPortico (instance|installation|deployment|host)s?\b/gi, "an installation is a Portico server"],
+    [
+      /\bthis Portico\b(?! server)/gi,
+      "says this Portico: name the Portico, or say this Portico server",
+    ],
+    [
+      /\bPortico (instance|installation|deployment|host)s?\b/gi,
+      "an installation is a Portico server",
+    ],
   ];
   const problems: string[] = [];
   for (const [re, why] of rules) {
     for (const match of copy.matchAll(re)) {
       const start = Math.max(0, match.index! - 40);
-      problems.push(`${why}: …${copy.slice(start, match.index! + match[0].length + 40).replace(/\s+/g, " ")}…`);
+      problems.push(
+        `${why}: …${copy.slice(start, match.index! + match[0].length + 40).replace(/\s+/g, " ")}…`,
+      );
     }
   }
   return problems;

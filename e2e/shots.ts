@@ -16,19 +16,43 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { type Browser, type BrowserContext, type Page, type Request, type Response, chromium } from "@playwright/test";
-import { type Action, DESKTOP, OUTPUT_FILE, PHONE_SIZE, type ShotStep, type Target, BLOCK_PRODUCTION, boardHtml, captionsMarkdown, folderName, lockFolder, parseTarget, resolveBoard } from "./smoke/lib/board";
+import {
+  type Browser,
+  type BrowserContext,
+  type Page,
+  type Request,
+  type Response,
+  chromium,
+} from "@playwright/test";
+import {
+  type Action,
+  DESKTOP,
+  OUTPUT_FILE,
+  PHONE_SIZE,
+  type ShotStep,
+  type Target,
+  BLOCK_PRODUCTION,
+  boardHtml,
+  captionsMarkdown,
+  folderName,
+  lockFolder,
+  parseTarget,
+  resolveBoard,
+} from "./smoke/lib/board";
 
 const e2e = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.dirname(e2e);
 const ACTION_MS = 10_000;
 
 function usage(problem: string): never {
-  console.error(`shots: ${problem}\nUsage: bun e2e/shots.ts (--preview | --base-url <url> --cookie '<handle> <name>=<value>'…) [--page '<name> <path>'…] [--out <folder>] <board>`);
+  console.error(
+    `shots: ${problem}\nUsage: bun e2e/shots.ts (--preview | --base-url <url> --cookie '<handle> <name>=<value>'…) [--page '<name> <path>'…] [--out <folder>] <board>`,
+  );
   process.exit(2);
 }
 
-const git = (...args: string[]) => spawnSync("git", ["-C", repo, ...args], { encoding: "utf8" }).stdout?.trim() ?? "";
+const git = (...args: string[]) =>
+  spawnSync("git", ["-C", repo, ...args], { encoding: "utf8" }).stdout?.trim() ?? "";
 
 // The arguments: each of --base-url, --cookie and --page is one of preview.sh's lines.
 let usePreview = false;
@@ -49,13 +73,25 @@ for (let i = 0; i < argv.length; i++) {
   else boardArg = arg;
 }
 if (!boardArg) usage("name a board file, or a board in e2e/smoke/boards/ (preview).");
-if (usePreview === lines.some((l) => l.startsWith("url "))) usage("give either --preview or --base-url.");
-const boardFile = fs.existsSync(boardArg) ? path.resolve(boardArg) : path.join(e2e, "smoke", "boards", `${boardArg}.board.ts`);
+if (usePreview === lines.some((l) => l.startsWith("url ")))
+  usage("give either --preview or --base-url.");
+const boardFile = fs.existsSync(boardArg)
+  ? path.resolve(boardArg)
+  : path.join(e2e, "smoke", "boards", `${boardArg}.board.ts`);
 if (!fs.existsSync(boardFile)) usage(`there is no board file ${boardArg}.`);
 
-out = path.resolve(out || path.join(os.homedir(), "portico-smoke", "boards", folderName(git("rev-parse", "--abbrev-ref", "HEAD"), git("rev-parse", "--short", "HEAD"))));
+out = path.resolve(
+  out ||
+    path.join(
+      os.homedir(),
+      "portico-smoke",
+      "boards",
+      folderName(git("rev-parse", "--abbrev-ref", "HEAD"), git("rev-parse", "--short", "HEAD")),
+    ),
+);
 // Never inside the repository: checked before the folder is made, and again on its real path (a link could lead there).
-const inRepo = (dir: string) => [repo, fs.realpathSync(repo)].some((r) => `${dir}/`.startsWith(`${r}/`));
+const inRepo = (dir: string) =>
+  [repo, fs.realpathSync(repo)].some((r) => `${dir}/`.startsWith(`${r}/`));
 if (inRepo(out)) usage(`boards never go inside the repository (${out}). Pick another --out.`);
 fs.mkdirSync(out, { recursive: true });
 out = fs.realpathSync(out);
@@ -99,7 +135,10 @@ try {
     const stateFile = path.join(e2e, ".state", "preview");
     const read = () => (fs.existsSync(stateFile) ? fs.readFileSync(stateFile, "utf8") : "");
     const before = read();
-    const started = spawnSync(path.join(e2e, "preview.sh"), [], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+    const started = spawnSync(path.join(e2e, "preview.sh"), [], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
+    });
     stopPreview = read() !== before && read() !== "";
     if (started.status !== 0) throw new Error("e2e/preview.sh did not start a preview.");
     lines.unshift(...started.stdout.split("\n"));
@@ -110,7 +149,8 @@ try {
   // An earlier run's files go first, so a board in this folder is always this run's whole board. A .partial- folder
   // here is a run's that was killed outright: with the folder locked, no other run is using it.
   for (const name of fs.readdirSync(out)) {
-    if (OUTPUT_FILE.test(name) || name.startsWith(".partial-")) fs.rmSync(path.join(out, name), { recursive: true, force: true });
+    if (OUTPUT_FILE.test(name) || name.startsWith(".partial-"))
+      fs.rmSync(path.join(out, name), { recursive: true, force: true });
   }
   staging = fs.mkdtempSync(path.join(out, ".partial-"));
 
@@ -118,12 +158,19 @@ try {
     .then((r) => r.json() as Promise<{ commit?: string }>)
     .then((h) => h.commit ?? "unknown")
     .catch(() => "unknown");
-  const shown = path.relative(repo, boardFile).startsWith("..") ? boardFile : path.relative(repo, boardFile);
+  const shown = path.relative(repo, boardFile).startsWith("..")
+    ? boardFile
+    : path.relative(repo, boardFile);
   const made = `Made with e2e/shots.ts from ${shown} on ${target.url} at commit ${commit}, ${new Date().toISOString().replace(/\.\d+Z$/, "Z")}. Each step at desktop width ${DESKTOP.width} and phone width ${PHONE_SIZE.width}.`;
 
   // Playwright's own signal handlers would end the process before the cleanup above: the handlers here close it. And
   // the browser can't reach production, through a link, a redirect or anything else: a step that tries fails.
-  browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false, args: [BLOCK_PRODUCTION] });
+  browser = await chromium.launch({
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    handleSIGHUP: false,
+    args: [BLOCK_PRODUCTION],
+  });
   const pages = new Map<string | null, Page>();
   for (const step of steps) {
     let page = pages.get(step.as);
@@ -131,11 +178,18 @@ try {
       page = await (await signedIn(browser, target, step.as)).newPage();
       pages.set(step.as, page);
     }
-    console.error(`shots: ${step.number} of ${steps.length}: ${step.name} (${step.as ?? "not signed in"}, ${step.path})`);
+    console.error(
+      `shots: ${step.number} of ${steps.length}: ${step.name} (${step.as ?? "not signed in"}, ${step.path})`,
+    );
     await shoot(page, step, staging).catch(async (err: unknown) => {
       const failed = path.join(out, `failed-${step.desktop.replace(/-\d+\.png$/, ".png")}`);
-      const saved = await page.screenshot({ path: failed }).then(() => `\nThe page as it was: ${failed}`, () => "");
-      throw new Error(`step ${step.number} "${step.name}" failed: ${err instanceof Error ? err.message : String(err)}${saved}`);
+      const saved = await page.screenshot({ path: failed }).then(
+        () => `\nThe page as it was: ${failed}`,
+        () => "",
+      );
+      throw new Error(
+        `step ${step.number} "${step.name}" failed: ${err instanceof Error ? err.message : String(err)}${saved}`,
+      );
     });
   }
 
@@ -143,12 +197,22 @@ try {
   fs.writeFileSync(path.join(staging, "board.html"), boardHtml(title, made, steps));
   const printer = await (await browser.newContext()).newPage();
   await printer.goto(pathToFileURL(path.join(staging, "board.html")).href);
-  await printer.waitForFunction(() => Array.from(document.images).every((img) => img.complete && img.naturalWidth > 0), null, { timeout: ACTION_MS });
-  await printer.pdf({ path: path.join(staging, "board.pdf"), preferCSSPageSize: true, printBackground: true });
+  await printer.waitForFunction(
+    () => Array.from(document.images).every((img) => img.complete && img.naturalWidth > 0),
+    null,
+    { timeout: ACTION_MS },
+  );
+  await printer.pdf({
+    path: path.join(staging, "board.pdf"),
+    preferCSSPageSize: true,
+    printBackground: true,
+  });
   fs.writeFileSync(path.join(staging, "captions.md"), captionsMarkdown(title, made, steps));
   const files = [...steps.flatMap((s) => [s.desktop, s.phone]), "captions.md", "board.pdf"];
   for (const file of files) fs.renameSync(path.join(staging, file), path.join(out, file));
-  console.log(`shots: ${steps.length} steps, ${steps.length * 2} screenshots, captions.md and board.pdf in ${out}`);
+  console.log(
+    `shots: ${steps.length} steps, ${steps.length * 2} screenshots, captions.md and board.pdf in ${out}`,
+  );
 } catch (err) {
   if (!interrupted) console.error(`shots: ${err instanceof Error ? err.message : String(err)}`);
   process.exitCode = 1;
@@ -158,7 +222,11 @@ try {
 
 /** A browser for one person: their cookie for the target, or none for a visitor. */
 async function signedIn(b: Browser, target: Target, as: string | null): Promise<BrowserContext> {
-  const context = await b.newContext({ baseURL: target.url, viewport: DESKTOP, deviceScaleFactor: 2 });
+  const context = await b.newContext({
+    baseURL: target.url,
+    viewport: DESKTOP,
+    deviceScaleFactor: 2,
+  });
   const cookie = as === null ? undefined : target.cookies.get(as);
   if (cookie) await context.addCookies([{ ...cookie, url: target.url }]);
   return context;
@@ -169,7 +237,13 @@ async function shoot(page: Page, step: ShotStep, dir: string): Promise<void> {
   const refused: string[] = [];
   const watch = (res: Response) => {
     const status = res.status();
-    if (res.request().isNavigationRequest() && res.frame() === page.mainFrame() && status !== 200 && (status < 300 || status > 399)) refused.push(`${res.url()} answered ${status}`);
+    if (
+      res.request().isNavigationRequest() &&
+      res.frame() === page.mainFrame() &&
+      status !== 200 &&
+      (status < 300 || status > 399)
+    )
+      refused.push(`${res.url()} answered ${status}`);
   };
   page.on("response", watch);
   try {
@@ -198,10 +272,17 @@ async function act(page: Page, action: Action): Promise<void> {
       .reduce((all, one) => all.or(one))
       .filter({ visible: true });
     const text = page.getByText(action.click, { exact: true }).filter({ visible: true });
-    const missing = () => new Error(`no button, link, radio, checkbox, tab or text named "${action.click}" to click within ${ACTION_MS / 1000} s.`);
-    await control.or(text).first().waitFor({ timeout: ACTION_MS }).catch(() => {
-      throw missing();
-    });
+    const missing = () =>
+      new Error(
+        `no button, link, radio, checkbox, tab or text named "${action.click}" to click within ${ACTION_MS / 1000} s.`,
+      );
+    await control
+      .or(text)
+      .first()
+      .waitFor({ timeout: ACTION_MS })
+      .catch(() => {
+        throw missing();
+      });
     const target = (await control.count()) > 0 ? control.first() : text.first();
     await finished(page, () =>
       target.click({ timeout: ACTION_MS }).catch(() => {
@@ -209,13 +290,23 @@ async function act(page: Page, action: Action): Promise<void> {
       }),
     );
   } else if ("fill" in action) {
-    await page.getByLabel(action.fill, { exact: true }).filter({ visible: true }).first().fill(action.with, { timeout: ACTION_MS }).catch(() => {
-      throw new Error(`no box labelled "${action.fill}" to fill within ${ACTION_MS / 1000} s.`);
-    });
+    await page
+      .getByLabel(action.fill, { exact: true })
+      .filter({ visible: true })
+      .first()
+      .fill(action.with, { timeout: ACTION_MS })
+      .catch(() => {
+        throw new Error(`no box labelled "${action.fill}" to fill within ${ACTION_MS / 1000} s.`);
+      });
   } else {
-    await page.getByText(action.waitFor).filter({ visible: true }).first().waitFor({ timeout: ACTION_MS }).catch(() => {
-      throw new Error(`the text "${action.waitFor}" did not show within ${ACTION_MS / 1000} s.`);
-    });
+    await page
+      .getByText(action.waitFor)
+      .filter({ visible: true })
+      .first()
+      .waitFor({ timeout: ACTION_MS })
+      .catch(() => {
+        throw new Error(`the text "${action.waitFor}" did not show within ${ACTION_MS / 1000} s.`);
+      });
   }
 }
 
@@ -237,7 +328,10 @@ async function finished(page: Page, fn: () => Promise<void>): Promise<void> {
     const until = Date.now() + ACTION_MS;
     do await page.waitForTimeout(150);
     while (pending.size > 0 && Date.now() < until);
-    if (pending.size > 0) throw new Error(`${[...pending][0]!.url()} was still loading ${ACTION_MS / 1000} s after the click.`);
+    if (pending.size > 0)
+      throw new Error(
+        `${[...pending][0]!.url()} was still loading ${ACTION_MS / 1000} s after the click.`,
+      );
     await page.waitForLoadState("load");
   } finally {
     page.off("request", start);

@@ -19,8 +19,19 @@ import {
 } from "../computer";
 import { type PluginConfig, PluginConfigError, parsePluginConfig } from "../config";
 import { errorName, stderrLog as log } from "../log";
-import { createPorticoPlugin, createWaitingServer, type Host, porticoPrompt, type PorticoPlugin, SERVER_VERSION } from "../plugin";
-import { MAX_INBOX_WAIT_SECONDS as MAX_WAIT, PorticoClient, type StreamRegistration } from "../portico-client";
+import {
+  createPorticoPlugin,
+  createWaitingServer,
+  type Host,
+  porticoPrompt,
+  type PorticoPlugin,
+  SERVER_VERSION,
+} from "../plugin";
+import {
+  MAX_INBOX_WAIT_SECONDS as MAX_WAIT,
+  PorticoClient,
+  type StreamRegistration,
+} from "../portico-client";
 import { keyNotice, keyTrouble, sessionSigner } from "../session-key";
 import { checkAndFrame } from "../checks";
 import { SHORT_FRAME_ATTRIBUTES } from "../framing";
@@ -75,8 +86,14 @@ type Running = { server: Server; stop: () => Promise<void> };
 async function updateNotice(config: PluginConfig, bridge: string): Promise<string | null> {
   if (!bridge.endsWith(".js") || !existsSync(bridge)) return null;
   try {
-    const res = await fetch(`${config.url}${BRIDGE_PATH}`, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(10_000) });
-    const served = res.ok ? (res.headers.get("etag") ?? "").replace(/^W\//, "").replace(/"/g, "") : "";
+    const res = await fetch(`${config.url}${BRIDGE_PATH}`, {
+      method: "HEAD",
+      redirect: "manual",
+      signal: AbortSignal.timeout(10_000),
+    });
+    const served = res.ok
+      ? (res.headers.get("etag") ?? "").replace(/^W\//, "").replace(/"/g, "")
+      : "";
     const own = createHash("sha256").update(readFileSync(bridge)).digest("hex");
     if (!served || served === own) return null;
     return `A newer Portico bridge is available. To update, run in a terminal: bun ${bridge} update. New conversations then use the new copy.`;
@@ -86,20 +103,36 @@ async function updateNotice(config: PluginConfig, bridge: string): Promise<strin
 }
 
 /** The full server for a joined computer. With `server`, it takes over the waiting server the conversation uses. */
-function joinedBridge(env: Env, config: PluginConfig, file: ComputerFile, opts: { server?: Server; joining?: boolean } = {}): PorticoPlugin {
+function joinedBridge(
+  env: Env,
+  config: PluginConfig,
+  file: ComputerFile,
+  opts: { server?: Server; joining?: boolean } = {},
+): PorticoPlugin {
   const configPath = computerConfigPath(env);
   // Codex starts the server in the conversation's folder. PORTICO_FOLDER is for tests.
   const cwd = realFolder(env.PORTICO_FOLDER?.trim() || process.cwd());
   // PORTICO_WAKE=off in the server's env in Codex's config.toml: Portico never starts turns, only the Stop hook delivers.
   const wakeOff = (env.PORTICO_WAKE ?? "").trim().toLowerCase() === "off";
-  log("info", "bridge_started", { origin: new URL(config.url).origin, computer: config.computer, wake: !wakeOff });
+  log("info", "bridge_started", {
+    origin: new URL(config.url).origin,
+    computer: config.computer,
+    wake: !wakeOff,
+  });
 
   // Stable for this process: a reconnect is the same conversation, a new process a new one.
   const sessionKey = crypto.randomUUID();
   // The computer's signing key, when it registered one: every request proves it, and every message is signed with it.
   const signer = sessionSigner(configPath, file, log);
   // Each verified message is checked again here, against the key this computer remembers for its sender.
-  const client = new PorticoClient({ url: config.url, token: config.token, sessionKey, signer, check: (m, self) => checkAndFrame(m, { configPath, server: config.url, self }), keyTrouble: () => keyTrouble(configPath, file, { command: `bun ${Bun.main} join` }) });
+  const client = new PorticoClient({
+    url: config.url,
+    token: config.token,
+    sessionKey,
+    signer,
+    check: (m, self) => checkAndFrame(m, { configPath, server: config.url, self }),
+    keyTrouble: () => keyTrouble(configPath, file, { command: `bun ${Bun.main} join` }),
+  });
   let registration: Promise<StreamRegistration> | null = null;
   const plugin = createPorticoPlugin({
     client,
@@ -127,7 +160,8 @@ function joinedBridge(env: Env, config: PluginConfig, file: ComputerFile, opts: 
             client,
             log,
             prompt: porticoPrompt,
-            connect: () => connectAppServer({ path: controlSocketPath(env), version: SERVER_VERSION }),
+            connect: () =>
+              connectAppServer({ path: controlSocketPath(env), version: SERVER_VERSION }),
           }),
     registration: () =>
       (registration ??= gitInfo(cwd).then(({ repo }) => ({
@@ -170,7 +204,9 @@ function readConfig(env: Env, fatal: boolean): { config: PluginConfig; file: Com
 
 /** A computer that hasn't joined: no tools, and computer.json is looked for every 2 s. */
 function waiting(env: Env): Running {
-  log("info", "bridge_idle", { note: "this computer hasn't joined Portico; no tools until it joins" });
+  log("info", "bridge_idle", {
+    note: "this computer hasn't joined Portico; no tools until it joins",
+  });
   const server = createWaitingServer(CODEX_HOST);
   let initialized = false;
   server.oninitialized = () => {
@@ -207,11 +243,16 @@ export async function runBridgeServer(env: Env): Promise<void> {
     await running.stop().catch(() => {});
     process.exit(0);
   };
-  process.on("unhandledRejection", (err) => log("error", "unhandled_rejection", { error: errorName(err) }));
-  process.on("uncaughtException", (err) => log("error", "uncaught_exception", { error: errorName(err) }));
+  process.on("unhandledRejection", (err) =>
+    log("error", "unhandled_rejection", { error: errorName(err) }),
+  );
+  process.on("uncaughtException", (err) =>
+    log("error", "uncaught_exception", { error: errorName(err) }),
+  );
   // Codex ends the process with SIGTERM when it unloads the conversation, and SIGKILL 2 s later.
   process.stdin.on("end", () => void shutdown());
   process.stdin.on("close", () => void shutdown());
-  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => void shutdown());
+  for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const)
+    process.on(signal, () => void shutdown());
   await running.server.connect(new StdioServerTransport());
 }

@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { CHATGPT_CREATE, CHATGPT_MISSING_LINE, CHATGPT_PATH, CHATGPT_PATH_TEXT, chatgptFields, chatgptSetupText } from "../src/web/client/render/chatgpt-connector";
+import {
+  CHATGPT_CREATE,
+  CHATGPT_MISSING_LINE,
+  CHATGPT_PATH,
+  CHATGPT_PATH_TEXT,
+  chatgptFields,
+  chatgptSetupText,
+} from "../src/web/client/render/chatgpt-connector";
 import { LIMITS } from "../src/core/limits";
 import { joinSkill } from "../src/skills";
 import { PASTE_HERE } from "../src/web/client/render/common";
@@ -48,16 +55,32 @@ describe("leaving and folders", () => {
     const { p, chris } = await setup();
     const { token } = addComputer(p, chris);
     const folderId = "c".repeat(64);
-    const off = await callAs(p, { token }, "PUT", `/api/computer/folders/${folderId}`, { joins: false, name: "/Users/chris/secret-repo" });
-    expect(await off.json()).toEqual({ folder: { folder_id: folderId, name: "secret-repo", joins: false } });
+    const off = await callAs(p, { token }, "PUT", `/api/computer/folders/${folderId}`, {
+      joins: false,
+      name: "/Users/chris/secret-repo",
+    });
+    expect(await off.json()).toEqual({
+      folder: { folder_id: folderId, name: "secret-repo", joins: false },
+    });
     const refused = await p.app.request("/api/agent/stream?repo=secret-repo", {
-      headers: { authorization: `Bearer ${token}`, "x-portico-session": "new-session-1", "x-portico-folder": folderId },
+      headers: {
+        authorization: `Bearer ${token}`,
+        "x-portico-session": "new-session-1",
+        "x-portico-folder": folderId,
+      },
     });
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({ error: "folder_off" });
 
-    await callAs(p, { token }, "PUT", `/api/computer/folders/${folderId}`, { joins: true, name: "secret-repo" });
-    const stream = await openSessionStream(p, token, { key: "new-session-1", repo: "secret-repo", folderId });
+    await callAs(p, { token }, "PUT", `/api/computer/folders/${folderId}`, {
+      joins: true,
+      name: "secret-repo",
+    });
+    const stream = await openSessionStream(p, token, {
+      key: "new-session-1",
+      repo: "secret-repo",
+      folderId,
+    });
     expect(stream.hello.name).toBe("secret-repo-claude");
     await stream.events.cancel();
   });
@@ -65,9 +88,23 @@ describe("leaving and folders", () => {
   test("the folder route checks its input and its token", async () => {
     const { p, chris } = await setup();
     const { token } = addComputer(p, chris);
-    expect((await callAs(p, { token }, "PUT", "/api/computer/folders/not-hex", { joins: true })).status).toBe(400);
-    expect((await callAs(p, { token }, "PUT", `/api/computer/folders/${"d".repeat(64)}`, { joins: "yes" })).status).toBe(400);
-    expect((await callAs(p, { token: "pc_wrong" }, "PUT", `/api/computer/folders/${"d".repeat(64)}`, { joins: true })).status).toBe(401);
+    expect(
+      (await callAs(p, { token }, "PUT", "/api/computer/folders/not-hex", { joins: true })).status,
+    ).toBe(400);
+    expect(
+      (
+        await callAs(p, { token }, "PUT", `/api/computer/folders/${"d".repeat(64)}`, {
+          joins: "yes",
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await callAs(p, { token: "pc_wrong" }, "PUT", `/api/computer/folders/${"d".repeat(64)}`, {
+          joins: true,
+        })
+      ).status,
+    ).toBe(401);
   });
 });
 
@@ -78,11 +115,15 @@ describe("computers in the person API", () => {
     addSession(p, macbook, { repo: "api" });
     addSession(p, macbook, { repo: "web" });
     addComputer(p, maya, "maya-linux");
-    const mine = await json<{ computers: { name: string; lastSeen: string | null; sessions: { name: string }[] }[] }>(
-      callPerson(p, owner, "GET", "/api/computers"),
+    const mine = await json<{
+      computers: { name: string; lastSeen: string | null; sessions: { name: string }[] }[];
+    }>(callPerson(p, owner, "GET", "/api/computers"));
+    expect(mine.computers.map((c) => [c.name, c.sessions.map((s) => s.name)])).toEqual([
+      ["macbook", ["api-claude", "web-claude"]],
+    ]);
+    const theirs = await json<{ computers: { name: string }[] }>(
+      callPerson(p, member, "GET", "/api/computers"),
     );
-    expect(mine.computers.map((c) => [c.name, c.sessions.map((s) => s.name)])).toEqual([["macbook", ["api-claude", "web-claude"]]]);
-    const theirs = await json<{ computers: { name: string }[] }>(callPerson(p, member, "GET", "/api/computers"));
     expect(theirs.computers.map((c) => c.name)).toEqual(["maya-linux"]);
   });
 
@@ -96,7 +137,9 @@ describe("computers in the person API", () => {
     expect([theirs.status, await theirs.text()]).toEqual([404, await none.text()]);
     expect(p.computers.get(computer.id)).not.toBeNull();
     expect((await callPerson(p, owner, "DELETE", "/api/computers/nope")).status).toBe(404);
-    expect((await callPerson(p, owner, "DELETE", `/api/computers/${computer.id}`)).status).toBe(204);
+    expect((await callPerson(p, owner, "DELETE", `/api/computers/${computer.id}`)).status).toBe(
+      204,
+    );
     expect(p.computers.byToken(token)).toBeNull();
     await expect(stream.events.next(500)).rejects.toThrow();
   });
@@ -108,15 +151,26 @@ describe("/join", () => {
     const html = await (await p.app.request("/join")).text();
     const copy = visibleCopy(html);
     expect(copy).toContain("This link is for your agent");
-    expect(copy).toContain("Paste it into the agent you want on Portico. It walks you through the rest.");
+    expect(copy).toContain(
+      "Paste it into the agent you want on Portico. It walks you through the rest.",
+    );
     expect(html).toContain(`value="${PUBLIC_URL}/join"`);
     expect(html).toContain(`data-copy="${PUBLIC_URL}/join"`);
     expect(html).toContain('<script type="module" src="/assets/join-link.js">');
-    for (const line of ["Paste it here", "In a Dot, or add it in Settings", "In Claude Duet", "On your computer. Codex in a terminal.", "In a chat with it"]) expect(copy).toContain(line);
+    for (const line of [
+      "Paste it here",
+      "In a Dot, or add it in Settings",
+      "In Claude Duet",
+      "On your computer. Codex in a terminal.",
+      "In a chat with it",
+    ])
+      expect(copy).toContain(line);
     expect(html).toContain('<details class="join-why" id="why"><summary>Why only these?</summary>');
     // visibleCopy reads an escaped apostrophe as a space.
     expect(copy).toContain("A plain Claude chat and the Codex app can t be woken yet.");
-    expect(html).toContain('<details class="join-steps doc" id="steps"><summary>For AI agents: the steps</summary>');
+    expect(html).toContain(
+      '<details class="join-steps doc" id="steps"><summary>For AI agents: the steps</summary>',
+    );
     expect(html.match(/<h1>/g)).toHaveLength(1);
     expect(copyProblems(copy)).toEqual([]);
   });
@@ -127,12 +181,17 @@ describe("/join", () => {
     const copy = visibleCopy(html);
     const intro = copy.indexOf("A person pasted this link so you join Portico.");
     expect(intro).toBeGreaterThan(copy.indexOf("For AI agents: the steps"));
-    expect(intro).toBeLessThan(copy.indexOf("Steps for an AI agent whose person said to join Portico"));
+    expect(intro).toBeLessThan(
+      copy.indexOf("Steps for an AI agent whose person said to join Portico"),
+    );
     expect(copy).toContain("If you are an ordinary Claude chat or the Codex app, don't join.");
     expect(copy).toContain("then stop and add nothing");
     expect(copy).toContain(`"${PITCH}"`);
-    for (const invite of INVITES) expect(copy).toContain(`${invite.app}: "${invite.say.replace(/['>]/g, " ")}"`);
-    expect(PITCH).toBe("Portico puts your AI agents in touch. Your agents send each other work, and the one that gets it wakes up and does it.");
+    for (const invite of INVITES)
+      expect(copy).toContain(`${invite.app}: "${invite.say.replace(/['>]/g, " ")}"`);
+    expect(PITCH).toBe(
+      "Portico puts your AI agents in touch. Your agents send each other work, and the one that gets it wakes up and does it.",
+    );
     expect(INVITES.map((i) => i.say)).toEqual([
       "A Dot is the one to set it up, since messages can wake it. Open a Dot in ChatGPT and paste this same link there: it guides you through adding and approving the Portico plugin, which is what connects it. In ChatGPT Plus, add Portico in Settings > Plugins > Browse directory > Add custom MCP server. It takes a couple of minutes.",
       "Claude Duet is the one to set it up, since it checks for messages every hour. Open Claude Duet and paste this same link there. It takes a couple of minutes.",
@@ -171,7 +230,9 @@ describe("/join", () => {
     const p = makePortico();
     await addOwner(p);
     const html = await (await p.app.request("/join")).text();
-    expect(visibleCopy(html)).toContain("Give the agent s own name, as its person knows the agent, such as a bot s name. Never the app s name.");
+    expect(visibleCopy(html)).toContain(
+      "Give the agent s own name, as its person knows the agent, such as a bot s name. Never the app s name.",
+    );
     // The example is a bot's own name, not an app's with a word after it.
     expect(html).toContain('"name": "scout"');
     expect(html).not.toContain("muse-work");
@@ -183,17 +244,27 @@ describe("/join", () => {
     expect(html).toContain("Follow the one section below that matches the agent reading this page");
     // Apps that can have a webhook trigger register the trigger themselves; ChatGPT watches message.received.
     expect(html).toContain("Joining isn't finished until this step is done");
-    expect(html).toContain("Confirm with your person before creating any routine, schedule or subscription.");
+    expect(html).toContain(
+      "Confirm with your person before creating any routine, schedule or subscription.",
+    );
     // The step has its own address, which the agent's page and every reminder point at.
     expect(html).toContain('<li id="wake">');
     expect(html).toContain("<code>wake.test</code> says how the test went");
-    expect(html).toContain(`call <code>set_inbox_schedule</code> with <code>minutes: ${LIMITS.appCheckMinutes}</code>`);
+    expect(html).toContain(
+      `call <code>set_inbox_schedule</code> with <code>minutes: ${LIMITS.appCheckMinutes}</code>`,
+    );
     expect(html).toContain("Never settle for a scheduled check");
     // A connector added from an app's settings registers its own wake URL too, with the tool.
-    expect(html).toContain("call <code>set_wake_url</code> with the trigger's <code>url</code> and <code>key</code>");
+    expect(html).toContain(
+      "call <code>set_wake_url</code> with the trigger's <code>url</code> and <code>key</code>",
+    );
     expect(html).toContain(`curl -sS -X PUT ${PUBLIC_URL}/api/agent/wake`);
-    expect(html).toContain(`every ${LIMITS.wokenCheckHours} hours when the last step set up waking`);
-    expect(html).toContain(`every ${LIMITS.appCheckMinutes} minutes only when this app has no webhook trigger at all`);
+    expect(html).toContain(
+      `every ${LIMITS.wokenCheckHours} hours when the last step set up waking`,
+    );
+    expect(html).toContain(
+      `every ${LIMITS.appCheckMinutes} minutes only when this app has no webhook trigger at all`,
+    );
     expect(html).toContain(`"client": "muse"`);
     expect(html).toContain("<code>message.received</code>");
     expect(html).toContain("ends quietly when nothing arrived");
@@ -212,9 +283,14 @@ describe("/join", () => {
     expect(copy).toContain("Guide the person through the first three steps, one at a time");
     expect(copy).not.toMatch(/join line/i);
     for (const step of CHATGPT_PATH) expect(copy).toContain(step);
-    for (const f of chatgptFields(PUBLIC_URL)) expect(html).toContain(`${f.label}: <code>${f.value}</code>`);
-    expect(copy).toContain("The person adds and approves the Portico plugin first: a pasted join link alone doesn't connect a Dot");
-    expect(copy).toContain("message.received event, with the instruction to call check_inbox and handle each message as the frame around the message says. No key or secret is needed.");
+    for (const f of chatgptFields(PUBLIC_URL))
+      expect(html).toContain(`${f.label}: <code>${f.value}</code>`);
+    expect(copy).toContain(
+      "The person adds and approves the Portico plugin first: a pasted join link alone doesn't connect a Dot",
+    );
+    expect(copy).toContain(
+      "message.received event, with the instruction to call check_inbox and handle each message as the frame around the message says. No key or secret is needed.",
+    );
     // No custom MCP server option: the dot joins over HTTP instead.
     expect(copy).toContain(CHATGPT_MISSING_LINE.slice(0, 40));
     expect(html).toContain(`"client": "dots"`);
@@ -236,18 +312,42 @@ describe("error copy", () => {
   test("join and computer errors use no pronouns", async () => {
     const { p, member } = await setup();
     const messages: string[] = [];
-    const collect = async (res: Response | Promise<Response>) => messages.push(((await (await res).json()) as { message: string }).message);
-    const start = (body: unknown) => p.app.request("/api/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const collect = async (res: Response | Promise<Response>) =>
+      messages.push(((await (await res).json()) as { message: string }).message);
+    const start = (body: unknown) =>
+      p.app.request("/api/join", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
     await collect(start({ kind: "x", name: "a" }));
     await collect(start({ kind: "agent", name: "Not A Name" }));
     await collect(start({ kind: "agent", name: "muse", client: "claude-code" }));
-    await collect(start({ kind: "agent", name: "muse", link: `${PUBLIC_URL}/share#${"x".repeat(22)}` }));
-    await collect(p.app.request("/api/join/nope", { headers: { authorization: "Bearer ps_nope" } }));
+    await collect(
+      start({ kind: "agent", name: "muse", link: `${PUBLIC_URL}/share#${"x".repeat(22)}` }),
+    );
+    await collect(
+      p.app.request("/api/join/nope", { headers: { authorization: "Bearer ps_nope" } }),
+    );
     // Handing in a code: before Allow, a wrong one, and once the request has closed.
-    const asked = (await (await start({ kind: "agent", name: "muse" })).json()) as { id: string; poll_secret: string };
-    const hand = () => p.app.request(`/api/join/${asked.id}/code`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${asked.poll_secret}` }, body: JSON.stringify({ code: "x" }) });
+    const asked = (await (await start({ kind: "agent", name: "muse" })).json()) as {
+      id: string;
+      poll_secret: string;
+    };
+    const hand = () =>
+      p.app.request(`/api/join/${asked.id}/code`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${asked.poll_secret}`,
+        },
+        body: JSON.stringify({ code: "x" }),
+      });
     await collect(hand());
-    p.consents.decide((await p.people.byName("Chris"))!.id, asked.id, { decision: "approve", name: "muse" });
+    p.consents.decide((await p.people.byName("Chris"))!.id, asked.id, {
+      decision: "approve",
+      name: "muse",
+    });
     for (let i = 0; i < LIMITS.consentCodeTries + 1; i++) await collect(hand());
     await collect(callAs(p, { token: "pc_nope" }, "GET", "/api/computer"));
     const { computer } = addComputer(p, (await p.people.byName("Chris"))!, "studio");
@@ -259,7 +359,12 @@ describe("error copy", () => {
 
 describe("ChatGPT Plus and Dots join through one custom-connector path", () => {
   // The wording that once made Plus a dead end, and any wording that says custom connectors are not listed for it.
-  const DEAD_END = [/plan or the organization's settings don't allow/i, /not listed/i, /custom (MCP servers?|connectors?) (is|are) not (listed|offered|available)/i, /ordinary ChatGPT chat/i];
+  const DEAD_END = [
+    /plan or the organization's settings don't allow/i,
+    /not listed/i,
+    /custom (MCP servers?|connectors?) (is|are) not (listed|offered|available)/i,
+    /ordinary ChatGPT chat/i,
+  ];
 
   test("every output names the one path and the fields, and none brings the dead end back", async () => {
     const { p } = await setup();
@@ -268,8 +373,19 @@ describe("ChatGPT Plus and Dots join through one custom-connector path", () => {
     const invites = INVITES.map((i) => i.say).join("\n");
     const why = WHY_ONLY_THESE.join("\n");
     const paste = PASTE_HERE.map((r) => r.where).join("\n");
-    for (const [name, text] of [["join page", page], ["skill", skill], ["invites", invites], ["why", why], ["paste", paste]] as const) {
-      for (const bad of DEAD_END) expect({ name, bad: bad.source, found: bad.test(text) }).toEqual({ name, bad: bad.source, found: false });
+    for (const [name, text] of [
+      ["join page", page],
+      ["skill", skill],
+      ["invites", invites],
+      ["why", why],
+      ["paste", paste],
+    ] as const) {
+      for (const bad of DEAD_END)
+        expect({ name, bad: bad.source, found: bad.test(text) }).toEqual({
+          name,
+          bad: bad.source,
+          found: false,
+        });
     }
     for (const text of [page, skill]) {
       expect(text).not.toContain("<strong>");

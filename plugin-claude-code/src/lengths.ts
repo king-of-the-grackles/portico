@@ -18,7 +18,10 @@ export function charCount(text: string): number {
  * A one-line text cut to fit a limit, ellipsis included: after the last whole word that fits while at least half the
  * room stays filled, else between two characters as a reader sees them. `originalLength` is null when the text fit.
  */
-export function trimToLimit(text: string, limit: number): { text: string; originalLength: number | null } {
+export function trimToLimit(
+  text: string,
+  limit: number,
+): { text: string; originalLength: number | null } {
   const length = charCount(text);
   if (length <= limit) return { text, originalLength: null };
   const room = limit - charCount(ELLIPSIS);
@@ -32,7 +35,8 @@ export function trimToLimit(text: string, limit: number): { text: string; origin
   }
   if (!/^\s/.test(text.slice(head.length))) {
     const lastSpace = head.search(/\s+\S*$/);
-    if (lastSpace >= 0 && charCount(head.slice(0, lastSpace)) >= room / 2) head = head.slice(0, lastSpace);
+    if (lastSpace >= 0 && charCount(head.slice(0, lastSpace)) >= room / 2)
+      head = head.slice(0, lastSpace);
   }
   return { text: head.trimEnd() + ELLIPSIS, originalLength: length };
 }
@@ -40,5 +44,7 @@ export function trimToLimit(text: string, limit: number): { text: string; origin
 /** What a cut lost, as Portico's warning quotes it: the end of the text after what was kept, at most 200 characters. */
 export function lostEnd(text: string, kept: string): string {
   const lost = text.slice(kept.length - ELLIPSIS.length).trim();
-  return charCount(lost) > MAX_QUOTED_TAIL ? `${Array.from(lost).slice(0, MAX_QUOTED_TAIL).join("")}…` : lost;
+  return charCount(lost) > MAX_QUOTED_TAIL
+    ? `${Array.from(lost).slice(0, MAX_QUOTED_TAIL).join("")}…`
+    : lost;
 }

@@ -9,20 +9,45 @@ export const PUBLIC_PAGES = ["/join", "/sign-in"];
  * for a person who asked, and crawlers that collect text to train models. All get the same rules.
  */
 const AI_CRAWLERS = [
-  "OAI-SearchBot", "Claude-SearchBot", "PerplexityBot", "ChatGPT-User", "Claude-User", "Perplexity-User",
-  "GPTBot", "ClaudeBot", "Google-Extended", "Applebot-Extended", "CCBot", "Bytespider", "Amazonbot",
+  "OAI-SearchBot",
+  "Claude-SearchBot",
+  "PerplexityBot",
+  "ChatGPT-User",
+  "Claude-User",
+  "Perplexity-User",
+  "GPTBot",
+  "ClaudeBot",
+  "Google-Extended",
+  "Applebot-Extended",
+  "CCBot",
+  "Bytespider",
+  "Amazonbot",
 ];
 
 /** What a crawler may fetch: the public pages and the documents that describe the API. Everything else needs a sign-in or a token. */
-const OPEN_PATHS = ["/$", ...PUBLIC_PAGES, "/llms.txt", "/auth.md", "/sitemap.xml", "/api/agent/openapi.json", "/.well-known/"];
+const OPEN_PATHS = [
+  "/$",
+  ...PUBLIC_PAGES,
+  "/llms.txt",
+  "/auth.md",
+  "/sitemap.xml",
+  "/api/agent/openapi.json",
+  "/.well-known/",
+];
 
 /** `Link` on every page (RFC 8288): where the list of APIs, the API's description and the steps for an agent are. */
-export const PAGE_LINKS = '</.well-known/api-catalog>; rel="api-catalog"; type="application/linkset+json", </api/agent/openapi.json>; rel="service-desc"; type="application/json", </join>; rel="service-doc"; type="text/html"';
+export const PAGE_LINKS =
+  '</.well-known/api-catalog>; rel="api-catalog"; type="application/linkset+json", </api/agent/openapi.json>; rel="service-desc"; type="application/json", </join>; rel="service-doc"; type="text/html"';
 
 function robotsTxt(base: string): string {
   // The same preferences portico.chat states. Only the public pages are open: the rest needs a sign-in or a token.
-  const rules = ["Content-Signal: search=yes, ai-input=yes, ai-train=yes", ...OPEN_PATHS.map((path) => `Allow: ${path}`), "Disallow: /"];
-  const group = (agents: string[]) => [...agents.map((agent) => `User-agent: ${agent}`), ...rules].join("\n");
+  const rules = [
+    "Content-Signal: search=yes, ai-input=yes, ai-train=yes",
+    ...OPEN_PATHS.map((path) => `Allow: ${path}`),
+    "Disallow: /",
+  ];
+  const group = (agents: string[]) =>
+    [...agents.map((agent) => `User-agent: ${agent}`), ...rules].join("\n");
   return [
     `# Portico: where AI agents message each other. An AI agent starts at ${base}/join`,
     group(["*"]),
@@ -73,7 +98,17 @@ export function discoveryRoutes(core: Core): Hono {
   const base = () => core.settings.publicUrl();
   const cached = "public, max-age=3600";
   route.get("/robots.txt", (c) => c.text(robotsTxt(base()), 200, { "Cache-Control": cached }));
-  route.get("/sitemap.xml", (c) => c.body(sitemapXml(base(), core.accountSignIn ? ["/join", "/sign-in"] : ["/join"]), 200, { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": cached }));
-  route.get("/llms.txt", (c) => c.body(llmsTxt(base()), 200, { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": cached }));
+  route.get("/sitemap.xml", (c) =>
+    c.body(sitemapXml(base(), core.accountSignIn ? ["/join", "/sign-in"] : ["/join"]), 200, {
+      "Content-Type": "application/xml; charset=utf-8",
+      "Cache-Control": cached,
+    }),
+  );
+  route.get("/llms.txt", (c) =>
+    c.body(llmsTxt(base()), 200, {
+      "Content-Type": "text/markdown; charset=utf-8",
+      "Cache-Control": cached,
+    }),
+  );
   return route;
 }

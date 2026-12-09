@@ -8,7 +8,11 @@ const open: FakeInboxSocket[] = [];
 afterEach(async () => {
   for (const s of open.splice(0)) await s.close();
 });
-const code = async (p: Promise<unknown>) => p.then(() => null, (err) => (err instanceof SocketError ? err.code : String(err)));
+const code = async (p: Promise<unknown>) =>
+  p.then(
+    () => null,
+    (err) => (err instanceof SocketError ? err.code : String(err)),
+  );
 
 test("sends the auth line, then the user line", async () => {
   const fake = await fakeInboxSocket();
@@ -25,9 +29,13 @@ test("without a token, sends only the user line", async () => {
 });
 
 test("rejects with no_socket, connect_failed or refused", async () => {
-  expect(await code(new InboxSocket({ path: () => null, token: () => null }).post("x"))).toBe("no_socket");
+  expect(await code(new InboxSocket({ path: () => null, token: () => null }).post("x"))).toBe(
+    "no_socket",
+  );
   const missing = join(tempDir(), "none.sock");
-  expect(await code(new InboxSocket({ path: () => missing, token: () => null }).post("x"))).toBe("connect_failed");
+  expect(await code(new InboxSocket({ path: () => missing, token: () => null }).post("x"))).toBe(
+    "connect_failed",
+  );
   const fake = await fakeInboxSocket();
   open.push(fake);
   fake.mode = "error";
@@ -41,7 +49,9 @@ test("a peer that stays open and silent counts as accepted after settleMs", asyn
   const server: Server = createServer((conn) => conn.on("data", (d) => lines.push(d.toString())));
   await new Promise<void>((r) => server.listen(path, r));
   await new InboxSocket({ path: () => path, token: () => null, settleMs: 30 }).post("quiet");
-  expect(lines.join("")).toBe(`${JSON.stringify({ type: "user", message: { role: "user", content: "quiet" } })}\n`);
+  expect(lines.join("")).toBe(
+    `${JSON.stringify({ type: "user", message: { role: "user", content: "quiet" } })}\n`,
+  );
   server.close();
 });
 
@@ -57,7 +67,11 @@ test("a peer that accepts but never reads times out during the write, leaving no
   await new Promise<void>((r) => server.listen(path, r));
   const big = "x".repeat(8 * 1024 * 1024); // far more than the socket buffers hold, so the write can't finish
   const started = Date.now();
-  expect(await code(new InboxSocket({ path: () => path, token: () => null, connectTimeoutMs: 100 }).post(big))).toBe("timeout");
+  expect(
+    await code(
+      new InboxSocket({ path: () => path, token: () => null, connectTimeoutMs: 100 }).post(big),
+    ),
+  ).toBe("timeout");
   expect(Date.now() - started).toBeLessThan(2000);
   // Reading again lets the peer see the client's end of the connection: it closes only if the client let go of it.
   for (const conn of conns) conn.resume();
@@ -67,8 +81,20 @@ test("a peer that accepts but never reads times out during the write, leaving no
 });
 
 test("socketTarget prefers CLAUDE_CODE_MESSAGING_SOCKET, then the registry's path", () => {
-  const session = { pid: 1, sessionId: "s", cwd: "/w", status: "idle", name: null, messagingSocketPath: "/reg.sock" };
-  expect(socketTarget({ CLAUDE_CODE_MESSAGING_SOCKET: "/env.sock", CLAUDE_CODE_MESSAGING_TOKEN: "t" }, () => session).path()).toBe("/env.sock");
+  const session = {
+    pid: 1,
+    sessionId: "s",
+    cwd: "/w",
+    status: "idle",
+    name: null,
+    messagingSocketPath: "/reg.sock",
+  };
+  expect(
+    socketTarget(
+      { CLAUDE_CODE_MESSAGING_SOCKET: "/env.sock", CLAUDE_CODE_MESSAGING_TOKEN: "t" },
+      () => session,
+    ).path(),
+  ).toBe("/env.sock");
   expect(socketTarget({}, () => session).path()).toBe("/reg.sock");
   expect(socketTarget({}, () => null).path()).toBeNull();
   expect(socketTarget({ CLAUDE_CODE_MESSAGING_TOKEN: "t" }, () => null).token()).toBe("t");

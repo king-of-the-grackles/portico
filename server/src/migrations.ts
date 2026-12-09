@@ -48,8 +48,12 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
     const at = new Date().toISOString();
     for (const person of people) {
       const id = crypto.randomUUID();
-      db.query("INSERT INTO workspaces (id, name, kind, owner_id, created_at) VALUES ($id, 'Shared', 'shared', $ownerId, $at)").run({ id, ownerId: person.id, at });
-      db.query("INSERT INTO workspace_people (workspace_id, person_id, added_at) VALUES ($id, $ownerId, $at)").run({ id, ownerId: person.id, at });
+      db.query(
+        "INSERT INTO workspaces (id, name, kind, owner_id, created_at) VALUES ($id, 'Shared', 'shared', $ownerId, $at)",
+      ).run({ id, ownerId: person.id, at });
+      db.query(
+        "INSERT INTO workspace_people (workspace_id, person_id, added_at) VALUES ($id, $ownerId, $at)",
+      ).run({ id, ownerId: person.id, at });
     }
   },
   // 202: a share link remembers whether its maker chose, when making it, to allow messages from the agents of the
@@ -130,7 +134,9 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
     db.run("ALTER TABLE agent_tokens ADD COLUMN rotated_at TEXT");
     db.run("ALTER TABLE agent_tokens ADD COLUMN parent_id TEXT");
     db.run("ALTER TABLE agent_tokens ADD COLUMN grace_salt TEXT");
-    db.query("UPDATE agent_tokens SET expires_at = $until WHERE kind = 'api' AND expires_at IS NULL").run({
+    db.query(
+      "UPDATE agent_tokens SET expires_at = $until WHERE kind = 'api' AND expires_at IS NULL",
+    ).run({
       until: new Date(Date.now() + LIMITS.appKeyIdleDays * DAY_MS).toISOString(),
     });
   },
@@ -184,8 +190,12 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
       retired_reason TEXT,
       CHECK ((computer_id IS NULL) <> (agent_id IS NULL))
     )`);
-    db.run("CREATE UNIQUE INDEX signing_keys_computer ON signing_keys (computer_id) WHERE computer_id IS NOT NULL AND retired_at IS NULL");
-    db.run("CREATE UNIQUE INDEX signing_keys_agent ON signing_keys (agent_id) WHERE agent_id IS NOT NULL AND retired_at IS NULL");
+    db.run(
+      "CREATE UNIQUE INDEX signing_keys_computer ON signing_keys (computer_id) WHERE computer_id IS NOT NULL AND retired_at IS NULL",
+    );
+    db.run(
+      "CREATE UNIQUE INDEX signing_keys_agent ON signing_keys (agent_id) WHERE agent_id IS NOT NULL AND retired_at IS NULL",
+    );
     db.run("CREATE INDEX signing_keys_computer_all ON signing_keys (computer_id)");
     db.run("CREATE INDEX signing_keys_agent_all ON signing_keys (agent_id)");
     db.run("ALTER TABLE agent_tokens ADD COLUMN key_thumbprint TEXT");
@@ -211,9 +221,13 @@ export const DIRECTORY_MIGRATIONS: readonly Migration[] = [
     )`);
     db.run("CREATE UNIQUE INDEX chain_anchors_chain ON chain_anchors (COALESCE(workspace_id, ''))");
     db.run("ALTER TABLE chain_anchors ADD COLUMN sig TEXT");
-    db.run("CREATE TABLE chain_start (one INTEGER PRIMARY KEY CHECK (one = 1), seq INTEGER NOT NULL, sig TEXT)");
+    db.run(
+      "CREATE TABLE chain_start (one INTEGER PRIMARY KEY CHECK (one = 1), seq INTEGER NOT NULL, sig TEXT)",
+    );
     db.run("INSERT INTO chain_start (one, seq) SELECT 1, COALESCE(MAX(seq), 0) FROM activity");
-    db.run("CREATE TABLE content_chain_starts (workspace_id TEXT PRIMARY KEY REFERENCES workspaces (id) ON DELETE CASCADE, at TEXT NOT NULL)");
+    db.run(
+      "CREATE TABLE content_chain_starts (workspace_id TEXT PRIMARY KEY REFERENCES workspaces (id) ON DELETE CASCADE, at TEXT NOT NULL)",
+    );
     db.run(`CREATE TABLE log_checkpoints (
       id TEXT PRIMARY KEY,
       workspace_id TEXT REFERENCES workspaces (id) ON DELETE CASCADE,
@@ -326,7 +340,11 @@ export const CONTENT_MIGRATIONS: readonly Migration[] = [
     )`);
     // From which message on every message has a link: the newest one stored before this version, by its time and,
     // among messages of the same instant, its place. Signed by the server straight after this migration (`sig`).
-    db.run("CREATE TABLE chain_start (one INTEGER PRIMARY KEY CHECK (one = 1), at TEXT NOT NULL, place INTEGER NOT NULL, sig TEXT)");
-    db.run("INSERT INTO chain_start (one, at, place) SELECT 1, COALESCE(MAX(created_at), ''), COALESCE(MAX(rowid), 0) FROM messages");
+    db.run(
+      "CREATE TABLE chain_start (one INTEGER PRIMARY KEY CHECK (one = 1), at TEXT NOT NULL, place INTEGER NOT NULL, sig TEXT)",
+    );
+    db.run(
+      "INSERT INTO chain_start (one, at, place) SELECT 1, COALESCE(MAX(created_at), ''), COALESCE(MAX(rowid), 0) FROM messages",
+    );
   },
 ];

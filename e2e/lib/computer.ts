@@ -20,23 +20,64 @@ const CLI = path.join(__dirname, "..", "..", "plugin-claude-code", "src", "cli.t
 export async function joinComputer(page: Page) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "portico-e2e-")));
   const config = path.join(home, ".portico", "computer.json");
-  const env = { PATH: process.env.PATH ?? "", HOME: home, PORTICO_COMPUTER_CONFIG: config, PORTICO_CLAUDE_HOME: path.join(home, ".claude"), PORTICO_KEY_STORAGE: "file" };
+  const env = {
+    PATH: process.env.PATH ?? "",
+    HOME: home,
+    PORTICO_COMPUTER_CONFIG: config,
+    PORTICO_CLAUDE_HOME: path.join(home, ".claude"),
+    PORTICO_KEY_STORAGE: "file",
+  };
   const cli = (args: string[]) =>
     new Promise<{ code: number; out: string }>((done) => {
-      execFile("bun", [CLI, ...args], { cwd: home, env, timeout: 30_000 }, (error, out) => done({ code: error ? 1 : 0, out }));
+      execFile("bun", [CLI, ...args], { cwd: home, env, timeout: 30_000 }, (error, out) =>
+        done({ code: error ? 1 : 0, out }),
+      );
     });
-  const started = await cli(["join", BASE_URL, "--name", `e2e-${nonce()}`, "--no-allow", "--wait", "0"]);
-  const link = new RegExp(`${BASE_URL.replace(/[.]/g, "\\.")}/c/[A-Za-z0-9_-]+`).exec(started.out)?.[0];
+  const started = await cli([
+    "join",
+    BASE_URL,
+    "--name",
+    `e2e-${nonce()}`,
+    "--no-allow",
+    "--wait",
+    "0",
+  ]);
+  const link = new RegExp(`${BASE_URL.replace(/[.]/g, "\\.")}/c/[A-Za-z0-9_-]+`).exec(
+    started.out,
+  )?.[0];
   if (!link) throw new Error(`The computer's join printed no link: ${started.out}`);
   const code = await allowOnConsentPage(page, { link });
-  if ((await cli(["join", "--code", code!, "--no-allow"])).code !== 0) throw new Error("The computer's join didn't finish.");
-  const file = JSON.parse(fs.readFileSync(config, "utf8")) as { token: string; key?: { thumbprint: string } };
-  const pair = file.key ? ((JSON.parse(fs.readFileSync(path.join(home, ".portico", "key.json"), "utf8")) as { keys: Record<string, KeyPair> }).keys[file.key.thumbprint] ?? null) : null;
-  const call = (method: string, address: string, headers: Record<string, string> = {}, body?: unknown, signal?: AbortSignal) =>
+  if ((await cli(["join", "--code", code!, "--no-allow"])).code !== 0)
+    throw new Error("The computer's join didn't finish.");
+  const file = JSON.parse(fs.readFileSync(config, "utf8")) as {
+    token: string;
+    key?: { thumbprint: string };
+  };
+  const pair = file.key
+    ? ((
+        JSON.parse(fs.readFileSync(path.join(home, ".portico", "key.json"), "utf8")) as {
+          keys: Record<string, KeyPair>;
+        }
+      ).keys[file.key.thumbprint] ?? null)
+    : null;
+  const call = (
+    method: string,
+    address: string,
+    headers: Record<string, string> = {},
+    body?: unknown,
+    signal?: AbortSignal,
+  ) =>
     fetch(`${BASE_URL}${address}`, {
       method,
       signal,
-      headers: { Authorization: `Bearer ${file.token}`, ...(pair ? { DPoP: makeProof(pair, { method, url: `${BASE_URL}${address}`, token: file.token }) } : {}), ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
+      headers: {
+        Authorization: `Bearer ${file.token}`,
+        ...(pair
+          ? { DPoP: makeProof(pair, { method, url: `${BASE_URL}${address}`, token: file.token }) }
+          : {}),
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...headers,
+      },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   const session = async (repo: string) => {
@@ -44,7 +85,16 @@ export async function joinComputer(page: Page) {
     fs.mkdirSync(folder, { recursive: true });
     const key = randomUUID();
     const stop = new AbortController();
-    const stream = await call("GET", `/api/agent/stream?repo=${repo}`, { "X-Portico-Session": key, "X-Portico-Folder": createHmac("sha256", file.token).update(folder).digest("hex") }, undefined, stop.signal);
+    const stream = await call(
+      "GET",
+      `/api/agent/stream?repo=${repo}`,
+      {
+        "X-Portico-Session": key,
+        "X-Portico-Folder": createHmac("sha256", file.token).update(folder).digest("hex"),
+      },
+      undefined,
+      stop.signal,
+    );
     if (stream.status !== 200) throw new Error(`The session's stream answered ${stream.status}.`);
     // The hello: the session is registered and connected.
     await stream.body!.getReader().read();

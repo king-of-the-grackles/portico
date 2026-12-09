@@ -8,18 +8,42 @@ import { LOOP_LIMIT } from "../src/core/guards";
 import { LIMITS } from "../src/core/limits";
 import type { Agent, Person, Workspace } from "../src/core/types";
 import { CONTENT, DIRECTORY, FRESH_FOLDER, SchemaMismatchError } from "../src/db";
-import { acquaint, addAppAgent, callAs, callPerson, DAY, errorCode, fakeBucket, flush, HOUR, makePortico, MINUTE, signIn, type TestPortico } from "./helpers";
+import {
+  acquaint,
+  addAppAgent,
+  callAs,
+  callPerson,
+  DAY,
+  errorCode,
+  fakeBucket,
+  flush,
+  HOUR,
+  makePortico,
+  MINUTE,
+  signIn,
+  type TestPortico,
+} from "./helpers";
 
 type Opts = Parameters<typeof makePortico>[0];
 
 /** A person with a handle, as hosted Portico's welcome page leaves one. */
 async function person(p: TestPortico, name: string): Promise<Person> {
-  const made = p.people.create({ name, role: p.people.owner() ? "member" : "owner", status: "active", passwordHash: "x" });
+  const made = p.people.create({
+    name,
+    role: p.people.owner() ? "member" : "owner",
+    status: "active",
+    passwordHash: "x",
+  });
   return p.people.setHandle(made.id, name.toLowerCase());
 }
 
 /** A shared workspace owned by the first person, with the others admitted and the agents put in by their owners. */
-function shared(p: TestPortico, name: string | undefined, people: Person[], agents: Agent[]): Workspace {
+function shared(
+  p: TestPortico,
+  name: string | undefined,
+  people: Person[],
+  agents: Agent[],
+): Workspace {
   const workspace = p.workspaces.create(people[0]!.id, name);
   for (const other of people.slice(1)) p.workspaces.admit(workspace.id, other.id);
   for (const agent of agents) p.workspaces.addAgent(agent.ownerId, workspace.id, agent.id);
@@ -57,20 +81,52 @@ async function world(opts: Opts = {}) {
   const dmuse = addAppAgent(p, dana, "muse");
   const personal = p.workspaces.personal(chris.id);
   p.clock.advance(MINUTE);
-  const launch = shared(p, "Launch", [chris, robert, bill, dana], [grok.agent, muse.agent, dots.agent, scout.agent, dmuse.agent]);
+  const launch = shared(
+    p,
+    "Launch",
+    [chris, robert, bill, dana],
+    [grok.agent, muse.agent, dots.agent, scout.agent, dmuse.agent],
+  );
   const pair = shared(p, undefined, [chris, robert], [grok.agent, dots.agent]);
   const later = shared(p, "Later", [chris, robert, bill], [grok.agent, scout.agent]);
-  return { p, chris, robert, bill, dana, grok, code, muse, dots, scout, dmuse, personal, launch, pair, later };
+  return {
+    p,
+    chris,
+    robert,
+    bill,
+    dana,
+    grok,
+    code,
+    muse,
+    dots,
+    scout,
+    dmuse,
+    personal,
+    launch,
+    pair,
+    later,
+  };
 }
 
-const say = (p: TestPortico, from: { agent: Agent }, to: string, subject = "Hello", extra: Record<string, unknown> = {}) =>
-  p.messages.send(from.agent, { to, subject, text: `${subject} text`, ...extra }).message;
-const reply = (p: TestPortico, from: { agent: Agent }, to: string, subject = "Re", extra: Record<string, unknown> = {}) =>
-  p.messages.send(from.agent, { replyTo: to, subject, text: `${subject} text`, ...extra });
+const say = (
+  p: TestPortico,
+  from: { agent: Agent },
+  to: string,
+  subject = "Hello",
+  extra: Record<string, unknown> = {},
+) => p.messages.send(from.agent, { to, subject, text: `${subject} text`, ...extra }).message;
+const reply = (
+  p: TestPortico,
+  from: { agent: Agent },
+  to: string,
+  subject = "Re",
+  extra: Record<string, unknown> = {},
+) => p.messages.send(from.agent, { replyTo: to, subject, text: `${subject} text`, ...extra });
 
 /** What one content database holds, read straight from it. */
 function held(db: Database) {
-  const column = (sql: string) => (db.query(sql).all() as { v: string }[]).map((row) => row.v).sort();
+  const column = (sql: string) =>
+    (db.query(sql).all() as { v: string }[]).map((row) => row.v).sort();
   return {
     threads: column("SELECT id AS v FROM threads"),
     messages: column("SELECT id AS v FROM messages"),
@@ -97,13 +153,22 @@ describe("where a conversation goes", () => {
     // One person's own agents: the personal workspace, though grok and muse are both in Launch too.
     expect(say(p, grok, "code").workspaceId).toBe(personal.id);
     expect(say(p, grok, "muse").workspaceId).toBe(personal.id);
-    expect(p.workspaces.shared(grok.agent.id, muse.agent.id).map((w) => w.id)).toEqual([personal.id, launch.id]);
+    expect(p.workspaces.shared(grok.agent.id, muse.agent.id).map((w) => w.id)).toEqual([
+      personal.id,
+      launch.id,
+    ]);
     // Chris's and Robert's agents: the workspace with only those two people, though Launch is older.
-    expect(p.workspaces.shared(grok.agent.id, dots.agent.id).map((w) => w.name)).toEqual(["Launch", "Chris and Robert"]);
+    expect(p.workspaces.shared(grok.agent.id, dots.agent.id).map((w) => w.name)).toEqual([
+      "Launch",
+      "Chris and Robert",
+    ]);
     expect(say(p, grok, "robert/dots").workspaceId).toBe(pair.id);
     expect(say(p, dots, "chris/grok").workspaceId).toBe(pair.id);
     // Chris's and Bill's agents share Launch and Later, and neither holds only the two: the oldest.
-    expect(p.workspaces.shared(grok.agent.id, scout.agent.id).map((w) => w.name)).toEqual(["Launch", "Later"]);
+    expect(p.workspaces.shared(grok.agent.id, scout.agent.id).map((w) => w.name)).toEqual([
+      "Launch",
+      "Later",
+    ]);
     expect(say(p, grok, "bill/scout").workspaceId).toBe(launch.id);
     // Robert's and Bill's agents meet only in Launch. So do Chris's muse and Robert's dots.
     expect(say(p, dots, "bill/scout").workspaceId).toBe(launch.id);
@@ -119,7 +184,10 @@ describe("where a conversation goes", () => {
     const sent = say(p, grok, "robert/dots");
     const thread = p.messages.thread({ agent: grok.agent.id }, sent.threadId)!;
     expect(thread).toMatchObject({ workspaceId: pair.id, startedBy: grok.agent.id });
-    expect(p.messages.get({ agent: dots.agent.id }, sent.id)).toMatchObject({ id: sent.id, workspaceId: pair.id });
+    expect(p.messages.get({ agent: dots.agent.id }, sent.id)).toMatchObject({
+      id: sent.id,
+      workspaceId: pair.id,
+    });
     expect(p.tasks.get({ agent: dots.agent.id }, sent.id)!.task.workspaceId).toBe(pair.id);
   });
 
@@ -133,10 +201,19 @@ describe("where a conversation goes", () => {
     expect(say(p, grok, "robert/dots", "New").workspaceId).toBe(pair.id);
 
     const answer = reply(p, dots, first.id, "Answer");
-    expect(answer.message).toMatchObject({ workspaceId: launch.id, threadId: first.threadId, replyTo: first.id, rootId: first.id });
+    expect(answer.message).toMatchObject({
+      workspaceId: launch.id,
+      threadId: first.threadId,
+      replyTo: first.id,
+      rootId: first.id,
+    });
     expect(answer.note).toBeNull();
     const more = reply(p, grok, answer.message.id, "More");
-    expect(more.message).toMatchObject({ workspaceId: launch.id, threadId: first.threadId, rootId: first.id });
+    expect(more.message).toMatchObject({
+      workspaceId: launch.id,
+      threadId: first.threadId,
+      rootId: first.id,
+    });
     expect(robert.id).toBe(dots.agent.ownerId);
   });
 
@@ -153,7 +230,9 @@ describe("where a conversation goes", () => {
       [grok, dots],
       [dots, grok],
     ] as const) {
-      expect(p.messages.threadsBetween(x.agent.id, y.agent.id).map((t) => [t.id, t.workspaceId])).toEqual([
+      expect(
+        p.messages.threadsBetween(x.agent.id, y.agent.id).map((t) => [t.id, t.workspaceId]),
+      ).toEqual([
         [inPair.threadId, pair.id],
         [inLaunch.threadId, launch.id],
       ]);
@@ -168,7 +247,9 @@ describe("where a conversation goes", () => {
       ]);
     }
     const page = await callPerson(p, signIn(p, chris), "GET", `/api/threads/${inLaunch.threadId}`);
-    expect(((await page.json()) as { messages: { subject: string }[] }).messages.map((m) => m.subject)).toEqual(["In Launch"]);
+    expect(
+      ((await page.json()) as { messages: { subject: string }[] }).messages.map((m) => m.subject),
+    ).toEqual(["In Launch"]);
     // One more in each lands in the thread that workspace already has.
     expect(say(p, dots, "chris/grok", "Again").threadId).toBe(inPair.threadId);
     expect(reply(p, dots, inLaunch.id).message.threadId).toBe(inLaunch.threadId);
@@ -183,28 +264,46 @@ describe("where a conversation goes", () => {
     p.workspaces.removeAgent(chris.id, pair.id, grok.agent.id);
     p.clock.advance(MINUTE);
     const next = reply(p, grok, answer.id, "Follow-up");
-    expect(next.message).toMatchObject({ workspaceId: launch.id, replyTo: null, rootId: next.message.id });
+    expect(next.message).toMatchObject({
+      workspaceId: launch.id,
+      replyTo: null,
+      rootId: next.message.id,
+    });
     expect(next.message.threadId).not.toBe(first.threadId);
     expect(next.note).toContain("no longer joins this agent and robert/dots");
     expect(next.note).toContain("read-only");
     expect(next.note).toContain("new conversation in the Portico “Launch”");
     // The same from the other side, and over the API the note comes back with the message.
-    const res = await callAs(p, dots, "POST", "/api/agent/messages", { reply_to: first.id, subject: "Late answer", text: "x" });
+    const res = await callAs(p, dots, "POST", "/api/agent/messages", {
+      reply_to: first.id,
+      subject: "Late answer",
+      text: "x",
+    });
     expect(res.status).toBe(201);
-    const body = (await res.json()) as { message: { id: string; reply_to: string | null }; note?: string };
+    const body = (await res.json()) as {
+      message: { id: string; reply_to: string | null };
+      note?: string;
+    };
     expect(body.message.reply_to).toBeNull();
     expect(body.note).toContain("read-only");
     expect(p.messages.get({ agent: dots.agent.id }, body.message.id)!.workspaceId).toBe(launch.id);
     // Nothing new went into the old thread, which both sides still read.
     const old = p.messages.thread({ agent: grok.agent.id }, first.threadId)!;
-    expect(p.messages.inThread(old).messages.map((m) => m.subject)).toEqual(["Plan", "Plan answer"]);
+    expect(p.messages.inThread(old).messages.map((m) => m.subject)).toEqual([
+      "Plan",
+      "Plan answer",
+    ]);
     expect(p.messages.thread({ agent: dots.agent.id }, first.threadId)).not.toBeNull();
     // A retry of the moved reply under its key is still the same message, not a second one.
     const keyed = reply(p, grok, answer.id, "Keyed", { key: "k-moved" });
     expect(keyed.message.replyTo).toBeNull();
-    expect(reply(p, grok, answer.id, "Keyed", { key: "k-moved" }).message.id).toBe(keyed.message.id);
+    expect(reply(p, grok, answer.id, "Keyed", { key: "k-moved" }).message.id).toBe(
+      keyed.message.id,
+    );
     // An update with more to come needs a conversation to update, and gets one in the new workspace all the same.
-    expect(reply(p, grok, answer.id, "Still on it", { done: false }).message.workspaceId).toBe(launch.id);
+    expect(reply(p, grok, answer.id, "Still on it", { done: false }).message.workspaceId).toBe(
+      launch.id,
+    );
   });
 
   test("when the two share nothing any more, the send is refused as before and the conversation stays readable", async () => {
@@ -219,8 +318,12 @@ describe("where a conversation goes", () => {
     expect(p.workspaces.forPerson(robert.id).map((w) => w.id)).not.toContain(pair.id);
     // What was still on its way is withdrawn: never delivered, and the sender hears so once.
     expect(p.messages.inbox(dots.agent).messages).toEqual([]);
-    expect(p.messages.inbox(grok.agent).updates.map((m) => [m.id, m.status])).toEqual([[first.id, "withdrawn"]]);
-    expect(p.messages.threads({ person: robert.id }, { involving: [dots.agent.id] }).map((t) => t.id)).toEqual([first.threadId]);
+    expect(p.messages.inbox(grok.agent).updates.map((m) => [m.id, m.status])).toEqual([
+      [first.id, "withdrawn"],
+    ]);
+    expect(
+      p.messages.threads({ person: robert.id }, { involving: [dots.agent.id] }).map((t) => t.id),
+    ).toEqual([first.threadId]);
     const task = await callAs(p, dots, "GET", `/api/agent/tasks/${first.id}`);
     expect(task.status).toBe(200);
   });
@@ -228,15 +331,23 @@ describe("where a conversation goes", () => {
 
 describe("a caller's content is a small set of workspaces", () => {
   test("a lookup by ID finds only what is in the caller's own workspaces", async () => {
-    const { p, chris, robert, bill, dana, grok, code, dots, scout, dmuse, personal, pair, launch } = await world();
+    const { p, chris, robert, bill, dana, grok, code, dots, scout, dmuse, personal, pair, launch } =
+      await world();
     const own = say(p, grok, "code", "Own");
     const paired = say(p, grok, "robert/dots", "Paired");
     const wide = say(p, dots, "bill/scout", "Wide");
     expect(p.content.workspaceIds({ agent: code.agent.id })).toEqual([personal.id]);
-    expect(p.content.workspaceIds({ agent: dots.agent.id })).toEqual([p.workspaces.personal(robert.id).id, launch.id, pair.id]);
-    expect(p.content.workspaceIds({ person: dana.id }).sort()).toEqual([p.workspaces.personal(dana.id).id, launch.id].sort());
+    expect(p.content.workspaceIds({ agent: dots.agent.id })).toEqual([
+      p.workspaces.personal(robert.id).id,
+      launch.id,
+      pair.id,
+    ]);
+    expect(p.content.workspaceIds({ person: dana.id }).sort()).toEqual(
+      [p.workspaces.personal(dana.id).id, launch.id].sort(),
+    );
 
-    const finds = (scope: Parameters<typeof p.messages.get>[0]) => [own, paired, wide].map((m) => p.messages.get(scope, m.id) !== null);
+    const finds = (scope: Parameters<typeof p.messages.get>[0]) =>
+      [own, paired, wide].map((m) => p.messages.get(scope, m.id) !== null);
     expect(finds({ agent: grok.agent.id })).toEqual([true, true, true]);
     expect(finds({ agent: code.agent.id })).toEqual([true, false, false]);
     expect(finds({ agent: dots.agent.id })).toEqual([false, true, true]);
@@ -255,7 +366,9 @@ describe("a caller's content is a small set of workspaces", () => {
     ] as const) {
       const cookie = signIn(p, who);
       expect((await callPerson(p, cookie, "GET", `/api/tasks/${wide.id}`)).status).toBe(status);
-      expect((await callPerson(p, cookie, "GET", `/api/threads/${wide.threadId}`)).status).toBe(status);
+      expect((await callPerson(p, cookie, "GET", `/api/threads/${wide.threadId}`)).status).toBe(
+        status,
+      );
     }
     // An agent in the same workspace asks for the task by ID, and by a reply_to, and learns nothing.
     expect((await callAs(p, dmuse, "GET", `/api/agent/tasks/${wide.id}`)).status).toBe(404);
@@ -279,26 +392,47 @@ describe("a caller's content is a small set of workspaces", () => {
     }
     expect(sent.map(([, id]) => id)).toEqual([launch.id, personal.id, pair.id, launch.id]);
     expect(p.messages.unreadCount(grok.agent.id)).toBe(4);
-    expect(p.messages.pending(grok.agent).messages.map((m) => [m.subject, m.workspaceId])).toEqual(sent);
-    const inbox = (await (await callAs(p, grok, "GET", "/api/agent/inbox")).json()) as { messages: { subject: string }[] };
+    expect(p.messages.pending(grok.agent).messages.map((m) => [m.subject, m.workspaceId])).toEqual(
+      sent,
+    );
+    const inbox = (await (await callAs(p, grok, "GET", "/api/agent/inbox")).json()) as {
+      messages: { subject: string }[];
+    };
     expect(inbox.messages.map((m) => m.subject)).toEqual(sent.map(([subject]) => subject));
     expect(p.messages.unreadCount(grok.agent.id)).toBe(0);
     expect(p.messages.inbox(grok.agent).messages).toEqual([]);
     // Each was marked delivered in its own database.
     for (const id of [launch.id, personal.id, pair.id]) {
-      expect(p.content.for(id).db.query("SELECT COUNT(*) AS n FROM messages WHERE status != 'delivered'").get()).toEqual({ n: 0 });
+      expect(
+        p.content
+          .for(id)
+          .db.query("SELECT COUNT(*) AS n FROM messages WHERE status != 'delivered'")
+          .get(),
+      ).toEqual({ n: 0 });
     }
   });
 
   test("a session's acknowledgement marks messages in whichever workspace each is in", async () => {
     const { p, grok, code, dots, scout } = await world();
-    const ids = [say(p, scout, "chris/grok").id, say(p, code, "grok").id, say(p, dots, "chris/grok").id];
-    expect(p.messages.ack(grok.agent, { messages: [...ids, "no-such-message"], updates: [] })).toEqual({ messages: 3, updates: 0 });
+    const ids = [
+      say(p, scout, "chris/grok").id,
+      say(p, code, "grok").id,
+      say(p, dots, "chris/grok").id,
+    ];
+    expect(
+      p.messages.ack(grok.agent, { messages: [...ids, "no-such-message"], updates: [] }),
+    ).toEqual({ messages: 3, updates: 0 });
     p.clock.advance(MINUTE);
-    expect(p.messages.ack(grok.agent, { messages: ids, updates: [] })).toEqual({ messages: 0, updates: 0 });
+    expect(p.messages.ack(grok.agent, { messages: ids, updates: [] })).toEqual({
+      messages: 0,
+      updates: 0,
+    });
     // Nobody acknowledges another agent's messages.
     const other = say(p, grok, "robert/dots");
-    expect(p.messages.ack(scout.agent, { messages: [other.id], updates: [] })).toEqual({ messages: 0, updates: 0 });
+    expect(p.messages.ack(scout.agent, { messages: [other.id], updates: [] })).toEqual({
+      messages: 0,
+      updates: 0,
+    });
     expect(p.messages.get({ agent: dots.agent.id }, other.id)!.status).toBe("pending");
   });
 
@@ -315,7 +449,9 @@ describe("a caller's content is a small set of workspaces", () => {
       subjects.unshift(subject);
       p.clock.advance(MINUTE);
     }
-    const listed = (await (await callAs(p, grok, "GET", "/api/agent/tasks?outcome=all")).json()) as { tasks: { subject: string }[] };
+    const listed = (await (
+      await callAs(p, grok, "GET", "/api/agent/tasks?outcome=all")
+    ).json()) as { tasks: { subject: string }[] };
     expect(listed.tasks.map((t) => t.subject)).toEqual(subjects);
     const mine = p.tasks.all({ person: chris.id }, { visible: [grok.agent.id] });
     expect(mine.map((t) => [t.subject, t.workspaceId])).toEqual([
@@ -325,10 +461,19 @@ describe("a caller's content is a small set of workspaces", () => {
       ["Own", personal.id],
     ]);
     const page = await callPerson(p, signIn(p, chris), "GET", `/api/tasks?workspace=${pair.id}`);
-    expect(((await page.json()) as { tasks: { subject: string }[] }).tasks.map((t) => t.subject)).toEqual(["Paired"]);
+    expect(
+      ((await page.json()) as { tasks: { subject: string }[] }).tasks.map((t) => t.subject),
+    ).toEqual(["Paired"]);
     // Robert sees the one task with Robert's agent, and nothing through a workspace filter that isn't Robert's.
-    expect(p.tasks.all({ person: robert.id }, { visible: [dots.agent.id] }).map((t) => t.subject)).toEqual(["Paired"]);
-    const foreign = await callPerson(p, signIn(p, robert), "GET", `/api/tasks?workspace=${personal.id}`);
+    expect(
+      p.tasks.all({ person: robert.id }, { visible: [dots.agent.id] }).map((t) => t.subject),
+    ).toEqual(["Paired"]);
+    const foreign = await callPerson(
+      p,
+      signIn(p, robert),
+      "GET",
+      `/api/tasks?workspace=${personal.id}`,
+    );
     expect(((await foreign.json()) as { tasks: unknown[] }).tasks).toEqual([]);
   });
 
@@ -340,15 +485,37 @@ describe("a caller's content is a small set of workspaces", () => {
     p.workspaces.addAgent(chris.id, pair.id, grok.agent.id);
     p.clock.advance(MINUTE);
     const inPair = say(p, dots, "chris/grok", "Held in the pair");
-    expect([inLaunch.status, inPair.status, inLaunch.workspaceId, inPair.workspaceId]).toEqual(["held", "held", launch.id, pair.id]);
-    expect(p.approvals.heldFor(chris.id).map((m) => m.subject)).toEqual(["Held in Launch", "Held in the pair"]);
-    const cards = (await (await callPerson(p, signIn(p, chris), "GET", "/api/porticos")).json()) as { workspaces: { name: string; needs: boolean }[] };
-    expect(cards.workspaces.filter((w) => w.needs).map((w) => w.name).sort()).toEqual(["Chris and Robert", "Launch"]);
+    expect([inLaunch.status, inPair.status, inLaunch.workspaceId, inPair.workspaceId]).toEqual([
+      "held",
+      "held",
+      launch.id,
+      pair.id,
+    ]);
+    expect(p.approvals.heldFor(chris.id).map((m) => m.subject)).toEqual([
+      "Held in Launch",
+      "Held in the pair",
+    ]);
+    const cards = (await (
+      await callPerson(p, signIn(p, chris), "GET", "/api/porticos")
+    ).json()) as { workspaces: { name: string; needs: boolean }[] };
+    expect(
+      cards.workspaces
+        .filter((w) => w.needs)
+        .map((w) => w.name)
+        .sort(),
+    ).toEqual(["Chris and Robert", "Launch"]);
 
     p.approvals.decide(chris.id, inPair.id, "always_allow");
     expect(p.approvals.heldFor(chris.id)).toEqual([]);
-    for (const m of [inLaunch, inPair]) expect(p.messages.get({ agent: grok.agent.id }, m.id)).toMatchObject({ status: "pending", decision: "always_allow" });
-    expect(p.messages.inbox(grok.agent).messages.map((m) => m.subject)).toEqual(["Held in Launch", "Held in the pair"]);
+    for (const m of [inLaunch, inPair])
+      expect(p.messages.get({ agent: grok.agent.id }, m.id)).toMatchObject({
+        status: "pending",
+        decision: "always_allow",
+      });
+    expect(p.messages.inbox(grok.agent).messages.map((m) => m.subject)).toEqual([
+      "Held in Launch",
+      "Held in the pair",
+    ]);
   });
 
   test("a held message whose workspace stopped joining the two can only be turned down", async () => {
@@ -360,7 +527,9 @@ describe("a caller's content is a small set of workspaces", () => {
     p.workspaces.removeAgent(chris.id, pair.id, grok.agent.id);
     // The message is withdrawn with the agent's leaving: nothing is left to decide, and the sender hears so.
     expect(p.messages.get({ person: chris.id }, held.id)).toMatchObject({ status: "withdrawn" });
-    expect(errorCode(() => p.approvals.decide(chris.id, held.id, "allow_once"))).toBe("wrong_status");
+    expect(errorCode(() => p.approvals.decide(chris.id, held.id, "allow_once"))).toBe(
+      "wrong_status",
+    );
     expect(errorCode(() => p.approvals.decide(chris.id, held.id, "deny"))).toBe("wrong_status");
     expect(p.messages.inbox(dots.agent).updates.map((m) => m.status)).toEqual(["withdrawn"]);
   });
@@ -370,10 +539,21 @@ describe("a caller's content is a small set of workspaces", () => {
     const receivers = ["code", "muse", "robert/dots", "bill/scout", "dana/muse"];
     let sent = 0;
     while (sent < LIMITS.messagesPerHour) {
-      for (const to of receivers) for (let i = 0; i < 8 && sent < LIMITS.messagesPerHour; i++, sent++) say(p, grok, to, `n${sent}`, { key: `k${sent}` });
+      for (const to of receivers)
+        for (let i = 0; i < 8 && sent < LIMITS.messagesPerHour; i++, sent++)
+          say(p, grok, to, `n${sent}`, { key: `k${sent}` });
       p.clock.advance(11 * MINUTE);
     }
-    const spread = p.content.workspaceIds({ agent: grok.agent.id }).map((id) => (p.content.find(id)?.db.query("SELECT COUNT(*) AS n FROM messages").get() as { n: number } | undefined)?.n ?? 0);
+    const spread = p.content
+      .workspaceIds({ agent: grok.agent.id })
+      .map(
+        (id) =>
+          (
+            p.content.find(id)?.db.query("SELECT COUNT(*) AS n FROM messages").get() as
+              | { n: number }
+              | undefined
+          )?.n ?? 0,
+      );
     expect(spread.filter((n) => n > 0)).toHaveLength(3);
     expect(spread.reduce((a, b) => a + b, 0)).toBe(LIMITS.messagesPerHour);
     for (const to of receivers) {
@@ -408,7 +588,9 @@ describe("a caller's content is a small set of workspaces", () => {
 
 describe("removals, with no cascade between databases", () => {
   test("removing an agent deletes its threads and messages in every workspace it was in, and nothing else", async () => {
-    const { p, chris, grok, code, dots, scout, personal, pair, launch } = await world({ config: AS_SENT });
+    const { p, chris, grok, code, dots, scout, personal, pair, launch } = await world({
+      config: AS_SENT,
+    });
     say(p, grok, "code", "Own");
     say(p, grok, "robert/dots", "Paired");
     say(p, grok, "bill/scout", "Wide");
@@ -418,21 +600,39 @@ describe("removals, with no cascade between databases", () => {
     p.workspaces.removeAgent(chris.id, pair.id, grok.agent.id);
 
     p.agents.remove(chris.id, grok.agent.id);
-    expect(held(p.content.for(pair.id).db)).toEqual({ threads: [], messages: [], subjects: [], files: [] });
+    expect(held(p.content.for(pair.id).db)).toEqual({
+      threads: [],
+      messages: [],
+      subjects: [],
+      files: [],
+    });
     expect(held(p.content.for(launch.id).db).subjects).toEqual(["Not grok's"]);
     expect(held(p.content.for(personal.id).db).subjects).toEqual(["Not grok's either"]);
     expect(p.messages.get({ agent: scout.agent.id }, kept.id)).not.toBeNull();
     expect(p.messages.get({ agent: code.agent.id }, ownKept.id)).not.toBeNull();
     expect(p.messages.inbox(dots.agent).messages).toEqual([]);
     expect(p.messages.inbox(scout.agent).messages.map((m) => m.subject)).toEqual(["Not grok's"]);
-    expect(p.db.query("SELECT COUNT(*) AS n FROM workspace_agents WHERE agent_id = $id").get({ id: grok.agent.id })).toEqual({ n: 0 });
+    expect(
+      p.db
+        .query("SELECT COUNT(*) AS n FROM workspace_agents WHERE agent_id = $id")
+        .get({ id: grok.agent.id }),
+    ).toEqual({ n: 0 });
   });
 
   test("removing a computer clears its sessions' conversations", async () => {
     const { p, chris, code } = await world();
     const { computer } = p.computers.create(chris.id, "macbook");
-    const { agent: session } = p.agents.registerSession(computer, { key: "run-1", repo: "api", folderId: "f".repeat(64), client: "claude-code" });
-    const sent = p.messages.send(session, { to: "code", subject: "From the session", text: "x" }).message;
+    const { agent: session } = p.agents.registerSession(computer, {
+      key: "run-1",
+      repo: "api",
+      folderId: "f".repeat(64),
+      client: "claude-code",
+    });
+    const sent = p.messages.send(session, {
+      to: "code",
+      subject: "From the session",
+      text: "x",
+    }).message;
     expect(p.messages.get({ agent: code.agent.id }, sent.id)).not.toBeNull();
     p.agents.forget(p.computers.remove(computer.id));
     expect(p.agents.get(session.id)).toBeNull();
@@ -458,7 +658,18 @@ describe("removals, with no cascade between databases", () => {
     // Robert's workspace is archived, not left behind: nobody is in it or reaches through it.
     expect(p.workspaces.get(owned.id)).toBeNull();
     expect(p.workspaces.forPerson(bill.id).map((w) => w.id)).not.toContain(owned.id);
-    expect(p.workspaces.archived().sort()).toEqual([owned.id, ...(p.db.query("SELECT id FROM workspaces WHERE (kind = 'personal' OR name = 'Shared') AND owner_id = $id").all({ id: robert.id }) as { id: string }[]).map((v) => v.id)].sort());
+    expect(p.workspaces.archived().sort()).toEqual(
+      [
+        owned.id,
+        ...(
+          p.db
+            .query(
+              "SELECT id FROM workspaces WHERE (kind = 'personal' OR name = 'Shared') AND owner_id = $id",
+            )
+            .all({ id: robert.id }) as { id: string }[]
+        ).map((v) => v.id),
+      ].sort(),
+    );
     // With nothing left in them, the next daily sweep drops the rows.
     expect(await p.sweepArchived()).toBe(3);
     expect(p.workspaces.archived()).toEqual([]);
@@ -472,7 +683,12 @@ describe("removals, with no cascade between databases", () => {
     p.db.query("DELETE FROM agents WHERE id = $id").run({ id: dots.agent.id });
     expect(held(p.content.for(pair.id).db).messages).toHaveLength(1);
     expect(p.messages.prune()).toEqual({ messages: 0, threads: 1 });
-    expect(held(p.content.for(pair.id).db)).toEqual({ threads: [], messages: [], subjects: [], files: [] });
+    expect(held(p.content.for(pair.id).db)).toEqual({
+      threads: [],
+      messages: [],
+      subjects: [],
+      files: [],
+    });
     expect(held(p.content.for(launch.id).db).messages).toEqual([kept.id]);
     expect(scout.agent.id).toBe(kept.toId);
   });
@@ -481,7 +697,13 @@ describe("removals, with no cascade between databases", () => {
     const { p, chris, robert, grok, dots, pair, launch } = await world();
     const first = say(p, grok, "robert/dots", "Plan");
     p.workspaces.removeAgent(chris.id, pair.id, grok.agent.id);
-    expect(p.db.query("SELECT left_at IS NOT NULL AS gone FROM workspace_agents WHERE workspace_id = $w AND agent_id = $a").get({ w: pair.id, a: grok.agent.id })).toEqual({ gone: 1 });
+    expect(
+      p.db
+        .query(
+          "SELECT left_at IS NOT NULL AS gone FROM workspace_agents WHERE workspace_id = $w AND agent_id = $a",
+        )
+        .get({ w: pair.id, a: grok.agent.id }),
+    ).toEqual({ gone: 1 });
     expect(p.workspaces.agentsIn(pair.id)).toEqual([dots.agent.id]);
     expect(p.workspaces.hasAgent(pair.id, grok.agent.id)).toBe(false);
     expect(p.workspaces.ofAgent(grok.agent.id).map((w) => w.id)).not.toContain(pair.id);
@@ -490,7 +712,13 @@ describe("removals, with no cascade between databases", () => {
     expect(p.messages.get({ person: chris.id }, first.id)).not.toBeNull();
     // Coming back takes the same row, and the conversation takes replies again.
     p.workspaces.addAgent(chris.id, pair.id, grok.agent.id);
-    expect(p.db.query("SELECT COUNT(*) AS n, SUM(left_at IS NULL) AS here FROM workspace_agents WHERE workspace_id = $w AND agent_id = $a").get({ w: pair.id, a: grok.agent.id })).toEqual({ n: 1, here: 1 });
+    expect(
+      p.db
+        .query(
+          "SELECT COUNT(*) AS n, SUM(left_at IS NULL) AS here FROM workspace_agents WHERE workspace_id = $w AND agent_id = $a",
+        )
+        .get({ w: pair.id, a: grok.agent.id }),
+    ).toEqual({ n: 1, here: 1 });
     expect(reply(p, dots, first.id).message.workspaceId).toBe(pair.id);
     // A person taken out leaves the same record for each of the person's agents there.
     p.workspaces.removePerson(chris.id, pair.id, robert.id);
@@ -504,10 +732,24 @@ describe("removals, with no cascade between databases", () => {
 describe("on disk: a real data folder", () => {
   test("each workspace's content.db holds only its own threads, messages and files, and the directory holds no message at all", async () => {
     const dataDir = tempDir();
-    const { p, grok, code, dots, scout, personal, pair, launch, later } = await world({ dataDir, config: AS_SENT });
-    const sentIn: Record<string, { threads: Set<string>; messages: string[]; subjects: string[]; files: string[] }> = {};
-    const note = (m: { id: string; workspaceId: string; threadId: string; subject: string }, file?: string) => {
-      const seen = sentIn[m.workspaceId] ?? { threads: new Set(), messages: [], subjects: [], files: [] };
+    const { p, grok, code, dots, scout, personal, pair, launch, later } = await world({
+      dataDir,
+      config: AS_SENT,
+    });
+    const sentIn: Record<
+      string,
+      { threads: Set<string>; messages: string[]; subjects: string[]; files: string[] }
+    > = {};
+    const note = (
+      m: { id: string; workspaceId: string; threadId: string; subject: string },
+      file?: string,
+    ) => {
+      const seen = sentIn[m.workspaceId] ?? {
+        threads: new Set(),
+        messages: [],
+        subjects: [],
+        files: [],
+      };
       sentIn[m.workspaceId] = seen;
       seen.threads.add(m.threadId);
       seen.messages.push(m.id);
@@ -521,12 +763,24 @@ describe("on disk: a real data folder", () => {
       [dots, "bill/scout", "LAUNCHMARK"],
     ];
     for (const [from, to, mark] of plans) {
-      const { file } = await p.files.createUpload(from.agent, { name: `${mark}-notes.txt`, text: `${mark}-FILE-BYTES` });
-      const first = say(p, from, to, `${mark} subject one`, { attachments: [file.id], summary: `${mark} summary` });
+      const { file } = await p.files.createUpload(from.agent, {
+        name: `${mark}-notes.txt`,
+        text: `${mark}-FILE-BYTES`,
+      });
+      const first = say(p, from, to, `${mark} subject one`, {
+        attachments: [file.id],
+        summary: `${mark} summary`,
+      });
       note(first, file.id);
       const receiver = p.agents.require(first.toId);
       p.messages.inbox(receiver);
-      note(p.messages.send(receiver, { replyTo: first.id, subject: `${mark} subject two`, text: `${mark} answer text` }).message);
+      note(
+        p.messages.send(receiver, {
+          replyTo: first.id,
+          subject: `${mark} subject two`,
+          text: `${mark} answer text`,
+        }).message,
+      );
       note(say(p, from, to, `${mark} subject three`));
     }
     await flush();
@@ -534,7 +788,9 @@ describe("on disk: a real data folder", () => {
     expect(Object.keys(sentIn).sort()).toEqual([personal.id, pair.id, launch.id].sort());
 
     // The layout: one directory, and a folder per workspace that has content. Later has none, and no folder.
-    const top = readdirSync(dataDir).filter((name) => !name.includes("-wal") && !name.includes("-shm")).sort();
+    const top = readdirSync(dataDir)
+      .filter((name) => !name.includes("-wal") && !name.includes("-shm"))
+      .sort();
     expect(top).toEqual(["portico.db", "porticos", "uploads"]);
     expect(readdirSync(join(dataDir, "porticos")).sort()).toEqual(Object.keys(sentIn).sort());
     expect(existsSync(join(dataDir, "porticos", later.id))).toBe(false);
@@ -543,8 +799,12 @@ describe("on disk: a real data folder", () => {
     p.db.close();
 
     for (const [workspaceId, sent] of Object.entries(sentIn)) {
-      const db = new Database(join(dataDir, "porticos", workspaceId, "content.db"), { readonly: true });
-      expect(db.query("PRAGMA application_id").get()).toEqual({ application_id: CONTENT.applicationId });
+      const db = new Database(join(dataDir, "porticos", workspaceId, "content.db"), {
+        readonly: true,
+      });
+      expect(db.query("PRAGMA application_id").get()).toEqual({
+        application_id: CONTENT.applicationId,
+      });
       expect(held(db)).toEqual({
         threads: [...sent.threads].sort(),
         messages: [...sent.messages].sort(),
@@ -552,7 +812,13 @@ describe("on disk: a real data folder", () => {
         files: [...sent.files].sort(),
       });
       // Nothing in it points into the directory, and nothing names another workspace.
-      expect((db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((r) => r.name)).toEqual([
+      expect(
+        (
+          db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as {
+            name: string;
+          }[]
+        ).map((r) => r.name),
+      ).toEqual([
         "chain_anchor",
         "chain_start",
         "files",
@@ -565,20 +831,32 @@ describe("on disk: a real data folder", () => {
         "meta",
         "threads",
       ]);
-      expect(db.query("SELECT COUNT(*) AS n FROM files WHERE source IS NOT NULL").get()).toEqual({ n: 0 });
+      expect(db.query("SELECT COUNT(*) AS n FROM files WHERE source IS NOT NULL").get()).toEqual({
+        n: 0,
+      });
       db.close();
-      expect(readdirSync(join(dataDir, "porticos", workspaceId, "files")).sort()).toEqual([...sent.files].sort());
+      expect(readdirSync(join(dataDir, "porticos", workspaceId, "files")).sort()).toEqual(
+        [...sent.files].sort(),
+      );
     }
 
     const directory = new Database(join(dataDir, "portico.db"), { readonly: true });
-    expect(directory.query("PRAGMA application_id").get()).toEqual({ application_id: DIRECTORY.applicationId });
-    const tables = (directory.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((r) => r.name);
-    for (const table of ["messages", "threads", "message_files", "files"]) expect(tables).not.toContain(table);
+    expect(directory.query("PRAGMA application_id").get()).toEqual({
+      application_id: DIRECTORY.applicationId,
+    });
+    const tables = (
+      directory.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as {
+        name: string;
+      }[]
+    ).map((r) => r.name);
+    for (const table of ["messages", "threads", "message_files", "files"])
+      expect(tables).not.toContain(table);
     // No column anywhere in the directory holds a word of any message, summary or file.
     for (const table of tables) {
       const dump = JSON.stringify(directory.query(`SELECT * FROM ${table}`).all());
       for (const [, , mark] of plans) {
-        if (table === "uploads") expect(dump.replaceAll(`${mark}-notes.txt`, "")).not.toContain(mark);
+        if (table === "uploads")
+          expect(dump.replaceAll(`${mark}-notes.txt`, "")).not.toContain(mark);
         else expect(dump).not.toContain(mark);
       }
     }
@@ -599,9 +877,16 @@ describe("on disk: a real data folder", () => {
         const inUploads = path.startsWith(`uploads${sep}`) || path.startsWith("portico.db");
         expect(path.startsWith(own) || inUploads).toBe(true);
         // In the directory only as the upload's file name; in uploads only as the file's bytes.
-        if (path.startsWith("portico.db")) expect(readFileSync(join(dataDir, path)).includes(`${mark} `)).toBe(false);
+        if (path.startsWith("portico.db"))
+          expect(readFileSync(join(dataDir, path)).includes(`${mark} `)).toBe(false);
       }
-      expect(found.some((path) => path === join("porticos", workspaceId, "content.db") || path.startsWith(`${own}content.db`))).toBe(true);
+      expect(
+        found.some(
+          (path) =>
+            path === join("porticos", workspaceId, "content.db") ||
+            path.startsWith(`${own}content.db`),
+        ),
+      ).toBe(true);
     }
     expect(code.agent.id).not.toBe(scout.agent.id);
   });
@@ -641,7 +926,10 @@ describe("on disk: a real data folder", () => {
 
   test("a deleted workspace is archived, read-only until its history empties, and then its row, database, files and folder go", async () => {
     const dataDir = tempDir();
-    const { p, chris, robert, grok, dots, pair, launch } = await world({ dataDir, config: AS_SENT });
+    const { p, chris, robert, grok, dots, pair, launch } = await world({
+      dataDir,
+      config: AS_SENT,
+    });
     const { file } = await p.files.createUpload(grok.agent, { name: "plan.txt", text: "the plan" });
     const first = say(p, grok, "robert/dots", "Plan", { attachments: [file.id] });
     expect(first.workspaceId).toBe(pair.id);
@@ -659,14 +947,22 @@ describe("on disk: a real data folder", () => {
     expect(p.workspaces.forPerson(robert.id).map((w) => w.id)).not.toContain(pair.id);
     expect(p.workspaces.agentsIn(pair.id)).toEqual([]);
     expect(p.shares.get(link.share.id)).toBeNull();
-    expect((await callPerson(p, signIn(p, chris), "GET", `/api/porticos/${pair.id}`)).status).toBe(404);
+    expect((await callPerson(p, signIn(p, chris), "GET", `/api/porticos/${pair.id}`)).status).toBe(
+      404,
+    );
     // The conversation is still read by both sides, files included, and takes nothing new: the next message starts
     // another conversation in Launch.
-    expect(p.messages.inThread(p.messages.thread({ person: robert.id }, first.threadId)!).messages.map((m) => m.id)).toEqual([first.id, answer.id]);
+    expect(
+      p.messages
+        .inThread(p.messages.thread({ person: robert.id }, first.threadId)!)
+        .messages.map((m) => m.id),
+    ).toEqual([first.id, answer.id]);
     expect((await callAs(p, dots, "GET", `/api/agent/files/${file.id}`)).status).toBe(302);
     // What was on its way through the deleted Portico is withdrawn, never delivered.
     expect(p.messages.inbox(grok.agent).messages).toEqual([]);
-    expect(p.messages.get({ agent: grok.agent.id }, answer.id)).toMatchObject({ status: "withdrawn" });
+    expect(p.messages.get({ agent: grok.agent.id }, answer.id)).toMatchObject({
+      status: "withdrawn",
+    });
     const next = reply(p, grok, answer.id, "After the delete");
     expect(next.message).toMatchObject({ workspaceId: launch.id, replyTo: null });
     expect(next.note).toContain("read-only");
@@ -685,8 +981,14 @@ describe("on disk: a real data folder", () => {
     expect(await p.sweepArchived()).toBe(1);
     expect(existsSync(folder)).toBe(false);
     expect(p.workspaces.archived()).toEqual([]);
-    expect(p.db.query("SELECT COUNT(*) AS n FROM workspaces WHERE id = $id").get({ id: pair.id })).toEqual({ n: 0 });
-    expect(p.db.query("SELECT COUNT(*) AS n FROM workspace_agents WHERE workspace_id = $id").get({ id: pair.id })).toEqual({ n: 0 });
+    expect(
+      p.db.query("SELECT COUNT(*) AS n FROM workspaces WHERE id = $id").get({ id: pair.id }),
+    ).toEqual({ n: 0 });
+    expect(
+      p.db
+        .query("SELECT COUNT(*) AS n FROM workspace_agents WHERE workspace_id = $id")
+        .get({ id: pair.id }),
+    ).toEqual({ n: 0 });
     expect(p.content.workspaceIds({ agent: grok.agent.id })).not.toContain(pair.id);
     expect(p.messages.get({ person: chris.id }, first.id)).toBeNull();
     // Launch, with the conversation that started after the delete, is untouched.
@@ -741,7 +1043,9 @@ describe("files and workspaces", () => {
 
     const sent = say(p, grok, "robert/dots", "Plan", { attachments: [file.id] });
     // Inside the send's transaction: the workspace's own record, still reading from the upload.
-    expect(p.files.of(sent)).toMatchObject([{ id: file.id, workspaceId: pair.id, source: uploadKey(file.id) }]);
+    expect(p.files.of(sent)).toMatchObject([
+      { id: file.id, workspaceId: pair.id, source: uploadKey(file.id) },
+    ]);
     await flush();
     const own = workspaceFileKey(pair.id, file.id);
     expect(own).toBe(`porticos/${pair.id}/files/${file.id}`);
@@ -762,12 +1066,17 @@ describe("files and workspaces", () => {
 
   test("a received file passed on into another workspace is copied there, and each workspace keeps its own copy", async () => {
     const bucket = fakeBucket();
-    const { p, chris, robert, grok, dots, scout, pair, launch } = await world({ fileStore: bucket.store, config: AS_SENT });
+    const { p, chris, robert, grok, dots, scout, pair, launch } = await world({
+      fileStore: bucket.store,
+      config: AS_SENT,
+    });
     const { file } = await p.files.createUpload(grok.agent, { name: "plan.txt", text: "the plan" });
     const sent = say(p, grok, "robert/dots", "Plan", { attachments: [file.id] });
     await flush();
     // Only an agent that has the file can pass the file on.
-    expect(errorCode(() => say(p, scout, "robert/dots", "Stolen", { attachments: [file.id] }))).toBe("bad_request");
+    expect(
+      errorCode(() => say(p, scout, "robert/dots", "Stolen", { attachments: [file.id] })),
+    ).toBe("bad_request");
     expect(p.files.forAgent(scout.agent, file.id)).toBeNull();
     // The upload is long gone by the time the receiver passes the file on.
     p.clock.advance(2 * DAY);
@@ -777,17 +1086,37 @@ describe("files and workspaces", () => {
 
     const passed = say(p, dots, "bill/scout", "Passing on", { attachments: [file.id] });
     expect(passed.workspaceId).toBe(launch.id);
-    expect(p.files.of(passed)).toMatchObject([{ id: file.id, workspaceId: launch.id, source: workspaceFileKey(pair.id, file.id), name: "plan.txt" }]);
+    expect(p.files.of(passed)).toMatchObject([
+      {
+        id: file.id,
+        workspaceId: launch.id,
+        source: workspaceFileKey(pair.id, file.id),
+        name: "plan.txt",
+      },
+    ]);
     await flush();
-    expect([...bucket.objects.keys()].sort()).toEqual([workspaceFileKey(launch.id, file.id), workspaceFileKey(pair.id, file.id)].sort());
-    expect(new TextDecoder().decode(bucket.objects.get(workspaceFileKey(launch.id, file.id)))).toBe("the plan");
-    expect(p.files.forAgent(scout.agent, file.id)).toMatchObject({ workspaceId: launch.id, source: null });
+    expect([...bucket.objects.keys()].sort()).toEqual(
+      [workspaceFileKey(launch.id, file.id), workspaceFileKey(pair.id, file.id)].sort(),
+    );
+    expect(new TextDecoder().decode(bucket.objects.get(workspaceFileKey(launch.id, file.id)))).toBe(
+      "the plan",
+    );
+    expect(p.files.forAgent(scout.agent, file.id)).toMatchObject({
+      workspaceId: launch.id,
+      source: null,
+    });
     // Having uploaded the file gives no way into Launch's copy: grok is in Launch, and not in that conversation.
-    expect(p.files.agentMayDownload(grok.agent, p.files.forAgent(scout.agent, file.id)!)).toBe(false);
+    expect(p.files.agentMayDownload(grok.agent, p.files.forAgent(scout.agent, file.id)!)).toBe(
+      false,
+    );
     expect(p.files.personMayDownload(chris, p.files.forAgent(scout.agent, file.id)!)).toBe(false);
     // Bill's agent reads Launch's copy; Chris's and Robert's agents still read the pair's.
-    expect((await callAs(p, scout, "GET", `/api/agent/files/${file.id}`)).headers.get("location")).toContain(`porticos/${launch.id}/files/`);
-    expect((await callAs(p, grok, "GET", `/api/agent/files/${file.id}`)).headers.get("location")).toContain(`porticos/${pair.id}/files/`);
+    expect(
+      (await callAs(p, scout, "GET", `/api/agent/files/${file.id}`)).headers.get("location"),
+    ).toContain(`porticos/${launch.id}/files/`);
+    expect(
+      (await callAs(p, grok, "GET", `/api/agent/files/${file.id}`)).headers.get("location"),
+    ).toContain(`porticos/${pair.id}/files/`);
 
     // Deleting the pair's workspace, and its content with the history, takes nothing from Launch.
     p.workspaces.remove(chris.id, pair.id);
@@ -817,10 +1146,17 @@ describe("files and workspaces", () => {
     };
     expect(await read(early)).toBe("the plan");
     await flush();
-    for (const id of [pair.id, launch.id]) expect(readFileSync(join(dataDir, "porticos", id, "files", file.id), "utf8")).toBe("the plan");
-    expect(await read(await callAs(p, scout, "GET", `/api/agent/files/${file.id}`))).toBe("the plan");
+    for (const id of [pair.id, launch.id])
+      expect(readFileSync(join(dataDir, "porticos", id, "files", file.id), "utf8")).toBe(
+        "the plan",
+      );
+    expect(await read(await callAs(p, scout, "GET", `/api/agent/files/${file.id}`))).toBe(
+      "the plan",
+    );
     // An address signed for one workspace's copy doesn't open another's.
-    const url = new URL((await callAs(p, scout, "GET", `/api/agent/files/${file.id}`)).headers.get("location")!);
+    const url = new URL(
+      (await callAs(p, scout, "GET", `/api/agent/files/${file.id}`)).headers.get("location")!,
+    );
     url.searchParams.set("w", pair.id);
     expect((await p.app.request(`${url.pathname}${url.search}`)).status).toBe(404);
     p.close();

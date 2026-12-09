@@ -49,7 +49,10 @@ export function inboxWaitMs(value: unknown): number {
   if (value === undefined || value === null || value === "") return 0;
   const seconds = typeof value === "string" ? Number(value) : value;
   if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 0) {
-    throw new PorticoError("bad_request", `wait must be a number of seconds, from 0 to ${LIMITS.maxInboxWaitSeconds}.`);
+    throw new PorticoError(
+      "bad_request",
+      `wait must be a number of seconds, from 0 to ${LIMITS.maxInboxWaitSeconds}.`,
+    );
   }
   return Math.round(Math.min(seconds, LIMITS.maxInboxWaitSeconds) * 1000);
 }

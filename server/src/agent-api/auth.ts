@@ -7,7 +7,9 @@ import type { Agent, Computer } from "../core/types";
 
 /** Who a bearer token (plus, for a computer token, a session key) speaks for. */
 /** A session also names its run: the process the session key came from. */
-export type Principal = { type: "agent"; agent: Agent; runId: string | null } | { type: "computer"; computer: Computer };
+export type Principal =
+  | { type: "agent"; agent: Agent; runId: string | null }
+  | { type: "computer"; computer: Computer };
 
 export interface Resolver {
   /** Portico's public URL, for the 401's pointer to the OAuth metadata. */
@@ -36,14 +38,24 @@ export function bearer(authorization: string | undefined): string | null {
 /** What a request's proof must be for: its method, the addresses it may be known by, and its token. */
 export function proofInput(c: Context, publicUrl: string, token: string): ProofInput {
   const path = new URL(c.req.url).pathname;
-  return { proof: c.req.header("dpop"), method: c.req.method, urls: [`${publicUrl}${path}`, c.req.url], token };
+  return {
+    proof: c.req.header("dpop"),
+    method: c.req.method,
+    urls: [`${publicUrl}${path}`, c.req.url],
+    token,
+  };
 }
 
 /**
  * Tokens are looked up by hash on every request, so a removed agent's or computer's token fails at once. An app's
  * token and a connector's access token name an agent; a computer token plus a registered session key names a session.
  */
-export function makeResolver(agents: Agents, computers: Computers, publicUrl: () => string, keys?: SigningKeys): Resolver {
+export function makeResolver(
+  agents: Agents,
+  computers: Computers,
+  publicUrl: () => string,
+  keys?: SigningKeys,
+): Resolver {
   const principal: Resolver["principal"] = (authorization, sessionKey) => {
     const token = bearer(authorization);
     if (!token) return null;
@@ -67,7 +79,11 @@ export function makeResolver(agents: Agents, computers: Computers, publicUrl: ()
     authenticate: (c, opts = {}) => {
       const authorization = c.req.header("authorization");
       const token = bearer(authorization);
-      if (!token || !keys) return principal(authorization, opts.session === false ? undefined : c.req.header("x-portico-session"));
+      if (!token || !keys)
+        return principal(
+          authorization,
+          opts.session === false ? undefined : c.req.header("x-portico-session"),
+        );
       // The key first, by the token alone: a computer token whose session isn't registered yet still has to prove it.
       const holder = principal(authorization);
       if (!holder) return null;
@@ -80,12 +96,16 @@ export function makeResolver(agents: Agents, computers: Computers, publicUrl: ()
         if (bound) keys.prove(bound, input);
         else keys.require({ agentId: holder.agent.id }, input);
       }
-      return opts.session === false ? holder : principal(authorization, c.req.header("x-portico-session"));
+      return opts.session === false
+        ? holder
+        : principal(authorization, c.req.header("x-portico-session"));
     },
   };
 }
 
-export type AgentEnv = { Variables: { agent: Agent; runId: string | null; signedIn: () => boolean } };
+export type AgentEnv = {
+  Variables: { agent: Agent; runId: string | null; signedIn: () => boolean };
+};
 
 /** For a computer token whose session key isn't registered: before the first hello, or after a refused registration. */
 const NOT_REGISTERED =
@@ -95,7 +115,12 @@ const NOT_REGISTERED =
  * The 401 every agent route answers, with where a connector finds how to sign in. Built from the public URL: behind a
  * proxy that ends TLS, the request's own URL would say http.
  */
-export function unauthorized(c: Context, resolver: Pick<Resolver, "publicUrl">, message = "Missing or invalid bearer token.", code: "unauthorized" | "key_required" = "unauthorized"): Response {
+export function unauthorized(
+  c: Context,
+  resolver: Pick<Resolver, "publicUrl">,
+  message = "Missing or invalid bearer token.",
+  code: "unauthorized" | "key_required" = "unauthorized",
+): Response {
   return c.json({ error: code, message }, 401, {
     "WWW-Authenticate": `Bearer resource_metadata="${resolver.publicUrl()}/.well-known/oauth-protected-resource"`,
   });
@@ -109,14 +134,19 @@ export function unauthorized(c: Context, resolver: Pick<Resolver, "publicUrl">, 
  * that waits on something its caller controls asks it again before it stores anything. A person's session is asked
  * about the same way on the person's routes (loadPerson sets its own check for readJson).
  */
-export function signedIn(c: Context, resolver: Pick<Resolver, "agent">, agent: Agent): () => boolean {
+export function signedIn(
+  c: Context,
+  resolver: Pick<Resolver, "agent">,
+  agent: Agent,
+): () => boolean {
   const authorization = c.req.header("authorization");
   const sessionKey = c.req.header("x-portico-session");
   return () => resolver.agent(authorization, sessionKey)?.id === agent.id;
 }
 
 /** What a replaced app key is told when it tries to set up wake-ups. */
-export const KEY_REPLACED = "This key was replaced, so it sets up no wake-ups. Use the key that replaced it.";
+export const KEY_REPLACED =
+  "This key was replaced, so it sets up no wake-ups. Use the key that replaced it.";
 
 /**
  * Answers 401 without a valid bearer token, or without the proof a key-bound one needs; otherwise sets c.var.agent,
@@ -128,7 +158,11 @@ export function requireAgent(resolver: Resolver): MiddlewareHandler<AgentEnv> {
     try {
       found = resolver.authenticate(c);
     } catch (err) {
-      if (err instanceof PorticoError && (err.code === "unauthorized" || err.code === "key_required")) return unauthorized(c, resolver, err.message, err.code);
+      if (
+        err instanceof PorticoError &&
+        (err.code === "unauthorized" || err.code === "key_required")
+      )
+        return unauthorized(c, resolver, err.message, err.code);
       throw err;
     }
     if (found?.type !== "agent") {
@@ -144,5 +178,6 @@ export function requireAgent(resolver: Resolver): MiddlewareHandler<AgentEnv> {
 
 /** Sessions only: deliveries and status reports. */
 export function requireSession(agent: Agent, what: string): void {
-  if (agent.type !== "session") throw new PorticoError("not_allowed", `Only sessions on a computer ${what}.`);
+  if (agent.type !== "session")
+    throw new PorticoError("not_allowed", `Only sessions on a computer ${what}.`);
 }

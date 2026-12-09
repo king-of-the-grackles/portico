@@ -7,12 +7,22 @@ import { captureLog, type FakeThread, fakeCodex, waitFor } from "./helpers";
 const FOLDER = "/work/api";
 
 const waiting = (count: number): Inbox => ({
-  messages: Array.from({ length: count }, (_, i) => ({ id: `m${i}`, framed_message: `<portico-message id="m${i}">hi</portico-message>` }) as MessageDelivery),
+  messages: Array.from(
+    { length: count },
+    (_, i) =>
+      ({
+        id: `m${i}`,
+        framed_message: `<portico-message id="m${i}">hi</portico-message>`,
+      }) as MessageDelivery,
+  ),
   updates: [],
 });
 
 /** Conversations in Codex, a link per bridge, and a stand-in Portico that holds `inbox` until it's acked. */
-function setup(threads: Record<string, FakeThread>, opts: { inbox?: Inbox; noAppServer?: boolean } = {}) {
+function setup(
+  threads: Record<string, FakeThread>,
+  opts: { inbox?: Inbox; noAppServer?: boolean } = {},
+) {
   const codex = fakeCodex(threads);
   const acks: DeliveryAck[] = [];
   let inbox = opts.inbox ?? waiting(0);
@@ -36,7 +46,9 @@ function setup(threads: Record<string, FakeThread>, opts: { inbox?: Inbox; noApp
     let wakeChanges = 0;
     const link = new CodexConversation({
       cwd,
-      connect: opts.noAppServer ? () => Promise.reject(new AppServerError("closed", "No Codex app-server is running.")) : codex.connect,
+      connect: opts.noAppServer
+        ? () => Promise.reject(new AppServerError("closed", "No Codex app-server is running."))
+        : codex.connect,
       client,
       prompt: (items) => `Portico: ${items.messages.map((m) => m.id).join(", ")}`,
       log: logs.log,
@@ -49,7 +61,12 @@ function setup(threads: Record<string, FakeThread>, opts: { inbox?: Inbox; noApp
     links.set(threadId, link);
     return { link, reports, wakeChanges: () => wakeChanges };
   };
-  return { codex, acks, bridge, logs, hold: (next: Inbox) => {
+  return {
+    codex,
+    acks,
+    bridge,
+    logs,
+    hold: (next: Inbox) => {
       inbox = next;
     },
   };
@@ -59,7 +76,11 @@ const idle = { type: "idle" };
 
 describe("a Codex conversation's link to its conversation", () => {
   test("finds its own conversation among the folder's, says it can wake, and reports Codex's status", async () => {
-    const { codex, bridge } = setup({ a: { cwd: FOLDER, status: idle }, b: { cwd: FOLDER, status: idle }, c: { cwd: "/work/web", status: idle } });
+    const { codex, bridge } = setup({
+      a: { cwd: FOLDER, status: idle },
+      b: { cwd: FOLDER, status: idle },
+      c: { cwd: "/work/web", status: idle },
+    });
     const a = bridge("a");
     const b = bridge("b");
     a.link.start();
@@ -71,7 +92,9 @@ describe("a Codex conversation's link to its conversation", () => {
     expect(a.wakeChanges()).toBe(1);
     expect(a.reports).toEqual(["idle"]);
     // Only conversations in the bridge's folder are asked.
-    const asked = codex.requests.filter((r) => r.method === "mcpServer/tool/call").map((r) => r.params.threadId);
+    const asked = codex.requests
+      .filter((r) => r.method === "mcpServer/tool/call")
+      .map((r) => r.params.threadId);
     expect(asked).not.toContain("c");
     codex.setStatus("a", { type: "active", activeFlags: [] });
     codex.setStatus("a", { type: "active", activeFlags: ["waitingOnApproval"] });
@@ -82,13 +105,24 @@ describe("a Codex conversation's link to its conversation", () => {
   test("answers another bridge's identify call without taking its conversation", () => {
     const { bridge } = setup({});
     const { link } = bridge("a");
-    const answer = link.called(IDENTIFY_TOOL, { nonce: "someone-else", thread: "b" }, { threadId: "b" });
+    const answer = link.called(
+      IDENTIFY_TOOL,
+      { nonce: "someone-else", thread: "b" },
+      { threadId: "b" },
+    );
     expect(answer?.content).toEqual([{ type: "text", text: "Another conversation." }]);
     expect(link.called("list_agents", {}, { threadId: "b" })).toBeNull();
   });
 
   test("a subagent's bridge never wakes or reports", async () => {
-    const { bridge } = setup({ s: { cwd: FOLDER, status: idle, source: { subAgent: { thread_spawn: {} } }, parentThreadId: "a" } });
+    const { bridge } = setup({
+      s: {
+        cwd: FOLDER,
+        status: idle,
+        source: { subAgent: { thread_spawn: {} } },
+        parentThreadId: "a",
+      },
+    });
     const s = bridge("s");
     s.link.start();
     await s.link.settled(1000);
@@ -118,7 +152,10 @@ describe("a Codex conversation's link to its conversation", () => {
   });
 
   test("a nudge while idle starts a turn with what's waiting, then acks it", async () => {
-    const { codex, acks, bridge } = setup({ a: { cwd: FOLDER, status: idle } }, { inbox: waiting(2) });
+    const { codex, acks, bridge } = setup(
+      { a: { cwd: FOLDER, status: idle } },
+      { inbox: waiting(2) },
+    );
     const a = bridge("a");
     a.link.start();
     await a.link.settled(1000);
@@ -130,9 +167,24 @@ describe("a Codex conversation's link to its conversation", () => {
   });
 
   test("a notice the conversation waits on starts a turn by itself and is acked once; a notice about who came or went starts none", async () => {
-    const answer = { id: "n-answer", at: "2026-10-27T10:00:00.000Z", text: "Answered", framed_message: '<portico-answer question_id="q1" status="answered">Answered</portico-answer>', wake: true };
-    const membership = { id: "n-joined", at: "2026-10-27T10:00:01.000Z", text: "Dana came in", framed_message: "<portico-notice>Dana came in</portico-notice>" };
-    const { codex, acks, bridge, hold } = setup({ a: { cwd: FOLDER, status: idle } }, { inbox: { messages: [], updates: [], notices: [membership] } });
+    const answer = {
+      id: "n-answer",
+      at: "2026-10-27T10:00:00.000Z",
+      text: "Answered",
+      framed_message:
+        '<portico-answer question_id="q1" status="answered">Answered</portico-answer>',
+      wake: true,
+    };
+    const membership = {
+      id: "n-joined",
+      at: "2026-10-27T10:00:01.000Z",
+      text: "Dana came in",
+      framed_message: "<portico-notice>Dana came in</portico-notice>",
+    };
+    const { codex, acks, bridge, hold } = setup(
+      { a: { cwd: FOLDER, status: idle } },
+      { inbox: { messages: [], updates: [], notices: [membership] } },
+    );
     const { link } = bridge("a");
     link.start();
     await link.settled(1000);
@@ -157,7 +209,9 @@ describe("a Codex conversation's link to its conversation", () => {
   });
 
   test("a nudge while busy waits for the turn to end; a nudge with nothing waiting starts nothing", async () => {
-    const { codex, acks, bridge, hold } = setup({ a: { cwd: FOLDER, status: { type: "active", activeFlags: [] } } });
+    const { codex, acks, bridge, hold } = setup({
+      a: { cwd: FOLDER, status: { type: "active", activeFlags: [] } },
+    });
     const { link } = bridge("a");
     link.start();
     await link.settled(1000);
@@ -177,7 +231,10 @@ describe("a Codex conversation's link to its conversation", () => {
   });
 
   test("a turn that doesn't start acks nothing, and is tried again", async () => {
-    const { codex, acks, bridge, logs } = setup({ a: { cwd: FOLDER, status: idle } }, { inbox: waiting(1) });
+    const { codex, acks, bridge, logs } = setup(
+      { a: { cwd: FOLDER, status: idle } },
+      { inbox: waiting(1) },
+    );
     const { link } = bridge("a");
     link.start();
     await link.settled(1000);

@@ -16,8 +16,17 @@ export function stateDir(env: Record<string, string | undefined>): string {
 const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** StopFailure's error types, as Claude Code documents them. Any other value is kept as `unknown`. */
 const FAILURES = new Set([
-  "rate_limit", "authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error", "invalid_request",
-  "model_not_found", "server_error", "max_output_tokens", "cloud_credential_error", "unknown",
+  "rate_limit",
+  "authentication_failed",
+  "oauth_org_not_allowed",
+  "account_on_hold",
+  "billing_error",
+  "invalid_request",
+  "model_not_found",
+  "server_error",
+  "max_output_tokens",
+  "cloud_credential_error",
+  "unknown",
 ]);
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -40,12 +49,23 @@ export type HookEvent =
 /** The event a hook's input describes. Only four typed fields are read: never the prompt, a message or tool input. */
 export function hookEvent(input: unknown): HookEvent | null {
   if (input === null || typeof input !== "object") return null;
-  const { hook_event_name: name, session_id: session, error, notification_type: type } = input as Record<string, unknown>;
+  const {
+    hook_event_name: name,
+    session_id: session,
+    error,
+    notification_type: type,
+  } = input as Record<string, unknown>;
   if (typeof session !== "string" || !SESSION_ID.test(session)) return null;
   if (name === "UserPromptSubmit") return { session, kind: "prompt" };
   if (name === "Stop") return { session, kind: "stop" };
-  if (name === "StopFailure") return { session, kind: "failure", error: typeof error === "string" && FAILURES.has(error) ? error : "unknown" };
-  if (name === "Notification") return type === "permission_prompt" ? { session, kind: "permission" } : null;
+  if (name === "StopFailure")
+    return {
+      session,
+      kind: "failure",
+      error: typeof error === "string" && FAILURES.has(error) ? error : "unknown",
+    };
+  if (name === "Notification")
+    return type === "permission_prompt" ? { session, kind: "permission" } : null;
   if (name === "SessionEnd") return { session, kind: "end" };
   return null;
 }
@@ -54,7 +74,10 @@ export function hookEvent(input: unknown): HookEvent | null {
 const STATE_FILE = /^\.?[A-Za-z0-9_-]{1,128}(\.line)?\.json(\.[0-9]+)*(\.tmp)?$/;
 
 /** Removes the state files `which` picks (all by default), then the folder when nothing else is left in it. */
-export function clearState(dir: string, which: (name: string, path: string) => boolean = () => true): void {
+export function clearState(
+  dir: string,
+  which: (name: string, path: string) => boolean = () => true,
+): void {
   let names: string[] = [];
   try {
     names = readdirSync(dir);
@@ -82,7 +105,11 @@ export function clearState(dir: string, which: (name: string, path: string) => b
  */
 export function recordHookEvent(dir: string, event: HookEvent, now: number): void {
   if (event.kind === "end") {
-    clearState(dir, (name, path) => name.startsWith(`${event.session}.`) || now - statSync(path).mtimeMs > WEEK_MS);
+    clearState(
+      dir,
+      (name, path) =>
+        name.startsWith(`${event.session}.`) || now - statSync(path).mtimeMs > WEEK_MS,
+    );
     return;
   }
   const state = readHookState(dir, event.session) ?? {};
@@ -101,7 +128,8 @@ function readJson(path: string): Record<string, unknown> | null {
   }
 }
 
-const time = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined);
+const time = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
 
 /** The session's hook state, typed values only; null when there's no file or it isn't one. */
 export function readHookState(dir: string, session: string): HookState | null {
@@ -115,7 +143,8 @@ export function readHookState(dir: string, session: string): HookState | null {
   }
   const failure = data.failure as Record<string, unknown> | undefined;
   const failedAt = time(failure?.at);
-  if (failedAt !== undefined && typeof failure?.error === "string" && FAILURES.has(failure.error)) state.failure = { at: failedAt, error: failure.error };
+  if (failedAt !== undefined && typeof failure?.error === "string" && FAILURES.has(failure.error))
+    state.failure = { at: failedAt, error: failure.error };
   return state;
 }
 
@@ -171,16 +200,29 @@ export interface FactsInput {
  * turn started and the transcript has moved on since. Working while the registry says busy. Paused when the latest turn
  * ended on the usage limit and the reset time, when known, is still ahead. Available otherwise.
  */
-export function sessionFacts({ registry, hooks, line, transcript: t, now }: FactsInput): SessionFacts {
+export function sessionFacts({
+  registry,
+  hooks,
+  line,
+  transcript: t,
+  now,
+}: FactsInput): SessionFacts {
   const h = hooks ?? {};
   const started = h.prompt ?? 0;
   const ended = Math.max(h.stop ?? 0, h.failure?.at ?? 0);
   let state: AgentState = "available";
   let until: number | null = null;
   const permission = h.permission ?? 0;
-  if (registry === "waiting" || (permission > Math.max(started, ended) && (t?.activityAt ?? 0) < permission)) {
+  if (
+    registry === "waiting" ||
+    (permission > Math.max(started, ended) && (t?.activityAt ?? 0) < permission)
+  ) {
     state = "blocked";
-  } else if (registry === "busy" || registry === "shell" || (registry === null && started > ended)) {
+  } else if (
+    registry === "busy" ||
+    registry === "shell" ||
+    (registry === null && started > ended)
+  ) {
     state = "working";
   } else if (h.failure?.error === "rate_limit" && h.failure.at >= Math.max(started, h.stop ?? 0)) {
     const resetsAt = t?.limit && t.limit.at >= started ? t.limit.resetsAt : null;
@@ -190,7 +232,9 @@ export function sessionFacts({ registry, hooks, line, transcript: t, now }: Fact
     }
   }
   const usage = (u: Line["rate_limits"]["five_hour"] | undefined) =>
-    u ? { percent: u.used_percentage, resetsAt: u.resets_at === null ? null : u.resets_at * 1000 } : null;
+    u
+      ? { percent: u.used_percentage, resetsAt: u.resets_at === null ? null : u.resets_at * 1000 }
+      : null;
   return {
     state,
     until,

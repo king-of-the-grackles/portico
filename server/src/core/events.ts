@@ -5,7 +5,15 @@ import type { Changes } from "./changes";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "./limits";
 import { SECRET_UNREADABLE, type SecretPlace, type Secrets } from "./secrets";
 import type { Agent } from "./types";
-import { cleanWebhookUrl, laterTimer, postWithRetry, signWebhook, webhookKey, type WebhookPost, type WebhookResult } from "./webhooks";
+import {
+  cleanWebhookUrl,
+  laterTimer,
+  postWithRetry,
+  signWebhook,
+  webhookKey,
+  type WebhookPost,
+  type WebhookResult,
+} from "./webhooks";
 
 /** A message arrived in the subscribing agent's inbox. */
 const MESSAGE_RECEIVED = "message.received";
@@ -83,8 +91,14 @@ export function eventDefinitions() {
         properties: {
           agent: { type: "string", description: "The subscribing agent's name on Portico." },
           notice_id: { type: "string", description: "The notice's ID." },
-          kind: { type: "string", description: "What the notice is about, such as input_answered." },
-          waiting: { type: "integer", description: "How many messages and notices wait in the inbox now." },
+          kind: {
+            type: "string",
+            description: "What the notice is about, such as input_answered.",
+          },
+          waiting: {
+            type: "integer",
+            description: "How many messages and notices wait in the inbox now.",
+          },
         },
         required: ["agent", "notice_id", "kind", "waiting"],
         additionalProperties: false,
@@ -219,7 +233,10 @@ export class EventSubscriptions {
   }
 
   /** Where a subscription's secret, or the one before a rotation, is stored: what its encrypted form is bound to. */
-  static place(subscriptionId: string, column: "secret" | "previous_secret" = "secret"): SecretPlace {
+  static place(
+    subscriptionId: string,
+    column: "secret" | "previous_secret" = "secret",
+  ): SecretPlace {
     return { table: "event_subscriptions", column, row: subscriptionId };
   }
 
@@ -237,7 +254,8 @@ export class EventSubscriptions {
     this.log("event_secret_unreadable", { subscription_id: subscriptionId, reason });
     // Only message.received wakes the agent for messages: a notice subscription's trouble isn't that.
     const row = this.get(subscriptionId);
-    if (row && row.name === MESSAGE_RECEIVED && this.view(row.agent_id)?.healthy === false) this.stopped(row.agent_id, SECRET_UNREADABLE);
+    if (row && row.name === MESSAGE_RECEIVED && this.view(row.agent_id)?.healthy === false)
+      this.stopped(row.agent_id, SECRET_UNREADABLE);
     this.changes.emit("agents");
     return true;
   }
@@ -245,20 +263,26 @@ export class EventSubscriptions {
   /** The agent's live subscriptions: to one event when `name` is given, otherwise to any. */
   private active(agentId: string, name?: string): SubscriptionRow[] {
     const rows = this.db
-      .query("SELECT * FROM event_subscriptions WHERE agent_id = $agentId AND refresh_before > $now ORDER BY created_at")
+      .query(
+        "SELECT * FROM event_subscriptions WHERE agent_id = $agentId AND refresh_before > $now ORDER BY created_at",
+      )
       .all({ agentId, now: this.now().toISOString() }) as SubscriptionRow[];
     return name === undefined ? rows : rows.filter((row) => row.name === name);
   }
 
   private get(id: string): SubscriptionRow | null {
-    return this.db.query("SELECT * FROM event_subscriptions WHERE id = $id").get({ id }) as SubscriptionRow | null;
+    return this.db
+      .query("SELECT * FROM event_subscriptions WHERE id = $id")
+      .get({ id }) as SubscriptionRow | null;
   }
 
   /** The agent's live subscriptions to message.received, which is what wakes it for messages, and how the latest delivery went. */
   view(agentId: string): EventsView | null {
     const rows = this.active(agentId, MESSAGE_RECEIVED);
     if (rows.length === 0) return null;
-    const latest = rows.filter((r) => r.last_at).sort((a, b) => (a.last_at! < b.last_at! ? 1 : -1))[0];
+    const latest = rows
+      .filter((r) => r.last_at)
+      .sort((a, b) => (a.last_at! < b.last_at! ? 1 : -1))[0];
     return {
       count: rows.length,
       lastAt: latest?.last_at ?? null,
@@ -279,8 +303,18 @@ export class EventSubscriptions {
       .query(
         "SELECT refresh_before, last_status FROM event_subscriptions WHERE agent_id = $agentId AND name = $name AND refresh_before <= $now ORDER BY refresh_before DESC, (last_status = $unsubscribed) DESC LIMIT 1",
       )
-      .get({ agentId, name: MESSAGE_RECEIVED, now: this.now().toISOString(), unsubscribed: UNSUBSCRIBED }) as Pick<SubscriptionRow, "refresh_before" | "last_status"> | null;
-    return row ? { at: row.refresh_before, why: row.last_status === UNSUBSCRIBED ? "unsubscribed" : "ran_out" } : null;
+      .get({
+        agentId,
+        name: MESSAGE_RECEIVED,
+        now: this.now().toISOString(),
+        unsubscribed: UNSUBSCRIBED,
+      }) as Pick<SubscriptionRow, "refresh_before" | "last_status"> | null;
+    return row
+      ? {
+          at: row.refresh_before,
+          why: row.last_status === UNSUBSCRIBED ? "unsubscribed" : "ran_out",
+        }
+      : null;
   }
 
   /** Whether the agent has a live subscription to the event: message.received unless another is named. */
@@ -289,13 +323,21 @@ export class EventSubscriptions {
   }
 
   private checkName(name: unknown): string {
-    if (typeof name !== "string" || !EVENT_NAMES.includes(name)) throw new EventsError("invalid_params", `Unknown event. Portico offers ${EVENT_NAMES.join(" and ")}.`);
+    if (typeof name !== "string" || !EVENT_NAMES.includes(name))
+      throw new EventsError(
+        "invalid_params",
+        `Unknown event. Portico offers ${EVENT_NAMES.join(" and ")}.`,
+      );
     return name;
   }
 
   /** Neither event takes arguments, so every subscription's arguments are `{}`, the same in any key order. */
   private checkArguments(args: unknown): string {
-    if (args !== undefined && args !== null && (typeof args !== "object" || Array.isArray(args) || Object.keys(args).length > 0)) {
+    if (
+      args !== undefined &&
+      args !== null &&
+      (typeof args !== "object" || Array.isArray(args) || Object.keys(args).length > 0)
+    ) {
       throw new EventsError("invalid_params", "Portico's events take no arguments.");
     }
     return "{}";
@@ -330,13 +372,22 @@ export class EventSubscriptions {
    * credential the call came with still works: the call waits on a callback its caller controls, so it is asked again
    * just before anything is stored.
    */
-  async subscribe(agent: Agent, params: Record<string, unknown>, signedIn: () => boolean = () => true) {
+  async subscribe(
+    agent: Agent,
+    params: Record<string, unknown>,
+    signedIn: () => boolean = () => true,
+  ) {
     const name = this.checkName(params.name);
     const args = this.checkArguments(params.arguments);
-    const delivery = (params.delivery && typeof params.delivery === "object" ? params.delivery : {}) as Record<string, unknown>;
+    const delivery = (
+      params.delivery && typeof params.delivery === "object" ? params.delivery : {}
+    ) as Record<string, unknown>;
     const url = this.checkUrl(delivery);
     if (!webhookKey(delivery.secret)) {
-      throw new EventsError("invalid_params", "delivery.secret must be whsec_ followed by base64 of 24 to 64 bytes.");
+      throw new EventsError(
+        "invalid_params",
+        "delivery.secret must be whsec_ followed by base64 of 24 to 64 bytes.",
+      );
     }
     const secret = delivery.secret as string;
     const id = this.subscriptionId(agent.id, url, name, args);
@@ -346,7 +397,10 @@ export class EventSubscriptions {
     // A kept subscription that ran out or was stopped holds no secret or callback: subscribing again starts it afresh.
     const existing = found && found.secret !== "" && found.refresh_before > at ? found : null;
     if (!existing && this.active(agent.id).length >= MAX_SUBSCRIPTIONS_PER_AGENT) {
-      throw new EventsError("invalid_params", `An agent can hold at most ${MAX_SUBSCRIPTIONS_PER_AGENT} subscriptions.`);
+      throw new EventsError(
+        "invalid_params",
+        `An agent can hold at most ${MAX_SUBSCRIPTIONS_PER_AGENT} subscriptions.`,
+      );
     }
 
     const verifiedSince = new Date(now.getTime() - VERIFIED_FOR_MS).toISOString();
@@ -374,14 +428,20 @@ export class EventSubscriptions {
     const refreshBefore = grant === null ? null : new Date(now.getTime() + grant).toISOString();
     // The secret held until now signs alongside the new one for a while. One Portico can't read any more is dropped:
     // subscribing again is how a subscription gets a secret Portico can use.
-    const held = existing ? await this.secrets.open(EventSubscriptions.place(id), existing.secret) : null;
+    const held = existing
+      ? await this.secrets.open(EventSubscriptions.place(id), existing.secret)
+      : null;
     const rotating = held?.ok && held.value !== secret;
     const lost = held !== null && !held.ok;
-    const previous = rotating && held.ok ? await this.secrets.seal(EventSubscriptions.place(id, "previous_secret"), held.value) : null;
+    const previous =
+      rotating && held.ok
+        ? await this.secrets.seal(EventSubscriptions.place(id, "previous_secret"), held.value)
+        : null;
     const sealed = await this.secrets.seal(EventSubscriptions.place(id), secret);
     // The caller's credential was revoked while this call waited, on the callback's answer or on its own request:
     // nothing is stored. No wait follows this check.
-    if (!signedIn()) throw new EventsError("signed_out", "This agent's sign-in ended during the call.");
+    if (!signedIn())
+      throw new EventsError("signed_out", "This agent's sign-in ended during the call.");
     this.db
       .query(
         `INSERT INTO event_subscriptions (id, agent_id, name, arguments, url, secret, refresh_before, verified_at, created_at)
@@ -416,7 +476,8 @@ export class EventSubscriptions {
       });
     // What the client asked for and what it got, so a lapse can be told from a client that never renewed. Never the
     // secret or the callback URL.
-    const ttlAsked = typeof params.ttlMs === "number" || params.ttlMs === null ? params.ttlMs : "absent";
+    const ttlAsked =
+      typeof params.ttlMs === "number" || params.ttlMs === null ? params.ttlMs : "absent";
     this.log("event_subscribed", {
       agent_id: agent.id,
       subscription_id: id,
@@ -426,7 +487,9 @@ export class EventSubscriptions {
       refresh_before: refreshBefore ?? "none",
     });
     // Subscribing again is the person's yes again: an earlier opt-out from this event no longer stands.
-    this.db.query("DELETE FROM event_subscriptions WHERE id = $marker").run({ marker: EventSubscriptions.optOutId(agent.id, name) });
+    this.db
+      .query("DELETE FROM event_subscriptions WHERE id = $marker")
+      .run({ marker: EventSubscriptions.optOutId(agent.id, name) });
     this.changes.about({ agents: [agent.id] }, "agents");
     const result: Record<string, unknown> = { id, refreshBefore, cursor: null, truncated: false };
     if (existing) {
@@ -447,10 +510,16 @@ export class EventSubscriptions {
     const now = this.now().getTime();
     const recent = (this.verified.get(agentId) ?? []).filter((at) => now - at < HOUR_MS);
     if (this.verifying.has(agentId)) {
-      throw new EventsError("limited", "Portico is still checking another callback URL for this agent. Try again once that check is done.");
+      throw new EventsError(
+        "limited",
+        "Portico is still checking another callback URL for this agent. Try again once that check is done.",
+      );
     }
     if (recent.length >= VERIFICATIONS_PER_HOUR) {
-      throw new EventsError("limited", `Portico checks at most ${VERIFICATIONS_PER_HOUR} callback URLs an hour for one agent. Try again later.`);
+      throw new EventsError(
+        "limited",
+        `Portico checks at most ${VERIFICATIONS_PER_HOUR} callback URLs an hour for one agent. Try again later.`,
+      );
     }
     this.verified.set(agentId, [...recent, now]);
     this.verifying.add(agentId);
@@ -460,7 +529,13 @@ export class EventSubscriptions {
   private async verify(subscriptionId: string, url: string, secret: string): Promise<void> {
     const challenge = this.newNonce();
     const body = JSON.stringify({ type: "verification", challenge });
-    const result = await this.send(url, [secret], `msg_verification_${randomBytes(12).toString("hex")}`, subscriptionId, body);
+    const result = await this.send(
+      url,
+      [secret],
+      `msg_verification_${randomBytes(12).toString("hex")}`,
+      subscriptionId,
+      body,
+    );
     let echoed = "";
     if (result.status !== null && result.status >= 200 && result.status < 300) {
       try {
@@ -473,9 +548,16 @@ export class EventSubscriptions {
     const a = Buffer.from(echoed);
     const b = Buffer.from(challenge);
     if (a.length === b.length && timingSafeEqual(a, b)) return;
-    const reason = result.status !== null && result.status >= 200 && result.status < 300 ? "challenge_failed" : callbackReason(result);
+    const reason =
+      result.status !== null && result.status >= 200 && result.status < 300
+        ? "challenge_failed"
+        : callbackReason(result);
     this.log("event_callback_failed", { subscription_id: subscriptionId, reason });
-    throw new EventsError("callback", "The callback URL didn't answer the verification challenge.", reason);
+    throw new EventsError(
+      "callback",
+      "The callback URL didn't answer the verification challenge.",
+      reason,
+    );
   }
 
   /**
@@ -485,11 +567,14 @@ export class EventSubscriptions {
   unsubscribe(agent: Agent, params: Record<string, unknown>): void {
     const name = this.checkName(params.name);
     const args = this.checkArguments(params.arguments);
-    const delivery = (params.delivery && typeof params.delivery === "object" ? params.delivery : {}) as Record<string, unknown>;
+    const delivery = (
+      params.delivery && typeof params.delivery === "object" ? params.delivery : {}
+    ) as Record<string, unknown>;
     const url = this.checkUrl(delivery);
     const id = this.subscriptionId(agent.id, url, name, args);
     const at = this.now().toISOString();
-    const removed = this.db.query("DELETE FROM event_subscriptions WHERE id = $id").run({ id }).changes > 0;
+    const removed =
+      this.db.query("DELETE FROM event_subscriptions WHERE id = $id").run({ id }).changes > 0;
     // The person's choice, kept as one record for the agent and event, at the time of the latest unsubscribe, whatever
     // became of the subscription before: no secret, no callback, never delivered to and never swept.
     this.db
@@ -498,7 +583,13 @@ export class EventSubscriptions {
          VALUES ($marker, $agentId, $name, '{}', '', '', $at, $at, $at, $at, $status)
          ON CONFLICT (id) DO UPDATE SET refresh_before = $at, last_at = $at`,
       )
-      .run({ marker: EventSubscriptions.optOutId(agent.id, name), agentId: agent.id, name, at, status: UNSUBSCRIBED });
+      .run({
+        marker: EventSubscriptions.optOutId(agent.id, name),
+        agentId: agent.id,
+        name,
+        at,
+        status: UNSUBSCRIBED,
+      });
     if (removed) this.log("event_unsubscribed", { agent_id: agent.id, subscription_id: id });
     this.changes.about({ agents: [agent.id] }, "agents");
   }
@@ -511,12 +602,17 @@ export class EventSubscriptions {
   /** Sends message.received to each of the agent's live subscriptions to that event. */
   deliver(agentId: string, info: EventInfo): void {
     // The message's ID makes the event's: the same for every retry, and header-safe ([A-Za-z0-9_-]).
-    this.sendEvent(agentId, MESSAGE_RECEIVED, `evt_${info.messageId.replace(/[^A-Za-z0-9_-]/g, "")}`, {
-      agent: info.agentName,
-      message_id: info.messageId,
-      from: info.from,
-      waiting: info.waiting,
-    });
+    this.sendEvent(
+      agentId,
+      MESSAGE_RECEIVED,
+      `evt_${info.messageId.replace(/[^A-Za-z0-9_-]/g, "")}`,
+      {
+        agent: info.agentName,
+        message_id: info.messageId,
+        from: info.from,
+        waiting: info.waiting,
+      },
+    );
   }
 
   /**
@@ -532,9 +628,20 @@ export class EventSubscriptions {
     });
   }
 
-  private sendEvent(agentId: string, name: string, eventId: string, data: Record<string, unknown>): void {
+  private sendEvent(
+    agentId: string,
+    name: string,
+    eventId: string,
+    data: Record<string, unknown>,
+  ): void {
     for (const sub of this.active(agentId, name)) {
-      const body = JSON.stringify({ eventId, name, timestamp: this.now().toISOString(), data, cursor: null });
+      const body = JSON.stringify({
+        eventId,
+        name,
+        timestamp: this.now().toISOString(),
+        data,
+        cursor: null,
+      });
       const id = sub.id;
       // 410 and 413 turn this one delivery away without retries; the subscription stays.
       postWithRetry({
@@ -555,7 +662,10 @@ export class EventSubscriptions {
           const secrets = [secret.value];
           if (current.previous_secret && current.previous_until && current.previous_until > now) {
             // The secret before a rotation only signs alongside: one that can't be read is left out.
-            const before = await this.secrets.open(EventSubscriptions.place(id, "previous_secret"), current.previous_secret);
+            const before = await this.secrets.open(
+              EventSubscriptions.place(id, "previous_secret"),
+              current.previous_secret,
+            );
             if (before.ok) secrets.push(before.value);
           }
           // Ended while its secret was being read, as when the agent's credentials are revoked: nothing is posted.
@@ -566,20 +676,38 @@ export class EventSubscriptions {
           this.log("event_delivered", { subscription_id: id, status, try: tries });
           const before = this.get(id);
           // An answer that comes after the subscription ended changes nothing: how it ended is already settled.
-          if (!before || before.secret === "" || before.refresh_before <= this.now().toISOString()) return;
+          if (!before || before.secret === "" || before.refresh_before <= this.now().toISOString())
+            return;
           const at = sentAt.toISOString();
-          this.db.query("UPDATE event_subscriptions SET last_at = $at, last_status = $status WHERE id = $id").run({ id, at, status });
+          this.db
+            .query(
+              "UPDATE event_subscriptions SET last_at = $at, last_status = $status WHERE id = $id",
+            )
+            .run({ id, at, status });
           // The first failure after deliveries went through is when wake-ups stopped, unless another subscription still delivers.
-          if (name === MESSAGE_RECEIVED && failed(status) && !failed(before.last_status) && this.view(agentId)?.healthy === false) this.stopped(agentId, status);
+          if (
+            name === MESSAGE_RECEIVED &&
+            failed(status) &&
+            !failed(before.last_status) &&
+            this.view(agentId)?.healthy === false
+          )
+            this.stopped(agentId, status);
           // The page shows the outcome and the minute: refresh it only when either changes.
-          if (before.last_status !== status || before.last_at?.slice(0, 16) !== at.slice(0, 16)) this.changes.emit("agents");
+          if (before.last_status !== status || before.last_at?.slice(0, 16) !== at.slice(0, 16))
+            this.changes.emit("agents");
         },
       });
     }
   }
 
   /** A Standard Webhooks request: the id, the time, the signature(s) over both and the body, and the subscription. */
-  private signed(url: string, secrets: string[], webhookId: string, subscriptionId: string, body: string) {
+  private signed(
+    url: string,
+    secrets: string[],
+    webhookId: string,
+    subscriptionId: string,
+    body: string,
+  ) {
     const timestamp = Math.floor(this.now().getTime() / 1000);
     return {
       url,
@@ -593,7 +721,13 @@ export class EventSubscriptions {
     };
   }
 
-  private async send(url: string, secrets: string[], webhookId: string, subscriptionId: string, body: string): Promise<WebhookResult> {
+  private async send(
+    url: string,
+    secrets: string[],
+    webhookId: string,
+    subscriptionId: string,
+    body: string,
+  ): Promise<WebhookResult> {
     try {
       return await this.post(this.signed(url, secrets, webhookId, subscriptionId, body));
     } catch {
@@ -609,34 +743,56 @@ export class EventSubscriptions {
   sweep(): number {
     const now = this.now().getTime();
     const at = this.now().toISOString();
-    for (const [agentId, times] of this.verified) if (times.every((t) => now - t >= HOUR_MS)) this.verified.delete(agentId);
+    for (const [agentId, times] of this.verified)
+      if (times.every((t) => now - t >= HOUR_MS)) this.verified.delete(agentId);
     const ran = this.db
-      .query("SELECT agent_id, name, last_status, refresh_before FROM event_subscriptions WHERE refresh_before <= $at AND secret != '' ORDER BY refresh_before")
-      .all({ at }) as Pick<SubscriptionRow, "agent_id" | "name" | "last_status" | "refresh_before">[];
+      .query(
+        "SELECT agent_id, name, last_status, refresh_before FROM event_subscriptions WHERE refresh_before <= $at AND secret != '' ORDER BY refresh_before",
+      )
+      .all({ at }) as Pick<
+      SubscriptionRow,
+      "agent_id" | "name" | "last_status" | "refresh_before"
+    >[];
     if (ran.length > 0) {
       this.db
-        .query("UPDATE event_subscriptions SET secret = '', previous_secret = NULL, previous_until = NULL, url = '' WHERE refresh_before <= $at AND secret != ''")
+        .query(
+          "UPDATE event_subscriptions SET secret = '', previous_secret = NULL, previous_until = NULL, url = '' WHERE refresh_before <= $at AND secret != ''",
+        )
         .run({ at });
       // Recorded when a subscription that still delivered ran out and no live one still delivers: none is left, or only
       // failing ones. Wake-ups that were failing already stopped then, and were recorded then.
       // What happened between the run-out and this sweep counts too: an unsubscribe since then is the person's choice,
       // not a stop, and a stop recorded since then is the same one.
-      const ends = new Map(ran.filter((row) => row.name === MESSAGE_RECEIVED && !failed(row.last_status)).map((row) => [row.agent_id, row.refresh_before]));
+      const ends = new Map(
+        ran
+          .filter((row) => row.name === MESSAGE_RECEIVED && !failed(row.last_status))
+          .map((row) => [row.agent_id, row.refresh_before]),
+      );
       for (const [agentId, end] of ends) {
-        if (this.view(agentId)?.healthy === true || this.ended(agentId)?.why === "unsubscribed") continue;
-        if ((this.activity?.lastAt("wake_stopped", agentId, "events") ?? "") < end) this.stopped(agentId, "ran_out");
+        if (this.view(agentId)?.healthy === true || this.ended(agentId)?.why === "unsubscribed")
+          continue;
+        if ((this.activity?.lastAt("wake_stopped", agentId, "events") ?? "") < end)
+          this.stopped(agentId, "ran_out");
       }
     }
     // An unsubscribe that a later run-out followed is no longer the latest ending: it goes, so it isn't told again once that row is swept.
-    const later = "later.agent_id = o.agent_id AND later.name = o.name AND later.last_status IS NOT $unsubscribed AND later.refresh_before <= $at AND later.refresh_before > o.refresh_before";
+    const later =
+      "later.agent_id = o.agent_id AND later.name = o.name AND later.last_status IS NOT $unsubscribed AND later.refresh_before <= $at AND later.refresh_before > o.refresh_before";
     this.db
-      .query(`DELETE FROM event_subscriptions AS o WHERE o.last_status IS $unsubscribed AND EXISTS (SELECT 1 FROM event_subscriptions AS later WHERE ${later})`)
+      .query(
+        `DELETE FROM event_subscriptions AS o WHERE o.last_status IS $unsubscribed AND EXISTS (SELECT 1 FROM event_subscriptions AS later WHERE ${later})`,
+      )
       .run({ at, unsubscribed: UNSUBSCRIBED });
     // Compared with a time worked out from now, never from refresh_before, which may hold NO_END. A subscription its
     // client stopped stays: it is the person's choice, kept until the client subscribes again or the agent goes.
     const removed = this.db
-      .query("DELETE FROM event_subscriptions WHERE refresh_before <= $cutoff AND last_status IS NOT $unsubscribed")
-      .run({ cutoff: new Date(now - ENDED_KEPT_MS).toISOString(), unsubscribed: UNSUBSCRIBED }).changes;
+      .query(
+        "DELETE FROM event_subscriptions WHERE refresh_before <= $cutoff AND last_status IS NOT $unsubscribed",
+      )
+      .run({
+        cutoff: new Date(now - ENDED_KEPT_MS).toISOString(),
+        unsubscribed: UNSUBSCRIBED,
+      }).changes;
     if (removed > 0 || ran.length > 0) this.changes.emit("agents");
     return removed;
   }

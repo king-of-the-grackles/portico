@@ -1,10 +1,41 @@
 // An agent's page: who it is and its state, what needs a decision, its tasks, who it works with, then Details and
 // Settings folded away. Pure: state in, HTML out.
-import { AGENT_NAME_HELP, AGENT_NAME_LABEL, agentState, agentStatusLine, atWhen, clock, contextWords, date, esc, ICON, kindInfo, logo, longDate, plural, sinceDay, when } from "./common.js";
-import { managedBy, OUTCOME_LABEL, OUTCOME_ORDER, renderHeldCard, renderTaskRow, renderWaitingCard, taskHead } from "./tasks.js";
+import {
+  AGENT_NAME_HELP,
+  AGENT_NAME_LABEL,
+  agentState,
+  agentStatusLine,
+  atWhen,
+  clock,
+  contextWords,
+  date,
+  esc,
+  ICON,
+  kindInfo,
+  logo,
+  longDate,
+  plural,
+  sinceDay,
+  when,
+} from "./common.js";
+import {
+  managedBy,
+  OUTCOME_LABEL,
+  OUTCOME_ORDER,
+  renderHeldCard,
+  renderTaskRow,
+  renderWaitingCard,
+  taskHead,
+} from "./tasks.js";
 import type { AgentPageData, AgentView, HomeState, RunView } from "./types.js";
 
-function switchButton(on: boolean, action: string, label: string, help: string, busy: boolean): string {
+function switchButton(
+  on: boolean,
+  action: string,
+  label: string,
+  help: string,
+  busy: boolean,
+): string {
   return `<button type="button" class="switch ${on ? "on" : "off"}" role="switch" aria-checked="${on}" aria-labelledby="${label}" aria-describedby="${help}" data-action="${action}"${when(busy, " disabled")}><span class="knob"></span></button>`;
 }
 
@@ -24,7 +55,12 @@ function renderEditForm(s: HomeState, a: AgentView): string {
 }
 
 /** How the last wake went, in a sentence: "Last woke Grok Bot at 5:09 PM." or why the last one failed. */
-function wakeOutcome(label: string, lastAt: string | null, lastStatus: string | null, now: number): string {
+function wakeOutcome(
+  label: string,
+  lastAt: string | null,
+  lastStatus: string | null,
+  now: number,
+): string {
   if (!lastAt || !lastStatus) return "No wakes yet.";
   const at = atWhen(lastAt, now);
   if (lastStatus === "ok") return `Last woke ${label} ${at}.`;
@@ -63,11 +99,12 @@ function renderWakeRow(s: HomeState, data: AgentPageData): string {
   if (s.wakeEdit) return renderWakeForm(s, a);
   const wake = data.wake;
   const name = esc(a.display);
-  const help = wake?.lastStatus === "not_confirmed"
-    ? `Not on yet. Portico posts to ${esc(wake.host)} once ${name}'s test wake goes through.`
-    : wake
-    ? `On. When a message arrives, Portico posts to ${esc(wake.host)}. ${esc(wakeOutcome(a.display, wake.lastAt, wake.lastStatus, s.now))}`
-    : `Off. ${name} sees new messages on the next check. An app with a webhook trigger, such as a Grok Bot routine's, sets this up while joining. Add one here by hand, and Portico wakes ${name} when a message arrives.`;
+  const help =
+    wake?.lastStatus === "not_confirmed"
+      ? `Not on yet. Portico posts to ${esc(wake.host)} once ${name}'s test wake goes through.`
+      : wake
+        ? `On. When a message arrives, Portico posts to ${esc(wake.host)}. ${esc(wakeOutcome(a.display, wake.lastAt, wake.lastStatus, s.now))}`
+        : `Off. ${name} sees new messages on the next check. An app with a webhook trigger, such as a Grok Bot routine's, sets this up while joining. Add one here by hand, and Portico wakes ${name} when a message arrives.`;
   const busy = when(s.busy === `wake:${a.id}`, " disabled");
   const actions = wake
     ? `<button type="button" class="btn btn-text" data-action="wake-remove"${busy}>Remove</button><button type="button" class="btn btn-secondary" data-action="wake-start"${busy}>Change</button>`
@@ -75,7 +112,13 @@ function renderWakeRow(s: HomeState, data: AgentPageData): string {
   return `<div class="srow-line" data-key="wake-row"><span class="row-text"><span class="row-title">Wake URL</span><span class="row-help">${help}</span></span><span class="actions">${actions}</span></div>`;
 }
 
-function fold(id: string, title: string, open: boolean, action: string, body: () => string): string {
+function fold(
+  id: string,
+  title: string,
+  open: boolean,
+  action: string,
+  body: () => string,
+): string {
   return `<section class="fold" aria-labelledby="${id}-h" data-key="${id}">
     <h2 id="${id}-h" class="fold-h"><button type="button" class="fold-btn" data-action="${action}" aria-expanded="${open}" aria-controls="${id}-body">${ICON.caret(open ? "is-open" : "")}${title}</button></h2>
     ${when(open, () => `<div id="${id}-body" class="fold-body enter">${body()}</div>`)}
@@ -100,28 +143,36 @@ function renderDetails(s: HomeState, data: AgentPageData): string {
     rows.push(["Computer", esc(a.computer?.name ?? "")]);
     const open = a.liveRuns > 0 ? `, ${a.liveRuns} open now` : "";
     rows.push(["Sessions", `${plural(data.runCount, "session")} in the last 30 days${open}`]);
-    rows.push(["Gets messages", data.wakeHow === "turn_end" ? "When each turn ends" : "Right away"]);
+    rows.push([
+      "Gets messages",
+      data.wakeHow === "turn_end" ? "When each turn ends" : "Right away",
+    ]);
   } else {
     rows.push([
       "Connected as",
-      a.type !== "connector" ? "An app with its own key" : a.site ? `A connector from ${esc(a.site)}. Portico checked the site.` : "An MCP connector",
+      a.type !== "connector"
+        ? "An app with its own key"
+        : a.site
+          ? `A connector from ${esc(a.site)}. Portico checked the site.`
+          : "An MCP connector",
     ]);
     // The app the agent says it runs in: its own words, never ticked. Asked of a connector Portico can't name from a site.
-    if (a.app) rows.push(["App", `“${esc(a.app)}”, in the agent's own words. Portico can't check it.`]);
+    if (a.app)
+      rows.push(["App", `“${esc(a.app)}”, in the agent's own words. Portico can't check it.`]);
     else if (a.type === "connector" && a.kind === "other") rows.push(["App", "Not said yet"]);
     rows.push([
       "Checks for messages",
       data.agent.wake?.stopped
         ? `Wake-ups stopped ${date(data.agent.wake.stopped.at, s.now)}`
         : data.woken
-        ? "When a message arrives"
-        : data.wakeHow === "waiting_address"
-        ? "About once a minute, through a waiting address"
-        : data.checkMinutes !== null
-          ? `Every ${data.checkMinutes} min, on a schedule`
-          : a.checkInMinutes !== null
-          ? `About every ${a.checkInMinutes} min`
-          : `When ${esc(a.display)} runs a task`,
+          ? "When a message arrives"
+          : data.wakeHow === "waiting_address"
+            ? "About once a minute, through a waiting address"
+            : data.checkMinutes !== null
+              ? `Every ${data.checkMinutes} min, on a schedule`
+              : a.checkInMinutes !== null
+                ? `About every ${a.checkInMinutes} min`
+                : `When ${esc(a.display)} runs a task`,
     ]);
     if (data.events) {
       const subs = plural(data.events.count, "subscription");
@@ -152,7 +203,9 @@ function renderSettingsFold(s: HomeState, data: AgentPageData): string {
   const parts: string[] = [];
   if (s.edit) parts.push(renderEditForm(s, a));
   else if (editable) {
-    parts.push(`<div class="srow-line"><span class="row-text"><span class="row-title">Name and job</span><span class="row-help">${esc(a.name)}${a.description ? `: ${esc(a.description)}` : ""}</span></span><span class="actions"><button type="button" class="btn btn-secondary" data-action="edit-start">Edit</button></span></div>`);
+    parts.push(
+      `<div class="srow-line"><span class="row-text"><span class="row-title">Name and job</span><span class="row-help">${esc(a.name)}${a.description ? `: ${esc(a.description)}` : ""}</span></span><span class="actions"><button type="button" class="btn btn-secondary" data-action="edit-start">Edit</button></span></div>`,
+    );
   }
   const allow = data.allowList ?? [];
   parts.push(`<div class="switch-row">
@@ -170,7 +223,8 @@ function renderSettingsFold(s: HomeState, data: AgentPageData): string {
         allow.length
           ? `<ul class="allow-list">${allow
               .map(
-                (w) => `<li class="allow-row" data-key="w-${esc(w.sender.id)}">${logo(w.sender.kind, "logo-sm")}<span class="allow-name">${esc(w.sender.display)}</span><span class="tnum allow-since">since ${sinceDay(w.addedAt, s.now)}</span><span class="actions"><button type="button" class="btn btn-text" data-action="allow-remove" data-id="${esc(w.sender.id)}">Remove</button></span></li>`,
+                (w) =>
+                  `<li class="allow-row" data-key="w-${esc(w.sender.id)}">${logo(w.sender.kind, "logo-sm")}<span class="allow-name">${esc(w.sender.display)}</span><span class="tnum allow-since">since ${sinceDay(w.addedAt, s.now)}</span><span class="actions"><button type="button" class="btn btn-text" data-action="allow-remove" data-id="${esc(w.sender.id)}">Remove</button></span></li>`,
               )
               .join("")}</ul>`
           : `<p class="row-help">None yet.</p>`
@@ -187,8 +241,12 @@ function renderSettingsFold(s: HomeState, data: AgentPageData): string {
   </div>`);
   if (a.type !== "session") parts.push(renderWakeRow(s, data));
   if (data.waitingAddress) {
-    const since = data.waitingAddress.since ? `On since ${date(data.waitingAddress.since, s.now)}.` : "On.";
-    parts.push(`<div class="srow-line" data-key="beacon-row"><span class="row-text"><span class="row-title">Waiting address</span><span class="row-help">${since} ${esc(a.display)} checks it about once a minute and starts only when a message waits. The address tells how many messages wait and nothing else, and Portico never shows it.</span></span><span class="actions"><button type="button" class="btn btn-text" data-action="beacon-off"${when(s.busy === `beacon:${a.id}`, " disabled")}>Switch off</button></span></div>`);
+    const since = data.waitingAddress.since
+      ? `On since ${date(data.waitingAddress.since, s.now)}.`
+      : "On.";
+    parts.push(
+      `<div class="srow-line" data-key="beacon-row"><span class="row-text"><span class="row-title">Waiting address</span><span class="row-help">${since} ${esc(a.display)} checks it about once a minute and starts only when a message waits. The address tells how many messages wait and nothing else, and Portico never shows it.</span></span><span class="actions"><button type="button" class="btn btn-text" data-action="beacon-off"${when(s.busy === `beacon:${a.id}`, " disabled")}>Switch off</button></span></div>`,
+    );
   }
   if (a.revokedAt === null) {
     parts.push(`<div class="srow-line">
@@ -200,7 +258,9 @@ function renderSettingsFold(s: HomeState, data: AgentPageData): string {
       }</span>
     </div>`);
   } else {
-    parts.push(`<div class="srow-line"><span class="row-text"><span class="row-title">Revoked</span><span class="row-help">${esc(a.display)} is signed out. Removing it deletes its conversations too.</span></span></div>`);
+    parts.push(
+      `<div class="srow-line"><span class="row-text"><span class="row-title">Revoked</span><span class="row-help">${esc(a.display)} is signed out. Removing it deletes its conversations too.</span></span></div>`,
+    );
   }
   if (a.type === "session") {
     const on = a.joinFromFolder !== false;
@@ -240,11 +300,18 @@ function pasteInto(a: AgentView): string {
 }
 
 /** What happened, in one line, for "What happened". */
-function stoppedWhy(stopped: NonNullable<NonNullable<AgentView["wake"]>["stopped"]>, minutes: number | null, now: number): string {
+function stoppedWhy(
+  stopped: NonNullable<NonNullable<AgentView["wake"]>["stopped"]>,
+  minutes: number | null,
+  now: number,
+): string {
   const day = date(stopped.at, now);
-  if (stopped.via === "schedule") return `The last scheduled check was ${day}, and the agent said every ${minutes} minutes.`;
+  if (stopped.via === "schedule")
+    return `The last scheduled check was ${day}, and the agent said every ${minutes} minutes.`;
   if (stopped.via === "events") {
-    return stopped.reason === "ran_out" ? `On ${day} the watch on new messages ran out, and the app hasn't watched again.` : `On ${day} the app stopped taking Portico's wake-ups (${stopped.reason}).`;
+    return stopped.reason === "ran_out"
+      ? `On ${day} the watch on new messages ran out, and the app hasn't watched again.`
+      : `On ${day} the app stopped taking Portico's wake-ups (${stopped.reason}).`;
   }
   return `On ${day} the app refused Portico's wake (${stopped.reason}): the trigger's key changed or the trigger is gone.`;
 }
@@ -279,7 +346,14 @@ function wakeBanner(s: HomeState, a: AgentView, origin: string): string {
  */
 export function wakeLine(data: AgentPageData, origin: string, s?: HomeState): string {
   const a = data.agent;
-  if (!a.mine || a.type === "session" || a.revokedAt !== null || data.woken || data.wakeHow === "waiting_address") return "";
+  if (
+    !a.mine ||
+    a.type === "session" ||
+    a.revokedAt !== null ||
+    data.woken ||
+    data.wakeHow === "waiting_address"
+  )
+    return "";
   if (a.wake?.stopped) return a.wake.banner && s ? wakeBanner(s, a, origin) : "";
   const name = esc(a.display);
   // The app holds Portico's signing secret and has its test wake left: nothing for the person to do, and no alarm.
@@ -307,7 +381,10 @@ function jobLine(_s: HomeState, a: AgentView): string {
  * Where one pair's conversations ran, under the pair's one heading: each Portico the two talked through, the latest
  * first, with the ones that take nothing new marked read-only. One part that still joins the two needs no list.
  */
-export function renderParts(s: HomeState, parts: AgentPageData["worksWith"][number]["parts"]): string {
+export function renderParts(
+  s: HomeState,
+  parts: AgentPageData["worksWith"][number]["parts"],
+): string {
   if (parts.length === 0 || (parts.length === 1 && !parts[0]!.readOnly)) return "";
   return `<ul class="with-parts">${parts
     .map((p) => {
@@ -315,7 +392,9 @@ export function renderParts(s: HomeState, parts: AgentPageData["worksWith"][numb
       const name = p.portico ? esc(p.portico) : "A deleted Portico";
       // A Portico that is gone, or that the person is no longer in, has no page to open.
       const open = s.workspaces.some((w) => w.id === p.workspaceId);
-      const where = open ? `<a class="row-link" href="${href}" data-action="go" data-href="${href}">${name}</a>` : `<span>${name}</span>`;
+      const where = open
+        ? `<a class="row-link" href="${href}" data-action="go" data-href="${href}">${name}</a>`
+        : `<span>${name}</span>`;
       return `<li class="with-part tnum" data-key="wwp-${esc(p.workspaceId)}">${where}${when(p.readOnly, ` <span class="pill pill-quiet">Read-only</span>`)} <span class="with-n">${plural(p.tasks, "task")}, last ${atWhen(p.lastAt, s.now)}</span></li>`;
     })
     .join("")}</ul>`;
@@ -347,17 +426,35 @@ function reportedBlocks(s: HomeState, a: AgentView): string {
         blocked: "Blocked: waiting on you at a prompt",
         not_responding: `Not responding: nothing from its plugin since ${timeOf(r.at, s.now)}`,
       };
-      const state = said[r.state] ?? (several ? agentState({ ...a, state: r.state }, s.now).label : null);
-      const work = [r.model && `Model ${r.model}`, contextWords(r), r.lastTurnAt && `Last turn finished ${atWhen(r.lastTurnAt, s.now)}`];
-      const versions = [r.pluginVersion && `Plugin ${r.pluginVersion}${r.newerPlugin ? ` (${r.newerPlugin} is out: restart the session)` : ""}`, r.claudeCodeVersion && `Claude Code ${r.claudeCodeVersion}`];
-      const lines = [state, work.filter(Boolean).join(" · "), versions.filter(Boolean).join(" · ")].filter(Boolean) as string[];
+      const state =
+        said[r.state] ?? (several ? agentState({ ...a, state: r.state }, s.now).label : null);
+      const work = [
+        r.model && `Model ${r.model}`,
+        contextWords(r),
+        r.lastTurnAt && `Last turn finished ${atWhen(r.lastTurnAt, s.now)}`,
+      ];
+      const versions = [
+        r.pluginVersion &&
+          `Plugin ${r.pluginVersion}${r.newerPlugin ? ` (${r.newerPlugin} is out: restart the session)` : ""}`,
+        r.claudeCodeVersion && `Claude Code ${r.claudeCodeVersion}`,
+      ];
+      const lines = [
+        state,
+        work.filter(Boolean).join(" · "),
+        versions.filter(Boolean).join(" · "),
+      ].filter(Boolean) as string[];
       if (lines.length === 0) return "";
       // Several sessions in the folder: a block each, told apart by when each started.
-      const head = several && r.startedAt ? `Session started ${timeOf(r.startedAt, s.now)}, reported by the plugin${where}` : `Reported by the plugin${where}`;
+      const head =
+        several && r.startedAt
+          ? `Session started ${timeOf(r.startedAt, s.now)}, reported by the plugin${where}`
+          : `Reported by the plugin${where}`;
       return `<div class="reported tnum" role="group" aria-labelledby="rep-h-${i}" data-key="reported-${i}"><p id="rep-h-${i}" class="reported-head">${esc(head)}</p>${lines.map((line) => `<p>${esc(line)}</p>`).join("")}</div>`;
     })
     .join("");
-  return several ? `<p class="reported-count" data-key="reported-count">${esc(`${a.display}, ${a.reported.length} sessions`)}</p>${blocks}` : blocks;
+  return several
+    ? `<p class="reported-count" data-key="reported-count">${esc(`${a.display}, ${a.reported.length} sessions`)}</p>${blocks}`
+    : blocks;
 }
 
 export function renderAgent(s: HomeState, id: string): string {
@@ -400,7 +497,9 @@ export function renderAgent(s: HomeState, id: string): string {
       <div class="block-head"><h2 id="g-tasks" class="h-section">Tasks</h2>
         <div role="group" aria-label="Filter tasks" class="fchips">
           ${chip(null, "All", total)}
-          ${OUTCOME_ORDER.filter((o) => counts[o] > 0).map((o) => chip(o, OUTCOME_LABEL[o], counts[o])).join("")}
+          ${OUTCOME_ORDER.filter((o) => counts[o] > 0)
+            .map((o) => chip(o, OUTCOME_LABEL[o], counts[o]))
+            .join("")}
         </div>
       </div>
       ${
@@ -416,7 +515,8 @@ export function renderAgent(s: HomeState, id: string): string {
       <h2 id="g-with" class="h-section">Works with</h2>
       <ul class="with">${data!.worksWith
         .map(
-          (w) => `<li data-key="ww-${esc(w.agent.id)}"><a class="with-link" href="/a/${encodeURIComponent(w.agent.id)}" data-action="go" data-href="/a/${encodeURIComponent(w.agent.id)}">${logo(w.agent.kind, "logo-sm")}<span>${esc(w.agent.display)}</span><span class="tnum with-n">${plural(w.tasks, "task")}, last ${atWhen(w.lastAt, s.now)}</span></a>${renderParts(s, w.parts)}</li>`,
+          (w) =>
+            `<li data-key="ww-${esc(w.agent.id)}"><a class="with-link" href="/a/${encodeURIComponent(w.agent.id)}" data-action="go" data-href="/a/${encodeURIComponent(w.agent.id)}">${logo(w.agent.kind, "logo-sm")}<span>${esc(w.agent.display)}</span><span class="tnum with-n">${plural(w.tasks, "task")}, last ${atWhen(w.lastAt, s.now)}</span></a>${renderParts(s, w.parts)}</li>`,
         )
         .join("")}</ul>
     </section>`,

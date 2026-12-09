@@ -18,14 +18,27 @@ import type { People } from "../core/people";
 import type { Questions } from "../core/questions";
 import { parseStatusReport, type Presence, shownOf } from "../core/presence";
 import { errorName, log } from "../log";
-import { type AgentEnv, bearer, KEY_REPLACED, requireAgent, requireSession, type Resolver, unauthorized } from "./auth";
+import {
+  type AgentEnv,
+  bearer,
+  KEY_REPLACED,
+  requireAgent,
+  requireSession,
+  type Resolver,
+  unauthorized,
+} from "./auth";
 import { jsonBodyLimit } from "./limits";
 import { questionOutcome } from "./question-outcome";
 import { SERVER_VERSION } from "./mcp";
 import { getAgentTask, listAgentTasks, taskToAskAbout } from "./tasks";
 import type { AgentViews } from "./views";
 import { SHORT_FRAMES_HEADER } from "../core/framing";
-import { runPorticoTool, PORTICO_TOOL_NAMES, type PorticoToolDeps, porticoFilter } from "./portico-tools";
+import {
+  runPorticoTool,
+  PORTICO_TOOL_NAMES,
+  type PorticoToolDeps,
+  porticoFilter,
+} from "./portico-tools";
 
 const SendBody = z.object({
   to: z.string().optional(),
@@ -54,8 +67,15 @@ const QuestionBody = z.object({
   task: z.string().nullish(),
   expires_in_minutes: z.number().nullish(),
 });
-const ProfileBody = z.object({ description: z.string().nullish(), doing: z.string().nullish(), app: z.string().nullish() });
-const WakeBody = z.union([z.object({ url: z.string(), key: z.string().nullish(), new_secret: z.boolean().nullish() }), z.object({ schedule_minutes: z.number().nullable() })]);
+const ProfileBody = z.object({
+  description: z.string().nullish(),
+  doing: z.string().nullish(),
+  app: z.string().nullish(),
+});
+const WakeBody = z.union([
+  z.object({ url: z.string(), key: z.string().nullish(), new_secret: z.boolean().nullish() }),
+  z.object({ schedule_minutes: z.number().nullable() }),
+]);
 const BeaconBody = z.object({ replace: z.boolean().nullish() });
 const AckIds = z.array(z.string()).max(DELIVERY_BATCH_MAX).default([]);
 const AckBody = z.object({ messages: AckIds, updates: AckIds, notices: AckIds });
@@ -75,7 +95,8 @@ export async function readJson(c: Context): Promise<unknown> {
   }
   // A revoked credential is answered first, whether or not the body was JSON.
   const stillSignedIn = c.get("signedIn") as (() => boolean) | undefined;
-  if (stillSignedIn && !stillSignedIn()) throw new PorticoError("unauthorized", "Missing or invalid bearer token.");
+  if (stillSignedIn && !stillSignedIn())
+    throw new PorticoError("unauthorized", "Missing or invalid bearer token.");
   if (notJson) throw new PorticoError("bad_request", "The request body must be JSON.");
   return body;
 }
@@ -92,10 +113,15 @@ function shortFrames(c: Context<AgentEnv>): boolean {
 /** Every route's errors, as `{ error, message }`. */
 export function handleError(err: unknown, c: Context): Response {
   if (err instanceof PorticoError) {
-    return c.json({ error: err.code, message: err.message }, HTTP_STATUS[err.code] as ContentfulStatusCode);
+    return c.json(
+      { error: err.code, message: err.message },
+      HTTP_STATUS[err.code] as ContentfulStatusCode,
+    );
   }
   if (err instanceof z.ZodError) {
-    const message = err.issues.map((issue) => `${issue.path.join(".") || "body"}: ${issue.message}`).join("; ");
+    const message = err.issues
+      .map((issue) => `${issue.path.join(".") || "body"}: ${issue.message}`)
+      .join("; ");
     return c.json({ error: "bad_request", message }, 400);
   }
   log("error", "unhandled_error", { error: errorName(err), route: c.req.routePath });
@@ -146,7 +172,10 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     deps.analytics?.track((a) => {
       const agent = c.get("agent");
       const matched = c.req.routePath;
-      const route = matched.endsWith("/*") || !matched.startsWith(mount) ? "other" : matched.slice(mount.length);
+      const route =
+        matched.endsWith("/*") || !matched.startsWith(mount)
+          ? "other"
+          : matched.slice(mount.length);
       const tool = route === "/portico-tools/:name" ? c.req.path.split("/").at(-1) : undefined;
       const status = c.res.status;
       a.capture("agent_api_called", agent.ownerId, {
@@ -156,7 +185,8 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
         agent_id: agent.id,
         agent_type: agent.type,
         agent_kind: agent.kind,
-        outcome: status >= 200 && status < 300 ? "success" : status === 429 ? "rate_limited" : "error",
+        outcome:
+          status >= 200 && status < 300 ? "success" : status === 429 ? "rate_limited" : "error",
         status,
         duration_ms: Math.round(performance.now() - started),
       });
@@ -167,7 +197,13 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const agent = c.get("agent");
     agents.checkedIn(agent);
     // In full unless the caller asks for one line per agent: the plugin passes this answer on as it is.
-    return c.json(views.list(agent, porticoFilter(deps.porticoTools.workspaces, agent, c.req.query("portico")), c.req.query("detail") !== "false"));
+    return c.json(
+      views.list(
+        agent,
+        porticoFilter(deps.porticoTools.workspaces, agent, c.req.query("portico")),
+        c.req.query("detail") !== "false",
+      ),
+    );
   });
 
   api.get("/whoami", (c) => {
@@ -189,7 +225,10 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
             if (err instanceof PorticoError && err.code === "unauthorized") throw err;
             return {};
           });
-    const args = typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+    const args =
+      typeof body === "object" && body !== null && !Array.isArray(body)
+        ? (body as Record<string, unknown>)
+        : {};
     agents.checkedIn(agent);
     return c.json(runPorticoTool(deps.porticoTools, agent, name, args));
   });
@@ -215,7 +254,14 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     // `signing_key: "none"` tells a sender that still signs that its key was taken off: it stops signing. Warnings
     // open the note, which the plugin passes on as its own line.
     const said = [...warnings, ...(note ? [note] : [])].join(" ");
-    return c.json({ ...(said ? { note: said } : {}), ...views.sent(message, delivery, workspace, agent), ...(keyRemoved ? { signing_key: "none" } : {}) }, 201);
+    return c.json(
+      {
+        ...(said ? { note: said } : {}),
+        ...views.sent(message, delivery, workspace, agent),
+        ...(keyRemoved ? { signing_key: "none" } : {}),
+      },
+      201,
+    );
   });
 
   // Starts a file to attach. Small text comes in the call; anything else gets an address to PUT the bytes to.
@@ -224,7 +270,10 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const agent = c.get("agent");
     const { file, upload } = await deps.files.createUpload(agent, body);
     agents.checkedIn(agent);
-    return c.json({ file: { ...views.file(file), status: file.status }, ...(upload ? { upload } : {}) }, 201);
+    return c.json(
+      { file: { ...views.file(file), status: file.status }, ...(upload ? { upload } : {}) },
+      201,
+    );
   });
 
   // A file's own address: checks the caller may have the file, then sends the caller on to a short-lived download.
@@ -240,11 +289,19 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const agent = c.get("agent");
     const q = (name: string) => c.req.query(name);
     return c.json(
-      listAgentTasks(deps, agent, { outcome: q("outcome"), with: q("with"), since: q("since"), before: q("before"), limit: q("limit") }),
+      listAgentTasks(deps, agent, {
+        outcome: q("outcome"),
+        with: q("with"),
+        since: q("since"),
+        before: q("before"),
+        limit: q("limit"),
+      }),
     );
   });
 
-  api.get("/tasks/:id", async (c) => c.json(await getAgentTask(deps, c.get("agent"), c.req.param("id"), shortFrames(c))));
+  api.get("/tasks/:id", async (c) =>
+    c.json(await getAgentTask(deps, c.get("agent"), c.req.param("id"), shortFrames(c))),
+  );
 
   // The agent's own description and doing line; the person who manages it can still change the description.
   api.patch("/profile", async (c) => {
@@ -271,7 +328,9 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     // Asked again just before the wake URL is stored: the token may be revoked, or the key replaced, meanwhile.
     const signedIn = () => c.get("signedIn")() && !keyReplaced();
     const registered = await deps.wakeUrls.register(agent, body, signedIn);
-    const test = registered.test ? await deps.wakeUrls.test(agent, agents.display(agent), signedIn) : null;
+    const test = registered.test
+      ? await deps.wakeUrls.test(agent, agents.display(agent), signedIn)
+      : null;
     agents.checkedIn(agent);
     if (registered.issued) c.header("Cache-Control", "no-store");
     return c.json(wakeAnswer(registered, test, views.wakeStatus(agent)));
@@ -284,7 +343,11 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const replaced = agents.replaceAppKey(bearer(c.req.header("authorization")) ?? "");
     deps.beacons.forget([replaced.agent.id]); // A leak is the usual reason: a waiting address the old key may have made ends too.
     c.header("Cache-Control", "no-store");
-    return c.json({ token: replaced.token, expires_at: replaced.expiresAt, previous_key_expires_at: replaced.previousExpiresAt });
+    return c.json({
+      token: replaced.token,
+      expires_at: replaced.expiresAt,
+      previous_key_expires_at: replaced.previousExpiresAt,
+    });
   });
 
   // Where this agent's wake-ups stand, and what is left to do while they aren't on.
@@ -304,7 +367,11 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
   api.put("/beacon", async (c) => {
     const body = BeaconBody.parse(await readJson(c));
     const agent = c.get("agent");
-    const address = deps.beacons.make(agent, body.replace === true, () => c.get("signedIn")() && !agents.keyReplaced(bearer(c.req.header("authorization"))));
+    const address = deps.beacons.make(
+      agent,
+      body.replace === true,
+      () => c.get("signedIn")() && !agents.keyReplaced(bearer(c.req.header("authorization"))),
+    );
     agents.checkedIn(agent);
     c.header("Cache-Control", "no-store");
     return c.json(beaconAnswer(true, address));
@@ -363,7 +430,13 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const body = QuestionBody.parse(await readJson(c));
     const agent = c.get("agent");
     const taskId = taskToAskAbout(deps, agent, body.task);
-    const question = deps.questions.ask(agent, { question: body.question, detail: body.detail, options: body.options, taskId, expiresInMinutes: body.expires_in_minutes });
+    const question = deps.questions.ask(agent, {
+      question: body.question,
+      detail: body.detail,
+      options: body.options,
+      taskId,
+      expiresInMinutes: body.expires_in_minutes,
+    });
     agents.checkedIn(agent);
     return c.json(views.asked(question, agent), 201);
   });
@@ -372,7 +445,19 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
   // question: anyone else's and an unknown ID are the same 404. Never kept by a cache.
   api.get("/questions/:id", (c) => {
     c.header("Cache-Control", "no-store");
-    return c.json(questionOutcome({ agents, questions: deps.questions, people: deps.people, publicUrl: () => deps.resolver.publicUrl(), now: deps.now }, c.get("agent"), c.req.param("id")));
+    return c.json(
+      questionOutcome(
+        {
+          agents,
+          questions: deps.questions,
+          people: deps.people,
+          publicUrl: () => deps.resolver.publicUrl(),
+          now: deps.now,
+        },
+        c.get("agent"),
+        c.req.param("id"),
+      ),
+    );
   });
 
   // Feedback about Portico: saved, and nothing else happens.
@@ -388,7 +473,9 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const agent = c.get("agent");
     requireSession(agent, "use deliveries");
     const body = AckBody.parse(await readJson(c));
-    return c.json({ acked: { ...messages.ack(agent, body), notices: deps.notices.ack(agent.id, body.notices) } });
+    return c.json({
+      acked: { ...messages.ack(agent, body), notices: deps.notices.ack(agent.id, body.notices) },
+    });
   });
 
   // Sessions' live status, kept in memory, with what the plugin reports about the session (parsePluginFacts). The text
@@ -403,7 +490,8 @@ export function agentRestRoutes(deps: AgentRestDeps): Hono<AgentEnv> {
     const runId = c.get("runId");
     presence.report(agent.id, runId ?? agent.id, report, deps.now().toISOString());
     agents.touch(agent, runId);
-    if (shownOf(agents.entry(agent)) !== before) deps.changes.about({ agents: [agent.id] }, "agents");
+    if (shownOf(agents.entry(agent)) !== before)
+      deps.changes.about({ agents: [agent.id] }, "agents");
     return c.json({ ok: true });
   });
 

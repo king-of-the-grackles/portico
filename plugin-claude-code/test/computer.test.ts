@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { copyProblems } from "../../server/test/helpers";
@@ -16,7 +25,12 @@ import {
 } from "../src/computer";
 import { tempDir } from "./helpers";
 
-const FILE = { url: "https://portico.example.com", computer: "macbook", token: "pc_x", off: [] as string[] };
+const FILE = {
+  url: "https://portico.example.com",
+  computer: "macbook",
+  token: "pc_x",
+  off: [] as string[],
+};
 
 describe("computer.json", () => {
   test("writes computer.json with mode 600 in a folder with mode 700, and reads it back", () => {
@@ -63,7 +77,15 @@ describe("computer.json", () => {
     expect(() => readComputerFile(broken)).toThrow(broken);
 
     const wrongShape = join(dir, "wrong.json");
-    writeFileSync(wrongShape, JSON.stringify({ hub: "https://portico.example.com", machine: "macbook", token: "x", off: [] }));
+    writeFileSync(
+      wrongShape,
+      JSON.stringify({
+        hub: "https://portico.example.com",
+        machine: "macbook",
+        token: "x",
+        off: [],
+      }),
+    );
     expect(() => readComputerFile(wrongShape)).toThrow(ComputerFileError);
     // The messages are CLI output: no pronouns (the path itself aside).
     for (const path of [broken, wrongShape]) {
@@ -85,7 +107,8 @@ describe("computer.json", () => {
     chmodSync(unreadable, 0o000);
     try {
       // Root reads anything, so the check only means something for other users.
-      if (process.getuid?.() !== 0) expect(() => readComputerFile(unreadable)).toThrow(ComputerFileError);
+      if (process.getuid?.() !== 0)
+        expect(() => readComputerFile(unreadable)).toThrow(ComputerFileError);
     } finally {
       chmodSync(unreadable, 0o600);
     }
@@ -93,12 +116,17 @@ describe("computer.json", () => {
 
   test("a file without an off list reads as having none", () => {
     const path = join(tempDir(), "computer.json");
-    writeFileSync(path, JSON.stringify({ url: FILE.url, computer: FILE.computer, token: FILE.token }));
+    writeFileSync(
+      path,
+      JSON.stringify({ url: FILE.url, computer: FILE.computer, token: FILE.token }),
+    );
     expect(readComputerFile(path)?.off).toEqual([]);
   });
 
   test("the paths come from PORTICO_COMPUTER_CONFIG and PORTICO_CLAUDE_HOME, defaulting under the home folder", () => {
-    expect(computerConfigPath({ PORTICO_COMPUTER_CONFIG: "/x/computer.json" })).toBe("/x/computer.json");
+    expect(computerConfigPath({ PORTICO_COMPUTER_CONFIG: "/x/computer.json" })).toBe(
+      "/x/computer.json",
+    );
     expect(computerConfigPath({})).toBe(join(homedir(), ".portico", "computer.json"));
     expect(claudeHome({ PORTICO_CLAUDE_HOME: "/x/.claude" })).toBe("/x/.claude");
     expect(claudeHome({ PORTICO_CLAUDE_HOME: "  " })).toBe(join(homedir(), ".claude"));

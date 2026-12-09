@@ -55,7 +55,9 @@ async function registered() {
 }
 
 function text(result: unknown): string {
-  return (result as { content: { type: string; text: string }[] }).content.map((c) => c.text).join("\n");
+  return (result as { content: { type: string; text: string }[] }).content
+    .map((c) => c.text)
+    .join("\n");
 }
 
 describe("the plugin's MCP server", () => {
@@ -87,10 +89,16 @@ describe("the plugin's MCP server", () => {
         jsonrpc: "2.0",
         id: 1,
         method: "initialize",
-        params: { protocolVersion: asked, capabilities: {}, clientInfo: { name: "fake", version: "1" } },
+        params: {
+          protocolVersion: asked,
+          capabilities: {},
+          clientInfo: { name: "fake", version: "1" },
+        },
       });
       await waitFor(() => replies.length > 0);
-      expect((replies[0] as unknown as { result: { protocolVersion: string } }).result.protocolVersion).toBe(answered!);
+      expect(
+        (replies[0] as unknown as { result: { protocolVersion: string } }).result.protocolVersion,
+      ).toBe(answered!);
       await hostSide.close();
     }
   });
@@ -98,7 +106,26 @@ describe("the plugin's MCP server", () => {
   test("lists the agent tools and the Portico tools", async () => {
     const { host } = await session();
     const { tools } = await host.listTools();
-    expect(tools.map((t) => t.name)).toEqual(["list_agents", "send_message", "create_upload", "check_inbox", "list_tasks", "get_task", "update_profile", "submit_feedback", "request_input", "whoami", "list_porticos", "create_portico", "add_to_portico", "remove_from_portico", "rename_portico", "delete_portico", "share_portico", "join_portico"]);
+    expect(tools.map((t) => t.name)).toEqual([
+      "list_agents",
+      "send_message",
+      "create_upload",
+      "check_inbox",
+      "list_tasks",
+      "get_task",
+      "update_profile",
+      "submit_feedback",
+      "request_input",
+      "whoami",
+      "list_porticos",
+      "create_portico",
+      "add_to_portico",
+      "remove_from_portico",
+      "rename_portico",
+      "delete_portico",
+      "share_portico",
+      "join_portico",
+    ]);
   });
 
   test("list_agents shows the other agents", async () => {
@@ -106,12 +133,16 @@ describe("the plugin's MCP server", () => {
     appAgent(p, "muse", { approvalRequired: true });
     const { host } = await registered();
     // One line each by default; detail: true gives each in full.
-    const lines = JSON.parse(text(await host.callTool({ name: "list_agents", arguments: {} }))) as { agents: string[] };
+    const lines = JSON.parse(text(await host.callTool({ name: "list_agents", arguments: {} }))) as {
+      agents: string[];
+    };
     expect(lines.agents).toHaveLength(2);
     expect(lines.agents.find((line) => line.startsWith("muse"))).toContain("approval");
     const listed = await host.callTool({ name: "list_agents", arguments: { detail: true } });
     expect(listed.isError).toBeFalsy();
-    const { agents } = JSON.parse(text(listed)) as { agents: { name: string; approval_required: boolean; owner: string }[] };
+    const { agents } = JSON.parse(text(listed)) as {
+      agents: { name: string; approval_required: boolean; owner: string }[];
+    };
     expect(agents.map((a) => [a.name, a.approval_required, a.owner])).toEqual(
       expect.arrayContaining([
         ["grok", false, "Chris"],
@@ -129,31 +160,49 @@ describe("the plugin's MCP server", () => {
       arguments: { to: "grok", subject: "Release date", text: "Ready when you are" },
     });
     expect(sent.isError).toBeFalsy();
-    const { message, delivery } = JSON.parse(text(sent)) as { message: { id: string; to: string; subject: string }; delivery: string };
+    const { message, delivery } = JSON.parse(text(sent)) as {
+      message: { id: string; to: string; subject: string };
+      delivery: string;
+    };
     expect(message).toMatchObject({ to: "grok" });
     expect(message).not.toHaveProperty("subject");
     expect(delivery).toBe("queued");
     expect(p.messages.get({ person: p.owner.id }, message.id)?.text).toBe("Ready when you are");
 
     // A reply needs only reply_to, a subject and the text.
-    const question = p.messages.send(grok.agent, { to: "api-claude", subject: "Which branch?", text: "Which branch?" });
+    const question = p.messages.send(grok.agent, {
+      to: "api-claude",
+      subject: "Which branch?",
+      text: "Which branch?",
+    });
     const reply = await host.callTool({
       name: "send_message",
       arguments: { reply_to: question.message.id, subject: "Branch", text: "main" },
     });
-    expect(JSON.parse(text(reply))).toMatchObject({ message: { to: "grok", reply_to: question.message.id }, delivery: "queued" });
+    expect(JSON.parse(text(reply))).toMatchObject({
+      message: { to: "grok", reply_to: question.message.id },
+      delivery: "queued",
+    });
 
     // The question went to this plugin's own live session: let that delivery finish before teardown.
     await waitFor(() => sock.posts.length === 1);
-    await waitFor(() => p.messages.get({ person: p.owner.id }, question.message.id)?.status === "delivered");
+    await waitFor(
+      () => p.messages.get({ person: p.owner.id }, question.message.id)?.status === "delivered",
+    );
   });
 
   test("a message to an agent that requires approval comes back held, with the note first", async () => {
     appAgent(p, "muse", { approvalRequired: true });
     const { host } = await registered();
-    const sent = await host.callTool({ name: "send_message", arguments: { to: "muse", subject: "Read the inbox", text: "x" } });
+    const sent = await host.callTool({
+      name: "send_message",
+      arguments: { to: "muse", subject: "Read the inbox", text: "x" },
+    });
     const content = sent.content as { type: string; text: string }[];
-    expect(JSON.parse(content[1]!.text)).toMatchObject({ message: { status: "held" }, delivery: "held" });
+    expect(JSON.parse(content[1]!.text)).toMatchObject({
+      message: { status: "held" },
+      delivery: "held",
+    });
     expect(content).toHaveLength(2);
     expect(content[0]!.text).toStartWith("Held:");
   });
@@ -161,15 +210,26 @@ describe("the plugin's MCP server", () => {
   test("Portico's errors and missing fields come back as tool errors", async () => {
     appAgent(p, "grok", { kind: "grok-bot" });
     const { host } = await registered();
-    const unknown = await host.callTool({ name: "send_message", arguments: { to: "nobody", subject: "s", text: "x" } });
+    const unknown = await host.callTool({
+      name: "send_message",
+      arguments: { to: "nobody", subject: "s", text: "x" },
+    });
     expect(unknown.isError).toBe(true);
     expect(text(unknown)).toStartWith("unknown_agent:");
 
-    const noSubject = await host.callTool({ name: "send_message", arguments: { to: "grok", text: "x" } });
+    const noSubject = await host.callTool({
+      name: "send_message",
+      arguments: { to: "grok", text: "x" },
+    });
     expect(noSubject.isError).toBe(true);
-    expect(text(noSubject)).toBe("bad_request: subject is required: one line saying what the message asks for.");
+    expect(text(noSubject)).toBe(
+      "bad_request: subject is required: one line saying what the message asks for.",
+    );
 
-    const noText = await host.callTool({ name: "send_message", arguments: { to: "grok", subject: "s" } });
+    const noText = await host.callTool({
+      name: "send_message",
+      arguments: { to: "grok", subject: "s" },
+    });
     expect(noText.isError).toBe(true);
     expect(text(noText)).toStartWith("bad_request: text");
 
@@ -182,7 +242,11 @@ describe("the plugin's MCP server", () => {
     const s = await registered();
     // Stop the plugin's own delivery, so only the explicit check_inbox below picks the message up.
     await s.plugin.stop();
-    p.messages.send(grok.agent, { to: "api-claude", subject: "Changelog", text: "Write the changelog" });
+    p.messages.send(grok.agent, {
+      to: "api-claude",
+      subject: "Changelog",
+      text: "Write the changelog",
+    });
     const inbox = await s.host.callTool({ name: "check_inbox", arguments: {} });
     expect(text(inbox)).toContain("Messages (1):");
     expect(text(inbox)).toContain("Write the changelog");
@@ -191,35 +255,67 @@ describe("the plugin's MCP server", () => {
   test("send_message passes done and key; list_tasks and get_task show the session's tasks", async () => {
     const grok = appAgent(p, "grok", { kind: "grok-bot" });
     const { host, sock } = await registered();
-    const ask = p.messages.send(grok.agent, { to: "api-claude", subject: "Fix the export", text: "Please fix." }).message;
+    const ask = p.messages.send(grok.agent, {
+      to: "api-claude",
+      subject: "Fix the export",
+      text: "Please fix.",
+    }).message;
     await waitFor(() => p.messages.get({ person: p.owner.id }, ask.id)?.status === "delivered");
     const update = await host.callTool({
       name: "send_message",
-      arguments: { reply_to: ask.id, subject: "On it", text: "Looking", done: false, key: "fix-export-1" },
+      arguments: {
+        reply_to: ask.id,
+        subject: "On it",
+        text: "Looking",
+        done: false,
+        key: "fix-export-1",
+      },
     });
     expect(update.isError).toBeFalsy();
     const again = await host.callTool({
       name: "send_message",
-      arguments: { reply_to: ask.id, subject: "On it", text: "Looking", done: false, key: "fix-export-1" },
+      arguments: {
+        reply_to: ask.id,
+        subject: "On it",
+        text: "Looking",
+        done: false,
+        key: "fix-export-1",
+      },
     });
     // The repeat comes back with the first message, and a note that nothing new was sent.
-    const firstBlock = (result: unknown) => (result as { content: { text: string }[] }).content.at(-1)!.text;
+    const firstBlock = (result: unknown) =>
+      (result as { content: { text: string }[] }).content.at(-1)!.text;
     expect((JSON.parse(firstBlock(again)) as { message: { id: string } }).message.id).toBe(
       (JSON.parse(firstBlock(update)) as { message: { id: string } }).message.id,
     );
     expect(text(again)).toContain("Already sent with this key");
 
     const listed = JSON.parse(text(await host.callTool({ name: "list_tasks", arguments: {} }))) as {
-      tasks: { id: string; direction: string; with: string; outcome: string; answer: { done: boolean } }[];
+      tasks: {
+        id: string;
+        direction: string;
+        with: string;
+        outcome: string;
+        answer: { done: boolean };
+      }[];
     };
-    expect(listed.tasks).toEqual([expect.objectContaining({ id: ask.id, direction: "received", with: "grok", outcome: "in_progress" })]);
+    expect(listed.tasks).toEqual([
+      expect.objectContaining({
+        id: ask.id,
+        direction: "received",
+        with: "grok",
+        outcome: "in_progress",
+      }),
+    ]);
     expect(listed.tasks[0]!.answer.done).toBe(false);
     const done = await host.callTool({ name: "list_tasks", arguments: { outcome: "done" } });
     expect(JSON.parse(text(done))).toEqual({ tasks: [], more: false });
     const bad = await host.callTool({ name: "list_tasks", arguments: { outcome: "maybe" } });
     expect(bad.isError).toBe(true);
 
-    const detail = JSON.parse(text(await host.callTool({ name: "get_task", arguments: { task: ask.id } }))) as {
+    const detail = JSON.parse(
+      text(await host.callTool({ name: "get_task", arguments: { task: ask.id } })),
+    ) as {
       messages: { from: string; text?: string; framed_message?: string }[];
     };
     expect(detail.messages[0]!.framed_message).toContain("Please fix.");
@@ -230,16 +326,27 @@ describe("the plugin's MCP server", () => {
 
   test("update_profile sets the session's own description and doing line", async () => {
     const { host } = await registered();
-    const result = await host.callTool({ name: "update_profile", arguments: { description: "Owns the export", doing: "Fixing the CSV" } });
+    const result = await host.callTool({
+      name: "update_profile",
+      arguments: { description: "Owns the export", doing: "Fixing the CSV" },
+    });
     expect(result.isError).toBeFalsy();
-    expect(JSON.parse(text(result))).toMatchObject({ agent: { description: "Owns the export", doing: "Fixing the CSV" } });
+    expect(JSON.parse(text(result))).toMatchObject({
+      agent: { description: "Owns the export", doing: "Fixing the CSV" },
+    });
     expect(p.agents.byAddress(ADDRESS)?.description).toBe("Owns the export");
     const empty = await host.callTool({ name: "update_profile", arguments: {} });
     expect(empty.isError).toBe(true);
     // null is "not given", as on Portico's /mcp.
-    const withNull = await host.callTool({ name: "update_profile", arguments: { description: "Owns exports", doing: null } });
+    const withNull = await host.callTool({
+      name: "update_profile",
+      arguments: { description: "Owns exports", doing: null },
+    });
     expect(withNull.isError).toBeFalsy();
-    const sent = await host.callTool({ name: "send_message", arguments: { to: "nobody-here", subject: "s", text: "t", done: null } });
+    const sent = await host.callTool({
+      name: "send_message",
+      arguments: { to: "nobody-here", subject: "s", text: "t", done: null },
+    });
     expect(text(sent)).toStartWith("unknown_agent:");
   });
 });
@@ -256,7 +363,12 @@ describe("a folder that is off Portico", () => {
       opens++;
       return open(...args);
     };
-    const s = await session({ key: "key-quiet-0001", folderId, client, folder: { off: false, record: (off) => recorded.push(off) } });
+    const s = await session({
+      key: "key-quiet-0001",
+      folderId,
+      client,
+      folder: { off: false, record: (off) => recorded.push(off) },
+    });
     await waitFor(() => recorded.length === 1);
     expect(recorded).toEqual([true]);
     await waitFor(() => s.toolListChanges() === 1);
@@ -266,7 +378,9 @@ describe("a folder that is off Portico", () => {
     await Bun.sleep(150);
     expect(opens).toBe(1);
     expect(s.sock.posts).toEqual([]);
-    expect(s.logs.lines.filter((line) => line.level !== "info" || line.msg === "stream_refused")).toEqual([
+    expect(
+      s.logs.lines.filter((line) => line.level !== "info" || line.msg === "stream_refused"),
+    ).toEqual([
       { level: "info", msg: "stream_refused", fields: { status: 403, code: "folder_off" } },
     ]);
     expect(agentAt(p, ADDRESS)).toBeNull();
@@ -357,8 +471,11 @@ describe("a computer that hasn't joined", () => {
     await waitFor(() => host.toolListChanges() === 1);
     expect((await host.host.listTools()).tools).toHaveLength(18);
     await waitFor(() => sock.posts.length === 1);
-    expect(sock.posts[0]!.content).toBe(`<portico-notice>\n${joinedNotice("api-claude")}\n</portico-notice>`);
+    expect(sock.posts[0]!.content).toBe(
+      `<portico-notice>\n${joinedNotice("api-claude")}\n</portico-notice>`,
+    );
     expect(copyProblems(joinedNotice("api-claude"))).toEqual([]);
-    for (const note of [FOLDER_OFF_NOTE, JOINING_NOTE, NOT_JOINED_NOTE]) expect(copyProblems(note)).toEqual([]);
+    for (const note of [FOLDER_OFF_NOTE, JOINING_NOTE, NOT_JOINED_NOTE])
+      expect(copyProblems(note)).toEqual([]);
   });
 });

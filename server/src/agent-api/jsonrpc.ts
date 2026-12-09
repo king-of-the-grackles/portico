@@ -13,7 +13,8 @@ export function parseRequest(body: unknown): JsonRpcRequest | null {
   const candidate = body as Record<string, unknown>;
   if (candidate.jsonrpc !== "2.0" || typeof candidate.method !== "string") return null;
   const id = candidate.id;
-  if (id !== undefined && id !== null && typeof id !== "string" && typeof id !== "number") return null;
+  if (id !== undefined && id !== null && typeof id !== "string" && typeof id !== "number")
+    return null;
   return candidate as unknown as JsonRpcRequest;
 }
 
@@ -22,5 +23,9 @@ export function rpcResult(id: JsonRpcId, result: unknown) {
 }
 
 export function rpcError(id: JsonRpcId, code: number, message: string, data?: unknown) {
-  return { jsonrpc: "2.0" as const, id, error: data === undefined ? { code, message } : { code, message, data } };
+  return {
+    jsonrpc: "2.0" as const,
+    id,
+    error: data === undefined ? { code, message } : { code, message, data },
+  };
 }

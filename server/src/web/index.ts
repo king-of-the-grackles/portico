@@ -32,12 +32,16 @@ const PLAIN_PATH = /^(\/[A-Za-z0-9._~-]+)+$/;
  */
 export function prefersMarkdown(accept: string | undefined): boolean {
   const quality = new Map<string, { q: number; at: number }>();
-  (accept ?? "").toLowerCase().split(",").forEach((part, at) => {
-    const [type, ...params] = part.split(";").map((piece) => piece.trim());
-    const q = params.find((param) => param.startsWith("q="));
-    const value = q === undefined ? 1 : Number(q.slice(2));
-    if (type && !quality.has(type)) quality.set(type, { q: Number.isFinite(value) ? value : 0, at });
-  });
+  (accept ?? "")
+    .toLowerCase()
+    .split(",")
+    .forEach((part, at) => {
+      const [type, ...params] = part.split(";").map((piece) => piece.trim());
+      const q = params.find((param) => param.startsWith("q="));
+      const value = q === undefined ? 1 : Number(q.slice(2));
+      if (type && !quality.has(type))
+        quality.set(type, { q: Number.isFinite(value) ? value : 0, at });
+    });
   const markdown = quality.get("text/markdown");
   const page = quality.get("text/html");
   if (!markdown || markdown.q <= 0) return false;
@@ -55,8 +59,10 @@ export function webRoutes(core: Core): Hono<PersonEnv> {
     // No page takes a password in its address. One that arrives there anyway (a form submitted without the page's
     // script) is sent to the same page without it, so the address doesn't stay in the bar with the password in it.
     // Only a plain path of Portico's own is answered that way, so the redirect can't lead anywhere else.
-    if (page && c.req.query("password") !== undefined) return c.redirect(PLAIN_PATH.test(c.req.path) ? c.req.path : "/", 303);
-    if (page && !core.settings.setupDone() && !OPEN_BEFORE_SETUP.has(c.req.path)) return notSetUpPage(c);
+    if (page && c.req.query("password") !== undefined)
+      return c.redirect(PLAIN_PATH.test(c.req.path) ? c.req.path : "/", 303);
+    if (page && !core.settings.setupDone() && !OPEN_BEFORE_SETUP.has(c.req.path))
+      return notSetUpPage(c);
     if (!page) return next();
     // Every page says where the API's description and the steps for an agent are.
     c.header("Link", PAGE_LINKS);
@@ -70,7 +76,12 @@ export function webRoutes(core: Core): Hono<PersonEnv> {
     if (!(c.res.headers.get("content-type") ?? "").startsWith("text/html")) return;
     const markdown = pageMarkdown(await c.res.text(), core.settings.publicUrl());
     c.res = new Response(markdown, {
-      headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "no-store", Vary: "Accept", Link: PAGE_LINKS },
+      headers: {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Cache-Control": "no-store",
+        Vary: "Accept",
+        Link: PAGE_LINKS,
+      },
     });
   });
   web.use("*", loadPerson(core));

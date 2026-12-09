@@ -3,7 +3,9 @@ import { randomBytes } from "node:crypto";
 import { BASE_URL } from "../lib/env";
 import { expect, test, unique } from "../lib/fixtures";
 
-test("a file is sent, downloaded by the receiver, and passed on into another Portico", async ({ world }) => {
+test("a file is sent, downloaded by the receiver, and passed on into another Portico", async ({
+  world,
+}) => {
   const alice = await world.person("alice");
   const shared = await world.shared();
   const probe = await world.agent("alice", "probe");
@@ -17,7 +19,12 @@ test("a file is sent, downloaded by the receiver, and passed on into another Por
   const notesId = await scout.upload("notes.txt", notes);
 
   const subject = unique("The report");
-  const sent = await scout.send({ to: `${alice.handle}/probe`, subject, text: "Report and notes attached.", attachments: [reportId, notesId] });
+  const sent = await scout.send({
+    to: `${alice.handle}/probe`,
+    subject,
+    text: "Report and notes attached.",
+    attachments: [reportId, notesId],
+  });
   expect(sent.portico.id).toBe(shared.id);
 
   // Alice's probe receives the message with both files named, and downloads the same bytes.
@@ -29,13 +36,20 @@ test("a file is sent, downloaded by the receiver, and passed on into another Por
   expect((await probe.download(received.id, notesId)).bytes.toString()).toBe(notes);
 
   // The file's own address works with the receiver's token, and not for an agent the message never reached.
-  const direct = await fetch(received.attachments[0]!.url, { headers: { Authorization: `Bearer ${probe.token}` } });
+  const direct = await fetch(received.attachments[0]!.url, {
+    headers: { Authorization: `Bearer ${probe.token}` },
+  });
   expect(Buffer.from(await direct.arrayBuffer()).equals(bytes)).toBe(true);
   expect((await helper.raw("GET", `/files/${reportId}`)).status).toBe(404);
 
   // Passing on: probe names the received file in a message to helper, which goes through Alice's own Portico.
   const onward = unique("Passing the report on");
-  const passed = await probe.send({ to: "helper", subject: onward, text: "From Bob's scout.", attachments: [reportId] });
+  const passed = await probe.send({
+    to: "helper",
+    subject: onward,
+    text: "From Bob's scout.",
+    attachments: [reportId],
+  });
   expect(passed.portico.id).not.toBe(shared.id);
   const got = await helper.receive(onward);
   expect(got.attachments.map((f) => f.id)).toEqual([reportId]);

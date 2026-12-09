@@ -6,7 +6,13 @@ const bytes = (text: string) => new TextEncoder().encode(text);
 test("parses events, skips comments, and joins chunks split anywhere", () => {
   const parser = new SseParser();
   expect(parser.push(bytes(": connected\n\nevent: nudge\nda"))).toEqual([]);
-  expect(parser.push(bytes("ta: {}\n\n: ping\n\nevent: permission\ndata: {\"request_id\":\"abcde\",\"behavior\":\"allow\"}\n\n"))).toEqual([
+  expect(
+    parser.push(
+      bytes(
+        'ta: {}\n\n: ping\n\nevent: permission\ndata: {"request_id":"abcde","behavior":"allow"}\n\n',
+      ),
+    ),
+  ).toEqual([
     { event: "nudge", data: "{}" },
     { event: "permission", data: '{"request_id":"abcde","behavior":"allow"}' },
   ]);

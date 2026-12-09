@@ -12,7 +12,8 @@ export default defineConfig({
   retries: 0,
   timeout: 90_000,
   expect: { timeout: 10_000 },
-  reporter: process.env.E2E_HTML_REPORT === "1" ? [["list"], ["html", { open: "never" }]] : [["list"]],
+  reporter:
+    process.env.E2E_HTML_REPORT === "1" ? [["list"], ["html", { open: "never" }]] : [["list"]],
   globalTeardown: "./lib/teardown.ts",
   use: {
     baseURL: BASE_URL,

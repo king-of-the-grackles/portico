@@ -23,7 +23,9 @@ const SHAPES: [RegExp, string][] = [
 
 /** The page's path as one of the known shapes, or "other": an ID, a query or anything unexpected never leaves. */
 export function pathShape(path: unknown): string {
-  return typeof path === "string" ? (SHAPES.find(([shape]) => shape.test(path))?.[1] ?? "other") : "other";
+  return typeof path === "string"
+    ? (SHAPES.find(([shape]) => shape.test(path))?.[1] ?? "other")
+    : "other";
 }
 
 /**
@@ -39,7 +41,11 @@ export function analyticsRoute(core: Core): (c: Context) => Promise<Response> {
     try {
       const address = clientIp(c);
       const text = await c.req.text();
-      if (text.length <= MAX_BODY_CHARS && !optedOut((name) => c.req.header(name)) && !limiter.blocked(address)) {
+      if (
+        text.length <= MAX_BODY_CHARS &&
+        !optedOut((name) => c.req.header(name)) &&
+        !limiter.blocked(address)
+      ) {
         limiter.record(address);
         forward(core, c, JSON.parse(text));
       }
@@ -55,15 +61,30 @@ function forward(core: Core, c: Context, body: unknown): void {
   const { event, anon_id: anonId, path, referrer, utm } = body as Record<string, unknown>;
   if (event !== "pageview" && event !== "sign_in_viewed") return;
   const person = core.accounts.personForSession(getCookie(c, SESSION_COOKIE));
-  const distinctId = person?.id ?? (typeof anonId === "string" && ANON_ID.test(anonId) ? anonId : null);
+  const distinctId =
+    person?.id ?? (typeof anonId === "string" && ANON_ID.test(anonId) ? anonId : null);
   if (distinctId === null) return;
   const publicUrl = core.settings.publicUrl();
   const shape = pathShape(path);
   // Where the visit came from: campaign tags, the referring site's host, and on the sign-in page the visit's own ID,
   // which is the marketing site's when its link carried one.
-  const from = attributionOf({ utm, referrer, anonId: event === "sign_in_viewed" ? anonId : null }, new URL(publicUrl).hostname);
-  const properties: AnalyticsProperties = { $pathname: shape, $current_url: `${publicUrl}${shape === "other" ? "" : shape}`, signed_in: person !== null, ...from };
+  const from = attributionOf(
+    { utm, referrer, anonId: event === "sign_in_viewed" ? anonId : null },
+    new URL(publicUrl).hostname,
+  );
+  const properties: AnalyticsProperties = {
+    $pathname: shape,
+    $current_url: `${publicUrl}${shape === "other" ? "" : shape}`,
+    signed_in: person !== null,
+    ...from,
+  };
   const first: AnalyticsProperties = {};
-  for (const [name, value] of Object.entries(from)) if (name.startsWith("utm_")) first[`initial_${name}`] = value;
-  core.analytics.capture(event === "pageview" ? "$pageview" : "sign_in_viewed", distinctId, properties, first);
+  for (const [name, value] of Object.entries(from))
+    if (name.startsWith("utm_")) first[`initial_${name}`] = value;
+  core.analytics.capture(
+    event === "pageview" ? "$pageview" : "sign_in_viewed",
+    distinctId,
+    properties,
+    first,
+  );
 }

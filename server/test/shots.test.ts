@@ -4,7 +4,18 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Target, BLOCK_PRODUCTION, LOCK_FILE, OUTPUT_FILE, boardHtml, lockFolder, captionsMarkdown, folderName, parseTarget, resolveBoard } from "../../e2e/smoke/lib/board";
+import {
+  type Target,
+  BLOCK_PRODUCTION,
+  LOCK_FILE,
+  OUTPUT_FILE,
+  boardHtml,
+  lockFolder,
+  captionsMarkdown,
+  folderName,
+  parseTarget,
+  resolveBoard,
+} from "../../e2e/smoke/lib/board";
 import example from "../../e2e/smoke/boards/preview.board";
 import { previewLines } from "../scripts/dev-seed";
 import { makePortico } from "./helpers";
@@ -19,7 +30,13 @@ const lines = [
 ].join("\n");
 
 const board = (steps: unknown[]) => ({ title: "A board", steps });
-const step = (over: Record<string, unknown> = {}) => ({ name: "held", as: "chris", path: "{held}", says: "The message waits.", ...over });
+const step = (over: Record<string, unknown> = {}) => ({
+  name: "held",
+  as: "chris",
+  path: "{held}",
+  says: "The message waits.",
+  ...over,
+});
 
 describe("the target's lines (as e2e/preview.sh prints them)", () => {
   test("reads the address, a cookie per handle, and a value for each other word", () => {
@@ -27,17 +44,37 @@ describe("the target's lines (as e2e/preview.sh prints them)", () => {
     expect(t.url).toBe("http://localhost:4100");
     expect(t.cookies.get("chris")).toEqual({ name: "portico_session", value: "pw_abc=def" });
     expect([...t.cookies.keys()]).toEqual(["chris", "robert"]);
-    expect(Object.fromEntries(t.values)).toEqual({ today: "/", held: "/held/m1", task: "Launch checklist for Friday" });
+    expect(Object.fromEntries(t.values)).toEqual({
+      today: "/",
+      held: "/held/m1",
+      task: "Launch checklist for Friday",
+    });
   });
 
   test("refuses no address, a cookie without a value, and production", () => {
     expect(() => parseTarget("cookie chris portico_session=x")).toThrow("no url line");
-    expect(() => parseTarget("url http://localhost:1\ncookie chris")).toThrow('"cookie <name> <value>"');
-    expect(() => parseTarget("url http://localhost:1\ncookie chris token")).toThrow("<name>=<value>");
-    for (const host of ["portico.chat", "app.portico.chat", "WWW.portico.chat", "app.portico.chat."]) expect(() => parseTarget(`url https://${host}`)).toThrow("is production");
+    expect(() => parseTarget("url http://localhost:1\ncookie chris")).toThrow(
+      '"cookie <name> <value>"',
+    );
+    expect(() => parseTarget("url http://localhost:1\ncookie chris token")).toThrow(
+      "<name>=<value>",
+    );
+    for (const host of [
+      "portico.chat",
+      "app.portico.chat",
+      "WWW.portico.chat",
+      "app.portico.chat.",
+    ])
+      expect(() => parseTarget(`url https://${host}`)).toThrow("is production");
     expect(parseTarget("url https://dev.portico.chat").url).toBe("https://dev.portico.chat");
     // And the browser can't resolve them, so no link or redirect gets there either.
-    for (const host of ["portico.chat", "www.portico.chat", "app.portico.chat", "app.portico.chat."]) expect(BLOCK_PRODUCTION).toContain(`MAP ${host} ~NOTFOUND`);
+    for (const host of [
+      "portico.chat",
+      "www.portico.chat",
+      "app.portico.chat",
+      "app.portico.chat.",
+    ])
+      expect(BLOCK_PRODUCTION).toContain(`MAP ${host} ~NOTFOUND`);
     expect(BLOCK_PRODUCTION).not.toContain("dev.portico.chat");
   });
 });
@@ -48,7 +85,12 @@ describe("a board file's steps", () => {
   test("fill in each {word}, and name two screenshots per step", () => {
     const { title, steps } = resolveBoard(
       board([
-        step({ name: "today", path: "{today}", do: [{ waitFor: "{task}" }], says: "Today shows {task}." }),
+        step({
+          name: "today",
+          path: "{today}",
+          do: [{ waitFor: "{task}" }],
+          says: "Today shows {task}.",
+        }),
         step({ as: null, do: [{ click: "Allow" }, { fill: "Your answer", with: "" }] }),
       ]),
       target,
@@ -58,23 +100,43 @@ describe("a board file's steps", () => {
       ["01-today-1280.png", "01-today-390.png"],
       ["02-held-1280.png", "02-held-390.png"],
     ]);
-    expect(steps[0]).toMatchObject({ path: "/", do: [{ waitFor: "Launch checklist for Friday" }], says: "Today shows Launch checklist for Friday." });
-    expect(steps[1]).toMatchObject({ as: null, path: "/held/m1", do: [{ click: "Allow" }, { fill: "Your answer", with: "" }] });
+    expect(steps[0]).toMatchObject({
+      path: "/",
+      do: [{ waitFor: "Launch checklist for Friday" }],
+      says: "Today shows Launch checklist for Friday.",
+    });
+    expect(steps[1]).toMatchObject({
+      as: null,
+      path: "/held/m1",
+      do: [{ click: "Allow" }, { fill: "Your answer", with: "" }],
+    });
   });
 
   test("stop on the first problem, naming the step", () => {
     const wrong = (s: unknown[]) => () => resolveBoard(board(s), target);
     expect(() => resolveBoard({ steps: [] }, target)).toThrow("{ title, steps: [...] }");
     expect(wrong([])).toThrow("1 to 20 steps");
-    expect(wrong([step({ name: "Held page" })])).toThrow("Step 1 \"Held page\": a step's name is lower-case words");
+    expect(wrong([step({ name: "Held page" })])).toThrow(
+      'Step 1 "Held page": a step\'s name is lower-case words',
+    );
     expect(wrong([step(), step()])).toThrow('Step 2 "held": two steps have that name');
-    expect(wrong([step({ as: "dana" })])).toThrow('"as" is a handle the target has a cookie for (chris, robert)');
+    expect(wrong([step({ as: "dana" })])).toThrow(
+      '"as" is a handle the target has a cookie for (chris, robert)',
+    );
     expect(wrong([step({ as: undefined })])).toThrow('"as" is a handle');
-    expect(wrong([step({ path: "{question}" })])).toThrow("{question} is not one of the target's words (today, held, task)");
-    expect(wrong([step({ path: "held" })])).toThrow('the path is one on the target, starting with a single "/"');
-    expect(wrong([step({ path: "//portico.chat/sign-in" })])).toThrow('not "//portico.chat/sign-in"');
+    expect(wrong([step({ path: "{question}" })])).toThrow(
+      "{question} is not one of the target's words (today, held, task)",
+    );
+    expect(wrong([step({ path: "held" })])).toThrow(
+      'the path is one on the target, starting with a single "/"',
+    );
+    expect(wrong([step({ path: "//portico.chat/sign-in" })])).toThrow(
+      'not "//portico.chat/sign-in"',
+    );
     expect(wrong([step({ says: " " })])).toThrow("the caption (says) is missing");
-    expect(wrong([step({ do: [{ fill: "Answer" }] })])).toThrow("action 1 is { click }, { fill, with } or { waitFor }, not { fill }");
+    expect(wrong([step({ do: [{ fill: "Answer" }] })])).toThrow(
+      "action 1 is { click }, { fill, with } or { waitFor }, not { fill }",
+    );
     expect(wrong([step({ do: [{ click: "" }] })])).toThrow("action 1 is missing");
   });
 
@@ -94,12 +156,29 @@ describe("what a run leaves", () => {
   });
 
   test("an earlier run's files are known by name, and nothing else in the folder is", () => {
-    for (const name of ["01-today-1280.png", "12-held-page-390.png", "captions.md", "board.pdf", "failed-02-held.png"]) expect(OUTPUT_FILE.test(name)).toBe(true);
-    for (const name of ["notes.md", "01-today.png", "board.pdf.bak", "smoke.mp4", "01-today-1024.png"]) expect(OUTPUT_FILE.test(name)).toBe(false);
+    for (const name of [
+      "01-today-1280.png",
+      "12-held-page-390.png",
+      "captions.md",
+      "board.pdf",
+      "failed-02-held.png",
+    ])
+      expect(OUTPUT_FILE.test(name)).toBe(true);
+    for (const name of [
+      "notes.md",
+      "01-today.png",
+      "board.pdf.bak",
+      "smoke.mp4",
+      "01-today-1024.png",
+    ])
+      expect(OUTPUT_FILE.test(name)).toBe(false);
   });
 
   test("the board has a page per step with both shots and the caption, escaped; captions.md a row per step", () => {
-    const { steps } = resolveBoard(board([step({ says: "Allow <b>this</b> & | that" }), step({ name: "today", path: "/" })]), parseTarget(lines));
+    const { steps } = resolveBoard(
+      board([step({ says: "Allow <b>this</b> & | that" }), step({ name: "today", path: "/" })]),
+      parseTarget(lines),
+    );
     const html = boardHtml("Chris's board", "Made here.", steps);
     expect(html.match(/<section>/g)?.length).toBe(2);
     expect(html).toContain('src="01-held-1280.png"');
@@ -108,7 +187,9 @@ describe("what a run leaves", () => {
     expect(html).not.toContain("<b>this</b>");
     expect(html).toContain("step 2 of 2");
     const md = captionsMarkdown("Chris's board", "Made here.", steps);
-    expect(md).toContain("| 1 held | chris | /held/m1 | 01-held-1280.png | 01-held-390.png | Allow <b>this</b> & \\| that |");
+    expect(md).toContain(
+      "| 1 held | chris | /held/m1 | 01-held-1280.png | 01-held-390.png | Allow <b>this</b> & \\| that |",
+    );
     expect(md.split("\n").filter((l) => l.startsWith("| 2 today"))).toHaveLength(1);
   });
 });
@@ -131,7 +212,9 @@ describe("the output folder's lock: one run per folder", () => {
     withFolder((dir) => {
       const release = lockFolder(dir);
       expect(pidIn(dir, 1)).toBe(String(process.pid));
-      expect(() => lockFolder(dir, process.pid + 1)).toThrow(`another shots run (PID ${process.pid}) is making a board in ${dir}`);
+      expect(() => lockFolder(dir, process.pid + 1)).toThrow(
+        `another shots run (PID ${process.pid}) is making a board in ${dir}`,
+      );
       release();
       // Let go, the lock is empty and stays: the next run takes the next number, never one a run held.
       expect(pidIn(dir, 1)).toBe("");
@@ -158,12 +241,14 @@ describe("the output folder's lock: one run per folder", () => {
       expect(pidIn(dir, 3)).toBe("");
     }));
 
-  test("runs that start at once on a gone run's lock and take turns: never two in the folder at once", () =>
-    withFolder(async (dir) => {
-      const board = join(import.meta.dir, "..", "..", "e2e", "smoke", "lib", "board.ts");
-      // Each run tries until it has had the folder once: inside, it makes a marker no other run may have made, holds
-      // the folder a moment, and lets go. A second run inside at the same time finds the marker there.
-      const script = `
+  test(
+    "runs that start at once on a gone run's lock and take turns: never two in the folder at once",
+    () =>
+      withFolder(async (dir) => {
+        const board = join(import.meta.dir, "..", "..", "e2e", "smoke", "lib", "board.ts");
+        // Each run tries until it has had the folder once: inside, it makes a marker no other run may have made, holds
+        // the folder a moment, and lets go. A second run inside at the same time finds the marker there.
+        const script = `
         const fs = await import("node:fs");
         const { lockFolder } = await import(${JSON.stringify(board)});
         const marker = ${JSON.stringify(join(dir, "inside"))};
@@ -183,14 +268,20 @@ describe("the output folder's lock: one run per folder", () => {
           process.exit(0);
         }
         console.log("never had it");`;
-      writeFileSync(lock(dir, 1), `${gone()}\n`);
-      const at = String(Date.now() + 400);
-      const runs = Array.from({ length: 8 }, () => Bun.spawn(["bun", "-e", script, at], { stdout: "pipe" }));
-      const said = await Promise.all(runs.map(async (r) => (await new Response(r.stdout).text()).trim()));
-      expect(said).toEqual(Array(8).fill("had it"));
-      // One lock file is left, empty: the last run's, let go.
-      const left = readdirSync(dir);
-      expect(left).toHaveLength(1);
-      expect(readFileSync(join(dir, left[0]!), "utf8")).toBe("");
-    }), 30_000);
+        writeFileSync(lock(dir, 1), `${gone()}\n`);
+        const at = String(Date.now() + 400);
+        const runs = Array.from({ length: 8 }, () =>
+          Bun.spawn(["bun", "-e", script, at], { stdout: "pipe" }),
+        );
+        const said = await Promise.all(
+          runs.map(async (r) => (await new Response(r.stdout).text()).trim()),
+        );
+        expect(said).toEqual(Array(8).fill("had it"));
+        // One lock file is left, empty: the last run's, let go.
+        const left = readdirSync(dir);
+        expect(left).toHaveLength(1);
+        expect(readFileSync(join(dir, left[0]!), "utf8")).toBe("");
+      }),
+    30_000,
+  );
 });

@@ -15,9 +15,24 @@ export interface DeliveryItem {
 /** Messages in the order they were sent, then updates in the order they happened, then Portico's own notices. */
 export function deliveryItems(d: Inbox): DeliveryItem[] {
   const byTime = (a: DeliveryItem, b: DeliveryItem) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
-  const messages = d.messages.map((m) => ({ kind: "message" as const, id: m.id, text: m.framed_message, at: m.created_at }));
-  const updates = d.updates.map((u) => ({ kind: "update" as const, id: u.message_id, text: u.framed_message, at: u.at }));
-  const notices = (d.notices ?? []).map((n) => ({ kind: "notice" as const, id: n.id, text: n.framed_message, at: n.at }));
+  const messages = d.messages.map((m) => ({
+    kind: "message" as const,
+    id: m.id,
+    text: m.framed_message,
+    at: m.created_at,
+  }));
+  const updates = d.updates.map((u) => ({
+    kind: "update" as const,
+    id: u.message_id,
+    text: u.framed_message,
+    at: u.at,
+  }));
+  const notices = (d.notices ?? []).map((n) => ({
+    kind: "notice" as const,
+    id: n.id,
+    text: n.framed_message,
+    at: n.at,
+  }));
   return [...messages.sort(byTime), ...updates.sort(byTime), ...notices.sort(byTime)];
 }
 

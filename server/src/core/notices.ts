@@ -53,7 +53,10 @@ export class AgentNotices {
     const text =
       row.enc_workspace_id === null || !this.sealing
         ? row.text
-        : this.sealing.keys.open({ portico: row.enc_workspace_id, table: "agent_notices", column: "text", row: row.id }, row.text);
+        : this.sealing.keys.open(
+            { portico: row.enc_workspace_id, table: "agent_notices", column: "text", row: row.id },
+            row.text,
+          );
     return { id: row.id, agentId: row.agent_id, at: row.at, text, wake };
   }
 
@@ -61,9 +64,17 @@ export class AgentNotices {
   add(agentId: string, text: string): string {
     const id = this.newId();
     const portico = this.sealing?.keys.on ? this.sealing.keyWorkspace(agentId) : null;
-    const stored = portico === null ? text : this.sealing!.keys.seal({ portico, table: "agent_notices", column: "text", row: id }, text);
+    const stored =
+      portico === null
+        ? text
+        : this.sealing!.keys.seal(
+            { portico, table: "agent_notices", column: "text", row: id },
+            text,
+          );
     this.db
-      .query("INSERT INTO agent_notices (id, agent_id, at, text, enc_workspace_id) VALUES ($id, $agentId, $at, $text, $portico)")
+      .query(
+        "INSERT INTO agent_notices (id, agent_id, at, text, enc_workspace_id) VALUES ($id, $agentId, $at, $text, $portico)",
+      )
       .run({ id, agentId, at: this.now().toISOString(), text: stored, portico });
     return id;
   }
@@ -101,22 +112,36 @@ export class AgentNotices {
             )
             .all({ agentId, ids, limit: limit - first.length }) as Row[]);
     const waking = new Set(first.map((row) => row.id));
-    return [...first, ...rest].sort((a, b) => a.at.localeCompare(b.at) || a.rowid - b.rowid).map((row) => this.toNotice(row, waking.has(row.id)));
+    return [...first, ...rest]
+      .sort((a, b) => a.at.localeCompare(b.at) || a.rowid - b.rowid)
+      .map((row) => this.toNotice(row, waking.has(row.id)));
   }
 
   count(agentId: string): number {
-    return (this.db.query("SELECT COUNT(*) AS n FROM agent_notices WHERE agent_id = $agentId AND delivered_at IS NULL").get({ agentId }) as { n: number }).n;
+    return (
+      this.db
+        .query(
+          "SELECT COUNT(*) AS n FROM agent_notices WHERE agent_id = $agentId AND delivered_at IS NULL",
+        )
+        .get({ agentId }) as { n: number }
+    ).n;
   }
 
   /** The IDs behind `count`. */
   waitingIds(agentId: string): string[] {
-    return (this.db.query("SELECT id FROM agent_notices WHERE agent_id = $agentId AND delivered_at IS NULL").all({ agentId }) as { id: string }[]).map((row) => row.id);
+    return (
+      this.db
+        .query("SELECT id FROM agent_notices WHERE agent_id = $agentId AND delivered_at IS NULL")
+        .all({ agentId }) as { id: string }[]
+    ).map((row) => row.id);
   }
 
   /** Marks the agent's own notices told. Returns how many were waiting. */
   ack(agentId: string, ids: string[]): number {
     const at = this.now().toISOString();
-    const mark = this.db.query("UPDATE agent_notices SET delivered_at = $at WHERE id = $id AND agent_id = $agentId AND delivered_at IS NULL");
+    const mark = this.db.query(
+      "UPDATE agent_notices SET delivered_at = $at WHERE id = $id AND agent_id = $agentId AND delivered_at IS NULL",
+    );
     let marked = 0;
     for (const id of new Set(ids)) marked += mark.run({ id, agentId, at }).changes;
     return marked;

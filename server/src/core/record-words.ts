@@ -27,10 +27,17 @@ export function recordWords(entry: ActivityEntry, names: RecordNames): string | 
   const d = entry.detail;
   const by = names.person(entry.personId) ?? "Someone no longer on Portico";
   // A person who left keeps a name in the record after the account is gone: the name as it was, as a quote.
-  const who = names.person(entry.subjectId) ?? (typeof d.name === "string" && d.name !== "" ? quote(d.name) : "a person no longer on Portico");
-  const agent = names.agent(entry.agentId) ?? (typeof d.agent === "string" ? quote(d.agent) : "an agent no longer on Portico");
-  const other = names.agent(entry.otherId) ?? (typeof d.other === "string" ? quote(d.other) : "an agent no longer on Portico");
-  const count = (n: unknown, one: string, many: string) => (n === "1" ? `1 ${one}` : `${typeof n === "string" ? n : "0"} ${many}`);
+  const who =
+    names.person(entry.subjectId) ??
+    (typeof d.name === "string" && d.name !== "" ? quote(d.name) : "a person no longer on Portico");
+  const agent =
+    names.agent(entry.agentId) ??
+    (typeof d.agent === "string" ? quote(d.agent) : "an agent no longer on Portico");
+  const other =
+    names.agent(entry.otherId) ??
+    (typeof d.other === "string" ? quote(d.other) : "an agent no longer on Portico");
+  const count = (n: unknown, one: string, many: string) =>
+    n === "1" ? `1 ${one}` : `${typeof n === "string" ? n : "0"} ${many}`;
   switch (entry.kind) {
     case "portico_person_joined": {
       const email = names.email(entry.subjectId);
@@ -41,9 +48,13 @@ export function recordWords(entry: ActivityEntry, names: RecordNames): string | 
         ? `${who} left, with ${count(d.agents, "agent", "agents")}.`
         : `${by} took ${who} out, with ${count(d.agents, "agent", "agents")}.`;
     case "portico_agent_joined":
-      return d.allowed === true ? `${agent} came in, allowed by the owner.` : `${by} put ${agent} in.`;
+      return d.allowed === true
+        ? `${agent} came in, allowed by the owner.`
+        : `${by} put ${agent} in.`;
     case "portico_agent_left":
-      return d.revoked === true ? `${agent} was revoked by ${by}, and left.` : `${by} took ${agent} out.`;
+      return d.revoked === true
+        ? `${agent} was revoked by ${by}, and left.`
+        : `${by} took ${agent} out.`;
     case "portico_shared":
       return `${by} made a share link for one person${d.policy === "ask" ? ", who asks the owner for each agent added later" : ""}.`;
     case "portico_share_ended":
@@ -59,7 +70,7 @@ export function recordWords(entry: ActivityEntry, names: RecordNames): string | 
           ? `A first message from ${other} to ${agent} was held for a decision.`
           : d.for === "new_agent"
             ? `The first message from ${other}, newly joined, to ${agent} was held for a decision.`
-          : `A message from ${other} to ${agent} was held for a decision.`;
+            : `A message from ${other} to ${agent} was held for a decision.`;
     case "decision":
       return `${by} ${d.decision === "deny" ? "turned down" : d.decision === "always_allow" ? "allowed, for good," : "allowed"} a held message from ${other} to ${agent}.`;
     case "portico_refused":

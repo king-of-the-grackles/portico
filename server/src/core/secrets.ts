@@ -59,7 +59,9 @@ export function placeBytes(place: SecretPlace): Uint8Array {
  * wasn't given. `damaged`: not what Portico wrote there (changed, cut, or copied from another row). `plain`: not
  * encrypted at all, once the start's pass over old rows is done.
  */
-export type Opened = { ok: true; value: string; current: boolean } | { ok: false; reason: "unknown_key" | "damaged" | "plain" };
+export type Opened =
+  | { ok: true; value: string; current: boolean }
+  | { ok: false; reason: "unknown_key" | "damaged" | "plain" };
 
 interface Held {
   id: string;
@@ -69,7 +71,14 @@ interface Held {
 }
 
 function hold(bytes: Uint8Array): Held {
-  return { id: secretsKeyId(bytes), bytes, key: crypto.subtle.importKey("raw", bytes as BufferSource, "AES-GCM", false, ["encrypt", "decrypt"]) };
+  return {
+    id: secretsKeyId(bytes),
+    bytes,
+    key: crypto.subtle.importKey("raw", bytes as BufferSource, "AES-GCM", false, [
+      "encrypt",
+      "decrypt",
+    ]),
+  };
 }
 
 const TAG_BYTES = 16;
@@ -117,12 +126,19 @@ export class Secrets {
   }
 
   /** Which key a stored value names, or why none: the first step of opening one, either way. */
-  private parts(stored: string): { held: Held; nonce: Buffer; sealed: Buffer } | { reason: "unknown_key" | "damaged" } {
+  private parts(
+    stored: string,
+  ): { held: Held; nonce: Buffer; sealed: Buffer } | { reason: "unknown_key" | "damaged" } {
     const [id, nonce, sealed, ...rest] = stored.slice(PREFIX.length).split(":");
     if (!id || !nonce || !sealed || rest.length > 0) return { reason: "damaged" };
-    const held = id === this.current.id ? this.current : this.old && id === this.old.id ? this.old : null;
+    const held =
+      id === this.current.id ? this.current : this.old && id === this.old.id ? this.old : null;
     if (!held) return { reason: "unknown_key" };
-    return { held, nonce: Buffer.from(nonce, "base64url"), sealed: Buffer.from(sealed, "base64url") };
+    return {
+      held,
+      nonce: Buffer.from(nonce, "base64url"),
+      sealed: Buffer.from(sealed, "base64url"),
+    };
   }
 
   /**
@@ -133,7 +149,11 @@ export class Secrets {
     const nonce = randomBytes(NONCE_BYTES);
     const cipher = createCipheriv("aes-256-gcm", this.current.bytes, nonce);
     cipher.setAAD(Buffer.from(this.aad(place) as Uint8Array));
-    const sealed = Buffer.concat([cipher.update(value, "utf8"), cipher.final(), cipher.getAuthTag()]);
+    const sealed = Buffer.concat([
+      cipher.update(value, "utf8"),
+      cipher.final(),
+      cipher.getAuthTag(),
+    ]);
     return `${PREFIX}${this.current.id}:${b64(nonce)}:${b64(sealed)}`;
   }
 
@@ -147,7 +167,10 @@ export class Secrets {
       const decipher = createDecipheriv("aes-256-gcm", parts.held.bytes, parts.nonce);
       decipher.setAAD(Buffer.from(this.aad(place) as Uint8Array));
       decipher.setAuthTag(parts.sealed.subarray(parts.sealed.length - TAG_BYTES));
-      const plain = Buffer.concat([decipher.update(parts.sealed.subarray(0, parts.sealed.length - TAG_BYTES)), decipher.final()]);
+      const plain = Buffer.concat([
+        decipher.update(parts.sealed.subarray(0, parts.sealed.length - TAG_BYTES)),
+        decipher.final(),
+      ]);
       return { ok: true, value: plain.toString("utf8"), current: parts.held === this.current };
     } catch {
       return { ok: false, reason: "damaged" };
@@ -170,7 +193,10 @@ export class Secrets {
   }
 
   async open(place: SecretPlace, stored: string): Promise<Opened> {
-    if (!Secrets.sealed(stored)) return this.plainAllowed ? { ok: true, value: stored, current: false } : { ok: false, reason: "plain" };
+    if (!Secrets.sealed(stored))
+      return this.plainAllowed
+        ? { ok: true, value: stored, current: false }
+        : { ok: false, reason: "plain" };
     const parts = this.parts(stored);
     if ("reason" in parts) return { ok: false, reason: parts.reason };
     try {
@@ -179,7 +205,11 @@ export class Secrets {
         await parts.held.key,
         parts.sealed as BufferSource,
       );
-      return { ok: true, value: new TextDecoder().decode(plain), current: parts.held === this.current };
+      return {
+        ok: true,
+        value: new TextDecoder().decode(plain),
+        current: parts.held === this.current,
+      };
     } catch {
       return { ok: false, reason: "damaged" };
     }

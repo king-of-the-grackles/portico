@@ -4,10 +4,25 @@ import { chmodSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { hostname as systemHostname } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { type ComputerFile, ComputerFileError, readComputerFile, writeComputerFile, writeFileAtomically } from "./computer";
+import {
+  type ComputerFile,
+  ComputerFileError,
+  readComputerFile,
+  writeComputerFile,
+  writeFileAtomically,
+} from "./computer";
 import { callPortico, CommandError, isComputerName, refusal } from "./computer-api";
 import { switchFolder } from "./folders";
-import { type KeyRef, type KeyStoreDeps, keyState, KeyUnreadableError, loadKey, removeKey, saveKey, unreadableWords } from "./keystore";
+import {
+  type KeyRef,
+  type KeyStoreDeps,
+  keyState,
+  KeyUnreadableError,
+  loadKey,
+  removeKey,
+  saveKey,
+  unreadableWords,
+} from "./keystore";
 import { makeProof, newKeyPair } from "./signing";
 
 /**
@@ -16,7 +31,10 @@ import { makeProof, newKeyPair } from "./signing";
  */
 export function parseServerAddress(text: string): string {
   const found = /https?:\/\/\S+/.exec(text.trim());
-  if (!found) throw new CommandError("No Portico address found. Pass the server's address, such as https://portico.example.com.");
+  if (!found)
+    throw new CommandError(
+      "No Portico address found. Pass the server's address, such as https://portico.example.com.",
+    );
   let url: URL;
   try {
     url = new URL(found[0].replace(/[.,;]+$/, ""));
@@ -25,10 +43,14 @@ export function parseServerAddress(text: string): string {
   }
   const local = url.hostname === "localhost" || url.hostname === "127.0.0.1";
   if (url.protocol !== "https:" && !(local && url.protocol === "http:")) {
-    throw new CommandError("The address must start with https:// (http:// only for localhost and 127.0.0.1).");
+    throw new CommandError(
+      "The address must start with https:// (http:// only for localhost and 127.0.0.1).",
+    );
   }
-  if (url.username || url.password) throw new CommandError("The address must not contain a user name or password.");
-  if (url.search || url.hash) throw new CommandError("The address is the server's own, with nothing after ? or #.");
+  if (url.username || url.password)
+    throw new CommandError("The address must not contain a user name or password.");
+  if (url.search || url.hash)
+    throw new CommandError("The address is the server's own, with nothing after ? or #.");
   const path = url.pathname.replace(/\/join\/?$/, "").replace(/\/+$/, "");
   return `${url.origin}${path}`;
 }
@@ -125,10 +147,25 @@ export function pendingJoinPath(configPath: string): string {
 function readPending(path: string): PendingJoin | null {
   try {
     const data = JSON.parse(readFileSync(path, "utf8")) as Partial<PendingJoin>;
-    const ok = [data.url, data.id, data.pollSecret, data.link, data.expiresAt].every((value) => typeof value === "string" && value !== "");
+    const ok = [data.url, data.id, data.pollSecret, data.link, data.expiresAt].every(
+      (value) => typeof value === "string" && value !== "",
+    );
     if (!ok) return null;
-    const key = data.key && typeof data.key.thumbprint === "string" && (data.key.storage === "keychain" || data.key.storage === "file") ? { key: data.key } : {};
-    return { url: data.url!, id: data.id!, pollSecret: data.pollSecret!, link: data.link!, expiresAt: data.expiresAt!, ...key, ...(data.rekey === true ? { rekey: true } : {}) };
+    const key =
+      data.key &&
+      typeof data.key.thumbprint === "string" &&
+      (data.key.storage === "keychain" || data.key.storage === "file")
+        ? { key: data.key }
+        : {};
+    return {
+      url: data.url!,
+      id: data.id!,
+      pollSecret: data.pollSecret!,
+      link: data.link!,
+      expiresAt: data.expiresAt!,
+      ...key,
+      ...(data.rekey === true ? { rekey: true } : {}),
+    };
   } catch {
     return null;
   }
@@ -138,7 +175,10 @@ function readPending(path: string): PendingJoin | null {
  * The lines a person acts on: the page to open, what to do there, and where the code the page shows goes. `atPrompt`:
  * the command runs in a terminal and asks for the code itself; otherwise an agent runs the command and asks.
  */
-function joinInstructions(pending: Pick<PendingJoin, "link" | "expiresAt">, atPrompt = false): string[] {
+function joinInstructions(
+  pending: Pick<PendingJoin, "link" | "expiresAt">,
+  atPrompt = false,
+): string[] {
   return [
     "A person allows this computer on one Portico page:",
     `  1. Open ${pending.link} in a browser, sign in and press Allow.`,
@@ -188,7 +228,8 @@ export class WrongCode extends CommandError {
   }
 }
 
-const RAN_OUT = "The request ran out before the join was finished. Run the join again for a fresh link.";
+const RAN_OUT =
+  "The request ran out before the join was finished. Run the join again for a fresh link.";
 
 /**
  * Asks the Portico server to let this computer join, prints the link a person allows the join with, and finishes the
@@ -224,19 +265,33 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
   const writeConfig = deps.writeConfig ?? writeComputerFile;
 
   /** Hands the code in. The right one finishes the join; a wrong one throws WrongCode while tries are left. */
-  const handIn = async (pending: PendingJoin, typed: string, existing: ComputerFile | null): Promise<Joined> => {
+  const handIn = async (
+    pending: PendingJoin,
+    typed: string,
+    existing: ComputerFile | null,
+  ): Promise<Joined> => {
     const code = typed.replace(/\s+/g, "");
-    if (!/^[0-9]{4}$/.test(code)) throw new WrongCode("The code is 4 digits, as Portico's page shows them.");
+    if (!/^[0-9]{4}$/.test(code))
+      throw new WrongCode("The code is 4 digits, as Portico's page shows them.");
     const { url } = pending;
     const codePath = `/api/join/${pending.id}/code`;
     // The join brought a signing key: the code counts only together with a proof that this computer holds the key.
     const pair = pending.key ? loadKey(path, pending.key, deps.keys) : null;
     if (pending.key && !pair) {
       forget(pending);
-      throw new CommandError("The signing key made for this join can't be read back from where it was kept. Nothing was written. Run the join again for a fresh link.");
+      throw new CommandError(
+        "The signing key made for this join can't be read back from where it was kept. Nothing was written. Run the join again for a fresh link.",
+      );
     }
-    const headers = pair ? { dpop: makeProof(pair, { method: "POST", url: `${url}${codePath}`, now: now() }) } : undefined;
-    const answer = await callPortico(url, "POST", codePath, { token: pending.pollSecret, body: { code }, fetch: deps.fetch, headers });
+    const headers = pair
+      ? { dpop: makeProof(pair, { method: "POST", url: `${url}${codePath}`, now: now() }) }
+      : undefined;
+    const answer = await callPortico(url, "POST", codePath, {
+      token: pending.pollSecret,
+      body: { code },
+      fetch: deps.fetch,
+      headers,
+    });
     if (answer.ok && answer.body?.status === "approved") {
       const answered = (answer.body.computer as { name?: unknown } | undefined)?.name;
       // The name goes into computer.json and into what this command prints: only a name of Portico's own shape is taken.
@@ -254,19 +309,33 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
         } catch (err) {
           // The waiting join and its key stay: Portico now expects that key, and the next run takes it up from here.
           const reason = (err as NodeJS.ErrnoException).code ?? "error";
-          throw new CommandError(`${path} could not be written (${reason}). Portico now expects the new key, which is kept on this computer: run the join again once the file can be written, and it takes the key up with nothing more to allow.`);
+          throw new CommandError(
+            `${path} could not be written (${reason}). Portico now expects the new key, which is kept on this computer: run the join again once the file can be written, and it takes the key up with nothing more to allow.`,
+          );
         }
         rmSync(pendingPath, { force: true });
         if (existing.key && existing.key.thumbprint !== key.thumbprint) dropKey(existing.key);
-        return { url, computer: existing.computer, path, unsynced: [], already: false, key, rekeyed: true };
+        return {
+          url,
+          computer: existing.computer,
+          path,
+          unsynced: [],
+          already: false,
+          key,
+          rekeyed: true,
+        };
       }
       if (typeof answered === "string" && !computer) {
         forget(pending);
-        throw new CommandError(`Portico at ${url} finished the join with a computer name that isn't one Portico makes. Nothing was written. Remove the new computer in Settings › Computers, then run the join again.`);
+        throw new CommandError(
+          `Portico at ${url} finished the join with a computer name that isn't one Portico makes. Nothing was written. Remove the new computer in Settings › Computers, then run the join again.`,
+        );
       }
       if (!computer || typeof token !== "string" || !token) {
         forget(pending);
-        throw new CommandError(`Portico at ${url} finished the join but sent no token (the token is handed over once). Run the join again to ask anew.`);
+        throw new CommandError(
+          `Portico at ${url} finished the join but sent no token (the token is handed over once). Run the join again to ask anew.`,
+        );
       }
       return finish(url, computer, token, existing, path, deps, key, {
         write: writeConfig,
@@ -287,10 +356,21 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
     }
     if (answer.status === 409) {
       // Nobody pressed Allow yet, or the request is over. The status says which.
-      const status = (await callPortico(url, "GET", `/api/join/${pending.id}`, { token: pending.pollSecret, fetch: deps.fetch })).body?.status;
-      if (status === "pending") throw new CommandError(`Nobody has pressed Allow yet. Open ${pending.link} in a browser, sign in and press Allow: the page then shows the code.`);
+      const status = (
+        await callPortico(url, "GET", `/api/join/${pending.id}`, {
+          token: pending.pollSecret,
+          fetch: deps.fetch,
+        })
+      ).body?.status;
+      if (status === "pending")
+        throw new CommandError(
+          `Nobody has pressed Allow yet. Open ${pending.link} in a browser, sign in and press Allow: the page then shows the code.`,
+        );
       forget(pending);
-      if (status === "denied") throw new CommandError("The join wasn't allowed on Portico, or too many wrong codes closed the request. Nothing was written. Run the join again for a fresh link.");
+      if (status === "denied")
+        throw new CommandError(
+          "The join wasn't allowed on Portico, or too many wrong codes closed the request. Nothing was written. Run the join again for a fresh link.",
+        );
       throw new CommandError(RAN_OUT);
     }
     throw new CommandError(refusal(url, answer));
@@ -298,8 +378,13 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
 
   if (opts.code !== undefined) {
     const pending = readPending(pendingPath);
-    if (!pending || (opts.address !== undefined && parseServerAddress(opts.address) !== pending.url)) {
-      throw new CommandError("No join waits for a code here. Run the join with the Portico server's address first: that prints the link to open.");
+    if (
+      !pending ||
+      (opts.address !== undefined && parseServerAddress(opts.address) !== pending.url)
+    ) {
+      throw new CommandError(
+        "No join waits for a code here. Run the join with the Portico server's address first: that prints the link to open.",
+      );
     }
     if (Date.parse(pending.expiresAt) <= now()) {
       forget(pending);
@@ -309,7 +394,10 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
     return handIn(pending, opts.code, readExisting(path, true));
   }
 
-  if (opts.address === undefined) throw new CommandError("No Portico address found. Pass the server's address, such as https://portico.example.com.");
+  if (opts.address === undefined)
+    throw new CommandError(
+      "No Portico address found. Pass the server's address, such as https://portico.example.com.",
+    );
   const url = parseServerAddress(opts.address);
   const existing = readExisting(path, opts.replace === true);
   // A computer already on this Portico. With its key in hand and Portico taking it, there is nothing to do. Without
@@ -319,33 +407,85 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
     // A key that is there and can't be read now is very likely still the registered one: the join stops and says how
     // to get it back. Only a key that is provably gone is answered with a request for a new one.
     const kept = existing.key ? keyState(path, existing.key, deps.keys) : null;
-    if (existing.key && kept?.state === "unreadable") throw new CommandError(unreadableWords(path, existing.key.storage, kept.why, "the join again"));
+    if (existing.key && kept?.state === "unreadable")
+      throw new CommandError(
+        unreadableWords(path, existing.key.storage, kept.why, "the join again"),
+      );
     const held = kept?.state === "held" ? kept.pair : null;
-    const proofOf = (method: string, callPath: string) => (held ? { dpop: makeProof(held, { method, url: `${url}${callPath}`, token: existing.token, now: now() }) } : undefined);
-    const answer = await callPortico(url, "GET", "/api/computer", { token: existing.token, fetch: deps.fetch, headers: proofOf("GET", "/api/computer") });
+    const proofOf = (method: string, callPath: string) =>
+      held
+        ? {
+            dpop: makeProof(held, {
+              method,
+              url: `${url}${callPath}`,
+              token: existing.token,
+              now: now(),
+            }),
+          }
+        : undefined;
+    const answer = await callPortico(url, "GET", "/api/computer", {
+      token: existing.token,
+      fetch: deps.fetch,
+      headers: proofOf("GET", "/api/computer"),
+    });
     if (!answer.ok && answer.status !== 401) throw new CommandError(refusal(url, answer));
     const state = answer.ok ? answer.body?.signing_key : null;
     // A server from before signing keys says nothing of them: joined is joined.
     if (answer.ok && state !== "none" && (state !== "registered" || held)) {
-      return { url, computer: existing.computer, path, unsynced: [], already: true, key: state === "registered" ? (existing.key ?? null) : null, rekeyed: false };
+      return {
+        url,
+        computer: existing.computer,
+        path,
+        unsynced: [],
+        already: true,
+        key: state === "registered" ? (existing.key ?? null) : null,
+        rekeyed: false,
+      };
     }
     // A request for a key that was allowed, whose key never made it into the computer file (the file couldn't be
     // written then): Portico already takes that key, so it is taken up now, with nothing more to ask a person.
     const waiting = readPending(pendingPath);
-    const allowed = waiting?.rekey === true && waiting.url === url && waiting.key ? loadKey(path, waiting.key, deps.keys) : null;
+    const allowed =
+      waiting?.rekey === true && waiting.url === url && waiting.key
+        ? loadKey(path, waiting.key, deps.keys)
+        : null;
     if (waiting?.key && allowed) {
-      const proved = await callPortico(url, "GET", "/api/computer", { token: existing.token, fetch: deps.fetch, headers: { dpop: makeProof(allowed, { method: "GET", url: `${url}/api/computer`, token: existing.token, now: now() }) } });
+      const proved = await callPortico(url, "GET", "/api/computer", {
+        token: existing.token,
+        fetch: deps.fetch,
+        headers: {
+          dpop: makeProof(allowed, {
+            method: "GET",
+            url: `${url}/api/computer`,
+            token: existing.token,
+            now: now(),
+          }),
+        },
+      });
       if (proved.ok && proved.body?.signing_key === "registered") {
         try {
           writeConfig(path, { ...existing, key: waiting.key });
         } catch (err) {
           const reason = (err as NodeJS.ErrnoException).code ?? "error";
-          throw new CommandError(`${path} could not be written (${reason}). Portico expects the new key, which is kept on this computer: run the join again once the file can be written.`);
+          throw new CommandError(
+            `${path} could not be written (${reason}). Portico expects the new key, which is kept on this computer: run the join again once the file can be written.`,
+          );
         }
         rmSync(pendingPath, { force: true });
-        if (existing.key && existing.key.thumbprint !== waiting.key.thumbprint) dropKey(existing.key);
-        deps.out(`This computer's new signing key, allowed on Portico earlier, is now in ${path}. Nothing more to allow.`);
-        return { url, computer: existing.computer, path, unsynced: [], already: false, key: waiting.key, rekeyed: true };
+        if (existing.key && existing.key.thumbprint !== waiting.key.thumbprint)
+          dropKey(existing.key);
+        deps.out(
+          `This computer's new signing key, allowed on Portico earlier, is now in ${path}. Nothing more to allow.`,
+        );
+        return {
+          url,
+          computer: existing.computer,
+          path,
+          unsynced: [],
+          already: false,
+          key: waiting.key,
+          rekeyed: true,
+        };
       }
     }
     // Refused, with a token that may simply be gone. Only a Portico that takes signing keys is asked for one: a server
@@ -362,11 +502,17 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
     );
   }
   const earlier = readPending(pendingPath);
-  let pending = earlier && earlier.url === url && Date.parse(earlier.expiresAt) > now() ? earlier : null;
+  let pending =
+    earlier && earlier.url === url && Date.parse(earlier.expiresAt) > now() ? earlier : null;
   if (pending && (pending.rekey === true) !== (rekey !== null)) pending = null;
   if (!pending) {
-    const name = rekey ? rekey.existing.computer : (opts.name ?? defaultComputerName((deps.hostname ?? systemHostname)()));
-    const replaces = earlier && earlier.url === url ? { id: earlier.id, poll_secret: earlier.pollSecret } : undefined;
+    const name = rekey
+      ? rekey.existing.computer
+      : (opts.name ?? defaultComputerName((deps.hostname ?? systemHostname)()));
+    const replaces =
+      earlier && earlier.url === url
+        ? { id: earlier.id, poll_secret: earlier.pollSecret }
+        : undefined;
     if (earlier?.key) dropKey(earlier.key);
     // The key is made here and its private half never leaves this computer: Portico gets the public half, and
     // registers it once a person allows the join and this computer hands in the code with the key's proof.
@@ -376,15 +522,29 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
       key = saveKey(path, made, deps.keys);
     } catch (err) {
       // A key file that is there and can't be read: the new key is not written over it.
-      if (err instanceof KeyUnreadableError) throw new CommandError(`${unreadableWords(path, err.storage, err.why, "the join again")} Nothing changed on Portico.`);
+      if (err instanceof KeyUnreadableError)
+        throw new CommandError(
+          `${unreadableWords(path, err.storage, err.why, "the join again")} Nothing changed on Portico.`,
+        );
       const reason = (err as NodeJS.ErrnoException).code ?? "error";
-      throw new CommandError(`The signing key for this computer could not be kept (${reason}). Nothing changed on Portico.`);
+      throw new CommandError(
+        `The signing key for this computer could not be kept (${reason}). Nothing changed on Portico.`,
+      );
     }
     const answer = await callPortico(url, "POST", "/api/join", {
-      body: { kind: "computer", name, client: opts.client, replaces, public_key: made.x, key_storage: key.storage },
+      body: {
+        kind: "computer",
+        name,
+        client: opts.client,
+        replaces,
+        public_key: made.x,
+        key_storage: key.storage,
+      },
       fetch: deps.fetch,
       // With its own token, a computer already on Portico asks for a key only; with its old key's proof when it has one.
-      ...(rekey ? { token: rekey.existing.token, headers: rekey.proof ? { dpop: rekey.proof } : undefined } : {}),
+      ...(rekey
+        ? { token: rekey.existing.token, headers: rekey.proof ? { dpop: rekey.proof } : undefined }
+        : {}),
     });
     if (!answer.ok) {
       removeKey(path, key, deps.keys);
@@ -398,11 +558,28 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
     const { id, link, poll_secret: pollSecret, expires_at: expiresAt } = answer.body ?? {};
     // The link is shown to a person, so it has to be a consent page for this request and nothing else: the server's
     // public address (which may differ from the one typed here, behind a proxy say), then /c/<id>.
-    const page = typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id) ? consentPage(link, id) : null;
-    const fits = page !== null && typeof pollSecret === "string" && pollSecret !== "" && typeof expiresAt === "string" && !Number.isNaN(Date.parse(expiresAt));
+    const page =
+      typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id) ? consentPage(link, id) : null;
+    const fits =
+      page !== null &&
+      typeof pollSecret === "string" &&
+      pollSecret !== "" &&
+      typeof expiresAt === "string" &&
+      !Number.isNaN(Date.parse(expiresAt));
     if (!fits) removeKey(path, key, deps.keys);
-    if (!fits) throw new CommandError(`Portico at ${url} sent an answer that isn't a request to join. Nothing was written.`);
-    pending = { url, id: id as string, pollSecret: pollSecret as string, link: page!, expiresAt: new Date(Date.parse(expiresAt as string)).toISOString(), key, ...(rekey ? { rekey: true } : {}) };
+    if (!fits)
+      throw new CommandError(
+        `Portico at ${url} sent an answer that isn't a request to join. Nothing was written.`,
+      );
+    pending = {
+      url,
+      id: id as string,
+      pollSecret: pollSecret as string,
+      link: page!,
+      expiresAt: new Date(Date.parse(expiresAt as string)).toISOString(),
+      key,
+      ...(rekey ? { rekey: true } : {}),
+    };
     try {
       // The same folder rules as computer.json: the poll secret is this computer's until the join ends.
       writeComputerFolder(path);
@@ -411,10 +588,15 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
       // Nothing here remembers the request, so the key made for it is of no use: it goes.
       dropKey(key);
       const reason = (err as NodeJS.ErrnoException).code ?? "error";
-      throw new CommandError(`${pendingPath} could not be written (${reason}), so the join can't be finished from here. Portico's page for it runs out by itself; nothing else changed.`);
+      throw new CommandError(
+        `${pendingPath} could not be written (${reason}), so the join can't be finished from here. Portico's page for it runs out by itself; nothing else changed.`,
+      );
     }
   }
-  if (pending.rekey) deps.out(`This computer is on Portico already as "${existing!.computer}". It asks for a signing key: nothing new joins.`);
+  if (pending.rekey)
+    deps.out(
+      `This computer is on Portico already as "${existing!.computer}". It asks for a signing key: nothing new joins.`,
+    );
   for (const line of joinInstructions(pending, deps.readCode !== undefined)) deps.out(line);
 
   const expires = Date.parse(pending.expiresAt);
@@ -433,9 +615,13 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
   }
 
   // No prompt here (an agent's shell): wait for the person's Allow, then say how the code comes in.
-  const until = opts.waitSeconds === undefined ? expires : Math.min(expires, now() + opts.waitSeconds * 1000);
+  const until =
+    opts.waitSeconds === undefined ? expires : Math.min(expires, now() + opts.waitSeconds * 1000);
   for (;;) {
-    const answer = await callPortico(url, "GET", `/api/join/${pending.id}`, { token: pending.pollSecret, fetch: deps.fetch });
+    const answer = await callPortico(url, "GET", `/api/join/${pending.id}`, {
+      token: pending.pollSecret,
+      fetch: deps.fetch,
+    });
     const status = answer.ok ? answer.body?.status : null;
     if (status === "allowed") throw new JoinWaiting(pending.expiresAt, true);
     if (status === "denied") {
@@ -446,7 +632,8 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
       forget(pending);
       throw new CommandError(RAN_OUT);
     }
-    if (!answer.ok && answer.status !== 429 && answer.status < 500) throw new CommandError(refusal(url, answer));
+    if (!answer.ok && answer.status !== 429 && answer.status < 500)
+      throw new CommandError(refusal(url, answer));
     if (now() >= until) {
       if (now() >= expires) {
         forget(pending);
@@ -461,7 +648,9 @@ export async function joinComputer(opts: JoinOptions, deps: JoinDeps): Promise<J
 /** Whether the Portico at the address takes signing keys: its sign-in metadata says so. One from before keys, or one that doesn't answer, counts as not. */
 async function takesKeys(url: string, doFetch?: typeof fetch): Promise<boolean> {
   try {
-    const answer = await callPortico(url, "GET", "/.well-known/oauth-authorization-server", { fetch: doFetch });
+    const answer = await callPortico(url, "GET", "/.well-known/oauth-authorization-server", {
+      fetch: doFetch,
+    });
     return answer.ok && Array.isArray(answer.body?.dpop_signing_alg_values_supported);
   } catch {
     return false;
@@ -503,14 +692,24 @@ async function finish(
   } catch (err) {
     steps.failed();
     const reason = (err as NodeJS.ErrnoException).code ?? "error";
-    const before = existing ? ` This computer is as it was before: still "${existing.computer}" on ${existing.url}, with its key.` : "";
-    throw new CommandError(`${path} could not be written (${reason}). The join was allowed but its token is lost: remove computer "${computer}" in Settings, then join again.${before}`);
+    const before = existing
+      ? ` This computer is as it was before: still "${existing.computer}" on ${existing.url}, with its key.`
+      : "";
+    throw new CommandError(
+      `${path} could not be written (${reason}). The join was allowed but its token is lost: remove computer "${computer}" in Settings, then join again.${before}`,
+    );
   }
   steps.saved();
   const unsynced: string[] = [];
   for (const folder of off) {
     try {
-      await switchFolder({ configPath: path, folder, joins: false, fetch: deps.fetch, now: deps.now });
+      await switchFolder({
+        configPath: path,
+        folder,
+        joins: false,
+        fetch: deps.fetch,
+        now: deps.now,
+      });
     } catch (err) {
       if (!(err instanceof CommandError)) throw err;
       unsynced.push(folder);

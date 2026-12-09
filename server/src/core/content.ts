@@ -17,7 +17,10 @@ export interface ContentDb {
  * person's agents), or one workspace. `workspace` beside an agent or a person narrows the set to that one workspace,
  * and gives nothing when the workspace isn't in the set.
  */
-export type Scope = { agent: string; workspace?: string } | { person: string; workspace?: string } | { workspace: string };
+export type Scope =
+  | { agent: string; workspace?: string }
+  | { person: string; workspace?: string }
+  | { workspace: string };
 
 interface Entry extends ContentDb {
   lastUsed: number;
@@ -94,7 +97,10 @@ export class Content {
   set marks(marks: Marks | null) {
     this.signer = marks;
     // Databases this process made or upgraded before it had a signer: their chains' starts are signed now.
-    if (marks) for (const id of this.unsigned.splice(0)) this.entries.get(id) && signContentStart(this.entries.get(id)!.db, id, marks, this.directory);
+    if (marks)
+      for (const id of this.unsigned.splice(0))
+        this.entries.get(id) &&
+          signContentStart(this.entries.get(id)!.db, id, marks, this.directory);
   }
 
   private signer: Marks | null = null;
@@ -128,7 +134,9 @@ export class Content {
     if ("agent" in scope) {
       ids = (
         this.directory
-          .query(`SELECT w.id FROM workspace_agents x JOIN workspaces w ON w.id = x.workspace_id WHERE x.agent_id = $agent ${ORDER}`)
+          .query(
+            `SELECT w.id FROM workspace_agents x JOIN workspaces w ON w.id = x.workspace_id WHERE x.agent_id = $agent ${ORDER}`,
+          )
           .all({ agent: scope.agent }) as { id: string }[]
       ).map((row) => row.id);
     } else if ("person" in scope) {
@@ -161,7 +169,10 @@ export class Content {
       try {
         fn(held.entry);
       } catch (err) {
-        this.log("content_sweep_failed", { workspace_id: id, error: err instanceof Error ? err.name : "unknown" });
+        this.log("content_sweep_failed", {
+          workspace_id: id,
+          error: err instanceof Error ? err.name : "unknown",
+        });
       } finally {
         this.release(held);
       }
@@ -176,7 +187,10 @@ export class Content {
       try {
         await fn(held.entry);
       } catch (err) {
-        this.log("content_sweep_failed", { workspace_id: id, error: err instanceof Error ? err.name : "unknown" });
+        this.log("content_sweep_failed", {
+          workspace_id: id,
+          error: err instanceof Error ? err.name : "unknown",
+        });
       } finally {
         this.release(held);
       }
@@ -223,7 +237,11 @@ export class Content {
     const exists = this.directory.query("SELECT 1 FROM agents WHERE id = $id");
     let removed = 0;
     this.each(({ db, workspaceId }) => {
-      const ids = (db.query("SELECT a_id AS id FROM threads UNION SELECT b_id FROM threads").all() as { id: string }[]).map((row) => row.id);
+      const ids = (
+        db.query("SELECT a_id AS id FROM threads UNION SELECT b_id FROM threads").all() as {
+          id: string;
+        }[]
+      ).map((row) => row.id);
       const gone = ids.filter((id) => exists.get({ id }) === null);
       if (gone.length > 0) removed += removeAgents(db, gone, workspaceId, this.marks);
     });
@@ -234,7 +252,9 @@ export class Content {
   isEmpty(workspaceId: string): boolean {
     const content = this.stored(workspaceId);
     if (!content) return true;
-    const row = content.db.query("SELECT (SELECT COUNT(*) FROM threads) + (SELECT COUNT(*) FROM messages) AS n").get() as { n: number };
+    const row = content.db
+      .query("SELECT (SELECT COUNT(*) FROM threads) + (SELECT COUNT(*) FROM messages) AS n")
+      .get() as { n: number };
     return row.n === 0;
   }
 
@@ -249,7 +269,8 @@ export class Content {
   /** Closes the workspace's content database and deletes the workspace's folder, with every file in the folder. */
   remove(workspaceId: string): void {
     this.shut(workspaceId);
-    if (!this.memory && safeName(workspaceId)) rmSync(this.dir(workspaceId), { recursive: true, force: true });
+    if (!this.memory && safeName(workspaceId))
+      rmSync(this.dir(workspaceId), { recursive: true, force: true });
     this.log("content_removed", { workspace_id: workspaceId });
   }
 
@@ -268,7 +289,11 @@ export class Content {
 
   /** Folders in the data folder for workspaces the directory no longer has: what a crash during a removal leaves. */
   orphans(): string[] {
-    const names = this.memory ? [...this.entries.keys()] : existsSync(this.root) ? readdirSync(this.root) : [];
+    const names = this.memory
+      ? [...this.entries.keys()]
+      : existsSync(this.root)
+        ? readdirSync(this.root)
+        : [];
     return names.filter((name) => safeName(name) && !this.known(name));
   }
 
@@ -289,11 +314,18 @@ export class Content {
   // ---- helpers ----
 
   private known(workspaceId: string): boolean {
-    return this.directory.query("SELECT 1 FROM workspaces WHERE id = $id").get({ id: workspaceId }) !== null;
+    return (
+      this.directory.query("SELECT 1 FROM workspaces WHERE id = $id").get({ id: workspaceId }) !==
+      null
+    );
   }
 
   private allIds(): string[] {
-    return (this.directory.query("SELECT id FROM workspaces ORDER BY created_at, id").all() as { id: string }[]).map((row) => row.id);
+    return (
+      this.directory.query("SELECT id FROM workspaces ORDER BY created_at, id").all() as {
+        id: string;
+      }[]
+    ).map((row) => row.id);
   }
 
   private path(workspaceId: string): string {
@@ -319,8 +351,16 @@ export class Content {
     if (!this.memory && !this.readOnly) mkdirSync(this.dir(workspaceId), { recursive: true });
     const db = this.readOnly
       ? openReadOnly(CONTENT, this.path(workspaceId))
-      : openContentDb(this.memory ? ":memory:" : this.path(workspaceId), (msg, fields) => this.log(msg, { ...fields, workspace_id: workspaceId }));
-    const entry: Entry = { workspaceId, db, lastUsed: this.now().getTime(), pins: 0, transient: false };
+      : openContentDb(this.memory ? ":memory:" : this.path(workspaceId), (msg, fields) =>
+          this.log(msg, { ...fields, workspace_id: workspaceId }),
+        );
+    const entry: Entry = {
+      workspaceId,
+      db,
+      lastUsed: this.now().getTime(),
+      pins: 0,
+      transient: false,
+    };
     this.entries.set(workspaceId, entry);
     // Made or upgraded by this very opening: where its chain begins is the migration's own word, signed here and now.
     // A database that was already current is never signed for: an unsigned start found there is a finding.
@@ -342,7 +382,8 @@ export class Content {
 
   private release(held: { entry: Entry; wasOpen: boolean }): void {
     held.entry.pins--;
-    if (!this.memory && held.entry.transient && held.entry.pins === 0) this.shut(held.entry.workspaceId);
+    if (!this.memory && held.entry.transient && held.entry.pins === 0)
+      this.shut(held.entry.workspaceId);
   }
 
   private shut(workspaceId: string): void {
@@ -359,7 +400,12 @@ function safeName(name: string): boolean {
 }
 
 /** Deletes the agents' threads with their messages, and forgets the agents as uploaders. Returns how many threads went. */
-function removeAgents(db: Database, agentIds: string[], workspaceId: string, marks: Marks | null): number {
+function removeAgents(
+  db: Database,
+  agentIds: string[],
+  workspaceId: string,
+  marks: Marks | null,
+): number {
   if (agentIds.length === 0) return 0;
   const bindings: Record<string, string> = {};
   const names = agentIds.map((id, i) => {
@@ -371,8 +417,16 @@ function removeAgents(db: Database, agentIds: string[], workspaceId: string, mar
     db.query(`UPDATE files SET uploader_id = NULL WHERE uploader_id IN (${list})`).run(bindings);
     // Portico's own removal: the links these messages leave in the chain say so.
     const at = new Date().toISOString();
-    markRemoved(db, `m.thread_id IN (SELECT id FROM threads WHERE a_id IN (${list}) OR b_id IN (${list}))`, bindings, at, marks ? (id) => marks.sign("removed", workspaceId, id, at) : null);
-    return db.query(`DELETE FROM threads WHERE a_id IN (${list}) OR b_id IN (${list})`).run(bindings).changes;
+    markRemoved(
+      db,
+      `m.thread_id IN (SELECT id FROM threads WHERE a_id IN (${list}) OR b_id IN (${list}))`,
+      bindings,
+      at,
+      marks ? (id) => marks.sign("removed", workspaceId, id, at) : null,
+    );
+    return db
+      .query(`DELETE FROM threads WHERE a_id IN (${list}) OR b_id IN (${list})`)
+      .run(bindings).changes;
   })();
 }
 

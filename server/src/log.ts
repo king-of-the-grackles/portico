@@ -5,7 +5,11 @@ export function captureLogs(fn: ((line: string) => void) | null): void {
   sink = fn;
 }
 
-export function log(level: "info" | "warn" | "error", msg: string, fields: Record<string, unknown> = {}): void {
+export function log(
+  level: "info" | "warn" | "error",
+  msg: string,
+  fields: Record<string, unknown> = {},
+): void {
   // Callers pass IDs, names and statuses only, never instructions, results, reasons, details or tokens.
   const line = JSON.stringify({ time: new Date().toISOString(), level, msg, ...fields });
   if (sink) {

@@ -9,7 +9,14 @@ import { type ComputerView, keyView, personViews } from "./views";
 export function computerView(core: Core, me: Person, computer: Computer): ComputerView {
   const views = personViews(core, me);
   const sessions = core.agents.all().filter((agent) => agent.computerId === computer.id);
-  return { id: computer.id, name: computer.name, lastSeen: computer.lastSeenAt, sessions: sessions.map(views.agent), alwaysAllowed: !computer.unproven, signingKey: keyView(core.signingKeys.active({ computerId: computer.id })) };
+  return {
+    id: computer.id,
+    name: computer.name,
+    lastSeen: computer.lastSeenAt,
+    sessions: sessions.map(views.agent),
+    alwaysAllowed: !computer.unproven,
+    signingKey: keyView(core.signingKeys.active({ computerId: computer.id })),
+  };
 }
 
 /** /api/computers: the signed-in person's computers, and removing one, which signs out every session there. */
@@ -18,14 +25,17 @@ export function computerRoutes(core: Core): Hono<PersonEnv> {
 
   route.get("/", (c) => {
     const me = currentPerson(c);
-    return c.json({ computers: core.computers.list(me.id).map((computer) => computerView(core, me, computer)) });
+    return c.json({
+      computers: core.computers.list(me.id).map((computer) => computerView(core, me, computer)),
+    });
   });
 
   route.delete("/:id", (c) => {
     const me = currentPerson(c);
     const computer = core.computers.get(c.req.param("id"));
     // Someone else's computer answers exactly as one that doesn't exist: an ID tells nothing.
-    if (!computer || computer.ownerId !== me.id) throw new PorticoError("not_found", "No such computer.");
+    if (!computer || computer.ownerId !== me.id)
+      throw new PorticoError("not_found", "No such computer.");
     core.agents.forget(core.computers.remove(computer.id));
     return c.body(null, 204);
   });
@@ -35,7 +45,8 @@ export function computerRoutes(core: Core): Hono<PersonEnv> {
   route.put("/:id/always-allow", (c) => {
     const me = currentPerson(c);
     const computer = core.computers.get(c.req.param("id"));
-    if (!computer || computer.ownerId !== me.id) throw new PorticoError("not_found", "No such computer.");
+    if (!computer || computer.ownerId !== me.id)
+      throw new PorticoError("not_found", "No such computer.");
     core.approvals.alwaysAllowComputer(me.id, computer.id);
     return c.json({ computer: computerView(core, me, core.computers.get(computer.id)!) });
   });
@@ -44,7 +55,8 @@ export function computerRoutes(core: Core): Hono<PersonEnv> {
   route.delete("/:id/always-allow", (c) => {
     const me = currentPerson(c);
     const computer = core.computers.get(c.req.param("id"));
-    if (!computer || computer.ownerId !== me.id) throw new PorticoError("not_found", "No such computer.");
+    if (!computer || computer.ownerId !== me.id)
+      throw new PorticoError("not_found", "No such computer.");
     core.agents.computerProven(computer.id, false);
     return c.json({ computer: computerView(core, me, core.computers.get(computer.id)!) });
   });
@@ -54,7 +66,8 @@ export function computerRoutes(core: Core): Hono<PersonEnv> {
   route.delete("/:id/key", (c) => {
     const me = currentPerson(c);
     const computer = core.computers.get(c.req.param("id"));
-    if (!computer || computer.ownerId !== me.id) throw new PorticoError("not_found", "No such computer.");
+    if (!computer || computer.ownerId !== me.id)
+      throw new PorticoError("not_found", "No such computer.");
     core.signingKeys.remove({ computerId: computer.id }, { personId: me.id, name: computer.name });
     return c.json({ computer: computerView(core, me, computer) });
   });

@@ -5,7 +5,14 @@ import { copyProblems } from "../../server/test/helpers";
 import { readComputerFile, writeComputerFile } from "../src/computer";
 import { type CodexCliIo, runCodexCli } from "../src/codex/cli";
 import { STOP_HOOK } from "../src/codex-config";
-import { codeFromPage, joinTestComputer, startPortico, type TestPortico, tempDir, computerNamed } from "./helpers";
+import {
+  codeFromPage,
+  joinTestComputer,
+  startPortico,
+  type TestPortico,
+  tempDir,
+  computerNamed,
+} from "./helpers";
 
 let p: TestPortico | null = null;
 afterEach(() => {
@@ -55,13 +62,25 @@ describe("the Codex bridge's join", () => {
     expect(err).toEqual([]);
     expect(code).toBe(0);
     // The link for the person comes first, from the real server, and no code: the person reads that on the page.
-    expect(out[1]).toMatch(/^  1\. Open https:\/\/portico\.example\.com\/c\/[A-Za-z0-9-]+ in a browser, sign in and press Allow\.$/);
-    expect(out[2]).toBe("  2. The page then shows a 4-digit code. Type that code here, and nowhere else.");
-    expect(readComputerFile(h.configPath)).toMatchObject({ url: p.url, computer: "chris-macbook", token: expect.stringMatching(/^pc_/) });
+    expect(out[1]).toMatch(
+      /^  1\. Open https:\/\/portico\.example\.com\/c\/[A-Za-z0-9-]+ in a browser, sign in and press Allow\.$/,
+    );
+    expect(out[2]).toBe(
+      "  2. The page then shows a 4-digit code. Type that code here, and nowhere else.",
+    );
+    expect(readComputerFile(h.configPath)).toMatchObject({
+      url: p.url,
+      computer: "chris-macbook",
+      token: expect.stringMatching(/^pc_/),
+    });
     expect(computerNamed(p, "chris-macbook")!.ownerId).toBe(p.owner.id);
     // The request says which coding agent asked, for the page the person reads.
-    expect(p.db.query("SELECT agent_kind, status FROM consent_requests").all()).toEqual([{ agent_kind: "codex", status: "approved" }]);
-    const config = Bun.TOML.parse(readFileSync(join(h.codex, "config.toml"), "utf8")) as { mcp_servers: Record<string, unknown> };
+    expect(p.db.query("SELECT agent_kind, status FROM consent_requests").all()).toEqual([
+      { agent_kind: "codex", status: "approved" },
+    ]);
+    const config = Bun.TOML.parse(readFileSync(join(h.codex, "config.toml"), "utf8")) as {
+      mcp_servers: Record<string, unknown>;
+    };
     // Bun by full path, and the computer file the join used: Codex passes the bridge only a few variables.
     expect(config.mcp_servers.portico).toMatchObject({
       command: "/opt/bun/bin/bun",
@@ -69,8 +88,12 @@ describe("the Codex bridge's join", () => {
       default_tools_approval_mode: "approve",
       env: { PORTICO_COMPUTER_CONFIG: h.configPath },
     });
-    expect(JSON.parse(readFileSync(join(h.codex, "hooks.json"), "utf8"))).toEqual({ hooks: { Stop: [{ hooks: [STOP_HOOK] }] } });
-    expect(out).toContain("Next: in Codex, open /hooks and approve the Portico Stop hook. Codex skips a new hook until a person approves the hook.");
+    expect(JSON.parse(readFileSync(join(h.codex, "hooks.json"), "utf8"))).toEqual({
+      hooks: { Stop: [{ hooks: [STOP_HOOK] }] },
+    });
+    expect(out).toContain(
+      "Next: in Codex, open /hooks and approve the Portico Stop hook. Codex skips a new hook until a person approves the hook.",
+    );
     for (const line of out) expect(copyProblems(line)).toEqual([]);
   });
 
@@ -79,12 +102,17 @@ describe("the Codex bridge's join", () => {
     const h = home();
     expect((await cli(["join", p.url], h)).code).toBe(0);
     const before = readFileSync(h.configPath, "utf8");
-    const asked = (p.db.query("SELECT COUNT(*) AS n FROM consent_requests").get() as { n: number }).n;
+    const asked = (p.db.query("SELECT COUNT(*) AS n FROM consent_requests").get() as { n: number })
+      .n;
     const { code, out } = await cli(["join", p.url], h);
     expect(code).toBe(0);
-    expect(out[0]).toBe(`This computer is already on Portico at ${p.url} as computer "chris-macbook". Nothing to allow.`);
+    expect(out[0]).toBe(
+      `This computer is already on Portico at ${p.url} as computer "chris-macbook". Nothing to allow.`,
+    );
     expect(p.computers.list(p.owner.id).map((c) => c.name)).toEqual(["chris-macbook"]);
-    expect((p.db.query("SELECT COUNT(*) AS n FROM consent_requests").get() as { n: number }).n).toBe(asked);
+    expect(
+      (p.db.query("SELECT COUNT(*) AS n FROM consent_requests").get() as { n: number }).n,
+    ).toBe(asked);
     expect(readFileSync(h.configPath, "utf8")).toBe(before);
   });
 
@@ -95,12 +123,19 @@ describe("the Codex bridge's join", () => {
     writeComputerFile(h.configPath, { url: p.url, computer, token, off: [] });
     const { code, out } = await cli(["join", p.url], h);
     expect(code).toBe(0);
-    expect(out[0]).toBe('This computer is on Portico already as "macbook". It asks for a signing key: nothing new joins.');
-    expect(out).toContain(`Computer "macbook" on Portico at ${p.url} has a new signing key. Its name, its agents and its token stay unchanged.`);
+    expect(out[0]).toBe(
+      'This computer is on Portico already as "macbook". It asks for a signing key: nothing new joins.',
+    );
+    expect(out).toContain(
+      `Computer "macbook" on Portico at ${p.url} has a new signing key. Its name, its agents and its token stay unchanged.`,
+    );
     expect(p.computers.list(p.owner.id).map((c) => c.name)).toEqual(["macbook"]);
     const file = readComputerFile(h.configPath)!;
     expect(file.token).toBe(token);
-    expect(file.key).toEqual({ storage: "file", thumbprint: p.signingKeys.active({ computerId })!.thumbprint });
+    expect(file.key).toEqual({
+      storage: "file",
+      thumbprint: p.signingKeys.active({ computerId })!.thumbprint,
+    });
     expect(existsSync(join(h.codex, "config.toml"))).toBe(true);
     for (const line of out) expect(copyProblems(line)).toEqual([]);
   });
@@ -109,7 +144,9 @@ describe("the Codex bridge's join", () => {
     p = await startPortico();
     const h = home();
     expect((await cli(["join", p.url, "--no-allow"], h)).code).toBe(0);
-    const config = Bun.TOML.parse(readFileSync(join(h.codex, "config.toml"), "utf8")) as { mcp_servers: { portico: Record<string, unknown> } };
+    const config = Bun.TOML.parse(readFileSync(join(h.codex, "config.toml"), "utf8")) as {
+      mcp_servers: { portico: Record<string, unknown> };
+    };
     expect(config.mcp_servers.portico.default_tools_approval_mode).toBeUndefined();
     p.computers.remove(computerNamed(p, "chris-macbook")!.id);
     const again = await cli(["join", p.url], h);
@@ -126,15 +163,29 @@ describe("Claude Code after Codex", () => {
     expect((await cli(["join", p.url], h)).code).toBe(0);
     const out: string[] = [];
     const io = {
-      env: { PORTICO_COMPUTER_CONFIG: h.configPath, PORTICO_CLAUDE_HOME: join(h.dir, ".claude"), CODEX_HOME: h.codex, PATH: "" },
+      env: {
+        PORTICO_COMPUTER_CONFIG: h.configPath,
+        PORTICO_CLAUDE_HOME: join(h.dir, ".claude"),
+        CODEX_HOME: h.codex,
+        PATH: "",
+      },
       cwd: h.dir,
       out: (line: string) => out.push(line),
       err: (line: string) => out.push(line),
     };
-    expect(await runCli(["join", p.url], io, { findClaude: () => null, now: () => p!.clock.now().getTime() })).toBe(0);
-    expect(out[0]).toBe(`This computer is already on Portico at ${p.url} as computer "chris-macbook". Nothing to allow.`);
+    expect(
+      await runCli(["join", p.url], io, {
+        findClaude: () => null,
+        now: () => p!.clock.now().getTime(),
+      }),
+    ).toBe(0);
+    expect(out[0]).toBe(
+      `This computer is already on Portico at ${p.url} as computer "chris-macbook". Nothing to allow.`,
+    );
     expect(p.computers.list(p.owner.id)).toHaveLength(1);
-    expect(await runCli(["leave"], io, { findClaude: () => null, now: () => p!.clock.now().getTime() })).toBe(0);
+    expect(
+      await runCli(["leave"], io, { findClaude: () => null, now: () => p!.clock.now().getTime() }),
+    ).toBe(0);
     expect(readFileSync(join(h.codex, "config.toml"), "utf8")).not.toContain("portico");
     expect(out).toContain(`Removed Portico's MCP server in ${join(h.codex, "config.toml")}.`);
   });

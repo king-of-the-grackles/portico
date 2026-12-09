@@ -67,7 +67,11 @@ export function captions(steps: Step[], total: number): Caption[] {
     const from = before ? Math.min(before.at + before.hold, step.at) : 0;
     const next = steps[i + 1];
     const to = next ? Math.min(step.at + step.hold, next.at) : Math.max(total, step.at);
-    return { from: round(from), to: round(to), lines: [`${i + 1} of ${steps.length}`, ...wrap(step.says)] };
+    return {
+      from: round(from),
+      to: round(to),
+      lines: [`${i + 1} of ${steps.length}`, ...wrap(step.says)],
+    };
   });
 }
 
@@ -77,10 +81,13 @@ const round = (n: number) => Math.round(n * 100) / 100;
 export function problem(rec: Pick<Recording, "steps" | "total">): string | null {
   if (rec.steps.length === 0) return "The flow recorded no steps.";
   const shots = rec.steps.filter((s) => s.shot).length;
-  if (shots < MIN_SHOTS || shots > MAX_SHOTS) return `The flow saved ${shots} screenshots: ${MIN_SHOTS} to ${MAX_SHOTS} are wanted.`;
-  if (rec.total < 30 || rec.total > 90) return `The video is ${Math.round(rec.total)} seconds long: 30 to 90 are wanted.`;
+  if (shots < MIN_SHOTS || shots > MAX_SHOTS)
+    return `The flow saved ${shots} screenshots: ${MIN_SHOTS} to ${MAX_SHOTS} are wanted.`;
+  if (rec.total < 30 || rec.total > 90)
+    return `The video is ${Math.round(rec.total)} seconds long: 30 to 90 are wanted.`;
   const long = rec.steps.find((s) => wrap(s.says).length > CAPTION_MAX_LINES);
-  if (long) return `This caption does not fit the bar (${CAPTION_MAX_LINES} lines of ${CAPTION_LINE_CHARS} characters): "${long.says}"`;
+  if (long)
+    return `This caption does not fit the bar (${CAPTION_MAX_LINES} lines of ${CAPTION_LINE_CHARS} characters): "${long.says}"`;
   return null;
 }
 
@@ -89,7 +96,10 @@ export function problem(rec: Pick<Recording, "steps" | "total">): string | null 
  * `<captionDir>/<n>.txt` (a file, so no caption text has to be escaped into the filter).
  */
 export function videoFilter(caps: Caption[], captionDir: string, font: string): string {
-  const parts = [`scale=${VIDEO.width}:${VIDEO.height}:flags=lanczos`, `pad=${VIDEO.width}:${VIDEO.height + VIDEO.bar}:0:0:color=0x12302a`];
+  const parts = [
+    `scale=${VIDEO.width}:${VIDEO.height}:flags=lanczos`,
+    `pad=${VIDEO.width}:${VIDEO.height + VIDEO.bar}:0:0:color=0x12302a`,
+  ];
   caps.forEach((cap, i) => {
     parts.push(
       `drawtext=fontfile=${filterPath(font)}:textfile=${filterPath(`${captionDir}/${i}.txt`)}:fontsize=30:fontcolor=white:line_spacing=10:x=32:y=${VIDEO.height + 28}:enable='between(t,${cap.from},${cap.to})'`,
@@ -112,8 +122,13 @@ export function stepsMarkdown(rec: Recording): string {
     "",
     "| Step | From (seconds) | Screenshot | What the viewer should see |",
     "| --- | --- | --- | --- |",
-    ...rec.steps.map((s, i) => `| ${i + 1} | ${Math.round(caps[i]!.from)} | ${s.shot ?? "video only"} | ${cell(s.says)} |`),
+    ...rec.steps.map(
+      (s, i) =>
+        `| ${i + 1} | ${Math.round(caps[i]!.from)} | ${s.shot ?? "video only"} | ${cell(s.says)} |`,
+    ),
     "",
-    ...(rec.notShown.length > 0 ? ["Not shown:", "", ...rec.notShown.map((n) => `- ${n}`), ""] : []),
+    ...(rec.notShown.length > 0
+      ? ["Not shown:", "", ...rec.notShown.map((n) => `- ${n}`), ""]
+      : []),
   ].join("\n");
 }

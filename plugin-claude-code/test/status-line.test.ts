@@ -17,8 +17,15 @@ const INPUT = {
   model: { id: "claude-fable-5-2", display_name: "Fable" },
   workspace: { current_dir: "/w/secret-project" },
   cost: { total_cost_usd: 1.5 },
-  context_window: { context_window_size: 1_000_000, used_percentage: 41, current_usage: { input_tokens: 9 } },
-  rate_limits: { five_hour: { used_percentage: 23.5, resets_at: 1_738_425_600 }, seven_day: { used_percentage: 141, resets_at: null } },
+  context_window: {
+    context_window_size: 1_000_000,
+    used_percentage: 41,
+    current_usage: { input_tokens: 9 },
+  },
+  rate_limits: {
+    five_hour: { used_percentage: 23.5, resets_at: 1_738_425_600 },
+    seven_day: { used_percentage: 141, resets_at: null },
+  },
 };
 
 test("pickLine keeps the session, the model ID, the window and the 5-hour and 7-day usage, and nothing else", () => {
@@ -27,7 +34,10 @@ test("pickLine keeps the session, the model ID, the window and the 5-hour and 7-
     session_id: "s-1",
     model: { id: "claude-fable-5-2" },
     context_window: { context_window_size: 1_000_000, used_percentage: 41 },
-    rate_limits: { five_hour: { used_percentage: 23.5, resets_at: 1_738_425_600 }, seven_day: { used_percentage: 100, resets_at: null } },
+    rate_limits: {
+      five_hour: { used_percentage: 23.5, resets_at: 1_738_425_600 },
+      seven_day: { used_percentage: 100, resets_at: null },
+    },
   });
   expect(pickLine(line)).toEqual(line);
   expect(pickLine({ session_id: "s-1", model: { id: "<b>x</b>" }, context_window: "x" })).toEqual({
@@ -44,13 +54,18 @@ function setup(statusLine?: unknown) {
   const folder = join(dir, ".portico");
   const settings = join(dir, ".claude", "settings.json");
   mkdirSync(join(dir, ".claude"));
-  writeFileSync(settings, JSON.stringify({ theme: "dark", ...(statusLine === undefined ? {} : { statusLine }) }));
+  writeFileSync(
+    settings,
+    JSON.stringify({ theme: "dark", ...(statusLine === undefined ? {} : { statusLine }) }),
+  );
   return { dir, folder, settings, read: () => JSON.parse(readFileSync(settings, "utf8")) };
 }
 
 /** The add-on's command as Claude Code runs it: in a shell, with the input on stdin. */
 const runAddOn = (folder: string) => {
-  const done = Bun.spawnSync(["sh", "-c", addOnCommand(folder)], { stdin: Buffer.from(JSON.stringify(INPUT)) });
+  const done = Bun.spawnSync(["sh", "-c", addOnCommand(folder)], {
+    stdin: Buffer.from(JSON.stringify(INPUT)),
+  });
   return [done.exitCode, done.stdout.toString()];
 };
 
@@ -59,13 +74,23 @@ describe("status line add-on", () => {
     const own = { type: "command", command: "cat >/dev/null; echo mine", padding: 1 };
     const { folder, settings, read } = setup(own);
     expect(switchStatusLine(settings, folder, true).ok).toBe(true);
-    expect(read()).toEqual({ theme: "dark", statusLine: { ...own, command: addOnCommand(folder) } });
-    expect(statusLineState(settings, folder)).toBe(`Portico's status line add-on is on, and shows the status line of ${own.command}.`);
+    expect(read()).toEqual({
+      theme: "dark",
+      statusLine: { ...own, command: addOnCommand(folder) },
+    });
+    expect(statusLineState(settings, folder)).toBe(
+      `Portico's status line add-on is on, and shows the status line of ${own.command}.`,
+    );
     expect(runAddOn(folder)).toEqual([0, "mine\n"]);
     expect(readLine(join(folder, "state"), "s-1")).toEqual(pickLine(INPUT));
-    expect(readFileSync(join(folder, "state", "s-1.line.json"), "utf8")).not.toContain("secret-project");
+    expect(readFileSync(join(folder, "state", "s-1.line.json"), "utf8")).not.toContain(
+      "secret-project",
+    );
     expect(switchStatusLine(settings, folder, true).text).toContain("was on already");
-    expect(switchStatusLine(settings, folder, false)).toEqual({ ok: true, text: `Portico's status line add-on is off: Claude Code runs ${own.command} again.` });
+    expect(switchStatusLine(settings, folder, false)).toEqual({
+      ok: true,
+      text: `Portico's status line add-on is off: Claude Code runs ${own.command} again.`,
+    });
     expect(read()).toEqual({ theme: "dark", statusLine: own });
     expect(existsSync(join(folder, "status-line.ts"))).toBe(false);
     // The saved line goes too: nothing updates it now, and a session would keep reporting its frozen percent.
@@ -78,7 +103,9 @@ describe("status line add-on", () => {
     const { folder, settings, read } = setup();
     switchStatusLine(settings, folder, true);
     expect(runAddOn(folder)).toEqual([0, ""]);
-    expect(switchStatusLine(settings, folder, false).text).toBe("Portico's status line add-on is off: Claude Code shows no status line again.");
+    expect(switchStatusLine(settings, folder, false).text).toBe(
+      "Portico's status line add-on is off: Claude Code shows no status line again.",
+    );
     expect(read()).toEqual({ theme: "dark" });
   });
 
@@ -101,7 +128,10 @@ describe("status line add-on", () => {
     const { dir, folder, settings, read } = setup();
     const out: string[] = [];
     const io: CliIo = {
-      env: { PORTICO_COMPUTER_CONFIG: join(folder, "computer.json"), PORTICO_CLAUDE_HOME: join(dir, ".claude") },
+      env: {
+        PORTICO_COMPUTER_CONFIG: join(folder, "computer.json"),
+        PORTICO_CLAUDE_HOME: join(dir, ".claude"),
+      },
       cwd: dir,
       out: (line) => out.push(line),
       err: (line) => out.push(line),
@@ -110,18 +140,36 @@ describe("status line add-on", () => {
     expect(await runCli(["status-line", "on"], io)).toBe(1);
     expect(read().statusLine).toBeUndefined();
     mkdirSync(folder);
-    writeComputerFile(join(folder, "computer.json"), { url: "https://portico.example.com", computer: "mac", token: "pc_x", off: [] });
+    writeComputerFile(join(folder, "computer.json"), {
+      url: "https://portico.example.com",
+      computer: "mac",
+      token: "pc_x",
+      off: [],
+    });
     expect(await runCli(["status-line", "on"], io)).toBe(0);
     expect(await runCli(["status-line"], io)).toBe(0);
     expect(await runCli(["status-line", "off"], io)).toBe(0);
     expect(await runCli(["status-line", "off"], io)).toBe(0);
-    expect(out.slice(0, 2)).toEqual(["status-line takes on, off or nothing. Usage: status-line [on|off]", expect.stringContaining("hasn't joined Portico")]);
-    expect(out.slice(3)).toEqual(["Portico's status line add-on is on.", "Portico's status line add-on is off: Claude Code shows no status line again.", "Portico's status line add-on wasn't on. Nothing changed."]);
+    expect(out.slice(0, 2)).toEqual([
+      "status-line takes on, off or nothing. Usage: status-line [on|off]",
+      expect.stringContaining("hasn't joined Portico"),
+    ]);
+    expect(out.slice(3)).toEqual([
+      "Portico's status line add-on is on.",
+      "Portico's status line add-on is off: Claude Code shows no status line again.",
+      "Portico's status line add-on wasn't on. Nothing changed.",
+    ]);
     for (const line of out) expect(copyProblems(line)).toEqual([]);
 
     switchStatusLine(settings, folder, true);
-    const lines = await leaveComputer({ configPath: join(folder, "missing.json"), settingsPath: settings, findClaude: () => null });
-    expect(lines).toContain("Portico's status line add-on is off: Claude Code shows no status line again.");
+    const lines = await leaveComputer({
+      configPath: join(folder, "missing.json"),
+      settingsPath: settings,
+      findClaude: () => null,
+    });
+    expect(lines).toContain(
+      "Portico's status line add-on is off: Claude Code shows no status line again.",
+    );
     expect(read()).toEqual({ theme: "dark" });
   });
 });

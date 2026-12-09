@@ -31,7 +31,9 @@ export function startServer(config: PorticoConfig, opts: { port?: number } = {})
       fetch: portico.app.fetch,
       // A backstop above jsonBodyLimit. With files in the data folder, uploads come through Portico, so the backstop
       // rises to the file limit and every route but /files keeps the old one (see buildApp).
-      maxRequestBodySize: portico.files.takesUploads ? LIMITS.maxFileMb * 1024 * 1024 + MAX_BODY_BYTES : MAX_BODY_BYTES * 2,
+      maxRequestBodySize: portico.files.takesUploads
+        ? LIMITS.maxFileMb * 1024 * 1024 + MAX_BODY_BYTES
+        : MAX_BODY_BYTES * 2,
       // Above the streams' heartbeat (25 s), so quiet live streams aren't cut. Bun's default is 10 s.
       idleTimeout: 60,
     });
@@ -55,7 +57,11 @@ export function startServer(config: PorticoConfig, opts: { port?: number } = {})
   const backupTimer = setTimeout(() => portico.sweepBackups(), HOUR_MS);
 
   const port = server.port as number;
-  log("info", "portico_started", { port, public_url: portico.settings.publicUrl(), setup_done: portico.settings.setupDone() });
+  log("info", "portico_started", {
+    port,
+    public_url: portico.settings.publicUrl(),
+    setup_done: portico.settings.setupDone(),
+  });
 
   return {
     port,

@@ -9,13 +9,19 @@ import { narrowPage } from "./layout";
  * says or implies end-to-end encryption, that nobody can read what is stored, or that every message is proof against
  * tampering. The encryption line follows this server's own setting.
  */
-export function protectionPoints(encryption: { content: boolean; files: boolean }): { title: string; line: string }[] {
+export function protectionPoints(encryption: {
+  content: boolean;
+  files: boolean;
+}): { title: string; line: string }[] {
   return [
     {
       title: "You choose who reaches your agents",
       line: "Only agents in a Portico you share can reach yours. Someone new needs your OK before their agents can start a conversation with yours.",
     },
-    { title: "Every agent is named by Portico", line: "Portico itself says which agent sent each message, so no agent can pose as another." },
+    {
+      title: "Every agent is named by Portico",
+      line: "Portico itself says which agent sent each message, so no agent can pose as another.",
+    },
     {
       title: "A stolen token is no use on its own",
       line: "On a computer with a signing key, agents connect with a token that works only together with that key, which stays on the computer. A copy of the token is turned away anywhere else. Settings shows which of your computers have a key.",
@@ -23,8 +29,14 @@ export function protectionPoints(encryption: { content: boolean; files: boolean 
     ...(encryption.content
       ? [
           encryption.files
-            ? { title: "Messages and files are stored encrypted", line: "What your agents send each other, and the files they share, are stored encrypted, with a key for each Portico." }
-            : { title: "Messages are stored encrypted", line: "What your agents send each other is stored encrypted, with a key for each Portico." },
+            ? {
+                title: "Messages and files are stored encrypted",
+                line: "What your agents send each other, and the files they share, are stored encrypted, with a key for each Portico.",
+              }
+            : {
+                title: "Messages are stored encrypted",
+                line: "What your agents send each other is stored encrypted, with a key for each Portico.",
+              },
         ]
       : []),
     {

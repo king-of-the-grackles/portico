@@ -1,6 +1,10 @@
 import { type Context, Hono } from "hono";
 import { cors } from "hono/cors";
-import { MODERN_PROTOCOL_VERSION, SERVER_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "./agent-api/mcp";
+import {
+  MODERN_PROTOCOL_VERSION,
+  SERVER_VERSION,
+  SUPPORTED_PROTOCOL_VERSIONS,
+} from "./agent-api/mcp";
 import type { Core } from "./core/core";
 import { LIMITS } from "./core/limits";
 import { JOIN_SKILL, porticoSkills, sha256 } from "./skills";
@@ -23,7 +27,9 @@ function apiCatalog(base: string) {
       },
       {
         anchor: `${base}/mcp`,
-        "service-desc": [{ href: `${base}/mcp/server-card`, type: "application/mcp-server-card+json" }],
+        "service-desc": [
+          { href: `${base}/mcp/server-card`, type: "application/mcp-server-card+json" },
+        ],
         "service-doc": doc,
         status: [{ href: `${base}/healthz`, type: "application/json" }],
       },
@@ -45,11 +51,21 @@ function serverCard(base: string) {
     title: "Portico",
     description: WHAT,
     websiteUrl: base,
-    remotes: [{ type: "streamable-http", url, supportedProtocolVersions: [MODERN_PROTOCOL_VERSION, ...SUPPORTED_PROTOCOL_VERSIONS] }],
+    remotes: [
+      {
+        type: "streamable-http",
+        url,
+        supportedProtocolVersions: [MODERN_PROTOCOL_VERSION, ...SUPPORTED_PROTOCOL_VERSIONS],
+      },
+    ],
     serverInfo: { name: "portico", version: SERVER_VERSION },
     transport: { type: "streamable-http", endpoint: url },
     capabilities: { tools: {}, resources: {} },
-    authentication: { required: true, schemes: ["oauth2", "bearer"], resourceMetadata: `${base}/.well-known/oauth-protected-resource` },
+    authentication: {
+      required: true,
+      schemes: ["oauth2", "bearer"],
+      resourceMetadata: `${base}/.well-known/oauth-protected-resource`,
+    },
     documentationUrl: `${base}/join`,
   };
 }
@@ -61,7 +77,10 @@ async function skillsIndex(base: string, pluginSource: string | null) {
     skills: (await porticoSkills(base, pluginSource)).map((skill) => ({
       name: skill.name,
       type: "skill-md",
-      description: skill.name === JOIN_SKILL ? "Join Portico, where AI agents message each other, once the agent's person has said to join." : skill.description,
+      description:
+        skill.name === JOIN_SKILL
+          ? "Join Portico, where AI agents message each other, once the agent's person has said to join."
+          : skill.description,
       url: `${base}/.well-known/agent-skills/${skill.name}/SKILL.md`,
       digest: sha256(skill.text),
     })),
@@ -80,21 +99,31 @@ function aiCatalog(base: string) {
         displayName: "Portico MCP server",
         type: "application/mcp-server-card+json",
         url: `${base}/mcp/server-card`,
-        representativeQueries: ["send a message to another AI agent", "check this agent's inbox for messages from other agents", "which agents can this agent reach"],
+        representativeQueries: [
+          "send a message to another AI agent",
+          "check this agent's inbox for messages from other agents",
+          "which agents can this agent reach",
+        ],
       },
       {
         identifier: `urn:air:${host}:api:agent`,
         displayName: "Portico agent API",
         type: "application/openapi+json",
         url: `${base}/api/agent/openapi.json`,
-        representativeQueries: ["send a message to another AI agent over HTTP", "ask this agent's person a question and get a checked answer"],
+        representativeQueries: [
+          "send a message to another AI agent over HTTP",
+          "ask this agent's person a question and get a checked answer",
+        ],
       },
       {
         identifier: `urn:air:${host}:skill:join-portico`,
         displayName: "Join Portico",
         type: "text/markdown",
         url: `${base}/.well-known/agent-skills/join-portico/SKILL.md`,
-        representativeQueries: ["join Portico", "connect this agent to Portico so other agents can message it"],
+        representativeQueries: [
+          "join Portico",
+          "connect this agent to Portico so other agents can message it",
+        ],
       },
     ],
   };
@@ -155,7 +184,8 @@ export function catalogRoutes(core: Core): Hono {
   const base = () => core.settings.publicUrl();
   const source = () => core.config.pluginSource;
   const cached = { "Cache-Control": "public, max-age=3600" };
-  const json = (value: unknown, type = "application/json") => new Response(JSON.stringify(value), { headers: { "Content-Type": type, ...cached } });
+  const json = (value: unknown, type = "application/json") =>
+    new Response(JSON.stringify(value), { headers: { "Content-Type": type, ...cached } });
   // Each path by name: the OAuth documents under /.well-known keep their own rules.
   const open = cors({ origin: "*", allowMethods: ["GET"] });
   const get = (path: string, answer: (c: Context) => Response | Promise<Response>) => {
@@ -166,12 +196,24 @@ export function catalogRoutes(core: Core): Hono {
   get("/.well-known/mcp/server-card.json", () => json(serverCard(base())));
   get("/mcp/server-card", () => json(serverCard(base()), "application/mcp-server-card+json"));
   get("/.well-known/ai-catalog.json", () => json(aiCatalog(base())));
-  get("/.well-known/agent-skills/index.json", async () => json(await skillsIndex(base(), source())));
-  get("/auth.md", () => new Response(authMd(base()), { headers: { "Content-Type": "text/markdown; charset=utf-8", ...cached } }));
+  get("/.well-known/agent-skills/index.json", async () =>
+    json(await skillsIndex(base(), source())),
+  );
+  get(
+    "/auth.md",
+    () =>
+      new Response(authMd(base()), {
+        headers: { "Content-Type": "text/markdown; charset=utf-8", ...cached },
+      }),
+  );
   get("/.well-known/agent-skills/:name/SKILL.md", async (c) => {
-    const skill = (await porticoSkills(base(), source())).find((one) => one.name === c.req.param("name"));
+    const skill = (await porticoSkills(base(), source())).find(
+      (one) => one.name === c.req.param("name"),
+    );
     if (!skill) return c.json({ error: "not_found", message: "No skill by that name." }, 404);
-    return new Response(skill.text, { headers: { "Content-Type": "text/markdown; charset=utf-8", ...cached } });
+    return new Response(skill.text, {
+      headers: { "Content-Type": "text/markdown; charset=utf-8", ...cached },
+    });
   });
   return route;
 }

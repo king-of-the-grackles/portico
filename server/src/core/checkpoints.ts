@@ -1,5 +1,13 @@
 import type { Database } from "bun:sqlite";
-import { type KeyPair, newKeyPair, publicKeyOf, signJws, thumbprint, validPair, verifyJws } from "../../../plugin-claude-code/src/signing";
+import {
+  type KeyPair,
+  newKeyPair,
+  publicKeyOf,
+  signJws,
+  thumbprint,
+  validPair,
+  verifyJws,
+} from "../../../plugin-claude-code/src/signing";
 import { type ChainCheck, checkActivityChain, type Marks, unreadableChain } from "./chain";
 import { DAY_MS, LIMITS } from "./limits";
 import type { Messages } from "./messages";
@@ -42,7 +50,18 @@ interface Row {
   signature: string;
 }
 
-const toCheckpoint = (row: Row): Checkpoint => ({ id: row.id, workspaceId: row.workspace_id, log: row.log, seq: row.seq, entries: row.entries, head: row.head, headAt: row.head_at, at: row.at, keyId: row.key_id, signature: row.signature });
+const toCheckpoint = (row: Row): Checkpoint => ({
+  id: row.id,
+  workspaceId: row.workspace_id,
+  log: row.log,
+  seq: row.seq,
+  entries: row.entries,
+  head: row.head,
+  headAt: row.head_at,
+  at: row.at,
+  keyId: row.key_id,
+  signature: row.signature,
+});
 
 /** How a stored checkpoint stands against the chain now. */
 export type CheckpointState =
@@ -81,8 +100,10 @@ function checkpointCode(head: string): string {
 const KEY_PLACE: SecretPlace = { table: "settings", column: "value", row: "checkpoint_key" };
 const TYPE = "portico-checkpoint+jws";
 const MARK_TYPE = "portico-mark+jws";
-const where = (workspaceId: string | null) => (workspaceId === null ? "workspace_id IS NULL" : "workspace_id = $workspaceId");
-const bind = (workspaceId: string | null): Record<string, string> => (workspaceId === null ? {} : { workspaceId });
+const where = (workspaceId: string | null) =>
+  workspaceId === null ? "workspace_id IS NULL" : "workspace_id = $workspaceId";
+const bind = (workspaceId: string | null): Record<string, string> =>
+  workspaceId === null ? {} : { workspaceId };
 
 export interface CheckpointsDeps {
   db: Database;
@@ -121,7 +142,12 @@ export class Checkpoints {
   constructor(deps: CheckpointsDeps) {
     this.db = deps.db;
     this.secrets = deps.secrets;
-    this.messages = deps.messages ?? { chainHead: () => null, chainAt: () => null, checkChain: () => null, chainAnchor: () => 0 };
+    this.messages = deps.messages ?? {
+      chainHead: () => null,
+      chainAt: () => null,
+      checkChain: () => null,
+      chainAnchor: () => 0,
+    };
     this.publicUrl = deps.publicUrl;
     this.now = deps.now ?? (() => new Date());
     this.newId = deps.newId ?? (() => crypto.randomUUID());
@@ -137,7 +163,9 @@ export class Checkpoints {
   private storedKey(): KeyPair | null {
     // Read from where it is stored every time, never from a copy kept in memory: a key taken out of the database or
     // replaced there has to show at the next check, not at the next restart.
-    const row = this.db.query("SELECT value FROM settings WHERE key = 'checkpoint_key'").get() as { value: string } | null;
+    const row = this.db.query("SELECT value FROM settings WHERE key = 'checkpoint_key'").get() as {
+      value: string;
+    } | null;
     if (!row) return null;
     const opened = this.secrets.openSync(KEY_PLACE, row.value);
     if (opened.ok) {
@@ -158,11 +186,15 @@ export class Checkpoints {
    * Returns whether the key was stored again. Makes no key.
    */
   reseal(): boolean {
-    const row = this.db.query("SELECT value FROM settings WHERE key = 'checkpoint_key'").get() as { value: string } | null;
+    const row = this.db.query("SELECT value FROM settings WHERE key = 'checkpoint_key'").get() as {
+      value: string;
+    } | null;
     if (!row) return false;
     const opened = this.secrets.openSync(KEY_PLACE, row.value);
     if (!opened.ok || opened.current) return false;
-    this.db.query("UPDATE settings SET value = $value WHERE key = 'checkpoint_key'").run({ value: this.secrets.sealSync(KEY_PLACE, opened.value) });
+    this.db
+      .query("UPDATE settings SET value = $value WHERE key = 'checkpoint_key'")
+      .run({ value: this.secrets.sealSync(KEY_PLACE, opened.value) });
     this.log("checkpoint_key_resealed", {});
     return true;
   }
@@ -170,10 +202,13 @@ export class Checkpoints {
   private key(): KeyPair {
     const stored = this.storedKey();
     if (stored) return stored;
-    if (this.db.query("SELECT 1 FROM settings WHERE key = 'checkpoint_key'").get()) this.log("checkpoint_key_replaced", {});
+    if (this.db.query("SELECT 1 FROM settings WHERE key = 'checkpoint_key'").get())
+      this.log("checkpoint_key_replaced", {});
     const pair = newKeyPair();
     this.db
-      .query("INSERT INTO settings (key, value) VALUES ('checkpoint_key', $value) ON CONFLICT (key) DO UPDATE SET value = $value")
+      .query(
+        "INSERT INTO settings (key, value) VALUES ('checkpoint_key', $value) ON CONFLICT (key) DO UPDATE SET value = $value",
+      )
       .run({ value: this.secrets.sealSync(KEY_PLACE, JSON.stringify(pair)) });
     return pair;
   }
@@ -185,14 +220,25 @@ export class Checkpoints {
   readonly marks: Marks = {
     sign: (kind, workspaceId, messageId, at) => {
       const pair = this.key();
-      return signJws(pair, { typ: MARK_TYPE, kid: thumbprint(pair.x) }, { kind, chain: workspaceId, message: messageId, at });
+      return signJws(
+        pair,
+        { typ: MARK_TYPE, kid: thumbprint(pair.x) },
+        { kind, chain: workspaceId, message: messageId, at },
+      );
     },
     verify: (kind, workspaceId, messageId, at, signature) => {
       const pair = this.storedKey();
       const key = pair ? publicKeyOf(pair.x) : null;
       const verified = key && signature ? verifyJws(signature, key) : null;
       const p = verified?.payload;
-      return !!p && verified!.header.typ === MARK_TYPE && p.kind === kind && p.chain === workspaceId && p.message === messageId && p.at === at;
+      return (
+        !!p &&
+        verified!.header.typ === MARK_TYPE &&
+        p.kind === kind &&
+        p.chain === workspaceId &&
+        p.message === messageId &&
+        p.at === at
+      );
     },
   };
 
@@ -201,20 +247,55 @@ export class Checkpoints {
     return this.key().x;
   }
 
-  private headOf(workspaceId: string | null, log: ChainLog): { seq: number; hash: string; at: string; entries: number } | null {
-    if (log === "messages") return workspaceId === null ? null : this.messages.chainHead(workspaceId);
-    const head = this.db.query(`SELECT seq, hash, at FROM activity_chain WHERE ${where(workspaceId)} ORDER BY seq DESC LIMIT 1`).get(bind(workspaceId)) as { seq: number; hash: string; at: string } | null;
+  private headOf(
+    workspaceId: string | null,
+    log: ChainLog,
+  ): { seq: number; hash: string; at: string; entries: number } | null {
+    if (log === "messages")
+      return workspaceId === null ? null : this.messages.chainHead(workspaceId);
+    const head = this.db
+      .query(
+        `SELECT seq, hash, at FROM activity_chain WHERE ${where(workspaceId)} ORDER BY seq DESC LIMIT 1`,
+      )
+      .get(bind(workspaceId)) as { seq: number; hash: string; at: string } | null;
     if (!head) return null;
-    return { ...head, entries: (this.db.query(`SELECT COUNT(*) AS n FROM activity_chain WHERE ${where(workspaceId)}`).get(bind(workspaceId)) as { n: number }).n };
+    return {
+      ...head,
+      entries: (
+        this.db
+          .query(`SELECT COUNT(*) AS n FROM activity_chain WHERE ${where(workspaceId)}`)
+          .get(bind(workspaceId)) as { n: number }
+      ).n,
+    };
   }
 
   private newest(workspaceId: string | null, log: ChainLog): Checkpoint | null {
-    const row = this.db.query(`SELECT * FROM log_checkpoints WHERE ${where(workspaceId)} AND log = $log ORDER BY seq DESC, at DESC LIMIT 1`).get({ ...bind(workspaceId), log }) as Row | null;
+    const row = this.db
+      .query(
+        `SELECT * FROM log_checkpoints WHERE ${where(workspaceId)} AND log = $log ORDER BY seq DESC, at DESC LIMIT 1`,
+      )
+      .get({ ...bind(workspaceId), log }) as Row | null;
     return row ? toCheckpoint(row) : null;
   }
 
-  private signed(c: Pick<Checkpoint, "workspaceId" | "log" | "seq" | "entries" | "head" | "headAt" | "at">, pair: KeyPair): string {
-    return signJws(pair, { typ: TYPE, kid: thumbprint(pair.x) }, { server: this.publicUrl(), chain: c.workspaceId ?? "server", log: c.log, seq: c.seq, entries: c.entries, head: c.head, head_at: c.headAt, at: c.at });
+  private signed(
+    c: Pick<Checkpoint, "workspaceId" | "log" | "seq" | "entries" | "head" | "headAt" | "at">,
+    pair: KeyPair,
+  ): string {
+    return signJws(
+      pair,
+      { typ: TYPE, kid: thumbprint(pair.x) },
+      {
+        server: this.publicUrl(),
+        chain: c.workspaceId ?? "server",
+        log: c.log,
+        seq: c.seq,
+        entries: c.entries,
+        head: c.head,
+        head_at: c.headAt,
+        at: c.at,
+      },
+    );
   }
 
   /**
@@ -226,7 +307,11 @@ export class Checkpoints {
     try {
       return this.makeOneOrThrow(workspaceId, log);
     } catch (err) {
-      this.log("checkpoint_skipped", { workspace_id: workspaceId, log, error: err instanceof Error ? err.name : typeof err });
+      this.log("checkpoint_skipped", {
+        workspace_id: workspaceId,
+        log,
+        error: err instanceof Error ? err.name : typeof err,
+      });
       return null;
     }
   }
@@ -237,10 +322,22 @@ export class Checkpoints {
     const last = this.newest(workspaceId, log);
     if (last && last.seq === head.seq && last.head === head.hash) return null;
     const pair = this.key();
-    const made = { id: this.newId(), workspaceId, log, seq: head.seq, entries: head.entries, head: head.hash, headAt: head.at, at: this.now().toISOString(), keyId: thumbprint(pair.x) };
+    const made = {
+      id: this.newId(),
+      workspaceId,
+      log,
+      seq: head.seq,
+      entries: head.entries,
+      head: head.hash,
+      headAt: head.at,
+      at: this.now().toISOString(),
+      keyId: thumbprint(pair.x),
+    };
     const checkpoint: Checkpoint = { ...made, signature: this.signed(made, pair) };
     this.db
-      .query("INSERT INTO log_checkpoints (id, workspace_id, log, seq, entries, head, head_at, at, key_id, signature) VALUES ($id, $workspaceId, $log, $seq, $entries, $head, $headAt, $at, $keyId, $signature)")
+      .query(
+        "INSERT INTO log_checkpoints (id, workspace_id, log, seq, entries, head, head_at, at, key_id, signature) VALUES ($id, $workspaceId, $log, $seq, $entries, $head, $headAt, $at, $keyId, $signature)",
+      )
       .run({ ...checkpoint });
     return checkpoint;
   }
@@ -256,10 +353,20 @@ export class Checkpoints {
     const clean = (workspaceId: string | null): Set<ChainLog> => {
       try {
         const found = this.check(workspaceId, { quiet: true });
-        for (const log of found.logs) if (!log.ok) this.log("checkpoint_skipped", { workspace_id: workspaceId, log: log.log, error: "not_clean" });
+        for (const log of found.logs)
+          if (!log.ok)
+            this.log("checkpoint_skipped", {
+              workspace_id: workspaceId,
+              log: log.log,
+              error: "not_clean",
+            });
         return new Set(found.logs.filter((log) => log.ok).map((log) => log.log));
       } catch (err) {
-        this.log("checkpoint_skipped", { workspace_id: workspaceId, log: "all", error: err instanceof Error ? err.name : typeof err });
+        this.log("checkpoint_skipped", {
+          workspace_id: workspaceId,
+          log: "all",
+          error: err instanceof Error ? err.name : typeof err,
+        });
         return new Set();
       }
     };
@@ -280,7 +387,11 @@ export class Checkpoints {
         )
         .run({ cutoff });
     } catch (err) {
-      this.log("checkpoint_skipped", { workspace_id: null, log: "all", error: err instanceof Error ? err.name : typeof err });
+      this.log("checkpoint_skipped", {
+        workspace_id: null,
+        log: "all",
+        error: err instanceof Error ? err.name : typeof err,
+      });
     }
     if (made > 0) this.log("checkpoints_made", { made });
     return made;
@@ -297,9 +408,14 @@ export class Checkpoints {
     this.started.add(chain);
     try {
       if (this.newest(workspaceId, log) !== null) return;
-      if (this.check(workspaceId, { quiet: true }).logs.find((found) => found.log === log)?.ok) this.makeOne(workspaceId, log);
+      if (this.check(workspaceId, { quiet: true }).logs.find((found) => found.log === log)?.ok)
+        this.makeOne(workspaceId, log);
     } catch (err) {
-      this.log("checkpoint_skipped", { workspace_id: workspaceId, log, error: err instanceof Error ? err.name : typeof err });
+      this.log("checkpoint_skipped", {
+        workspace_id: workspaceId,
+        log,
+        error: err instanceof Error ? err.name : typeof err,
+      });
     }
   }
 
@@ -309,16 +425,38 @@ export class Checkpoints {
   }
 
   private listOrThrow(workspaceId: string | null, limit: number): Checkpoint[] {
-    return (this.db.query(`SELECT * FROM log_checkpoints WHERE ${where(workspaceId)} ORDER BY at DESC, seq DESC LIMIT $limit`).all({ ...bind(workspaceId), limit }) as Row[]).map(toCheckpoint);
+    return (
+      this.db
+        .query(
+          `SELECT * FROM log_checkpoints WHERE ${where(workspaceId)} ORDER BY at DESC, seq DESC LIMIT $limit`,
+        )
+        .all({ ...bind(workspaceId), limit }) as Row[]
+    ).map(toCheckpoint);
   }
 
-  private stateOf(c: Checkpoint, hashAt: (seq: number) => string | null, prunedThrough: number): CheckpointState {
+  private stateOf(
+    c: Checkpoint,
+    hashAt: (seq: number) => string | null,
+    prunedThrough: number,
+  ): CheckpointState {
     // Checking never makes a key: with none this server can read, no checkpoint is this server's.
     const pair = this.storedKey();
     const key = pair ? publicKeyOf(pair.x) : null;
-    const verified = pair && c.keyId === thumbprint(pair.x) && key ? verifyJws(c.signature, key) : null;
+    const verified =
+      pair && c.keyId === thumbprint(pair.x) && key ? verifyJws(c.signature, key) : null;
     const p = verified?.payload;
-    if (!p || verified.header.typ !== TYPE || p.chain !== (c.workspaceId ?? "server") || p.log !== c.log || p.seq !== c.seq || p.head !== c.head || p.head_at !== c.headAt || p.entries !== c.entries || p.at !== c.at) return "unsigned";
+    if (
+      !p ||
+      verified.header.typ !== TYPE ||
+      p.chain !== (c.workspaceId ?? "server") ||
+      p.log !== c.log ||
+      p.seq !== c.seq ||
+      p.head !== c.head ||
+      p.head_at !== c.headAt ||
+      p.entries !== c.entries ||
+      p.at !== c.at
+    )
+      return "unsigned";
     const now = hashAt(c.seq);
     // A link that isn't there was pruned only if the sweep that prunes says it got that far. Otherwise the record was
     // cut short after the checkpoint was taken: the newest entries removed along with their links.
@@ -344,9 +482,26 @@ export class Checkpoints {
       // The table checkpoints are kept in can't be read: a finding of its own, below.
       checkpointsGone = true;
     }
-    const one = (log: ChainLog, chain: ChainCheck, hashAt: (seq: number) => string | null, prunedThrough: number) => {
-      const checkpoints = all.filter((c) => c.log === log).map((c) => ({ seq: c.seq, at: c.at, code: checkpointCode(c.head), state: this.stateOf(c, hashAt, prunedThrough) }));
-      logs.push({ log, chain, checkpoints, ok: chain.ok && checkpoints.every((c) => c.state === "matches" || c.state === "pruned") });
+    const one = (
+      log: ChainLog,
+      chain: ChainCheck,
+      hashAt: (seq: number) => string | null,
+      prunedThrough: number,
+    ) => {
+      const checkpoints = all
+        .filter((c) => c.log === log)
+        .map((c) => ({
+          seq: c.seq,
+          at: c.at,
+          code: checkpointCode(c.head),
+          state: this.stateOf(c, hashAt, prunedThrough),
+        }));
+      logs.push({
+        log,
+        chain,
+        checkpoints,
+        ok: chain.ok && checkpoints.every((c) => c.state === "matches" || c.state === "pruned"),
+      });
     };
     const safely = (run: () => ChainCheck | null): ChainCheck | null => {
       try {
@@ -356,18 +511,44 @@ export class Checkpoints {
         return unreadableChain();
       }
     };
-    const none: ChainCheck = { entries: 0, head: null, removed: 0, broken: [], changed: [], missing: [], unlinked: 0, anchorAhead: false, ok: true };
-    const lookup = <T,>(run: () => T, otherwise: T): T => {
+    const none: ChainCheck = {
+      entries: 0,
+      head: null,
+      removed: 0,
+      broken: [],
+      changed: [],
+      missing: [],
+      unlinked: 0,
+      anchorAhead: false,
+      ok: true,
+    };
+    const lookup = <T>(run: () => T, otherwise: T): T => {
       try {
         return run();
       } catch {
         return otherwise;
       }
     };
-    one("activity", safely(() => checkActivityChain(this.db, workspaceId, this.marks))!, (seq) => lookup(() => {
-      const row = this.db.query(`SELECT hash FROM activity_chain WHERE ${where(workspaceId)} AND seq = $seq`).get({ ...bind(workspaceId), seq }) as { hash: string } | null;
-      return row?.hash ?? null;
-    }, null), lookup(() => (this.db.query(`SELECT seq FROM chain_anchors WHERE ${where(workspaceId)}`).get(bind(workspaceId)) as { seq: number } | null)?.seq ?? 0, 0));
+    one(
+      "activity",
+      safely(() => checkActivityChain(this.db, workspaceId, this.marks))!,
+      (seq) =>
+        lookup(() => {
+          const row = this.db
+            .query(`SELECT hash FROM activity_chain WHERE ${where(workspaceId)} AND seq = $seq`)
+            .get({ ...bind(workspaceId), seq }) as { hash: string } | null;
+          return row?.hash ?? null;
+        }, null),
+      lookup(
+        () =>
+          (
+            this.db
+              .query(`SELECT seq FROM chain_anchors WHERE ${where(workspaceId)}`)
+              .get(bind(workspaceId)) as { seq: number } | null
+          )?.seq ?? 0,
+        0,
+      ),
+    );
     if (workspaceId !== null) {
       // A Portico's messages. A checkpoint of them is held against the chain whether or not there is still a chain,
       // or a content database at all: with a checkpoint saved and nothing to hold it against, that is the finding.
@@ -375,9 +556,20 @@ export class Checkpoints {
       // The directory's own line that this Portico's chain of messages was begun. With that line and no chain to
       // read, the content database is gone, before any checkpoint of it or after: Portico removes one only together
       // with the Portico's row here, and that line with it.
-      const begun = lookup(() => this.db.query("SELECT 1 FROM content_chain_starts WHERE workspace_id = $workspaceId").get({ workspaceId }) !== null, false);
+      const begun = lookup(
+        () =>
+          this.db
+            .query("SELECT 1 FROM content_chain_starts WHERE workspace_id = $workspaceId")
+            .get({ workspaceId }) !== null,
+        false,
+      );
       if (chain || begun || all.some((c) => c.log === "messages")) {
-        one("messages", chain ?? (begun ? unreadableChain() : none), (seq) => lookup(() => this.messages.chainAt(workspaceId, seq), null), lookup(() => this.messages.chainAnchor(workspaceId), 0));
+        one(
+          "messages",
+          chain ?? (begun ? unreadableChain() : none),
+          (seq) => lookup(() => this.messages.chainAt(workspaceId, seq), null),
+          lookup(() => this.messages.chainAnchor(workspaceId), 0),
+        );
       }
     }
     const ok = logs.every((log) => log.ok) && !checkpointsGone;
@@ -392,7 +584,9 @@ export class Checkpoints {
         broken: chain.broken.length + (chain.anchorAhead ? 1 : 0),
         changed: chain.changed.length,
         missing: chain.missing.length + chain.unlinked,
-        checkpoints_differ: log.checkpoints.filter((c) => c.state === "differs" || c.state === "unsigned").length,
+        checkpoints_differ: log.checkpoints.filter(
+          (c) => c.state === "differs" || c.state === "unsigned",
+        ).length,
         checkpoints_unreadable: checkpointsGone,
       });
     }

@@ -22,12 +22,18 @@ test("a paused Portico moves nothing until its owner resumes it", async ({ world
     await expect(page.getByRole("status").filter({ hasText: "Paused" }).first()).toBeVisible();
 
     // A send is refused and says why; the one on the way is withdrawn and never arrives.
-    const refused = await scout.raw("POST", "/messages", { to, subject: unique("During the pause"), text: "Refused." });
+    const refused = await scout.raw("POST", "/messages", {
+      to,
+      subject: unique("During the pause"),
+      text: "Refused.",
+    });
     expect(refused.status).toBe(403);
     expect(refused.body.message).toContain("is paused");
     expect(await scout.outcome(queued.message.id)).toBe("withdrawn");
     expect((await probe.inbox()).messages.map((m) => m.subject)).not.toContain(early);
-    expect((await scout.call("list_porticos")).porticos.find((p: any) => p.id === shared.id).paused).toBe(true);
+    expect(
+      (await scout.call("list_porticos")).porticos.find((p: any) => p.id === shared.id).paused,
+    ).toBe(true);
 
     await page.getByRole("button", { name: "Resume" }).first().click();
     await expect(page.getByRole("button", { name: "Pause now" })).toBeVisible();
@@ -39,6 +45,8 @@ test("a paused Portico moves nothing until its owner resumes it", async ({ world
   }
 
   const late = unique("Sent after the resume");
-  expect((await scout.send({ to, subject: late, text: "Through again." })).delivery).not.toBe("held");
+  expect((await scout.send({ to, subject: late, text: "Through again." })).delivery).not.toBe(
+    "held",
+  );
   await probe.receive(late);
 });

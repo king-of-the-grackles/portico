@@ -1,6 +1,16 @@
 // Runs before the plugin's dependencies are installed (the join and leave commands), so it imports only node:* and
 // computer.ts.
-import { accessSync, chmodSync, constants, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { claudeHome, writeFileAtomically } from "./computer";
 
@@ -52,17 +62,25 @@ export function allowPorticoTools(path: string): AllowOutcome {
   const permissions = settings.permissions ?? {};
   if (!isObject(permissions)) return { kind: "manual", path, why: "permissions is not an object" };
   const allow = permissions.allow ?? [];
-  if (!Array.isArray(allow)) return { kind: "manual", path, why: "permissions.allow is not a list" };
+  if (!Array.isArray(allow))
+    return { kind: "manual", path, why: "permissions.allow is not a list" };
   if (allow.includes(PORTICO_ALLOW_RULE)) return { kind: "present", path };
 
-  const next = { ...settings, permissions: { ...permissions, allow: [...allow, PORTICO_ALLOW_RULE] } };
+  const next = {
+    ...settings,
+    permissions: { ...permissions, allow: [...allow, PORTICO_ALLOW_RULE] },
+  };
   const backupPath = `${path}.portico.bak`;
   try {
     // A read-only file is left alone: the rename below would replace it even so, in a folder that can be written.
     if (text !== null) accessSync(target, constants.W_OK);
     const backup = text !== null && keepBackup(backupPath, text) ? backupPath : null;
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-    writeFileAtomically(target, `${JSON.stringify(next, null, 2)}\n`, text === null ? 0o600 : statSync(target).mode & 0o777);
+    writeFileAtomically(
+      target,
+      `${JSON.stringify(next, null, 2)}\n`,
+      text === null ? 0o600 : statSync(target).mode & 0o777,
+    );
     return { kind: "added", path, backup };
   } catch (err) {
     return { kind: "manual", path, why: `not writable (${code(err)})` };
@@ -120,13 +138,21 @@ export function removePorticoAllowRule(path: string): RemoveOutcome {
   if (!isObject(permissions)) return { kind: "manual", path, why: "permissions is not an object" };
   const allow = permissions.allow;
   if (allow === undefined) return { kind: "absent", path };
-  if (!Array.isArray(allow)) return { kind: "manual", path, why: "permissions.allow is not a list" };
+  if (!Array.isArray(allow))
+    return { kind: "manual", path, why: "permissions.allow is not a list" };
   if (!allow.includes(PORTICO_ALLOW_RULE)) return { kind: "absent", path };
 
-  const next = { ...settings, permissions: { ...permissions, allow: allow.filter((rule) => rule !== PORTICO_ALLOW_RULE) } };
+  const next = {
+    ...settings,
+    permissions: { ...permissions, allow: allow.filter((rule) => rule !== PORTICO_ALLOW_RULE) },
+  };
   try {
     accessSync(target, constants.W_OK);
-    writeFileAtomically(target, `${JSON.stringify(next, null, 2)}\n`, statSync(target).mode & 0o777);
+    writeFileAtomically(
+      target,
+      `${JSON.stringify(next, null, 2)}\n`,
+      statSync(target).mode & 0o777,
+    );
     return { kind: "removed", path };
   } catch (err) {
     return { kind: "manual", path, why: `not writable (${code(err)})` };
@@ -201,7 +227,11 @@ export function updateClaudeSettings(
     if (text !== null) accessSync(target, constants.W_OK);
     if (text !== null) keepBackup(`${path}.portico.bak`, text);
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-    writeFileAtomically(target, `${JSON.stringify(next, null, 2)}\n`, text === null ? 0o600 : statSync(target).mode & 0o777);
+    writeFileAtomically(
+      target,
+      `${JSON.stringify(next, null, 2)}\n`,
+      text === null ? 0o600 : statSync(target).mode & 0o777,
+    );
     return { kind: "written" };
   } catch (err) {
     return { kind: "manual", why: `not writable (${code(err)})` };

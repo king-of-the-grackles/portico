@@ -15,11 +15,27 @@ import { AGENT_NAME_MISSING } from "../core/names";
 import type { AgentKind } from "../core/types";
 import { log } from "../log";
 import { notSetUpPage } from "../web/layout";
-import { allowedGonePage, allowedPage, appsHelpPage, type AuthorizeRequest, badRequestPage, consentPage, knownApp, waitingPage } from "./consent";
+import {
+  allowedGonePage,
+  allowedPage,
+  appsHelpPage,
+  type AuthorizeRequest,
+  badRequestPage,
+  consentPage,
+  knownApp,
+  waitingPage,
+} from "./consent";
 import { readJws } from "../../../plugin-claude-code/src/signing";
 import { safeGet } from "../core/webhooks";
 import { ASSERTION_ALGS, ClientDocuments, isDocumentClientId } from "./client-documents";
-import { CODE_MS, forwardsToWeb, OAuthProblem, type OAuthClient, OAuthStore, validChallenge } from "./store";
+import {
+  CODE_MS,
+  forwardsToWeb,
+  OAuthProblem,
+  type OAuthClient,
+  OAuthStore,
+  validChallenge,
+} from "./store";
 
 /**
  * Registrations are open to anyone, so they're capped: this many an hour per address, and at most this many clients
@@ -44,17 +60,25 @@ function text(fields: Fields, key: string): string | undefined {
 
 /** Percent-encodes everything but letters, digits and `-._~`, so a return path passes safeNext unchanged. */
 function encodeStrict(value: string): string {
-  return encodeURIComponent(value).replace(/[!'()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+  return encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
 }
 
 /** The authorize request as a path to come back to after sign-in, with its query re-encoded strictly. */
 export function authorizeReturnPath(requestUrl: string): string {
-  const pairs = [...new URL(requestUrl).searchParams].map(([key, value]) => `${encodeStrict(key)}=${encodeStrict(value)}`);
+  const pairs = [...new URL(requestUrl).searchParams].map(
+    ([key, value]) => `${encodeStrict(key)}=${encodeStrict(value)}`,
+  );
   return pairs.length > 0 ? `/oauth/authorize?${pairs.join("&")}` : "/oauth/authorize";
 }
 
 /** The client's redirect URI with the answer added to its query. */
-function redirectWith(redirectUri: string, params: Record<string, string | null | undefined>): string {
+function redirectWith(
+  redirectUri: string,
+  params: Record<string, string | null | undefined>,
+): string {
   const url = new URL(redirectUri);
   for (const [key, value] of Object.entries(params)) if (value) url.searchParams.set(key, value);
   return url.href;
@@ -97,24 +121,43 @@ export interface OAuthRoutesOptions {
  */
 export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<PersonEnv> {
   const route = new Hono<PersonEnv>();
-  const store = opts.store ?? new OAuthStore({ db: core.db, agents: core.agents, changes: core.changes, now: core.now, newId: core.newId });
+  const store =
+    opts.store ??
+    new OAuthStore({
+      db: core.db,
+      agents: core.agents,
+      changes: core.changes,
+      now: core.now,
+      newId: core.newId,
+    });
   const registrations = new WindowLimiter(core.now, REGISTRATIONS_PER_HOUR, HOUR_MS);
   const base = () => core.settings.publicUrl();
   const documents =
-    opts.documents ?? new ClientDocuments({ db: core.db, get: safeGet({ allowPrivate: core.config.webhooksAllowPrivate }), issuer: base, now: core.now, newId: core.newId });
+    opts.documents ??
+    new ClientDocuments({
+      db: core.db,
+      get: safeGet({ allowPrivate: core.config.webhooksAllowPrivate }),
+      issuer: base,
+      now: core.now,
+      newId: core.newId,
+    });
   const takesDocuments = core.config.clientDocuments;
   /**
    * A client ID that is a document's address is read (or read again, once its stored copy is an hour old) before
    * anything looks the client up. Answers what was wrong with the document, or null.
    */
   const newDocuments = new WindowLimiter(core.now, NEW_DOCUMENTS_PER_HOUR, HOUR_MS);
-  const readDocument = async (clientId: unknown, personId: string | null): Promise<string | null> => {
+  const readDocument = async (
+    clientId: unknown,
+    personId: string | null,
+  ): Promise<string | null> => {
     if (!takesDocuments || !isDocumentClientId(clientId)) return null;
     if (!documents.known(clientId)) {
       // An address Portico has no client for yet is read only for a signed-in person, a limited number of times an
       // hour each, and the client it makes counts against the same cap on unused clients as a registration.
       if (personId === null) return "no such client";
-      if (newDocuments.blocked(personId)) return "too many new apps were looked up for this account in the last hour";
+      if (newDocuments.blocked(personId))
+        return "too many new apps were looked up for this account in the last hour";
       newDocuments.record(personId);
       store.evictUnused(MAX_UNUSED_CLIENTS - 1, SPARE_NEW_CLIENT_MS);
       if (store.unusedClients() >= MAX_UNUSED_CLIENTS) store.evictUnused(MAX_UNUSED_CLIENTS - 1, 0);
@@ -163,8 +206,15 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
       code_challenge_methods_supported: ["S256"],
       // Bearer clients that registered here stay as they are. A client known by a document at its own address may
       // also sign its token requests, and any client may bind its tokens to a key of its own (DPoP): both optional.
-      token_endpoint_auth_methods_supported: takesDocuments ? ["none", "private_key_jwt"] : ["none"],
-      ...(takesDocuments ? { client_id_metadata_document_supported: true, token_endpoint_auth_signing_alg_values_supported: [...ASSERTION_ALGS] } : {}),
+      token_endpoint_auth_methods_supported: takesDocuments
+        ? ["none", "private_key_jwt"]
+        : ["none"],
+      ...(takesDocuments
+        ? {
+            client_id_metadata_document_supported: true,
+            token_endpoint_auth_signing_alg_values_supported: [...ASSERTION_ALGS],
+          }
+        : {}),
       dpop_signing_alg_values_supported: ["EdDSA"],
       // RFC 9207: both redirects back to the client name the issuer, so a client can tell which server answered.
       authorization_response_iss_parameter_supported: true,
@@ -180,12 +230,17 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     } catch {
       throw new OAuthProblem("invalid_client_metadata", "The registration must be a JSON object.");
     }
-    if (typeof body !== "object" || body === null) throw new OAuthProblem("invalid_client_metadata", "The registration must be a JSON object.");
+    if (typeof body !== "object" || body === null)
+      throw new OAuthProblem("invalid_client_metadata", "The registration must be a JSON object.");
     const address = clientIp(c);
     // Nothing awaits from the checks to the counts (bun:sqlite is synchronous), so a burst can't all pass the checks first.
     const counted = address !== "local";
     if (counted && registrations.blocked(address)) {
-      throw new OAuthProblem("temporarily_unavailable", "Too many client registrations. Try again later.", 429);
+      throw new OAuthProblem(
+        "temporarily_unavailable",
+        "Too many client registrations. Try again later.",
+        429,
+      );
     }
     // Room is made from the oldest unused clients, sparing one made in the last few minutes: its person may be on the
     // consent page. Only when those alone fill the table does the oldest of them go, so registration never closes.
@@ -209,16 +264,20 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
   });
 
   /** The client and redirect URI, checked before anything is sent back to the client: a mismatch never redirects. */
-  const checkClient = (fields: Fields): { client: OAuthClient; redirectUri: string } | { problem: string } => {
+  const checkClient = (
+    fields: Fields,
+  ): { client: OAuthClient; redirectUri: string } | { problem: string } => {
     const client = store.client(text(fields, "client_id"));
     if (!client) return { problem: "The app sent a client ID Portico doesn't know." };
     const asked = text(fields, "redirect_uri");
-    const redirectUri = asked ?? (client.redirectUris.length === 1 ? client.redirectUris[0] : undefined);
+    const redirectUri =
+      asked ?? (client.redirectUris.length === 1 ? client.redirectUris[0] : undefined);
     if (!redirectUri || !client.redirectUris.includes(redirectUri)) {
       return { problem: "The app sent a redirect address that doesn't match the one registered." };
     }
     // Registration refuses these too. An app registered before it did is stopped here, before any code is made.
-    if (forwardsToWeb(redirectUri)) return { problem: "The app sent a redirect address that forwards to a web address." };
+    if (forwardsToWeb(redirectUri))
+      return { problem: "The app sent a redirect address that forwards to a web address." };
     return { client, redirectUri };
   };
 
@@ -226,15 +285,19 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
    * The rest of the request. A problem here shows on a page rather than redirecting back to the client: anyone can
    * register a redirect URI, so an automatic error redirect would make Portico an open redirector (RFC 9700 §4.11).
    */
-  const checkRequest = (fields: Fields): { request: Omit<AuthorizeRequest, "clientId" | "redirectUri"> } | { problem: string } => {
+  const checkRequest = (
+    fields: Fields,
+  ): { request: Omit<AuthorizeRequest, "clientId" | "redirectUri"> } | { problem: string } => {
     if (fields.response_type !== undefined && fields.response_type !== "code") {
       return { problem: "The app asked for a response type other than code." };
     }
     const challenge = fields.code_challenge;
     if (!validChallenge(challenge)) return { problem: "The app sent no PKCE code challenge." };
-    if (fields.code_challenge_method !== "S256") return { problem: "The app asked for a PKCE method other than S256." };
+    if (fields.code_challenge_method !== "S256")
+      return { problem: "The app asked for a PKCE method other than S256." };
     const state = text(fields, "state") ?? null;
-    if (state !== null && state.length > MAX_STATE) return { problem: "The app sent a state value that is too long." };
+    if (state !== null && state.length > MAX_STATE)
+      return { problem: "The app sent a state value that is too long." };
     const resource = text(fields, "resource") ?? null;
     if (resource !== null && !sameResourceOrigin(resource, base())) {
       return { problem: `The app asked for a resource other than ${base()}/mcp.` };
@@ -249,11 +312,20 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     const person = c.get("person");
     // A client named by a document at its own address that Portico hasn't read yet: nothing is fetched for someone who
     // isn't signed in. The browser comes back here after sign-in, and the document is read then.
-    if (!person && takesDocuments && isDocumentClientId(fields.client_id) && !documents.known(fields.client_id)) {
+    if (
+      !person &&
+      takesDocuments &&
+      isDocumentClientId(fields.client_id) &&
+      !documents.known(fields.client_id)
+    ) {
       return c.redirect(`/sign-in?next=${encodeURIComponent(authorizeReturnPath(c.req.url))}`, 303);
     }
     const unread = await readDocument(fields.client_id, person?.id ?? null);
-    if (unread) return badRequestPage(c, `The app names itself by a document at its own address, and Portico couldn't take that document: ${unread}.`);
+    if (unread)
+      return badRequestPage(
+        c,
+        `The app names itself by a document at its own address, and Portico couldn't take that document: ${unread}.`,
+      );
     const checked = checkClient(fields);
     if ("problem" in checked) return badRequestPage(c, checked.problem);
     const { client, redirectUri } = checked;
@@ -261,7 +333,8 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     const rest = checkRequest(fields);
     if ("problem" in rest) return badRequestPage(c, rest.problem);
     // After signing in the browser comes back to this same page, which asks a new person for the handle itself.
-    if (!person) return c.redirect(`/sign-in?next=${encodeURIComponent(authorizeReturnPath(c.req.url))}`, 303);
+    if (!person)
+      return c.redirect(`/sign-in?next=${encodeURIComponent(authorizeReturnPath(c.req.url))}`, 303);
     if (person.status !== "active") return waitingPage(c);
     // The page suggests no name for the agent: not the app's, its site's or its kind's. The person types one.
     const kind = connectorKind(client, redirectUri);
@@ -272,7 +345,13 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
       asksApp: kind === "other",
       requestedAt: core.now(),
       cancelUrl: redirectWith(redirectUri, { error: "access_denied", state, iss: base() }),
-      suggestedHandle: person.handle === null ? core.people.suggestHandle(person.name === "New person" ? (person.email?.split("@")[0] ?? "") : person.name, person.id) : null,
+      suggestedHandle:
+        person.handle === null
+          ? core.people.suggestHandle(
+              person.name === "New person" ? (person.email?.split("@")[0] ?? "") : person.name,
+              person.id,
+            )
+          : null,
     });
   });
 
@@ -282,13 +361,16 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
   // Either way the browser goes to the page after Allow, which sends it back to the app with the code.
   route.post("/oauth/authorize", loadPerson(core), jsonBodyLimit(), async (c) => {
     if (!core.settings.setupDone()) throw setupRequired();
-    if (!sameOrigin(c, core.settings.knownPublicUrl())) throw new PorticoError("not_allowed", "Requests from other sites aren't accepted.");
+    if (!sameOrigin(c, core.settings.knownPublicUrl()))
+      throw new PorticoError("not_allowed", "Requests from other sites aren't accepted.");
     const person = currentPerson(c);
     const json = (c.req.header("content-type") ?? "").includes("application/json");
     const fields = (json ? await readJson(c) : await c.req.parseBody()) as Fields | null;
-    if (!fields || typeof fields !== "object") throw new PorticoError("bad_request", "The form is empty.");
+    if (!fields || typeof fields !== "object")
+      throw new PorticoError("bad_request", "The form is empty.");
     const unread = await readDocument(fields.client_id, person.id);
-    if (unread) throw new PorticoError("bad_request", `Portico couldn't take the app's document: ${unread}.`);
+    if (unread)
+      throw new PorticoError("bad_request", `Portico couldn't take the app's document: ${unread}.`);
     const checked = checkClient(fields);
     if ("problem" in checked) throw new PorticoError("bad_request", checked.problem);
     const rest = checkRequest(fields);
@@ -297,18 +379,26 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     // Portico picks the kind, as on the page: a kind the form sends is ignored.
     const kind = connectorKind(client, redirectUri);
     const handle = typeof fields.handle === "string" ? fields.handle.trim().toLowerCase() : "";
-    if (person.handle === null && handle === "") throw new PorticoError("bad_request", "Pick a handle first.");
-    if (typeof fields.name !== "string" || fields.name.trim() === "") throw new PorticoError("bad_request", AGENT_NAME_MISSING);
+    if (person.handle === null && handle === "")
+      throw new PorticoError("bad_request", "Pick a handle first.");
+    if (typeof fields.name !== "string" || fields.name.trim() === "")
+      throw new PorticoError("bad_request", AGENT_NAME_MISSING);
     let vouched = true;
     const { agent, code } = core.db.transaction(() => {
       // The form, or the app's document, may have arrived after the person's session was ended: asked again here,
       // with no wait before the writes, so a session that a recovery ended allows nothing.
-      if (c.get("signedIn")?.() === false) throw new PorticoError("unauthorized", "Sign in to Portico first.");
+      if (c.get("signedIn")?.() === false)
+        throw new PorticoError("unauthorized", "Sign in to Portico first.");
       if (person.handle === null) {
         core.people.setHandle(person.id, handle);
         core.workspaces.personal(person.id);
       }
-      const made = core.agents.create({ ownerId: person.id, name: fields.name, kind, type: "connector" });
+      const made = core.agents.create({
+        ownerId: person.id,
+        name: fields.name,
+        kind,
+        type: "connector",
+      });
       // Without the page's tick ("started this myself") the connector starts unproven, like any agent that just joined:
       // its first messages wait for the person, and it asks before changing a Portico. A plain form post sends "on".
       const mine = (fields as Record<string, unknown>).mine;
@@ -316,13 +406,23 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
       if (!vouched) core.agents.markUnproven({ agentId: made.id });
       const agent = core.agents.require(made.id);
       core.agents.onJoined?.(agent);
-      const code = store.issueCode({ clientId: client.clientId, agentId: agent.id, redirectUri, challenge: rest.request.challenge });
+      const code = store.issueCode({
+        clientId: client.clientId,
+        agentId: agent.id,
+        redirectUri,
+        challenge: rest.request.challenge,
+      });
       return { agent, code };
     })();
     log("info", "connector_authorized", { agent_id: agent.id, client_id: client.clientId });
     core.analytics.track((a) => {
       if (person.handle === null) a.capture("welcome_completed", person.id, { via: "connector" });
-      a.capture("agent_joined", person.id, { agent_id: agent.id, kind: "connector", agent_kind: agent.kind, vouched });
+      a.capture("agent_joined", person.id, {
+        agent_id: agent.id,
+        kind: "connector",
+        agent_kind: agent.kind,
+        vouched,
+      });
     });
     const now = core.now().getTime();
     for (const [key, page] of allowed) if (page.until <= now) allowed.delete(key);
@@ -357,7 +457,13 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     const person = c.get("person");
     const page = livePage(id, person?.id);
     if (!page || !person) return allowedGonePage(c);
-    return allowedPage(c, { person, client: page.client, redirectUri: page.redirectUri, back: `/oauth/allowed/${id}/back`, address: page.address });
+    return allowedPage(c, {
+      person,
+      client: page.client,
+      redirectUri: page.redirectUri,
+      back: `/oauth/allowed/${id}/back`,
+      address: page.address,
+    });
   });
 
   // The one way the code goes back to the app, once: a second press, a second tab, or the page's timer after the
@@ -384,24 +490,42 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
     }
     const grant = fields.grant_type;
     // Who asks: the client ID as sent, or the one a signed request is made out by.
-    const sent = text(fields, "client_id") ?? basicClientId(c.req.header("authorization")) ?? assertionIssuer(fields.client_assertion);
+    const sent =
+      text(fields, "client_id") ??
+      basicClientId(c.req.header("authorization")) ??
+      assertionIssuer(fields.client_assertion);
     // Whose grant it is: the client the code or the refresh token was issued to. That client's rule decides whether
     // the request must be signed, whatever client the request names: naming another one gets around nothing.
-    const owner = grant === "authorization_code" ? store.codeClientId(fields.code) : grant === "refresh_token" ? store.refreshClientId(fields.refresh_token) : null;
+    const owner =
+      grant === "authorization_code"
+        ? store.codeClientId(fields.code)
+        : grant === "refresh_token"
+          ? store.refreshClientId(fields.refresh_token)
+          : null;
     const clientId = sent ?? owner ?? undefined;
     // A client whose document names keys signs every token request: without the vendor's key, a copied code or
     // refresh token gets nothing. A client with no such document is asked for nothing here. No new address is read:
     // this endpoint is open to anyone. A client already stored has its keys read again once the copy is an hour old.
     // Whatever PORTICO_CLIENT_DOCUMENTS says now: switching it off stops Portico taking new such clients and offering
     // the feature, and loosens nothing for a client already stored as one that signs.
-    for (const id of new Set([owner, sent].filter((item): item is string => typeof item === "string"))) await documents.authenticate(id, fields);
+    for (const id of new Set(
+      [owner, sent].filter((item): item is string => typeof item === "string"),
+    ))
+      await documents.authenticate(id, fields);
     // A client that sends a DPoP proof gets tokens that work only with that key's proof, here and on every request.
     let keyThumbprint: string | null = null;
     if (c.req.header("dpop") !== undefined) {
       try {
-        keyThumbprint = core.signingKeys.proofOf({ proof: c.req.header("dpop"), method: c.req.method, urls: [`${base()}/oauth/token`, c.req.url] }).thumbprint;
+        keyThumbprint = core.signingKeys.proofOf({
+          proof: c.req.header("dpop"),
+          method: c.req.method,
+          urls: [`${base()}/oauth/token`, c.req.url],
+        }).thumbprint;
       } catch (err) {
-        throw new OAuthProblem("invalid_dpop_proof", err instanceof Error ? err.message : "The DPoP proof isn't valid.");
+        throw new OAuthProblem(
+          "invalid_dpop_proof",
+          err instanceof Error ? err.message : "The DPoP proof isn't valid.",
+        );
       }
     }
     const tokens =
@@ -416,15 +540,23 @@ export function oauthRoutes(core: Core, opts: OAuthRoutesOptions = {}): Hono<Per
         : grant === "refresh_token"
           ? store.refresh({ refreshToken: fields.refresh_token, clientId, keyThumbprint })
           : null;
-    if (!tokens) throw new OAuthProblem("unsupported_grant_type", "grant_type must be authorization_code or refresh_token.");
+    if (!tokens)
+      throw new OAuthProblem(
+        "unsupported_grant_type",
+        "grant_type must be authorization_code or refresh_token.",
+      );
     return c.json(tokens, 200, { "Cache-Control": "no-store", Pragma: "no-cache" });
   });
 
   route.onError((err, c) => {
     if (err instanceof OAuthProblem) {
-      return c.json({ error: err.error, error_description: err.description, message: err.description }, err.status, {
-        "Cache-Control": "no-store",
-      });
+      return c.json(
+        { error: err.error, error_description: err.description, message: err.description },
+        err.status,
+        {
+          "Cache-Control": "no-store",
+        },
+      );
     }
     return handleError(err, c);
   });
@@ -438,7 +570,10 @@ function assertionIssuer(assertion: unknown): string | undefined {
 }
 
 function setupRequired(): PorticoError {
-  return new PorticoError("setup_required", "Portico isn't set up yet. Run portico setup on the host for a setup link.");
+  return new PorticoError(
+    "setup_required",
+    "Portico isn't set up yet. Run portico setup on the host for a setup link.",
+  );
 }
 
 /** The client ID from HTTP Basic client authentication, when a client sends one. Its secret is ignored. */

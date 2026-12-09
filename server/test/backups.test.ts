@@ -3,14 +3,29 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { BACKUP_KEEP_MS, backupDue, backupOf, backupPath, CONTENT, CONTENT_VERSION, DIRECTORY, openDb, prepare, pruneBackups, SCHEMA_VERSION } from "../src/db";
+import {
+  BACKUP_KEEP_MS,
+  backupDue,
+  backupOf,
+  backupPath,
+  CONTENT,
+  CONTENT_VERSION,
+  DIRECTORY,
+  openDb,
+  prepare,
+  pruneBackups,
+  SCHEMA_VERSION,
+} from "../src/db";
 import { DIRECTORY_MIGRATIONS } from "../src/migrations";
 import { captureLogs } from "../src/log";
 import { startServer } from "../src/server";
 import { addAppAgent, addOwner, DAY, makePortico, T0, testConfig } from "./helpers";
 
 const tempDir = () => mkdtempSync(join(tmpdir(), "portico-backups-"));
-const copies = (folder: string) => readdirSync(folder).filter((name) => name.endsWith(".bak")).sort();
+const copies = (folder: string) =>
+  readdirSync(folder)
+    .filter((name) => name.endsWith(".bak"))
+    .sort();
 /** A copy beside the file, as an upgrade names it, holding nothing: the sweep goes by the name alone. */
 const copyAt = (path: string, version: number, at: Date) => {
   const to = backupPath(path, version, at);
@@ -21,9 +36,20 @@ const copyAt = (path: string, version: number, at: Date) => {
 describe("copies made before an upgrade", () => {
   test("the rule reads back the name an upgrade gives a copy, and no other name", () => {
     const at = new Date("2026-10-20T08:09:10.123Z");
-    expect(backupOf(basename(backupPath("/data/portico.db", 204, at)), "portico.db")).toEqual({ version: 204, at });
-    expect(backupOf(basename(backupPath("/data/porticos/w1/content.db", 1, at)), "content.db")).toEqual({ version: 1, at });
-    for (const name of ["portico.db.bak", "portico.db.v204-garbage.bak", "portico.db.v204-2026-10-20T08-09-10-123Z.bak.part", "content.db.v1-2026-10-20T08-09-10-123Z.bak", "portico.db"]) {
+    expect(backupOf(basename(backupPath("/data/portico.db", 204, at)), "portico.db")).toEqual({
+      version: 204,
+      at,
+    });
+    expect(
+      backupOf(basename(backupPath("/data/porticos/w1/content.db", 1, at)), "content.db"),
+    ).toEqual({ version: 1, at });
+    for (const name of [
+      "portico.db.bak",
+      "portico.db.v204-garbage.bak",
+      "portico.db.v204-2026-10-20T08-09-10-123Z.bak.part",
+      "content.db.v1-2026-10-20T08-09-10-123Z.bak",
+      "portico.db",
+    ]) {
       expect(backupOf(name, "portico.db")).toBeNull();
     }
   });
@@ -32,14 +58,42 @@ describe("copies made before an upgrade", () => {
     expect(BACKUP_KEEP_MS).toBe(7 * DAY);
     const now = new Date(T0.getTime() + 30 * DAY);
     const old = new Date(now.getTime() - BACKUP_KEEP_MS);
-    expect(backupDue({ kind: DIRECTORY, version: SCHEMA_VERSION - 1, at: old }, { version: SCHEMA_VERSION }, now)).toBe(true);
-    expect(backupDue({ kind: DIRECTORY, version: SCHEMA_VERSION - 1, at: new Date(old.getTime() + 1) }, { version: SCHEMA_VERSION }, now)).toBe(false);
+    expect(
+      backupDue(
+        { kind: DIRECTORY, version: SCHEMA_VERSION - 1, at: old },
+        { version: SCHEMA_VERSION },
+        now,
+      ),
+    ).toBe(true);
+    expect(
+      backupDue(
+        { kind: DIRECTORY, version: SCHEMA_VERSION - 1, at: new Date(old.getTime() + 1) },
+        { version: SCHEMA_VERSION },
+        now,
+      ),
+    ).toBe(false);
     // The upgrade didn't go through, or hasn't run: every copy stays.
-    expect(backupDue({ kind: DIRECTORY, version: SCHEMA_VERSION - 2, at: old }, { version: SCHEMA_VERSION - 1 }, now)).toBe(false);
-    expect(backupDue({ kind: DIRECTORY, version: SCHEMA_VERSION, at: old }, { version: SCHEMA_VERSION }, now)).toBe(false);
+    expect(
+      backupDue(
+        { kind: DIRECTORY, version: SCHEMA_VERSION - 2, at: old },
+        { version: SCHEMA_VERSION - 1 },
+        now,
+      ),
+    ).toBe(false);
+    expect(
+      backupDue(
+        { kind: DIRECTORY, version: SCHEMA_VERSION, at: old },
+        { version: SCHEMA_VERSION },
+        now,
+      ),
+    ).toBe(false);
     // Each kind by its own current version: a content database's copies, including the one #42's upgrade left.
-    expect(backupDue({ kind: CONTENT, version: 1, at: old }, { version: CONTENT_VERSION }, now)).toBe(true);
-    expect(backupDue({ kind: CONTENT, version: 1, at: old }, { version: SCHEMA_VERSION }, now)).toBe(false);
+    expect(
+      backupDue({ kind: CONTENT, version: 1, at: old }, { version: CONTENT_VERSION }, now),
+    ).toBe(true);
+    expect(
+      backupDue({ kind: CONTENT, version: 1, at: old }, { version: SCHEMA_VERSION }, now),
+    ).toBe(false);
   });
 
   test("pruneBackups deletes the due copies of its own file and nothing else in the folder", () => {
@@ -51,9 +105,12 @@ describe("copies made before an upgrade", () => {
     const dueToo = copyAt(path, SCHEMA_VERSION - 3, new Date(now.getTime() - 90 * DAY));
     const recent = copyAt(path, SCHEMA_VERSION - 1, new Date(now.getTime() - 6 * DAY));
     const otherFile = copyAt(join(folder, "content.db"), 1, new Date(now.getTime() - 30 * DAY));
-    for (const name of ["portico.db.bak", "portico.db.v1-notes.bak", "notes.txt"]) writeFileSync(join(folder, name), "");
+    for (const name of ["portico.db.bak", "portico.db.v1-notes.bak", "notes.txt"])
+      writeFileSync(join(folder, name), "");
     expect(pruneBackups(db, path, DIRECTORY, now)).toBe(2);
-    expect(copies(folder)).toEqual([otherFile, "portico.db.bak", "portico.db.v1-notes.bak", recent].sort());
+    expect(copies(folder)).toEqual(
+      [otherFile, "portico.db.bak", "portico.db.v1-notes.bak", recent].sort(),
+    );
     expect(existsSync(join(folder, "notes.txt"))).toBe(true);
     expect([due, dueToo].some((name) => existsSync(join(folder, name)))).toBe(false);
     db.close();
@@ -94,7 +151,9 @@ describe("copies made before an upgrade", () => {
     }
     expect(copies(dataDir)).toEqual([directoryRecent]);
     expect(copies(join(dataDir, "porticos", workspaceId!))).toEqual([contentRecent]);
-    expect(lines.some((line) => line.includes('"msg":"db_backups_swept"') && line.includes('"count":2'))).toBe(true);
+    expect(
+      lines.some((line) => line.includes('"msg":"db_backups_swept"') && line.includes('"count":2')),
+    ).toBe(true);
     p.clock.advance(7 * DAY);
     expect(p.sweepBackups()).toBe(2);
     expect(copies(dataDir)).toEqual([]);
