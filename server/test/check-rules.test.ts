@@ -3,7 +3,20 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FLOW_NAME, SMOKE_LINE, checkFiles, deployOnlyInWorkflows, noFixedPorts, noKillByName, pullRequestFromEvent, repoFiles, smokeFlows, visibleNamesFlows } from "../../scripts/check-rules";
+import {
+  FLOW_NAME,
+  SMOKE_LINE,
+  checkFiles,
+  deployOnlyInWorkflows,
+  importBoundaries,
+  importsOf,
+  noFixedPorts,
+  noKillByName,
+  pullRequestFromEvent,
+  repoFiles,
+  smokeFlows,
+  visibleNamesFlows,
+} from "../../scripts/check-rules";
 
 const root = join(import.meta.dir, "..", "..");
 const file = (path: string, ...lines: string[]) => ({ path, text: lines.join("\n") });
@@ -92,8 +105,203 @@ describe("rule 3: deploy commands stay in workflows", () => {
   });
 });
 
-test("checkFiles runs rules 1 to 3 together", () => {
-  expect(checkFiles([file("e2e/x.sh", "pkill bun", "PORT=3000", "fly deploy")]).map((f) => f.line)).toEqual([1, 2, 3]);
+test("checkFiles runs rules 1 to 3 and 5 together", async () => {
+  expect((await checkFiles([file("e2e/x.sh", "pkill bun", "PORT=3000", "fly deploy")], [])).map((f) => f.line)).toEqual([1, 2, 3]);
+  expect(where(await checkFiles([file("server/src/core/x.ts", 'import { CSP } from "../web/layout";')], []))).toEqual(["server/src/core/x.ts:1"]);
+});
+
+describe("rule 5: import boundaries", () => {
+  /** What the file imports, as [line, module name]. */
+  const read = async (sample: { path: string; text: string }) => ((await importsOf([sample])).get(sample.path) ?? []).map((i) => [i.line, i.specifier]);
+  /** Rule 5 without the repository's known crossings. */
+  const boundaries = (...files: { path: string; text: string }[]) => importBoundaries(files, []);
+  /** A four-digit \u escape, spelled in two parts so that no tool on the way to this file decodes it. */
+  const u = "\\u";
+
+  test("every import and export form the language has is read, type-only ones included, with its line", async () => {
+    const sample = file(
+      "server/src/core/x.ts",
+      '/// <reference path="./a1" />',
+      'import "./a2";',
+      'import d3 from "./a3";',
+      'import * as ns4 from "./a4";',
+      'import { a5, b5 as c5, default as d5, "a name" as s5 } from "./a5";',
+      'import d6, { a6 } from "./a6"; import e6, * as ns6 from "./b6";',
+      'import type T7 from "./a7"; import type { U7 } from "./b7"; import type * as V7 from "./c7";',
+      'import { type T8, a8 } from "./a8";',
+      'import j9 from "./a9.json" with { type: "json" };',
+      'import defer * as ns10 from "./a10";',
+      'import { from } from "./a11"; import from11 from "./b11"; import type from "./c11";',
+      'import { CSP as from12 } from "./a12";',
+      'export * from "./a13"; export * as ns13 from "./b13";',
+      'export { a14, b14 as c14, default, default as d14, "a name" as s14 } from "./a14";',
+      'export type { T15 } from "./a15"; export { type U15 } from "./b15";',
+      'export type * from "./a16"; export type * as ns16 from "./b16";',
+      'export * from "./a17.json" with { type: "json" };',
+      'import i18 = require("./a18"); import type j18 = require("./b18"); export import k18 = require("./c18");',
+      'const e19 = await import("./a19"); const f19 = import("./b19", { with: { type: "json" } }); const g19 = import(`./c19`);',
+      'type F20 = typeof import("./a20"); type G20 = import("./b20").T; type H20 = import("./c20", { with: { "resolution-mode": "import" } }).T;',
+      'const g21 = require("./a21");',
+      'declare module "./a22" { interface X {} }',
+      "let n = 1; n++ / 2;",
+      'import "./a24";',
+      `import "./${u}0061\\u{32}5"; import "./\\x62\\x325"; import "./c2\\`, // a backslash at the end of a line continues the name
+      '5";',
+      'export { from as from27 } from "./a27"; export { from } from "./b27";',
+    );
+    expect(await read(sample)).toEqual([
+      [1, "./a1"],
+      [2, "./a2"],
+      [3, "./a3"],
+      [4, "./a4"],
+      [5, "./a5"],
+      [6, "./a6"],
+      [6, "./b6"],
+      [7, "./a7"],
+      [7, "./b7"],
+      [7, "./c7"],
+      [8, "./a8"],
+      [9, "./a9.json"],
+      [10, "./a10"],
+      [11, "./a11"],
+      [11, "./b11"],
+      [11, "./c11"],
+      [12, "./a12"],
+      [13, "./a13"],
+      [13, "./b13"],
+      [14, "./a14"],
+      [15, "./a15"],
+      [15, "./b15"],
+      [16, "./a16"],
+      [16, "./b16"],
+      [17, "./a17.json"],
+      [18, "./a18"],
+      [18, "./b18"],
+      [18, "./c18"],
+      [19, "./a19"],
+      [19, "./b19"],
+      [19, "./c19"],
+      [20, "./a20"],
+      [20, "./b20"],
+      [20, "./c20"],
+      [21, "./a21"],
+      [22, "./a22"],
+      [24, "./a24"],
+      [25, "./a25"],
+      [25, "./b25"],
+      [25, "./c25"],
+      [27, "./a27"],
+      [27, "./b27"],
+    ]);
+  });
+
+  test("a JavaScript file's require(), import() and JSDoc @import are read", async () => {
+    expect(await read(file("server/src/core/x.js", 'const a = require("./a");', '/** @import { T } from "./b" */', 'import("./c");'))).toEqual([
+      [1, "./a"],
+      [2, "./b"],
+      [3, "./c"],
+    ]);
+  });
+
+  test("what is not an import is not read: comments, strings, templates, regular expressions and look-alikes", async () => {
+    const sample = file(
+      "server/src/core/x.ts",
+      '// import("../web/layout")',
+      '/* import { CSP } from "../web/layout"; */',
+      "const a = 'import { CSP } from \"../web/layout\"';",
+      'const b = `import { CSP } from "../web/layout"; ${ { c: `${"x"}` }.c } import("../web/layout")`;',
+      String.raw`const quote = /["']/; const half = 1 / 2 / 3; const re = /import\("\.\.\/web"\)/;`,
+      'export const from = "../web/layout"; export function f() { return { import: "../web/x", from: "../web/y" }; }',
+      'const meta = import.meta.dir; const o = { import() {}, require() {} }; o.import("../web/z"); o.require("../web/z");',
+      'const where = require.resolve("../web/z"); const later = import(where); const t = `${require("./in-a-template")}`;',
+      'import { ok } from "./still-read";',
+    );
+    expect(await read(sample)).toEqual([
+      [8, "./in-a-template"],
+      [9, "./still-read"],
+    ]);
+  });
+
+  test("the forms a hand-written reader missed all fail in core: export type *, a binding named from, a division, escapes", async () => {
+    const findings = await boundaries(
+      file(
+        "server/src/core/a.ts",
+        'export type * from "../web/a";',
+        'export type * as ns from "../web/b";',
+        'import { CSP as from } from "../web/layout";',
+        'export { from } from "../web/c";',
+        "let n = 1; n++ / 2;",
+        'import "../web/d";',
+        `import { e } from "../${u}0077eb/e";`,
+        String.raw`import { f } from "\x2e./web/f";`,
+        String.raw`import type { G } from "../w\u{65}b/g";`,
+      ),
+    );
+    expect(findings.map((f) => `${f.line} ${f.message.split(",")[0]}`)).toEqual([
+      '1 imports server/src/web/a ("../web/a")',
+      '2 imports server/src/web/b ("../web/b")',
+      '3 imports server/src/web/layout ("../web/layout")',
+      '4 imports server/src/web/c ("../web/c")',
+      '6 imports server/src/web/d ("../web/d")',
+      '7 imports server/src/web/e ("../web/e")',
+      '8 imports server/src/web/f ("../web/f")',
+      '9 imports server/src/web/g ("../web/g")',
+    ]);
+  });
+
+  test("the plugin's source never imports from server/; its tests, and packages with server in the name, may", async () => {
+    const findings = await boundaries(
+      file("plugin-claude-code/src/a.ts", 'import { Server } from "@modelcontextprotocol/sdk/server/index.js";', 'import { x } from "../../server/src/core/x";'),
+      file("plugin-claude-code/src/codex/b.ts", 'import { y } from "../../../server/src/web/layout";'),
+      file("plugin-claude-code/test/a.test.ts", 'import { createApp } from "../../server/src/app";'),
+    );
+    expect(where(findings)).toEqual(["plugin-claude-code/src/a.ts:2", "plugin-claude-code/src/codex/b.ts:1"]);
+    expect(findings[0]!.message).toContain("the plugin's source never imports from server/");
+  });
+
+  test("core never imports the folders around it, however the path is written, and the message says file, import and rule", async () => {
+    const findings = await boundaries(
+      file("server/src/core/a.ts", 'import { CSP } from "../web/layout";', 'import type { PersonEnv } from "../../src/api/context";', 'export { x } from "./../oauth";', 'import { y } from "../commands/doctor";'),
+      file("server/src/core/b.ts", 'import { People } from "./people";', 'import { log } from "../log";', 'import { Portico } from "../db";'),
+    );
+    expect(where(findings)).toEqual(["server/src/core/a.ts:1", "server/src/core/a.ts:2", "server/src/core/a.ts:3", "server/src/core/a.ts:4"]);
+    expect(findings[0]!.message).toBe(
+      'imports server/src/web/layout ("../web/layout"), but server/src/core never imports from web, api, agent-api, computer-api, join-api, file-api, feedback-api, oauth or commands, which import core: move what core needs into core.',
+    );
+  });
+
+  test("the outer folders import core, and only the boundaries listed are checked", async () => {
+    expect(
+      await boundaries(file("server/src/web/a.ts", 'import { x } from "../core/x";', 'import { requirePerson } from "../api/context";'), file("server/src/api/b.ts", 'import { readJson } from "../agent-api/rest";')),
+    ).toEqual([]);
+  });
+
+  test("server/src never imports from server/test, server/scripts, e2e or scripts; tests import server/src", async () => {
+    const findings = await boundaries(
+      file("server/src/app.ts", 'import { a } from "../test/helpers";', 'import { b } from "../scripts/dev-seed";', 'import { c } from "../../e2e/lib/x";', 'import { d } from "../../scripts/check-rules";'),
+      file("server/test/app.test.ts", 'import { createApp } from "../src/app";', 'import { e } from "../../scripts/check-rules";'),
+    );
+    expect(where(findings)).toEqual(["server/src/app.ts:1", "server/src/app.ts:2", "server/src/app.ts:3", "server/src/app.ts:4"]);
+    expect(findings[2]!.message).toContain("server/src never imports from server/test, server/scripts, e2e or scripts");
+  });
+
+  test("a known crossing passes while its import is there, and fails once the import or its file is gone", async () => {
+    const both = file("server/src/core/core.ts", 'import type { AgentStreams } from "../agent-api/stream";', 'import type { PersonStreams } from "../api/events";');
+    expect(await importBoundaries([both])).toEqual([]);
+    const one = file("server/src/core/core.ts", 'import type { AgentStreams } from "../agent-api/stream";');
+    expect(await importBoundaries([one])).toEqual([
+      { path: "server/src/core/core.ts", line: 0, message: "no longer imports server/src/api/events: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts." },
+    ]);
+    expect(await importBoundaries([file("server/src/core/other.ts", "export const x = 1;")])).toEqual([
+      { path: "server/src/core/core.ts", line: 0, message: "is gone, and with it the import of server/src/agent-api/stream: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts." },
+      { path: "server/src/core/core.ts", line: 0, message: "is gone, and with it the import of server/src/api/events: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts." },
+    ]);
+    expect(await boundaries(file("server/src/core/other.ts", 'import type { PersonStreams } from "../api/events";'))).toHaveLength(1);
+  });
+
+  test("only source files are read", async () => {
+    expect(await boundaries(file("server/src/core/notes.md", 'import { CSP } from "../web/layout";'))).toEqual([]);
+  });
 });
 
 describe("rule 4: a visible change names its flows", () => {
@@ -185,9 +393,9 @@ describe("the files checked", () => {
   });
   afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
-  test("tracked and new files are read; ignored and binary files, and the rules script itself, are not", () => {
+  test("tracked and new files are read; ignored and binary files, and the rules script itself, are not", async () => {
     const paths = repoFiles(repo).map((f) => f.path).sort();
     expect(paths).toEqual([".gitignore", "scripts/new.sh", "scripts/tracked.sh"]);
-    expect(where(checkFiles(repoFiles(repo))).sort()).toEqual(["scripts/new.sh:1", "scripts/tracked.sh:1"]);
+    expect(where(await checkFiles(repoFiles(repo), [])).sort()).toEqual(["scripts/new.sh:1", "scripts/tracked.sh:1"]);
   });
 });

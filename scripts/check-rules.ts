@@ -1,13 +1,16 @@
 // Written rules that a script can decide, so that neither a reviewer nor a sentence in CLAUDE.md has to.
 //
-//   bun run rules                                         the rules on the repository's files (1 to 3)
+//   bun run rules                                         the rules on the repository's files (1 to 3, and 5)
 //   bun scripts/check-rules.ts --pull-request <event.json>  a visible change names its flows (4), from a GitHub
 //                                                         pull_request event (.github/workflows/visible-change.yml)
 //
 // One function per rule. Each takes what it checks and returns findings: the file, the line, and what to do instead.
-// It exits 1 when there is any. Plain Bun, no dependency.
+// It exits 1 when there is any. Plain Bun, and the TypeScript compiler the repository already has to read imports.
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
+import { API } from "typescript/unstable/async";
+import { type Node, type SourceFile as Parsed, isCallExpression, isIdentifier, isNoSubstitutionTemplateLiteral, isStringLiteral } from "typescript/unstable/ast";
+import { createVirtualFileSystem } from "typescript/unstable/fs";
 
 export type SourceFile = { path: string; text: string };
 export type Finding = { path: string; line: number; message: string };
@@ -60,9 +63,126 @@ export function deployOnlyInWorkflows(files: SourceFile[]): Finding[] {
     .flatMap((f) => matchLines(f, [/\b(?:fly|flyctl)\s+deploy\b/, /\bwrangler\s+deploy\b/], message));
 }
 
-/** Rules 1 to 3 on the repository's files. */
-export function checkFiles(files: SourceFile[]): Finding[] {
-  return [...noKillByName(files), ...noFixedPorts(files), ...deployOnlyInWorkflows(files)];
+/** A module a source file names: an import, an `export ... from`, a `require()` or a reference, and the line it is on. */
+export type Import = { line: number; specifier: string };
+
+const CODE = /\.[cm]?[jt]sx?$/;
+
+/**
+ * What each source file imports, as the TypeScript compiler the repository typechecks with reads it (TypeScript 7's
+ * API, which runs the same parser as `tsc`), keyed by path. The compiler's own list of the modules a file names
+ * (`imports`) covers every import and `export ... from`, type-only ones included, `import x = require()`, `import()`
+ * and `import("x")` types, with the escapes in the name decoded. Read beside it: `require()` calls, which the compiler
+ * lists only in JavaScript files, `declare module "./x"` augmentations and `/// <reference path>`. The files are parsed
+ * from their text, given to the compiler as a file system of their own, so a test's sample is read like a real file.
+ */
+export async function importsOf(files: SourceFile[]): Promise<Map<string, Import[]>> {
+  const code = files.filter((f) => CODE.test(f.path));
+  const root = "/repo";
+  const config = `${root}/tsconfig.json`;
+  const options = { allowJs: true, noResolve: true, noLib: true, types: [] };
+  const fs = createVirtualFileSystem({
+    [config]: JSON.stringify({ compilerOptions: options, files: code.map((f) => `${root}/${f.path}`) }),
+    ...Object.fromEntries(code.map((f) => [`${root}/${f.path}`, f.text])),
+  });
+  const api = new API({ cwd: root, fs });
+  try {
+    const program = (await api.updateSnapshot({ openProjects: [config] })).getProject(config)?.program;
+    if (!program) throw new Error("TypeScript opened no project for the files to read");
+    const read = new Map<string, Import[]>();
+    for (const f of code) {
+      const parsed = await program.getSourceFile(`${root}/${f.path}`);
+      if (!parsed) throw new Error(`TypeScript did not parse ${f.path}`);
+      read.set(f.path, modulesNamed(parsed));
+    }
+    return read;
+  } finally {
+    await api.close();
+  }
+}
+
+/** The modules a parsed file names, in the order they appear: see importsOf. */
+function modulesNamed(file: Parsed): Import[] {
+  const names = new Map<number, string>(); // start -> module name; a require() in a JavaScript file is listed twice
+  const add = (node: Node) => {
+    if (isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) names.set(node.getStart(file), node.text);
+  };
+  for (const node of [...file.imports, ...file.moduleAugmentations]) add(node);
+  const visit = (node: Node): undefined => {
+    if (isCallExpression(node) && isIdentifier(node.expression) && node.expression.text === "require" && node.arguments.length === 1) add(node.arguments[0]!);
+    node.forEachChild(visit);
+  };
+  file.forEachChild(visit);
+  for (const ref of file.referencedFiles) names.set(ref.pos, ref.fileName);
+  return [...names]
+    .sort(([a], [b]) => a - b)
+    .map(([start, specifier]) => ({ line: file.getLineAndCharacterOfPosition(start).line + 1, specifier }));
+}
+
+/** The folders around server/src/core. They import core; core imports none of them. */
+const OUTER = ["web", "api", "agent-api", "computer-api", "join-api", "file-api", "feedback-api", "oauth", "commands"];
+
+/** Which folders a folder never imports from, and the rule in words. Shown with the table in CLAUDE.md, "Boundaries". */
+export const BOUNDARIES: { from: string; to: string[]; rule: string }[] = [
+  {
+    from: "plugin-claude-code/src/",
+    to: ["server/"],
+    rule: "the plugin's source never imports from server/ (its tests may): code both need lives in plugin-claude-code/src, which the server imports",
+  },
+  {
+    from: "server/src/core/",
+    to: OUTER.map((dir) => `server/src/${dir}/`),
+    rule: `server/src/core never imports from ${OUTER.slice(0, -1).join(", ")} or ${OUTER.at(-1)}, which import core: move what core needs into core`,
+  },
+  {
+    from: "server/src/",
+    to: ["server/test/", "server/scripts/", "e2e/", "scripts/"],
+    rule: "server/src never imports from server/test, server/scripts, e2e or scripts, which the running server does not have",
+  },
+];
+
+/**
+ * Imports that cross a boundary today and stay until their code moves; any other crossing fails, and so does an entry
+ * here once its import, or its file, is gone. Both are type only: the Core object carries the live streams, whose classes live in
+ * agent-api and api.
+ */
+export const KNOWN_CROSSINGS = ["server/src/core/core.ts -> server/src/agent-api/stream", "server/src/core/core.ts -> server/src/api/events"];
+
+/**
+ * Rule 5: no folder imports from one its boundary forbids. Relative imports are resolved, so any spelling of a path
+ * counts. A known crossing passes while its import is there; once it is gone, from a changed file or a deleted one,
+ * the entry fails until it is removed.
+ */
+export async function importBoundaries(files: SourceFile[], known = KNOWN_CROSSINGS): Promise<Finding[]> {
+  const inside = (path: string, dir: string) => path.startsWith(dir) || path === dir.slice(0, -1);
+  const seen = new Set<string>();
+  const findings = [...(await importsOf(files))].flatMap(([path, imports]) =>
+    imports.flatMap(({ line, specifier }) => {
+      if (!specifier.startsWith(".")) return [];
+      const target = posix.normalize(posix.join(posix.dirname(path), specifier));
+      const crossing = `${path} -> ${target.replace(CODE, "")}`;
+      if (known.includes(crossing)) return seen.add(crossing), [];
+      return BOUNDARIES.filter((b) => path.startsWith(b.from) && b.to.some((dir) => inside(target, dir))).map((b) => ({
+        path,
+        line,
+        message: `imports ${target} ("${specifier}"), but ${b.rule}.`,
+      }));
+    }),
+  );
+  const stale = known.filter((c) => !seen.has(c)).map((c) => c.split(" -> ") as [string, string]);
+  return [
+    ...findings,
+    ...stale.map(([path, target]) => ({
+      path,
+      line: 0,
+      message: `${files.some((f) => f.path === path) ? "no longer imports" : "is gone, and with it the import of"} ${target}: remove it from KNOWN_CROSSINGS in scripts/check-rules.ts.`,
+    })),
+  ];
+}
+
+/** Rules 1 to 3 and 5 on the repository's files. */
+export async function checkFiles(files: SourceFile[], known = KNOWN_CROSSINGS): Promise<Finding[]> {
+  return [...noKillByName(files), ...noFixedPorts(files), ...deployOnlyInWorkflows(files), ...(await importBoundaries(files, known))];
 }
 
 /** The line and the names scripts/deploy/visible.sh reads, to pick the flows it records after the merge. */
@@ -156,7 +276,7 @@ if (import.meta.main) {
     if (!pr) throw new Error(`${args[1]} is not a pull_request event`);
     findings = visibleNamesFlows(pr, smokeFlows());
   } else {
-    findings = checkFiles(repoFiles());
+    findings = await checkFiles(repoFiles());
   }
   report(findings);
   if (findings.length > 0) {

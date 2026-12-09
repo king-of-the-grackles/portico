@@ -55,3 +55,23 @@ Checks before a pull request: `bun run typecheck`, `bun run lint`, `bun run dead
   and `server/test/`, kept in `__snapshots__/` beside them). A changed snapshot is a change agents will see: update one
   with `bun test -u` only on purpose, and say in the pull request which snapshots changed and why.
 - In CI, Bun never writes a missing snapshot: the test fails instead, so commit a new snapshot with its test.
+
+## Boundaries
+
+`bun run rules` checks which folder may import which (`importBoundaries` in `scripts/check-rules.ts`). The TypeScript
+compiler reads the imports, type-only ones included, and relative paths are resolved, so any form or spelling counts. A
+crossing fails with the file, the import and the rule.
+
+| Folder | Imports | Never imports (checked) |
+|---|---|---|
+| `plugin-claude-code/src` | packages only | `server/`; the plugin's tests may, they run a real server |
+| `server/src/core` | itself, `log.ts`, `db.ts`, the plugin's `signing` and `framing` | `web`, `api`, `agent-api`, `computer-api`, `join-api`, `file-api`, `feedback-api`, `oauth`, `commands` |
+| `web`, `oauth`, `commands` and the `*-api` folders | `core`, `log.ts`, and some of each other (below) | |
+| `server/src/*.ts` (`app.ts`, `portico.ts`, `server.ts`, `cli.ts`) | any folder: they wire the server together | |
+| all of `server/src` | | `server/test`, `server/scripts`, `e2e`, `scripts` |
+
+- `core/core.ts` names the types of the two stream classes in `agent-api` and `api`; they are the only crossings in
+  `KNOWN_CROSSINGS`, and the check fails once one is gone, or its file is, so the list only shrinks.
+- Not checked yet: the API folders share helpers from `agent-api` (`rest`, `limits`, `auth`, `question-outcome`) and
+  `computer-api/limiter`, and `web` reads `api` (mostly `api/context`). Besides `db.ts`, `commands/doctor.ts` opens the
+  database itself. Each needs code moved before it can be a rule.
