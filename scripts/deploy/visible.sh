@@ -11,8 +11,9 @@
 # than MAX_COMMITS go out at once. Then the approver is told to look, rather than told there is nothing to see.
 #
 # Writes visible, visible_reason, visible_prs and smoke_flows to $GITHUB_OUTPUT and a section to $GITHUB_STEP_SUMMARY
-# when those are set. smoke_flows are the flow names the pull requests ask for on a line "Smoke flows: join, share",
-# kept only when e2e/smoke/flows/<name>.flow.ts exists. Nothing a pull request says is ever run or handed to a shell.
+# when those are set. smoke_flows are the flow names the pull requests ask for on a line "Smoke flows: join, share"
+# outside any HTML comment, kept only when e2e/smoke/flows/<name>.flow.ts exists. Nothing a pull request says is ever
+# run or handed to a shell.
 #
 # Reads: GITHUB_REPOSITORY, GH_TOKEN, GITHUB_API_URL. VISIBLE_API_DIR, when set, stands in for GitHub: the answer to
 # GET /repos/<repo>/<path> is read from <dir>/<path with / as _>.json (for the tests and for trying it by hand).
@@ -63,7 +64,13 @@ else
       [ "$(jq 'length' <<<"$labelled")" -gt 0 ] || continue
       visible=true
       prs="$prs $(jq -r '[.[].number | select(type == "number") | "#\(.)"] | join(" ")' <<<"$labelled")"
-      asked="$(jq -r '[.[].body // "" | split("\n")[] | (capture("^[\\s>*-]*smoke flows?\\s*:\\s*(?<names>.*)$"; "i") // empty) | .names | ascii_downcase | [scan("[a-z0-9]+(?:-[a-z0-9]+)*")] | .[]] | unique | .[]' <<<"$labelled")"
+      # A line that starts inside an HTML comment (<!-- -->, or one left open to the end) isn't shown, so it isn't read:
+      # the template's example sits in one. The same reading as smokeLines in scripts/check-rules.ts (rule 4).
+      asked="$(jq -r '[.[].body // ""
+        | [match("<!--[\\s\\S]*?(?:-->|\\z)"; "g") | [.offset, .offset + .length]] as $comments
+        | [0, (match("\n"; "g") | .offset + 1)] as $starts
+        | split("\n") | to_entries[] | select($starts[.key] as $start | all($comments[]; $start < .[0] or $start >= .[1]))
+        | .value | (capture("^[\\s>*-]*smoke flows?\\s*:\\s*(?<names>.*)$"; "i") // empty) | .names | ascii_downcase | [scan("[a-z0-9]+(?:-[a-z0-9]+)*")] | .[]] | unique | .[]' <<<"$labelled")"
       for name in $asked; do
         [[ "$name" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || continue
         if [ -f "$root/e2e/smoke/flows/$name.flow.ts" ]; then
