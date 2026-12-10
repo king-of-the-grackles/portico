@@ -473,12 +473,15 @@ export function errorCode(fn: () => unknown): string | null {
  * `answer`. Retries wait in `timers` until runTimers.
  */
 export function fakeWebhooks(
-  answer: (req: WebhookRequest) => WebhookResult = () => ({ status: 200, body: "" }),
+  answer: (req: WebhookRequest) => WebhookResult | Promise<WebhookResult> = () => ({
+    status: 200,
+    body: "",
+  }),
 ) {
   const hooks = {
     sent: [] as WebhookRequest[],
     timers: [] as { fn: () => void; ms: number }[],
-    /** Replace to change how later posts are answered. */
+    /** Replace to change how later posts are answered. An async one holds the answer back while the test acts. */
     answer,
     post: async (req: WebhookRequest): Promise<WebhookResult> => {
       hooks.sent.push(req);

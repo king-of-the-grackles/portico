@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   MAX_WAKES_PER_HOUR,
   REWAKE_MS,
@@ -270,6 +273,43 @@ describe("wake URLs", () => {
     expect(hooks.sent).toHaveLength(3);
   });
 
+  test("a restart within 10 minutes of a wake doesn't swallow the next message: Portico can't know the agent hasn't checked in", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "portico-wake-"));
+    const before = fakeWebhooks();
+    const first = makePortico({ dataDir, webhooks: before });
+    const chris = await addOwner(first);
+    const grok = addAppAgent(first, chris, "grok", { kind: "grok-bot" });
+    const muse = addAppAgent(first, chris, "muse");
+    await first.wakeUrls.set(grok.agent, chris.id, { url: HOOK, key: "k" });
+    send(first, muse, "grok", "One");
+    await flush();
+    expect(before.sent).toHaveLength(1);
+    expect(first.wakeUrls.view(grok.agent.id)).toMatchObject({ lastStatus: "ok" });
+    first.close();
+    first.db.close();
+
+    // A deploy restarts Portico 4 minutes later: the woken run's check-in, if there was one, was only in memory.
+    const after = fakeWebhooks();
+    const p = makePortico({ dataDir, webhooks: after, later: 4 * MINUTE });
+    send(p, muse, "grok", "Two");
+    await flush();
+    expect(after.sent).toHaveLength(1);
+    expect(JSON.parse(after.sent[0]!.body).portico.waiting).toBe(2);
+
+    // The wake this Portico sent covers what comes next, as before, until the agent checks in.
+    send(p, muse, "grok", "Three");
+    await flush();
+    expect(after.sent).toHaveLength(1);
+    p.clock.advance(MINUTE);
+    await callAs(p, { token: grok.token }, "GET", "/api/agent/inbox");
+    p.clock.advance(MINUTE);
+    send(p, muse, "grok", "Four");
+    await flush();
+    expect(after.sent).toHaveLength(2);
+    p.close();
+    p.db.close();
+  });
+
   test("a check-in while the wake is still on its way counts: the time sent is what's compared", async () => {
     const { p, hooks, chris, grok, muse } = await setup();
     await p.wakeUrls.set(grok.agent, chris.id, { url: HOOK, key: "k" });
@@ -450,6 +490,117 @@ describe("wake URLs", () => {
       await flush();
     }
     expect(hooks.sent).toHaveLength(MAX_WAKES_PER_HOUR);
+  });
+
+  /** One message a minute, each after a check-in, until `over` messages came over the hourly cap. */
+  async function pastTheCap(p: Awaited<ReturnType<typeof setup>>, over: number) {
+    for (let i = 0; i < MAX_WAKES_PER_HOUR + over; i++) {
+      p.p.clock.advance(30_000);
+      p.p.agents.checkedIn(p.p.agents.require(p.grok.agent.id));
+      p.p.clock.advance(31_000);
+      send(p.p, p.muse, "grok", `N${i}`);
+      await flush();
+    }
+  }
+
+  test("a wake over the cap isn't dropped: it is logged once and sent when the hour allows it", async () => {
+    const s = await setup();
+    const { p, hooks, chris, grok } = s;
+    await p.wakeUrls.set(grok.agent, chris.id, { url: HOOK, key: "k" });
+    const logs: string[] = [];
+    captureLogs((line) => logs.push(line));
+    try {
+      await pastTheCap(s, 3);
+    } finally {
+      captureLogs(null);
+    }
+    expect(hooks.sent).toHaveLength(MAX_WAKES_PER_HOUR);
+    // The first wake went out a minute in, the first capped message came 30 minutes after it.
+    const retryIn = 60 * MINUTE - MAX_WAKES_PER_HOUR * 61_000;
+    const capped = logs
+      .map((line) => JSON.parse(line))
+      .filter((line) => line.msg === "wake_capped");
+    expect(capped).toEqual([
+      expect.objectContaining({ agent_id: grok.agent.id, retry_in_ms: retryIn }),
+    ]);
+    expect(hooks.timers.map((timer) => timer.ms)).toEqual([retryIn]);
+    p.clock.advance(retryIn);
+    hooks.runTimers();
+    await flush();
+    expect(hooks.sent).toHaveLength(MAX_WAKES_PER_HOUR + 1);
+    expect(JSON.parse(hooks.sent.at(-1)!.body).portico.waiting).toBe(
+      p.messages.unreadCount(grok.agent.id),
+    );
+  });
+
+  test("a wake put off by the cap isn't sent when nothing waits by then, or after the wake URL changed", async () => {
+    const read = await setup();
+    await read.p.wakeUrls.set(read.grok.agent, read.chris.id, { url: HOOK, key: "k" });
+    await pastTheCap(read, 1);
+    await callAs(read.p, { token: read.grok.token }, "GET", "/api/agent/inbox");
+    expect(read.p.messages.unreadCount(read.grok.agent.id)).toBe(0);
+    read.p.clock.advance(60 * MINUTE);
+    read.hooks.runTimers();
+    await flush();
+    expect(read.hooks.sent).toHaveLength(MAX_WAKES_PER_HOUR);
+
+    const changed = await setup();
+    await changed.p.wakeUrls.set(changed.grok.agent, changed.chris.id, { url: HOOK, key: "k" });
+    await pastTheCap(changed, 1);
+    expect(changed.hooks.timers).toHaveLength(1);
+    changed.p.wakeUrls.clear(changed.grok.agent, changed.chris.id);
+    await changed.p.wakeUrls.set(changed.grok.agent, changed.chris.id, { url: HOOK, key: "k2" });
+    changed.p.clock.advance(60 * MINUTE);
+    changed.hooks.runTimers();
+    await flush();
+    expect(changed.hooks.sent).toHaveLength(MAX_WAKES_PER_HOUR);
+  });
+
+  test("a capped wake replayed late, while a newer wake is on its way, never takes the place of what came after it", async () => {
+    // The cap's timer runs late. By then the hour allows a wake again: "One" starts one, the run checks the inbox, and
+    // something newer comes while the answer is still on its way. The capped message comes back behind it and must
+    // not be what that wake's end is judged by: the newer arrival, which the run missed, gets its own wake.
+    for (const newer of ["message", "notice"] as const) {
+      const s = await setup();
+      const { p, hooks, chris, grok, muse } = s;
+      await p.wakeUrls.set(grok.agent, chris.id, { url: HOOK, key: "k" });
+      await pastTheCap(s, 1);
+      expect(hooks.timers).toHaveLength(1);
+      p.clock.advance(60 * MINUTE);
+      const ok = () => ({ status: 200, body: "" });
+      let expected = {};
+      const { promise: answered, resolve } = Promise.withResolvers<void>();
+      hooks.answer = async () => {
+        hooks.answer = ok;
+        p.clock.advance(5000);
+        p.messages.inbox(p.agents.require(grok.agent.id));
+        p.clock.advance(5000);
+        const two = send(p, muse, "grok", "Two").message.id;
+        await flush(); // its wake is kicked as the write commits, and waits behind the one on its way
+        expected = { event: "message.received", latest: { message_id: two, from: "muse" } };
+        if (newer === "notice") {
+          p.wakeUrls.kick(grok.agent.id, {
+            agentName: "grok",
+            waiting: p.messages.unreadCount(grok.agent.id),
+            noticeId: "n_1",
+            kind: "input_answered",
+            lastCheckIn: p.presence.lastCheckIn(grok.agent.id),
+          });
+          expected = { event: "notice.waiting", notice: { id: "n_1", kind: "input_answered" } };
+        }
+        hooks.runTimers(); // the cap's timer, late
+        p.clock.advance(1000);
+        resolve();
+        return ok();
+      };
+      send(p, muse, "grok", "One");
+      await answered;
+      await flush();
+      expect(hooks.sent).toHaveLength(MAX_WAKES_PER_HOUR + 2);
+      expect(JSON.parse(hooks.sent.at(-1)!.body).portico).toMatchObject(expected);
+      await flush();
+      expect(hooks.sent).toHaveLength(MAX_WAKES_PER_HOUR + 2);
+    }
   });
 
   test("removing the wake URL or the agent stops the wakes, and Activity says so without the key", async () => {
