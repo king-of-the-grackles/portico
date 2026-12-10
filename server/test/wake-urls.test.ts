@@ -556,6 +556,53 @@ describe("wake URLs", () => {
     expect(changed.hooks.sent).toHaveLength(MAX_WAKES_PER_HOUR);
   });
 
+  test("a capped wake replayed late, while a newer wake is on its way, never takes the place of what came after it", async () => {
+    // The cap's timer runs late. By then the hour allows a wake again: "One" starts one, the run checks the inbox, and
+    // something newer comes while the answer is still on its way. The capped message comes back behind it and must
+    // not be what that wake's end is judged by: the newer arrival, which the run missed, gets its own wake.
+    for (const newer of ["message", "notice"] as const) {
+      const s = await setup();
+      const { p, hooks, chris, grok, muse } = s;
+      await p.wakeUrls.set(grok.agent, chris.id, { url: HOOK, key: "k" });
+      await pastTheCap(s, 1);
+      expect(hooks.timers).toHaveLength(1);
+      p.clock.advance(60 * MINUTE);
+      const ok = () => ({ status: 200, body: "" });
+      let expected = {};
+      const { promise: answered, resolve } = Promise.withResolvers<void>();
+      hooks.answer = async () => {
+        hooks.answer = ok;
+        p.clock.advance(5000);
+        p.messages.inbox(p.agents.require(grok.agent.id));
+        p.clock.advance(5000);
+        const two = send(p, muse, "grok", "Two").message.id;
+        await flush(); // its wake is kicked as the write commits, and waits behind the one on its way
+        expected = { event: "message.received", latest: { message_id: two, from: "muse" } };
+        if (newer === "notice") {
+          p.wakeUrls.kick(grok.agent.id, {
+            agentName: "grok",
+            waiting: p.messages.unreadCount(grok.agent.id),
+            noticeId: "n_1",
+            kind: "input_answered",
+            lastCheckIn: p.presence.lastCheckIn(grok.agent.id),
+          });
+          expected = { event: "notice.waiting", notice: { id: "n_1", kind: "input_answered" } };
+        }
+        hooks.runTimers(); // the cap's timer, late
+        p.clock.advance(1000);
+        resolve();
+        return ok();
+      };
+      send(p, muse, "grok", "One");
+      await answered;
+      await flush();
+      expect(hooks.sent).toHaveLength(MAX_WAKES_PER_HOUR + 2);
+      expect(JSON.parse(hooks.sent.at(-1)!.body).portico).toMatchObject(expected);
+      await flush();
+      expect(hooks.sent).toHaveLength(MAX_WAKES_PER_HOUR + 2);
+    }
+  });
+
   test("removing the wake URL or the agent stops the wakes, and Activity says so without the key", async () => {
     const { p, hooks, chris, grok, muse, cookie } = await setup();
     await callPerson(p, cookie, "PUT", `/api/agents/${grok.agent.id}/wake`, {

@@ -106,6 +106,18 @@ export interface NoticeWakeInfo {
 /** The `event` a wake URL is posted for one of Portico's own notices, beside `message.received` and `wake.test`. */
 const NOTICE_WAKE_EVENT = "notice.waiting";
 
+/**
+ * A message or notice still to be decided, numbered in the order it reached `kick`. Its `lastCheckIn` was read just
+ * before, and check-ins only move forward, so the newest arrival knows the latest check-in and judges strictest.
+ */
+type Pending = (WakeInfo | NoticeWakeInfo) & { arrival: number };
+
+/** Every write of a pending arrival goes through here: the newest stays, and an older one replayed late never replaces it. */
+function keepNewer(map: Map<string, Pending>, agentId: string, pending: Pending): void {
+  const kept = map.get(agentId);
+  if (!kept || pending.arrival >= kept.arrival) map.set(agentId, pending);
+}
+
 export interface WakeUrlsDeps {
   db: Database;
   post: WebhookPost;
@@ -129,7 +141,8 @@ export interface WakeUrlsDeps {
  * checks the inbox. One wake that went through covers every message until the agent checks in, for at most REWAKE_MS,
  * and only when this Portico sent it: after a restart the first message wakes the agent again. A message that arrives
  * while a wake is still on its way is decided when that wake ends, and one over the hourly cap when the cap allows,
- * never dropped.
+ * never dropped. Of what waits to be decided, the newest arrival wins: one kept from earlier and replayed late never
+ * replaces it.
  */
 export class WakeUrls {
   private readonly db: Database;
@@ -146,13 +159,19 @@ export class WakeUrls {
   private readonly sending = new Set<string>();
   /**
    * The newest message or notice that arrived while a wake was on its way, by agent, as it was then: its
-   * `lastCheckIn` says whether the woken run had already checked the inbox, and so missed it.
+   * `lastCheckIn` says whether the woken run had already checked the inbox, and so missed it. Written only by
+   * `keepNewer`.
    */
-  private readonly arrivedWhileSending = new Map<string, WakeInfo | NoticeWakeInfo>();
+  private readonly arrivedWhileSending = new Map<string, Pending>();
   /** Recent wake times by agent, for the hourly cap. */
   private readonly recent = new Map<string, number[]>();
-  /** The newest message or notice that came over the hourly cap, by agent: one wake for it is scheduled. */
-  private readonly deferred = new Map<string, WakeInfo | NoticeWakeInfo>();
+  /**
+   * The newest message or notice that came over the hourly cap, by agent: one wake for it is scheduled. Written only
+   * by `keepNewer`.
+   */
+  private readonly deferred = new Map<string, Pending>();
+  /** How many messages and notices have reached `kick`: each one's `arrival`. */
+  private arrivals = 0;
   /** Recent test wakes by agent. Never cleared by a new wake URL: setting another address is what the cap is for. */
   private readonly tests = new Map<string, number[]>();
   private readonly registering = new Map<string, Promise<unknown>>();
@@ -450,10 +469,18 @@ export class WakeUrls {
    * envelope as a message's, with its own `event` and a `notice` in place of `latest`: there is no message behind it.
    */
   kick(agentId: string, info: WakeInfo | NoticeWakeInfo): void {
+    this.attempt(agentId, { ...info, arrival: ++this.arrivals });
+  }
+
+  /**
+   * Decides one arrival, new or kept from earlier: a kept one is replayed with its own `arrival` and `lastCheckIn`, so
+   * it is judged as it was when it came and can't take the place of anything newer.
+   */
+  private attempt(agentId: string, info: Pending): void {
     const row = this.row(agentId);
     if (!row) return;
     if (this.sending.has(agentId)) {
-      this.arrivedWhileSending.set(agentId, info);
+      keepNewer(this.arrivedWhileSending, agentId, info);
       return;
     }
     const now = this.now().getTime();
@@ -538,15 +565,19 @@ export class WakeUrls {
         const arrived = this.arrivedWhileSending.get(agentId);
         this.arrivedWhileSending.delete(agentId);
         const waiting = arrived ? this.unread(agentId) : 0;
-        if (arrived && waiting > 0) this.kick(agentId, { ...arrived, waiting });
+        if (arrived && waiting > 0) this.attempt(agentId, { ...arrived, waiting });
       },
     });
   }
 
-  /** Over the hourly cap: one wake for the agent when the cap allows it, if something still waits then. */
-  private defer(agentId: string, info: WakeInfo | NoticeWakeInfo, ms: number): void {
+  /**
+   * Over the hourly cap: one wake for the agent when the cap allows it, if something still waits then. When the timer
+   * runs late, a wake may have started in between: the replay then waits behind it, and anything newer kept for that
+   * wake stays.
+   */
+  private defer(agentId: string, info: Pending, ms: number): void {
     const scheduled = this.deferred.has(agentId);
-    this.deferred.set(agentId, info);
+    keepNewer(this.deferred, agentId, info);
     if (scheduled) return;
     this.log("wake_capped", { agent_id: agentId, retry_in_ms: ms });
     const generation = this.generation.get(agentId) ?? 0;
@@ -556,7 +587,7 @@ export class WakeUrls {
       const latest = this.deferred.get(agentId);
       this.deferred.delete(agentId);
       const waiting = latest ? this.unread(agentId) : 0;
-      if (latest && waiting > 0) this.kick(agentId, { ...latest, waiting });
+      if (latest && waiting > 0) this.attempt(agentId, { ...latest, waiting });
     }, ms);
   }
 }
