@@ -134,6 +134,14 @@ describe("scripts/deploy/visible.sh", () => {
     expect(r.outputs.visible).toBe("true");
     expect(r.outputs.visible_prs).toBe("#21");
     expect(r.outputs.smoke_flows).toBe("join");
+    // A flow that could not be named leaves the list incomplete: the gate then asks a person.
+    expect(r.outputs.smoke_flows_complete).toBe("false");
+    const line = pull(21, ["visible"], "Smoke flows: join");
+    expect(run([[line], []]).outputs.smoke_flows_complete).toBe("true");
+    expect(run([[line], [pull(20, ["visible"], "none")]]).outputs.smoke_flows_complete).toBe(
+      "false",
+    );
+    expect(run([[line], null]).outputs.smoke_flows_complete).toBe("false");
     expect(r.summary).toContain(`e2e/smoke.sh --commit ${commits[2]!.slice(0, 12)} join`);
     expect(r.summary).toContain("Named but not in `e2e/smoke/flows/`: no-such-flow");
   });
@@ -240,6 +248,7 @@ describe("scripts/deploy/gate.sh", () => {
     live?: string;
     flows?: string;
     artifacts?: unknown;
+    complete?: string;
   };
   /** Runs the script for live..newest. `environments` is GitHub's answer per environment name; a missing name gets none. */
   function gate(environments: Record<string, unknown>, plan: Plan = {}) {
@@ -265,6 +274,7 @@ describe("scripts/deploy/gate.sh", () => {
         VISIBLE: plan.visible ?? "false",
         VISIBLE_REASON: "the visible reason",
         SMOKE_FLOWS: plan.flows ?? "",
+        SMOKE_FLOWS_COMPLETE: plan.complete ?? "true",
       },
     });
     const read = (file: string) => {
@@ -298,7 +308,7 @@ describe("scripts/deploy/gate.sh", () => {
   const out = (gateIs: string, deployIs: string, approval: string, reason = "") =>
     `gate_environment=${gateIs}\ndeploy_environment=${deployIs}\napproval=${approval}\napproval_reason=${reason}\n`;
   const WAITS = out("production-migration", "production", "person", "migration");
-  const recorded = { artifacts: [{ id: 9, name: "smoke-recording", expired: false }] };
+  const recorded = { artifacts: [{ id: 9, name: "smoke-recording.join.share", expired: false }] };
 
   test("no migration: the deploy goes out with nobody asked, through the environment that only main can reach", () => {
     const r = gate(today);
@@ -376,22 +386,43 @@ describe("scripts/deploy/gate.sh", () => {
     for (const artifacts of [
       undefined,
       { artifacts: [] },
-      { artifacts: [{ id: 9, name: "smoke-recording", expired: true }] },
+      { artifacts: [{ id: 9, name: "smoke-recording.join", expired: true }] },
+      // A recording of other flows than the ones the plan names: the pull request's line changed in between.
+      recorded,
+      { artifacts: [{ id: 9, name: "smoke-recording.names", expired: false }] },
       { artifacts: [{ id: 9, name: "e2e-test-results", expired: false }] },
-      { artifacts: [{ id: "9; rm -rf /", name: "smoke-recording" }] },
+      { artifacts: [{ id: "9; rm -rf /", name: "smoke-recording.join" }] },
       { message: "Not Found" },
     ]) {
       const unseen = gate(today, { visible: "true", flows: "join", artifacts });
       expect(unseen.output).toBe(WAITS_UNSEEN);
       expect(unseen.summary).toContain(
-        "**Why it waits:** users will see a change and this run has no artifact 'smoke-recording'",
+        "**Why it waits:** users will see a change and this run has no artifact 'smoke-recording.join'",
       );
       expect(unseen.summary).toContain(`e2e/smoke.sh --commit ${commits[2]!.slice(0, 12)} join`);
     }
     // The name is the one the job 'dev' uploads under.
-    expect(text(join(root, ".github", "workflows", "deploy.yml"))).toContain(
-      "          name: smoke-recording\n",
+    const deployYml = text(join(root, ".github", "workflows", "deploy.yml"));
+    expect(deployYml).toContain("          name: ${{ steps.flows.outputs.recording }}\n");
+    expect(deployYml).toContain(
+      'echo "recording=smoke-recording.${flows// /.}" >>"$GITHUB_OUTPUT"\n',
     );
+    expect(deployYml).toContain(
+      "SMOKE_FLOWS_COMPLETE: ${{ steps.visible.outputs.smoke_flows_complete }}\n",
+    );
+    // Flows were named and recorded, but not for every visible change going out.
+    for (const complete of ["false", "", "maybe"]) {
+      const part = gate(today, {
+        visible: "true",
+        flows: "join share",
+        artifacts: recorded,
+        complete,
+      });
+      expect(part.output).toBe(WAITS_UNSEEN);
+      expect(part.summary).toContain(
+        "**Why it waits:** users will see a change and only some of its flows could be named (join share;",
+      );
+    }
   });
 
   test("with no required reviewer anywhere, the deploy is refused and no environment is named", () => {
@@ -1313,7 +1344,7 @@ describe("the Deploy workflow's one wait in front of production", () => {
     expect(secrets(dev[record]!)).toEqual(["DESCOPE_PROJECT_ID", "DESCOPE_MANAGEMENT_KEY"]);
     expect(secrets(dev[record]!)).toEqual(secrets(dev[suite]!));
     expect(dev[record]).toContain(
-      './smoke.sh --commit "$DEPLOY_SHA" --out "$RUNNER_TEMP/smoke" "${flows[@]}"\n',
+      'for flow in "${flows[@]}"; do\n            ./smoke.sh --commit "$DEPLOY_SHA" --out "$RUNNER_TEMP/smoke" "$flow"\n',
     );
     // Nothing is recorded when no flow is named, a failed recording fails the job, and nothing here is always().
     for (const step of [dev[tools]!, dev[record]!, dev[upload]!]) {

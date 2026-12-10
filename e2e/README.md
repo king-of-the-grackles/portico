@@ -142,7 +142,7 @@ A failed test leaves a trace and screenshots under `test-results/`: `bunx playwr
 
 `./smoke.sh` records one flow on dev as a short video for a person who reads no code: the record of a visible
 change that went to production. The Deploy run makes it on dev by itself and keeps it as the artifact
-`smoke-recording` (see "Deploys" in CONTRIBUTING.md); by hand it is the same command.
+`smoke-recording.<flows>` (see "Deploys" in CONTRIBUTING.md); by hand it is the same command.
 
 ```sh
 cd e2e

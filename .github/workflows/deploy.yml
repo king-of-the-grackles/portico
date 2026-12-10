@@ -239,6 +239,8 @@ jobs:
           GITHUB_OUTPUT="$RUNNER_TEMP/plan" GITHUB_STEP_SUMMARY="" scripts/deploy/plan-production.sh "$DEPLOY_SHA" "$PRODUCTION_URL"
           live="$(sed -n 's/^live_commit=//p' "$RUNNER_TEMP/plan")"
           GITHUB_STEP_SUMMARY="" scripts/deploy/visible.sh "$DEPLOY_SHA" "$live"
+          flows="$(sed -n 's/^smoke_flows=//p' "$GITHUB_OUTPUT")"
+          echo "recording=smoke-recording.${flows// /.}" >>"$GITHUB_OUTPUT"
 
       - name: Install ffmpeg and a font for the recording
         if: steps.flows.outputs.smoke_flows != ''
@@ -255,16 +257,19 @@ jobs:
           DESCOPE_MANAGEMENT_KEY: ${{ secrets.DESCOPE_MANAGEMENT_KEY }}
           SMOKE_FLOWS: ${{ steps.flows.outputs.smoke_flows }}
         run: |
+          # One call for each flow: each signs in as a test person of its own and cleans up after itself.
           read -ra flows <<<"$SMOKE_FLOWS"
-          ./smoke.sh --commit "$DEPLOY_SHA" --out "$RUNNER_TEMP/smoke" "${flows[@]}"
+          for flow in "${flows[@]}"; do
+            ./smoke.sh --commit "$DEPLOY_SHA" --out "$RUNNER_TEMP/smoke" "$flow"
+          done
 
-      # The name is the one gate.sh looks for (RECORDING) before it lets a visible change go out with nobody asked.
+      # The name is the one gate.sh looks for (RECORDING and the flows) before a visible change goes out unasked.
       - name: Upload the recording
         id: recording
         if: steps.flows.outputs.smoke_flows != ''
         uses: actions/upload-artifact@v7
         with:
-          name: smoke-recording
+          name: ${{ steps.flows.outputs.recording }}
           path: ${{ runner.temp }}/smoke/
           if-no-files-found: error
           overwrite: true
@@ -303,7 +308,7 @@ jobs:
             echo "- One run, no second try."
             echo "- Traces and screenshots of failed tests are in the \`e2e-test-results\` artifact."
             if [ -n "$SMOKE_FLOWS" ]; then
-              echo "- Visible change, flows \`$SMOKE_FLOWS\` recorded on dev: ${RECORD_OUTCOME:-not run}. ${RECORDING_URL:+[The recording]($RECORDING_URL) is the artifact \`smoke-recording\`.}"
+              echo "- Visible change, flows \`$SMOKE_FLOWS\` recorded on dev: ${RECORD_OUTCOME:-not run}. ${RECORDING_URL:+[The recording]($RECORDING_URL) is an artifact of this run.}"
             fi
           } >>"$GITHUB_STEP_SUMMARY"
 
@@ -395,6 +400,7 @@ jobs:
           VISIBLE: ${{ steps.visible.outputs.visible }}
           VISIBLE_REASON: ${{ steps.visible.outputs.visible_reason }}
           SMOKE_FLOWS: ${{ steps.visible.outputs.smoke_flows }}
+          SMOKE_FLOWS_COMPLETE: ${{ steps.visible.outputs.smoke_flows_complete }}
         run: scripts/deploy/gate.sh "$DEPLOY_SHA" "$LIVE_COMMIT"
 
       # No approval for a commit that is not the newest that passed, also when only this job is run again. And
@@ -651,7 +657,7 @@ jobs:
             echo "- migration=$MIGRATION: $PLAN_REASON"
             echo "- visible=$VISIBLE: $VISIBLE_REASON"
             if [ "$VISIBLE" = "true" ]; then
-              echo "- Flows recorded on dev: ${SMOKE_FLOWS:-none named}. The recording is this run's artifact \`smoke-recording\`, when there is one."
+              echo "- Flows recorded on dev: ${SMOKE_FLOWS:-none named}. The recording is this run's artifact \`smoke-recording.<flows>\`, when there is one."
             fi
             echo "- Image running before: \`${PREVIOUS_IMAGE:-not recorded}\`"
             if [ "$MIGRATION" != "false" ]; then

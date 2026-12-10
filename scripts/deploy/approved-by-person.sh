@@ -17,6 +17,7 @@
 # Reads: MIGRATION, APPROVAL, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GH_TOKEN, GITHUB_API_URL.
 # APPROVAL_API_DIR, when set, stands in for GitHub: the answer to GET /repos/<repo>/<path> is read from
 # <dir>/<path with / as _>.json (for the tests).
+# shellcheck disable=SC2016  # jq reads the $names in single quotes, not the shell
 set -euo pipefail
 
 gate="${1:-}"

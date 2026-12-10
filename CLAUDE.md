@@ -43,8 +43,8 @@ Checks before a pull request: `bun run typecheck`, `bun run lint`, `bun run dead
   The check "Visible change" (`scripts/check-rules.ts`) then wants a line `Smoke flows: join` naming flows in
   `e2e/smoke/flows/`; when none shows the change, add or edit one in the same pull request (see `e2e/README.md`).
 - **What the label does:** after the merge the Deploy workflow puts the commit on dev, runs the browser suite, records the
-  named flows on dev with `e2e/smoke.sh` and keeps the recording as the run's artifact `smoke-recording`. Nobody watches
-  it first: with no migration the change then goes to production unasked. When the flows can't be named, the deploy
+  named flows on dev with `e2e/smoke.sh` and keeps the recording as the run's artifact `smoke-recording.<flows>`. Nobody watches
+  it first: with no migration the change then goes to production unasked. When not every flow can be named, the deploy
   waits for a person's approval instead.
 - Code, tests, deploy scripts and docs that leave every screen and email as it was are not visible: no label.
 
