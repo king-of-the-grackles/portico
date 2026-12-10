@@ -2055,6 +2055,87 @@ describe("server events", () => {
       [sam.id, unset],
     ]);
   });
+
+  /** PostHog refuses the removals and takes every other batch. */
+  const removalsRefused = (req: WebhookRequest): WebhookResult => ({
+    status: req.body.includes('"$unset"') ? 503 : 200,
+    body: "",
+  });
+  /** Each post's events, with what each does to the person's address. */
+  const postsOf = (sent: WebhookRequest[]) =>
+    sent.map((req) =>
+      (JSON.parse(req.body) as { batch: Sent[] }).batch.map((e) => [
+        e.event,
+        e.distinct_id,
+        (e.properties.$set as { email?: string } | undefined)?.email ?? e.properties.$unset ?? null,
+      ]),
+    );
+
+  test("a new address set while the old one waits to come off goes out after the removal, so the removal can't take it off", async () => {
+    let stored: string[] = [];
+    const posts = fakeWebhooks(removalsRefused);
+    const analytics = new Analytics({
+      config: CONFIG,
+      now: () => T0,
+      post: posts.post,
+      removals: {
+        load: () => stored,
+        save: (ids) => {
+          stored = ids;
+        },
+      },
+      schedule: posts.schedule,
+    });
+    analytics.removeEmail("person-1");
+    await analytics.flush();
+    // The person signs in again with a new address while PostHog still refuses the removal: the sign-in's event
+    // goes, the new address waits.
+    analytics.identify("person-1", { email: "new@example.com" });
+    analytics.capture("signed_in", "person-1");
+    await analytics.flush();
+    // The next try of the removal fails too, and the address still waits.
+    posts.runTimers();
+    await analytics.flush();
+    posts.answer = () => ({ status: 200, body: "" });
+    posts.runTimers();
+    await analytics.flush();
+
+    expect(postsOf(posts.sent)).toEqual([
+      [["$set", "person-1", ["email"]]],
+      [["signed_in", "person-1", null]],
+      [["$set", "person-1", ["email"]]],
+      [["$set", "person-1", ["email"]]],
+      [["$identify", "person-1", "new@example.com"]],
+    ]);
+    expect(stored).toEqual([]);
+    // Nothing is left waiting.
+    await analytics.flush();
+    expect(posts.sent).toHaveLength(5);
+  });
+
+  test("events going out after a failed removal don't try it again before its pause is over", async () => {
+    const posts = fakeWebhooks(removalsRefused);
+    const analytics = new Analytics({
+      config: CONFIG,
+      now: () => T0,
+      post: posts.post,
+      schedule: posts.schedule,
+    });
+    const removalTries = () => posts.sent.filter((req) => req.body.includes('"$unset"')).length;
+    analytics.removeEmail("person-1");
+    await analytics.flush();
+    // 120 events: two full batches go at once, and the rest with the flush. The person's own events go too.
+    for (let n = 0; n < 120; n++) analytics.capture("e", n % 2 === 0 ? "p" : "person-1", { n });
+    await analytics.flush();
+    expect(removalTries()).toBe(1);
+    expect(postsOf(posts.sent.slice(1)).map((batch) => batch.length)).toEqual([50, 50, 20]);
+    expect(posts.timers.map((t) => t.ms)).toEqual([30_000]);
+
+    posts.runTimers();
+    await analytics.flush();
+    expect(removalTries()).toBe(2);
+    expect(posts.timers.map((t) => t.ms)).toEqual([60_000]);
+  });
 });
 
 describe("a person left out is left out of other people's events, and wherever the preference is seen", () => {

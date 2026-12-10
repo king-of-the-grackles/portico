@@ -106,7 +106,8 @@ const RETRY_MAX_MS = 3_600_000;
  *
  * Taking an email address off a person is the one thing that must arrive. Such a removal is kept in the store until
  * PostHog has accepted it, goes out before any waiting event, is tried again with a growing pause while PostHog is
- * away, and outlasts a full queue and a restart.
+ * away (other events going out meanwhile don't cut the pause short), and outlasts a full queue and a restart. A new
+ * address for that person waits until the removal is accepted, so the removal can't land after it and take it off.
  */
 export class Analytics {
   readonly on: boolean;
@@ -129,6 +130,8 @@ export class Analytics {
   /** A try of the removals is already set for later. */
   private retrying = false;
   private retryDelay = RETRY_FIRST_MS;
+  /** The last try of the removals failed: they wait for the try set for later, while other events go on. */
+  private removalsWait = false;
 
   constructor(deps: {
     config: AnalyticsConfig | null;
@@ -137,9 +140,9 @@ export class Analytics {
     log?: (level: "warn", msg: string, fields: Record<string, unknown>) => void;
     /** Where the people who opted out are kept, so a restart doesn't forget them. Without one, memory only. */
     optOuts?: PersonIdStore;
-    /** Where the email removals PostHog hasn't accepted yet are kept, so a restart sends them. Without one, memory only. */
+    /** Where the email removals PostHog hasn't accepted yet are kept, so a restart sends them. Else memory only. */
     removals?: PersonIdStore;
-    /** Runs the next try of the removals later. A timer that doesn't keep the process alive, unless a test says otherwise. */
+    /** Runs the next try of the removals later: by default a timer that doesn't keep the process alive. */
     schedule?: (fn: () => void, ms: number) => void;
   }) {
     this.optOuts = deps.optOuts ?? null;
@@ -204,9 +207,9 @@ export class Analytics {
   /**
    * The email address sent at an earlier sign-in comes off the person in PostHog: the account is being removed, or
    * Portico no longer holds an address for it. Sent whatever the person's browser said, since the address may have
-   * gone out before the person opted out. Kept until PostHog accepts it (see the class), and an address still waiting
-   * to go out for the person doesn't go. Only the person's live record changes; events PostHog already holds stay as
-   * they were. Never throws.
+   * gone out before the person opted out. Kept until PostHog accepts it (see the class): an address still waiting to go
+   * out for the person doesn't go, and one set later waits until then. Only the person's live record changes; events
+   * PostHog already holds stay as they were. Never throws.
    */
   removeEmail(personId: string): void {
     if (!this.config) return;
@@ -317,11 +320,10 @@ export class Analytics {
   private async drain(): Promise<void> {
     const config = this.config;
     if (!config) return;
-    // Removals first, so that no event sent in this run lands before one. After a failed try they wait for the next
-    // run, and the other events go on as before.
-    let removalsFailed = false;
     for (;;) {
-      const ids = removalsFailed ? [] : [...this.pending].slice(0, BATCH);
+      // Removals first, so that no event sent in this run lands before one. After a failed try they wait for the try
+      // set for later, however many events go out meanwhile.
+      const ids = this.removalsWait ? [] : [...this.pending].slice(0, BATCH);
       if (ids.length > 0) {
         const at = this.now().toISOString();
         const batch: Queued[] = ids.map((id) => ({
@@ -340,14 +342,29 @@ export class Analytics {
           this.savePending();
           this.retryDelay = RETRY_FIRST_MS;
         } else {
-          removalsFailed = true;
+          this.removalsWait = true;
           this.retryLater();
         }
         continue;
       }
-      if (this.queue.length === 0) return;
-      await this.send(config, this.queue.splice(0, BATCH), "analytics_flush_failed", "events");
+      // The other events go in their order, except a new address for a person whose old one is still to come off.
+      const batch: Queued[] = [];
+      this.queue = this.queue.filter((queued) => {
+        if (batch.length >= BATCH || this.held(queued)) return true;
+        batch.push(queued);
+        return false;
+      });
+      if (batch.length === 0) return;
+      await this.send(config, batch, "analytics_flush_failed", "events");
     }
+  }
+
+  /**
+   * An event that sets the person's email address while a removal for the person waits for PostHog. It stays in the
+   * queue until the removal is accepted: sent before, the removal would land after it and take the new address off.
+   */
+  private held(queued: Queued): boolean {
+    return queued.properties.$set !== undefined && this.pending.has(queued.distinct_id);
   }
 
   /** Posts one batch. True only when PostHog took it; anything else is logged under `failure`. Never rejects. */
@@ -396,6 +413,7 @@ export class Analytics {
     this.retrying = true;
     this.schedule(() => {
       this.retrying = false;
+      this.removalsWait = false;
       void this.flush();
     }, this.retryDelay);
     this.retryDelay = Math.min(this.retryDelay * 2, RETRY_MAX_MS);
