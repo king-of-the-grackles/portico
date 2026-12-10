@@ -21,7 +21,7 @@ import {
   pendingJoinPath,
   WrongCode,
 } from "../src/join";
-import { contractPortico, fakePortico, tempDir } from "./helpers";
+import { contractPortico, fakePortico, tempDir, withoutRandom } from "./helpers";
 
 const servers: { stop: () => void }[] = [];
 afterEach(() => {
@@ -154,7 +154,7 @@ describe("joinComputer", () => {
     expect(statSync(path).mode & 0o777).toBe(0o600);
     // The poll secret is kept only while the join waits.
     expect(existsSync(pendingJoinPath(path))).toBe(false);
-    expect(d.lines.join("\n")).not.toMatch(/ps_|pc_|4821/);
+    expect(withoutRandom(d.lines.join("\n"), server.url)).not.toMatch(/ps_|pc_|4821/);
   });
 
   test("the name Portico answers with is the one written", async () => {
