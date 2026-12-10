@@ -154,7 +154,7 @@ describe("analytics is off without a key", () => {
     ).toBe(200);
     expect((await callAs(p, { token: grok.token }, "GET", "/api/agent/agents")).status).toBe(200);
     p.analytics.capture("anything", chris.id, { a: 1 });
-    p.analytics.identify(chris.id, "anon-12345678");
+    p.analytics.identify(chris.id, { email: "owner@example.com", anonId: "anon-12345678" });
     let ran = false;
     p.analytics.track(() => (ran = true));
     expect(ran).toBe(false);
@@ -422,10 +422,10 @@ describe("what goes to PostHog", () => {
       missing: undefined,
       long: "x".repeat(500),
     });
-    p.analytics.identify("person-1", "anon-12345678");
-    // Not an anonymous ID, or the person's own: nothing to tie together.
-    p.analytics.identify("person-1", "bad id");
-    p.analytics.identify("person-1", "person-1");
+    p.analytics.identify("person-1", { email: "ada@example.com", anonId: "anon-12345678" });
+    // Not an anonymous ID, or the person's own: nothing to tie together. No email held: none kept on the person.
+    p.analytics.identify("person-1", { email: null, anonId: "bad id" });
+    p.analytics.identify("person-1", { email: "", anonId: "person-1" });
     await p.analytics.flush();
     expect(posts.sent).toHaveLength(1);
     expect(posts.sent[0]!.url).toBe("https://ph.example.com/batch/");
@@ -455,11 +455,23 @@ describe("what goes to PostHog", () => {
         timestamp: T0.toISOString(),
         properties: {
           $anon_distinct_id: "anon-12345678",
+          $set: { email: "ada@example.com" },
           environment: "dev",
           $lib: "portico-server",
           $geoip_disable: true,
         },
       },
+      ...[1, 2].map(() => ({
+        event: "$identify",
+        distinct_id: "person-1",
+        timestamp: T0.toISOString(),
+        properties: {
+          $unset: ["email"],
+          environment: "dev",
+          $lib: "portico-server",
+          $geoip_disable: true,
+        },
+      })),
     ]);
     // Nothing waits: a second flush posts nothing.
     await p.analytics.flush();
@@ -638,7 +650,9 @@ describe("server events", () => {
 
   /** Each event's keys besides the three every event has: the ones always there, and the ones there only sometimes. */
   const SHAPES: Record<string, { always: string[]; sometimes?: string[] }> = {
-    $identify: { always: ["$anon_distinct_id"] },
+    $identify: { always: [], sometimes: ["$anon_distinct_id", "$set", "$unset"] },
+    // Only the removal of an email address: kept until PostHog accepts it.
+    $set: { always: ["$unset"] },
     account_created: { always: [], sometimes: FROM },
     welcome_completed: { always: ["via"] },
     portico_created: { always: ["kind", "portico_id", "via"] },
@@ -851,9 +865,18 @@ describe("server events", () => {
     ]);
     expect(all[2]).toMatchObject({
       distinct_id: ada.id,
-      properties: { $anon_distinct_id: "anon-visit-0001" },
+      properties: { $anon_distinct_id: "anon-visit-0001", $set: { email: wrote.email } },
     });
-    expect(count("$identify")).toBe(2);
+    // Each sign-in says who the person is, with the account's email as a person property: Ada twice, Bob once.
+    expect(
+      all
+        .filter((e) => e.event === "$identify")
+        .map((e) => [e.distinct_id, e.properties.$anon_distinct_id, e.properties.$set]),
+    ).toEqual([
+      [ada.id, "anon-visit-0001", { email: wrote.email }],
+      [ada.id, "anon-visit-0002", { email: wrote.email }],
+      [bob.id, undefined, { email: "bob@example.com" }],
+    ]);
     expect(one("account_created", (e) => e.distinct_id === ada.id).properties).toMatchObject({
       environment: "dev",
       $lib: "portico-server",
@@ -968,8 +991,15 @@ describe("server events", () => {
       expect([ada.id, bob.id, "anon-visit-0001"]).toContain(e.distinct_id);
     }
 
-    // Nothing anyone wrote left this server: not whole, and not a word of it.
-    const everything = JSON.stringify(all).toLowerCase();
+    // Nothing anyone wrote left this server: not whole, and not a word of it. The account's email goes
+    // only as the person property checked above, never in an event's own properties.
+    const everything = JSON.stringify(
+      all.map((e) => {
+        if (e.event !== "$identify") return e;
+        const { $set: _email, ...rest } = e.properties;
+        return { ...e, properties: rest };
+      }),
+    ).toLowerCase();
     const words = [...Object.values(wrote), code, "bobhandle", "scout", "bob@example.com"].flatMap(
       (value) => [value, ...value.split(/[\s,]+/).filter((word) => word.length >= 6)],
     );
@@ -1022,7 +1052,7 @@ describe("server events", () => {
     ]);
     expect(of("$identify")[0]).toMatchObject({
       distinct_id: eve.id,
-      properties: { $anon_distinct_id: "site-visitor-0001" },
+      properties: { $anon_distinct_id: "site-visitor-0001", $set: { email: "eve@example.com" } },
     });
     expect(of("account_created")).toHaveLength(1);
     expect(of("account_created")[0]).toMatchObject({ distinct_id: eve.id, properties: want });
@@ -1082,11 +1112,13 @@ describe("server events", () => {
     await signInWith(p, "account:acct-3:three@example.com:Three", { anon_id: "not an id" });
     await signInWith(p, "account:acct-4:four@example.com:Four");
     await signInWith(p, "account:acct-5:five@example.com:Five", { anon_id: "anon-12345678" });
-    expect((await events()).map((e) => e.event)).toEqual([
-      "account_created",
-      "account_created",
-      "$identify",
-      "account_created",
+    expect((await events()).map((e) => [e.event, e.properties.$anon_distinct_id ?? null])).toEqual([
+      ["$identify", null],
+      ["account_created", null],
+      ["$identify", null],
+      ["account_created", null],
+      ["$identify", "anon-12345678"],
+      ["account_created", null],
     ]);
   });
 
@@ -1165,6 +1197,7 @@ describe("server events", () => {
     await signInWith(p, "account:acct-cy:cy@example.com:Cy");
     const cyId = p.people.byExternalId("acct-cy")!.id;
     expect((await sent(p)).map((e) => [e.event, e.distinct_id])).toEqual([
+      ["$identify", cyId],
       ["account_created", cyId],
     ]);
 
@@ -1174,7 +1207,7 @@ describe("server events", () => {
     p = open();
     await mcp(p, tool("list_agents"));
     expect((await callAs(p, { token: second.token }, "GET", "/api/agent/agents")).status).toBe(200);
-    expect(await sent(p)).toHaveLength(1);
+    expect(await sent(p)).toHaveLength(2);
 
     // Ada comes back with a browser that says neither: counted again, and her page loads the module.
     expect((await page(p, "/", ada)).html).toContain(TAG);
@@ -1182,7 +1215,7 @@ describe("server events", () => {
     await mcp(p, tool("list_agents"));
     expect((await callAs(p, { token: second.token }, "GET", "/api/agent/agents")).status).toBe(200);
     await report(p, { event: "pageview", anon_id: "anon-12345678", path: "/" }, { cookie: ada });
-    expect((await sent(p)).slice(1).map((e) => [e.event, e.distinct_id])).toEqual([
+    expect((await sent(p)).slice(2).map((e) => [e.event, e.distinct_id])).toEqual([
       ["mcp_tool_called", adaId],
       ["agent_api_called", adaId],
       ["$pageview", adaId],
@@ -1192,10 +1225,14 @@ describe("server events", () => {
     await page(p, "/settings", ada, { "Sec-GPC": "1" });
     expect(p.settings.get("analytics_opt_out")).toBe(JSON.stringify([bobId, adaId]));
     await mcp(p, tool("list_agents"));
-    expect(await sent(p)).toHaveLength(4);
-    // A person who is removed isn't kept on the list.
+    expect(await sent(p)).toHaveLength(5);
+    // A person who is removed isn't kept on the list. On the way out the email address an earlier sign-in may have
+    // sent comes off, also for one who opted out; nothing else is sent.
     p.people.remove(bobId);
     expect(p.settings.get("analytics_opt_out")).toBe(JSON.stringify([adaId]));
+    expect(
+      (await sent(p)).slice(5).map((e) => [e.event, e.distinct_id, e.properties.$unset]),
+    ).toEqual([["$set", bobId, ["email"]]]);
     p.close();
     p.db.close();
   });
@@ -1229,7 +1266,7 @@ describe("server events", () => {
     });
     expect(res.status).toBe(200);
     p.analytics.capture("later", chris.id);
-    p.analytics.identify(chris.id, "anon-12345678");
+    p.analytics.identify(chris.id, { email: "owner@example.com", anonId: "anon-12345678" });
     expect((await events()).map((e) => [e.event, e.distinct_id])).toEqual([
       ["waiting", "someone-else"],
     ]);
@@ -1797,6 +1834,307 @@ describe("server events", () => {
     p.messages.send(again, { replyTo: asked.id, subject: "s", text: "done, once more" });
     p.messages.send(again, { replyTo: second.id, subject: "s", text: "done, once more" });
     expect(await completions(p)).toHaveLength(2);
+  });
+
+  test("a sign-in with a password says who the person is too, and the person's agents count as that same person", async () => {
+    const { p, events } = start();
+    const chris = await addOwner(p);
+    const signInWithPassword = async () => {
+      const res = await p.app.request(`${PUBLIC_URL}/api/session`, {
+        method: "POST",
+        headers: {
+          host: "portico.example.com",
+          origin: PUBLIC_URL,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ name: "Chris", password: PASSWORD }),
+      });
+      expect(res.status).toBe(200);
+    };
+    // No address held yet, and then one.
+    await signInWithPassword();
+    p.people.setEmail(chris.id, "chris@example.com");
+    await signInWithPassword();
+    const grok = addAppAgent(p, chris, "grok-bot");
+    expect((await callAs(p, { token: grok.token }, "GET", "/api/agent/agents")).status).toBe(200);
+    const all = await events();
+    expect(
+      all
+        .filter((e) => e.event === "$identify")
+        .map((e) => [e.distinct_id, e.properties.$set, e.properties.$unset]),
+    ).toEqual([
+      [chris.id, undefined, ["email"]],
+      [chris.id, { email: "chris@example.com" }, undefined],
+    ]);
+    // An agent's events belong to the person who manages it: the same person the sign-in named.
+    const calls = all.filter((e) => e.event === "agent_api_called");
+    expect(calls.length).toBeGreaterThan(0);
+    for (const e of calls) expect(e.distinct_id).toBe(chris.id);
+    // The address is a property of the person only, never of an event.
+    expect(JSON.stringify(all.filter((e) => e.event !== "$identify"))).not.toContain(
+      "chris@example.com",
+    );
+  });
+
+  test("an account the sign-in service holds no address for takes the old one off the person", async () => {
+    const { p, events, named } = start({ accountCheck: fakeAccounts, setup: false });
+    await signInWith(p, "account:acct-ada:ada@example.com:Ada");
+    // The first address has gone out before the second sign-in.
+    await events();
+    await signInWith(p, "account:acct-ada::Ada");
+    const adaId = p.people.byExternalId("acct-ada")!.id;
+    expect(p.people.get(adaId)?.email).toBeNull();
+    expect(
+      (await named("$identify")).map((e) => [
+        e.distinct_id,
+        e.properties.$set,
+        e.properties.$unset,
+      ]),
+    ).toEqual([
+      [adaId, { email: "ada@example.com" }, undefined],
+      [adaId, undefined, ["email"]],
+    ]);
+    // The removal that must arrive goes on its own, and is no longer kept once PostHog took it.
+    expect((await named("$set")).map((e) => [e.distinct_id, e.properties])).toEqual([
+      [
+        adaId,
+        { $unset: ["email"], environment: "dev", $lib: "portico-server", $geoip_disable: true },
+      ],
+    ]);
+    expect(p.settings.get("analytics_email_removals")).toBe("[]");
+  });
+
+  test("an address still waiting to go out when it is taken off never leaves", async () => {
+    const { p, events } = start({ accountCheck: fakeAccounts, setup: false });
+    await signInWith(p, "account:acct-ada:ada@example.com:Ada");
+    await signInWith(p, "account:acct-ada::Ada");
+    const all = await events();
+    expect(all.filter((e) => e.event === "$identify")).toHaveLength(2);
+    expect(JSON.stringify(all)).not.toContain("ada@example.com");
+  });
+
+  test("a removal PostHog doesn't take is kept, tried again after a pause that doubles each time, and dropped once taken", async () => {
+    const lines: string[] = [];
+    let stored: string[] = [];
+    const posts = fakeWebhooks(() => ({ status: 503, body: "" }));
+    const analytics = new Analytics({
+      config: CONFIG,
+      now: () => T0,
+      log: (level, msg, fields) => lines.push(JSON.stringify({ level, msg, ...fields })),
+      post: posts.post,
+      removals: {
+        load: () => stored,
+        save: (ids) => {
+          stored = ids;
+        },
+      },
+      schedule: posts.schedule,
+    });
+    analytics.removeEmail("person-1");
+    await analytics.flush();
+    expect(stored).toEqual(["person-1"]);
+    expect(posts.timers.map((t) => t.ms)).toEqual([30_000]);
+    // One line, with the status and a count, and nothing about the person.
+    expect(lines).toEqual([
+      JSON.stringify({ level: "warn", msg: "analytics_removal_failed", status: 503, removals: 1 }),
+    ]);
+
+    posts.runTimers();
+    await analytics.flush();
+    expect(stored).toEqual(["person-1"]);
+    expect(posts.timers.map((t) => t.ms)).toEqual([60_000]);
+
+    posts.answer = () => ({ status: 200, body: "" });
+    posts.runTimers();
+    await analytics.flush();
+    expect(stored).toEqual([]);
+    expect(posts.timers).toEqual([]);
+    const tries = posts.sent.map((req) =>
+      (JSON.parse(req.body) as { batch: Sent[] }).batch.map((e) => [
+        e.event,
+        e.distinct_id,
+        e.properties.$unset,
+      ]),
+    );
+    expect(tries).toEqual([
+      [["$set", "person-1", ["email"]]],
+      [["$set", "person-1", ["email"]]],
+      [["$set", "person-1", ["email"]]],
+    ]);
+
+    // After a success the pause starts short again.
+    posts.answer = () => ({ status: null, error: "timeout" });
+    analytics.removeEmail("person-2");
+    await analytics.flush();
+    expect(stored).toEqual(["person-2"]);
+    expect(posts.timers.map((t) => t.ms)).toEqual([30_000]);
+  });
+
+  test("a removal not yet taken when Portico stops is sent when it starts again", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "portico-analytics-"));
+    const posts = fakeWebhooks(() => ({ status: 503, body: "" }));
+    const open = () =>
+      makePortico({
+        dataDir,
+        config: { analytics: CONFIG },
+        analyticsPost: posts.post,
+        webhooks: posts,
+      });
+    let p = open();
+    const chris = await addOwner(p);
+    const maya = await addMember(p, "Maya");
+    p.people.removeMember(chris.id, maya.id);
+    await flush();
+    await p.analytics.flush();
+    expect(p.settings.get("analytics_email_removals")).toBe(JSON.stringify([maya.id]));
+    p.close();
+    p.db.close();
+
+    posts.answer = () => ({ status: 200, body: "" });
+    posts.sent.length = 0;
+    posts.timers.length = 0;
+    p = open();
+    // The new start sets a try for later; it doesn't wait for an event to come along.
+    expect(posts.timers.map((t) => t.ms)).toEqual([30_000]);
+    posts.runTimers();
+    await flush();
+    await p.analytics.flush();
+    const sent = posts.sent.flatMap((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch);
+    expect(sent.map((e) => [e.event, e.distinct_id, e.properties.$unset])).toEqual([
+      ["$set", maya.id, ["email"]],
+    ]);
+    expect(p.settings.get("analytics_email_removals")).toBe("[]");
+  });
+
+  test("a removal is never lost to a full queue, and leaves before the events waiting with it", async () => {
+    const sent: WebhookRequest[] = [];
+    let release: (result: WebhookResult) => void = () => {};
+    let slow = true;
+    const analytics = new Analytics({
+      config: CONFIG,
+      now: () => T0,
+      post: (req) => {
+        sent.push(req);
+        return slow
+          ? new Promise<WebhookResult>((resolve) => (release = resolve))
+          : Promise.resolve({ status: 200, body: "" });
+      },
+      schedule: () => {},
+    });
+    for (let n = 0; n < 50; n++) analytics.capture("e", "p", { n });
+    expect(sent).toHaveLength(1);
+    // While that post hangs, the removal and then far more events than the queue holds arrive.
+    analytics.removeEmail("person-1");
+    for (let n = 50; n < 1150; n++) analytics.capture("e", "p", { n });
+    slow = false;
+    release({ status: 200, body: "" });
+    await analytics.flush();
+    const batches = sent.slice(1).map((req) => (JSON.parse(req.body) as { batch: Sent[] }).batch);
+    expect(batches[0]!.map((e) => [e.event, e.distinct_id])).toEqual([["$set", "person-1"]]);
+    expect(batches.slice(1).flat()).toHaveLength(1000);
+    expect(batches.slice(1).every((batch) => batch.every((e) => e.event === "e"))).toBe(true);
+  });
+
+  test("removing an account takes its email address off the person in PostHog, also when Portico holds none now", async () => {
+    const { p, named } = start();
+    const chris = await addOwner(p);
+    const maya = await addMember(p, "Maya");
+    const sam = await addMember(p, "Sam");
+    p.people.setEmail(maya.id, "maya@example.com");
+    p.people.removeMember(chris.id, maya.id);
+    // Sam holds no address now, but an earlier sign-in may have sent one.
+    p.people.removeMember(chris.id, sam.id);
+    const unset = {
+      $unset: ["email"],
+      environment: "dev",
+      $lib: "portico-server",
+      $geoip_disable: true,
+    };
+    expect((await named("$set")).map((e) => [e.distinct_id, e.properties])).toEqual([
+      [maya.id, unset],
+      [sam.id, unset],
+    ]);
+  });
+
+  /** PostHog refuses the removals and takes every other batch. */
+  const removalsRefused = (req: WebhookRequest): WebhookResult => ({
+    status: req.body.includes('"$unset"') ? 503 : 200,
+    body: "",
+  });
+  /** Each post's events, with what each does to the person's address. */
+  const postsOf = (sent: WebhookRequest[]) =>
+    sent.map((req) =>
+      (JSON.parse(req.body) as { batch: Sent[] }).batch.map((e) => [
+        e.event,
+        e.distinct_id,
+        (e.properties.$set as { email?: string } | undefined)?.email ?? e.properties.$unset ?? null,
+      ]),
+    );
+
+  test("a new address set while the old one waits to come off goes out after the removal, so the removal can't take it off", async () => {
+    let stored: string[] = [];
+    const posts = fakeWebhooks(removalsRefused);
+    const analytics = new Analytics({
+      config: CONFIG,
+      now: () => T0,
+      post: posts.post,
+      removals: {
+        load: () => stored,
+        save: (ids) => {
+          stored = ids;
+        },
+      },
+      schedule: posts.schedule,
+    });
+    analytics.removeEmail("person-1");
+    await analytics.flush();
+    // The person signs in again with a new address while PostHog still refuses the removal: the sign-in's event
+    // goes, the new address waits.
+    analytics.identify("person-1", { email: "new@example.com" });
+    analytics.capture("signed_in", "person-1");
+    await analytics.flush();
+    // The next try of the removal fails too, and the address still waits.
+    posts.runTimers();
+    await analytics.flush();
+    posts.answer = () => ({ status: 200, body: "" });
+    posts.runTimers();
+    await analytics.flush();
+
+    expect(postsOf(posts.sent)).toEqual([
+      [["$set", "person-1", ["email"]]],
+      [["signed_in", "person-1", null]],
+      [["$set", "person-1", ["email"]]],
+      [["$set", "person-1", ["email"]]],
+      [["$identify", "person-1", "new@example.com"]],
+    ]);
+    expect(stored).toEqual([]);
+    // Nothing is left waiting.
+    await analytics.flush();
+    expect(posts.sent).toHaveLength(5);
+  });
+
+  test("events going out after a failed removal don't try it again before its pause is over", async () => {
+    const posts = fakeWebhooks(removalsRefused);
+    const analytics = new Analytics({
+      config: CONFIG,
+      now: () => T0,
+      post: posts.post,
+      schedule: posts.schedule,
+    });
+    const removalTries = () => posts.sent.filter((req) => req.body.includes('"$unset"')).length;
+    analytics.removeEmail("person-1");
+    await analytics.flush();
+    // 120 events: two full batches go at once, and the rest with the flush. The person's own events go too.
+    for (let n = 0; n < 120; n++) analytics.capture("e", n % 2 === 0 ? "p" : "person-1", { n });
+    await analytics.flush();
+    expect(removalTries()).toBe(1);
+    expect(postsOf(posts.sent.slice(1)).map((batch) => batch.length)).toEqual([50, 50, 20]);
+    expect(posts.timers.map((t) => t.ms)).toEqual([30_000]);
+
+    posts.runTimers();
+    await analytics.flush();
+    expect(removalTries()).toBe(2);
+    expect(posts.timers.map((t) => t.ms)).toEqual([60_000]);
   });
 });
 
