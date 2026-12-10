@@ -106,6 +106,8 @@ export interface WakeUrlsDeps {
   secrets: Secrets;
   changes: Changes;
   activity: Activity;
+  /** How much waits in the agent's inbox now: what a wake that was put off says, and none is sent for an empty inbox. */
+  unread: (agentId: string) => number;
   /** Accepts http:// and private addresses: local development only. */
   allowPrivate?: boolean;
   now?: () => Date;
@@ -117,7 +119,8 @@ export interface WakeUrlsDeps {
  * Wake URLs: an app's webhook trigger, such as a Grok Bot routine's, that the agent registers while joining or the
  * agent's manager gives Portico. When a
  * message for the agent arrives, Portico posts to it with the key as a bearer token, or signed with a secret Portico issued, and the app starts a run that
- * checks the inbox. One wake that went through covers every message until the agent checks in.
+ * checks the inbox. One wake that went through covers every message until the agent checks in. A message that arrives
+ * while a wake is still on its way is decided when that wake ends, never dropped.
  */
 export class WakeUrls {
   private readonly db: Database;
@@ -125,12 +128,18 @@ export class WakeUrls {
   private readonly secrets: Secrets;
   private readonly changes: Changes;
   private readonly activity: Activity;
+  private readonly unread: (agentId: string) => number;
   private readonly allowPrivate: boolean;
   private readonly now: () => Date;
   private readonly schedule: (fn: () => void, ms: number) => void;
   private readonly log: (msg: string, fields: Record<string, unknown>) => void;
   /** Agents with a wake on its way, retries included. */
   private readonly sending = new Set<string>();
+  /**
+   * The newest message or notice that arrived while a wake was on its way, by agent, as it was then: its
+   * `lastCheckIn` says whether the woken run had already checked the inbox, and so missed it.
+   */
+  private readonly arrivedWhileSending = new Map<string, WakeInfo | NoticeWakeInfo>();
   /** Recent wake times by agent, for the hourly cap. */
   private readonly recent = new Map<string, number[]>();
   /** Recent test wakes by agent. Never cleared by a new wake URL: setting another address is what the cap is for. */
@@ -145,6 +154,7 @@ export class WakeUrls {
     this.secrets = deps.secrets;
     this.changes = deps.changes;
     this.activity = deps.activity;
+    this.unread = deps.unread;
     this.allowPrivate = deps.allowPrivate ?? false;
     this.now = deps.now ?? (() => new Date());
     this.schedule = deps.schedule ?? laterTimer;
@@ -178,6 +188,7 @@ export class WakeUrls {
   private reset(agentId: string): void {
     this.generation.set(agentId, (this.generation.get(agentId) ?? 0) + 1);
     this.sending.delete(agentId);
+    this.arrivedWhileSending.delete(agentId);
     this.recent.delete(agentId);
   }
 
@@ -417,13 +428,18 @@ export class WakeUrls {
 
   /**
    * A message for the agent is waiting, or one of Portico's own notices: wake the agent, unless a wake already went
-   * through and the agent hasn't checked in since it was sent (for less than REWAKE_MS), one is on its way, or the
-   * hourly cap is reached. A notice's wake has the same envelope as a message's, with its own `event` and a `notice`
-   * in place of `latest`: there is no message behind it.
+   * through and the agent hasn't checked in since it was sent (for less than REWAKE_MS), or the hourly cap is reached.
+   * While a wake is on its way, the run it started may already have checked the inbox, so what arrives then is kept
+   * and decided by the same rule when that wake ends. A notice's wake has the same envelope as a message's, with its
+   * own `event` and a `notice` in place of `latest`: there is no message behind it.
    */
   kick(agentId: string, info: WakeInfo | NoticeWakeInfo): void {
     const row = this.row(agentId);
-    if (!row || this.sending.has(agentId)) return;
+    if (!row) return;
+    if (this.sending.has(agentId)) {
+      this.arrivedWhileSending.set(agentId, info);
+      return;
+    }
     const now = this.now().getTime();
     if (row.last_status === "ok" && row.last_at) {
       const checkedInSince = info.lastCheckIn !== null && info.lastCheckIn >= row.last_at;
@@ -498,7 +514,14 @@ export class WakeUrls {
           this.changes.about({ agents: [agentId] }, "agents");
       },
       onEnd: () => {
-        if (current()) this.sending.delete(agentId);
+        if (!current()) return;
+        this.sending.delete(agentId);
+        // What arrived while this wake was on its way: woken for now, when the run had checked the inbox before it
+        // arrived and it still waits. Its check-in time is the one read on arrival, so a check after it counts as none.
+        const arrived = this.arrivedWhileSending.get(agentId);
+        this.arrivedWhileSending.delete(agentId);
+        const waiting = arrived ? this.unread(agentId) : 0;
+        if (arrived && waiting > 0) this.kick(agentId, { ...arrived, waiting });
       },
     });
   }

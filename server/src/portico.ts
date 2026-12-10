@@ -297,7 +297,11 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     schedule: opts.schedule,
     log: logInfo,
   };
-  const wakeUrls = new WakeUrls({ ...hooks, activity });
+  const wakeUrls = new WakeUrls({
+    ...hooks,
+    activity,
+    unread: (agentId) => messages.unreadCount(agentId),
+  });
   const feedback = new Feedback({
     db,
     handleOf: (id) => people.get(id)?.handle ?? null,
