@@ -12,8 +12,8 @@
 #     earlier try started before it), succeeded, and ran in that environment: its check run names the deployment;
 #   - every approval of that environment in the run's review history is by a person: a user, not a bot or an app,
 #     so not the run's own token either;
-#   - there are as many of them as times the approval job got through that environment in the run, over all its
-#     tries. GitHub's review history carries no time and no try, so one entry cannot be matched to one try; what
+#   - there are as many of them as times a job got through that environment in the run, over all its tries (the
+#     deploy job too, when it has to take the same environment). GitHub's review history carries no time and no try, so one entry cannot be matched to one try; what
 #     GitHub does record for each try is the job's deployment, and its statuses say whether it got past 'waiting'.
 #     With one approval by a person for each time through, this try's is one of them. Any other count stops.
 #
@@ -77,9 +77,9 @@ job="$(ask "$try/jobs" --arg name "$APPROVAL_JOB" --arg started "$started" \
 where="$(ask "check-runs/$job" '.deployment.environment // empty')"
 [ "$where" = "$gate" ] || stop "the job '$APPROVAL_JOB' ran in the environment '${where:-none}', not in '$gate'."
 
-# Every job of that name in every try of the run: how many got through the gate's environment.
-jobs="$(ask "$run/jobs?filter=all&per_page=100" --arg name "$APPROVAL_JOB" \
-  'if (.jobs | length) == .total_count then [.jobs[] | select(.name == $name and .conclusion != "skipped") | .id] | join(" ") else empty end')"
+# Every job in every try of the run, this one too when it took the same environment: how many got through the gate's.
+jobs="$(ask "$run/jobs?filter=all&per_page=100" \
+  'if (.jobs | length) == .total_count then [.jobs[] | select(.conclusion != "skipped") | .id] | join(" ") else empty end')"
 [[ " $jobs " == *" $job "* ]] || stop "GitHub did not list the jobs of every try of this run."
 through=0
 for id in $jobs; do
@@ -97,5 +97,5 @@ IFS=$'\t' read -r approvals people by < <(ask "$run/approvals" --arg gate "$gate
       (map(.user.login // "nobody") | unique | join(", "))] | @tsv') || true
 [[ "${people:-0}" =~ ^[1-9][0-9]*$ ]] || stop "the run's review history has no approval by a person for the environment '$gate', or GitHub did not answer."
 [ "$approvals" = "$people" ] || stop "the run's review history has an approval of '$gate' that is not by a person ($by), and GitHub does not say which try it was for."
-[ "$approvals" = "$through" ] || stop "the job '$APPROVAL_JOB' got through '$gate' $through time(s) in this run and the review history has $approvals approval(s): this try's cannot be told from an earlier try's. Start a new run."
+[ "$approvals" = "$through" ] || stop "jobs got through '$gate' $through time(s) in this run and the review history has $approvals approval(s): this try's cannot be told from an earlier try's. Start a new run."
 echo "Approved by $by in the environment '$gate', in this try of the run."

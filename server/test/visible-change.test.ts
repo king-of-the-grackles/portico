@@ -704,6 +704,18 @@ describe("scripts/deploy/approved-by-person.sh", () => {
     const none = approved(twice([by("sam")]));
     expect(none.code).toBe(1);
     expect(none.stderr).toContain("got through 'production-migration' 2 time(s)");
+    // Both environments have a reviewer, so the deploy job waits in the gate's too: its approval is counted with it.
+    const deploy = {
+      ...ok,
+      actions_runs_7_jobs: {
+        total_count: 2,
+        jobs: [asked(55), { id: 60, name: "Deploy to production" }],
+      },
+      "check-runs_60": { id: 60, deployment: { id: 950, environment: GATE } },
+      deployments_950_statuses: [{ state: "in_progress" }, { state: "waiting" }],
+    };
+    expect(approved(deploy).code).toBe(1);
+    expect(approved({ ...deploy, actions_runs_7_approvals: [by("sam"), by("sam")] }).code).toBe(0);
     expect(none.summary).toContain("Nothing was deployed.");
     // More approvals than times through stops too. A person each time lets it go on.
     expect(approved({ ...ok, actions_runs_7_approvals: [by("sam"), by("kim")] }).code).toBe(1);
