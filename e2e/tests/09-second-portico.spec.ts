@@ -13,6 +13,8 @@ test("a share link works once, the owner admits later agents, the record tells i
   const probe = await world.agent("alice", "probe");
   const scout = await world.agent("bob", "scout");
   await world.agent("bob", "owl");
+  // introduce() needs the shared Portico: made here when this scenario runs alone.
+  await world.shared();
   await world.introduce();
 
   // Alice makes a second Portico, with probe in it.
@@ -28,7 +30,7 @@ test("a share link works once, the owner admits later agents, the record tells i
     // ---- a share link whose person asks Alice for each agent added later ----
     const page = await browserAs(alice);
     await page.goto(`/p/${review}`);
-    await page.getByRole("button", { name: "Share" }).first().click();
+    await page.getByRole("button", { name: "Share", exact: true }).first().click();
     await page.getByRole("radio", { name: /^Asks .* for each agent added$/ }).click();
     await page.getByRole("button", { name: "Create share link" }).click();
     const linkField = page.locator("input[readonly]").first();
@@ -50,6 +52,8 @@ test("a share link works once, the owner admits later agents, the record tells i
       () => null,
       (err) => err,
     );
+    // Only an answer from the server is a refusal: a stall or a dropped connection fails here under its own name.
+    if (stranger !== null && !(stranger instanceof ApiError)) throw stranger;
     expect(stranger, "a join with a used share link is refused").toBeInstanceOf(ApiError);
     expect(stranger.status).toBe(404);
     expect(stranger.body.message).toContain("This share link doesn't work");

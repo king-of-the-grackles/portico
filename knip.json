@@ -32,7 +32,8 @@
         "smoke/boards/*.board.ts",
         "smoke/render.ts",
         "shots.ts",
-        "lib/teardown.ts"
+        "lib/teardown.ts",
+        "lib/*.test.ts"
       ],
       "project": ["**/*.ts"],
       "ignoreBinaries": ["ffmpeg", "fc-match"],

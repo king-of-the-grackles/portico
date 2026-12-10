@@ -33,7 +33,7 @@ test("a shared Portico joins two people's agents, and each person's own conversa
   const porticoId = page.url().split("/p/")[1]!;
 
   // ---- and shares it: a link for one more person ----
-  await page.getByRole("button", { name: "Share" }).first().click();
+  await page.getByRole("button", { name: "Share", exact: true }).first().click();
   await page.getByRole("button", { name: "Create share link" }).click();
   const linkField = page.locator("input[readonly]").first();
   await expect(linkField).toHaveValue(/\/share#.+/);
