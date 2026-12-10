@@ -32,7 +32,7 @@ defaults:
     shell: bash
 
 env:
-  # The same flyctl as deploy.yml; bump both together.
+  # The same flyctl as deploy.yml (`bun run rules` checks); bump both together.
   FLYCTL_VERSION: 0.5.12
   DEV_APP: portico-dev
   DEV_URL: https://dev.portico.chat
@@ -242,7 +242,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         if: inputs.run_e2e
         with:
-          # The same Bun as ci.yml and deploy.yml.
+          # The same Bun everywhere it is pinned, the Dockerfile too (`bun run rules` checks); bump them together.
           bun-version: 1.4.4
 
       - name: Install the suite and Chromium

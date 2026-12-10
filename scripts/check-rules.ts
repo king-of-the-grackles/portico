@@ -1,6 +1,6 @@
 // Written rules that a script can decide, so that neither a reviewer nor a sentence in CLAUDE.md has to.
 //
-//   bun run rules                                         the rules on the repository's files (1 to 3, and 5)
+//   bun run rules                                         the rules on the repository's files (1 to 3, and 5 to 7)
 //   bun scripts/check-rules.ts --pull-request <event.json>  a visible change names its flows (4), from a GitHub
 //                                                         pull_request event (.github/workflows/visible-change.yml)
 //
@@ -238,13 +238,182 @@ export async function importBoundaries(
   ];
 }
 
-/** Rules 1 to 3 and 5 on the repository's files. */
+/** "a", "a and b", "a, b and c". */
+const and = (items: string[]) =>
+  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+
+/** A version of a tool written down somewhere: the file, the line, and the version it names. */
+export type Pin = { tool: string; path: string; line: number; version: string };
+
+/** A version, its prerelease kept (1.4.4-beta.1 is not 1.4.4), and without a leading v. */
+const VERSION = String.raw`(\d+(?:\.\d+)*(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?)`;
+const NUMBER = `v?${VERSION}`;
+/** A container image's variant, which names the same version: oven/bun:1.4.4-alpine is Bun 1.4.4. */
+const IMAGE_VARIANT = /-(?:alpine|slim|debian|distroless)\b.*$/;
+
+/**
+ * How each tool's version is pinned, by pattern rather than by a list of files, so that a new workflow or Dockerfile is
+ * covered without editing the rule. The first group is the version, without a leading v; a tag such as `latest` or a
+ * `${{ env.X }}` reference pins nothing. `step` is an action whose step names the version in `with: version:`.
+ */
+const PINS: { tool: string; lines: RegExp[]; step?: RegExp }[] = [
+  {
+    tool: "Bun",
+    lines: [
+      new RegExp(String.raw`\boven/bun:${NUMBER}`), // FROM oven/bun:1.4.4, a container image
+      new RegExp(String.raw`\bbun-version\s*:\s*["']?${NUMBER}`), // oven-sh/setup-bun's input
+      new RegExp(String.raw`\bBUN_VERSION\s*[:=]\s*["']?${NUMBER}`), // an env or ARG
+      new RegExp(String.raw`\bbun-v${VERSION}`), // bun-v1.4.4: bun.sh/install's argument, a release download
+      new RegExp(String.raw`"packageManager"\s*:\s*"bun@${NUMBER}`),
+    ],
+  },
+  {
+    tool: "flyctl",
+    lines: [
+      new RegExp(String.raw`\bFLYCTL_VERSION\s*[:=]\s*["']?${NUMBER}`), // an env or ARG
+      new RegExp(String.raw`\bflyio/flyctl:${NUMBER}`), // a container image
+      new RegExp(String.raw`fly\.io/install\.sh\s*\|\s*sh\s+-s\s+(?:--\s+)?${NUMBER}`), // the install script's argument
+    ],
+    step: /\buses\s*:\s*["']?superfly\/flyctl-actions\/setup-flyctl@/,
+  },
+];
+
+/** The `version:` lines of each workflow step that uses the action, wherever in the step its `uses:` is. */
+function stepVersions(file: SourceFile, action: RegExp): Map<number, string> {
+  const lines = file.text.split(/\r?\n/);
+  const dash = (text: string) => /^(\s*)-\s/.exec(text)?.[1]?.length ?? -1; // the indent of a list item, or -1
+  const found = new Map<number, string>();
+  lines.forEach((text, i) => {
+    const key = text.search(action);
+    if (key < 0) return;
+    let start = i; // the list item, `- uses:` or `- name:`, that holds this `uses:`
+    while (start >= 0 && !(dash(lines[start]!) >= 0 && dash(lines[start]!) < key)) start--;
+    if (start < 0) return;
+    const depth = dash(lines[start]!);
+    for (let k = start; k < lines.length; k++) {
+      const line = lines[k]!;
+      const indent = line.length - line.trimStart().length;
+      if (k > start && line.trim() && !line.trimStart().startsWith("#") && indent <= depth) break;
+      const version = new RegExp(String.raw`^[\s-]*version\s*:\s*["']?${NUMBER}`).exec(line)?.[1];
+      if (version) found.set(k + 1, version);
+    }
+  });
+  return found;
+}
+
+/** Every place a version of Bun or flyctl is pinned, tool by tool, in the order of the files and their lines. */
+export function pinnedVersions(files: SourceFile[]): Pin[] {
+  return PINS.flatMap(({ tool, lines, step }) =>
+    files.flatMap((f) => {
+      const found = step ? stepVersions(f, step) : new Map<number, string>();
+      f.text.split(/\r?\n/).forEach((text, i) => {
+        const version = lines.map((p) => p.exec(text)?.[1]).find(Boolean);
+        if (version) found.set(i + 1, version.replace(IMAGE_VARIANT, ""));
+      });
+      return [...found]
+        .sort(([a], [b]) => a - b)
+        .map(([line, version]) => ({ tool, path: f.path, line, version }));
+    }),
+  );
+}
+
+/**
+ * Rule 6: every place that pins Bun names the same version, and the same for flyctl. A place whose version is not the
+ * one most places pin fails at its line, with every other place and the version there.
+ */
+export function pinnedVersionsAgree(files: SourceFile[]): Finding[] {
+  const pins = pinnedVersions(files);
+  return PINS.flatMap(({ tool }) => {
+    const byVersion = new Map<string, Pin[]>();
+    for (const p of pins.filter((p) => p.tool === tool))
+      byVersion.set(p.version, [...(byVersion.get(p.version) ?? []), p]);
+    if (byVersion.size < 2) return [];
+    const common = [...byVersion.keys()].reduce((a, b) =>
+      byVersion.get(b)!.length > byVersion.get(a)!.length ? b : a,
+    );
+    return [...byVersion]
+      .filter(([version]) => version !== common)
+      .flatMap(([version, here]) => {
+        const others = [...byVersion]
+          .filter(([v]) => v !== version)
+          .map(([v, ps]) => `${v} at ${and(ps.map((p) => `${p.path}:${p.line}`))}`)
+          .join("; ");
+        return here.map((p) => ({
+          path: p.path,
+          line: p.line,
+          message: `${tool} ${version} here, but ${others}: pin one ${tool} everywhere, so set this to ${common}, or set all the others to ${version} in the same change.`,
+        }));
+      });
+  });
+}
+
+/** The files whose paragraph "Checks before a pull request:" names the same commands. */
+const CHECKS_DOCS = ["CLAUDE.md", "CONTRIBUTING.md"];
+
+/**
+ * The paragraph "Checks before a pull request: ..." in a file: its first line, and the commands it names. A command is a
+ * code span after the colon, with the folder of an "in `e2e/`" after it, so the prose around them may differ.
+ */
+export function checksLine(file: SourceFile): { line: number; commands: string[] } | null {
+  const lines = file.text.split(/\r?\n/);
+  const start = lines.findIndex((l) => /^[\s>*-]*checks before a pull request\s*:/i.test(l));
+  if (start < 0) return null;
+  let end = start + 1;
+  while (end < lines.length && lines[end]!.trim()) end++;
+  const text = lines
+    .slice(start, end)
+    .join(" ")
+    .replace(/^[^:]*:/, "");
+  const span = (s: string) => s.replace(/\s+/g, " ").trim();
+  const commands = [...text.matchAll(/`([^`]+)`(?:\s+in\s+`([^`]+)`)?/g)].map(([, command, dir]) =>
+    dir
+      ? `\`${span(command!)}\` in \`${span(dir).replace(/\/*$/, "/")}\``
+      : `\`${span(command!)}\``,
+  );
+  return { line: start + 1, commands };
+}
+
+/** Rule 7: CLAUDE.md and CONTRIBUTING.md name the same commands to run before a pull request, in any words or order. */
+export function checksLinesMatch(files: SourceFile[]): Finding[] {
+  const docs = CHECKS_DOCS.flatMap((path) => {
+    const f = files.find((f) => f.path === path);
+    return f ? [{ path, read: checksLine(f) }] : [];
+  });
+  if (docs.length < 2) return [];
+  return docs.flatMap(({ path, read }, i) => {
+    const other = docs[1 - i]!;
+    if (!other.read) return []; // Reported on the other file, or neither has the paragraph.
+    const there = `${other.path}:${other.read.line}`;
+    if (!read)
+      return [
+        {
+          path,
+          line: 0,
+          message: `has no paragraph "Checks before a pull request: ...": add one naming the commands ${there} names.`,
+        },
+      ];
+    const lacks = other.read.commands.filter((c) => !read.commands.includes(c));
+    if (lacks.length === 0) return [];
+    const them = lacks.length > 1 ? "them" : "it";
+    return [
+      {
+        path,
+        line: read.line,
+        message: `The checks before a pull request here leave out ${and(lacks)}, which ${there} names: ${CHECKS_DOCS.join(" and ")} name the same commands, so add ${them} here or take ${them} out there.`,
+      },
+    ];
+  });
+}
+
+/** Rules 1 to 3 and 5 to 7 on the repository's files. */
 export async function checkFiles(files: SourceFile[], known = KNOWN_CROSSINGS): Promise<Finding[]> {
   return [
     ...noKillByName(files),
     ...noFixedPorts(files),
     ...deployOnlyInWorkflows(files),
     ...(await importBoundaries(files, known)),
+    ...pinnedVersionsAgree(files),
+    ...checksLinesMatch(files),
   ];
 }
 
