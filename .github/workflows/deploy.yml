@@ -459,11 +459,13 @@ jobs:
     # very worst, without a migration: two builds 17 minutes, release 10.5, smoke check 8, rollback 15.5, the rest
     # about 2: 53. With a migration: the snapshot 16 more and no rollback: 53.5.
     timeout-minutes: 70
-    # actions, checks: to read this run's jobs and review history (scripts/deploy/approved-by-person.sh).
+    # actions, checks, deployments: to read this run's jobs, their deployments and the review history
+    # (scripts/deploy/approved-by-person.sh).
     permissions:
       contents: read
       actions: read
       checks: read
+      deployments: read
     # Production's FLY_API_TOKEN: from the environment without a reviewer (gate.sh), or from the gate's own.
     environment: ${{ needs.plan-production.outputs.deploy_environment }}
     # A deploy that has started is never cancelled, and two never run together.
@@ -487,7 +489,8 @@ jobs:
           persist-credentials: false
 
       # Unless the plan says 'no migration' and asked nobody: GitHub's own record must show that the approval job
-      # of this try ran in the gate's environment and that a person approved it there. Read-only, no secret.
+      # of this try got through the gate's environment and that every approval there was a person's, one for each
+      # time through in this run. Read-only, no secret.
       - name: A person approved this try, when one had to
         id: approved
         env:

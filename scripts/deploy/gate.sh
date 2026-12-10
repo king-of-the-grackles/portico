@@ -73,7 +73,15 @@ repo_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}"
 # Why a person is asked; empty when nobody needs to be. The first one that holds is the one the summary gives.
 kind=""
 why=""
+# The artifact's name carries the flows, so a recording of other flows than the plan names does not count. Looked
+# up whatever else the plan says: a migration that users will see was recorded too, and its summary links it.
+artifact="$RECORDING.${SMOKE_FLOWS// /.}"
 recording=""
+if [ "$visible" = "true" ] && [ -n "${SMOKE_FLOWS:-}" ]; then
+  recording="$(api "actions/runs/${GITHUB_RUN_ID:-none}/artifacts" 2>/dev/null \
+    | jq -r --arg name "$artifact" '[.artifacts[] | select(.name == $name and .expired != true) | .id][0] // empty' 2>/dev/null)" || recording=""
+  [[ "$recording" =~ ^[0-9]+$ ]] || recording=""
+fi
 if [ "${MIGRATION:-}" = "true" ]; then
   kind="migration"
   why="the database may change: ${PLAN_REASON:-no reason was given}."
@@ -81,17 +89,12 @@ elif [ "$migration" = "true" ]; then
   kind="migration"
   why="the plan could not be read (migration='${MIGRATION:-}'), so the deploy counts as a migration."
 elif [ "$visible" = "true" ]; then
-  # The artifact's name carries the flows, so a recording of other flows than the plan names does not count.
-  artifact="$RECORDING.${SMOKE_FLOWS// /.}"
   if [ -z "${SMOKE_FLOWS:-}" ]; then
     why="users will see a change and the flows to record could not be named (${VISIBLE_REASON:-no reason was given}), so nothing was recorded on dev."
   elif [ "${SMOKE_FLOWS_COMPLETE:-}" != "true" ]; then
     why="users will see a change and only some of its flows could be named (${SMOKE_FLOWS}; ${VISIBLE_REASON:-no reason was given}), so a recording would not show all of it."
-  else
-    recording="$(api "actions/runs/${GITHUB_RUN_ID:-none}/artifacts" 2>/dev/null \
-      | jq -r --arg name "$artifact" '[.artifacts[] | select(.name == $name and .expired != true) | .id][0] // empty' 2>/dev/null)" || recording=""
-    [[ "$recording" =~ ^[0-9]+$ ]] || recording=""
-    [ -n "$recording" ] || why="users will see a change and this run has no artifact '$artifact': the flows (${SMOKE_FLOWS}) were not recorded on dev."
+  elif [ -z "$recording" ]; then
+    why="users will see a change and this run has no artifact '$artifact': the flows (${SMOKE_FLOWS}) were not recorded on dev."
   fi
   [ -z "$why" ] || kind="visible change with no recording"
 fi

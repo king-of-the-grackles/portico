@@ -365,6 +365,17 @@ describe("scripts/deploy/gate.sh", () => {
       "Recorded on dev before this, flows: join share. [The recording](https://github.com/o/r/actions/runs/77/artifacts/9)",
     );
     expect(r.summary).not.toContain("smoke.sh");
+    // A migration that users will see waits all the same, and its summary links what dev recorded.
+    const both = gate(today, {
+      migration: "true",
+      visible: "true",
+      flows: "join share",
+      artifacts: recorded,
+    });
+    expect(both.output).toBe(WAITS);
+    expect(both.summary).toContain(
+      "[The recording](https://github.com/o/r/actions/runs/77/artifacts/9)",
+    );
     const WAITS_UNSEEN = out(
       "production-migration",
       "production",
@@ -548,6 +559,16 @@ describe("scripts/deploy/gate.sh", () => {
 describe("scripts/deploy/approved-by-person.sh", () => {
   type Answers = Record<string, unknown>;
   const GATE = "production-migration";
+  const by = (login: string, type = "User") => ({
+    state: "approved",
+    user: { login, type },
+    environments: [{ name: GATE }],
+  });
+  const asked = (id: number, conclusion = "success") => ({
+    id,
+    name: "Wait for the approval",
+    conclusion,
+  });
   /** GitHub's answers for run 7, try 2: the approval job ran in this try, in the gate's environment, and a person approved. */
   const ok: Answers = {
     [`environments_${GATE}`]: reviewed,
@@ -569,10 +590,11 @@ describe("scripts/deploy/approved-by-person.sh", () => {
         },
       ],
     },
-    "check-runs_55": { deployment: { environment: GATE } },
-    actions_runs_7_approvals: [
-      { state: "approved", user: { login: "sam", type: "User" }, environments: [{ name: GATE }] },
-    ],
+    "check-runs_55": { id: 55, deployment: { id: 900, environment: GATE } },
+    // The approval jobs of every try: the first try asked nobody.
+    actions_runs_7_jobs: { total_count: 2, jobs: [asked(45, "skipped"), asked(55)] },
+    deployments_900_statuses: [{ state: "success" }, { state: "queued" }, { state: "waiting" }],
+    actions_runs_7_approvals: [by("sam")],
   };
   function approved(
     answers: Answers,
@@ -661,6 +683,45 @@ describe("scripts/deploy/approved-by-person.sh", () => {
       expect(r.stderr).toContain("an approval of an earlier try does not count");
     }
     expect(approved({ ...ok, actions_runs_7_attempts_2: { run_started_at: null } }).code).toBe(1);
+  });
+
+  test("a new approval job with an old review: each time through the gate needs its own approval by a person", () => {
+    // The first try's approval job got through the gate too (job 45, deployment 800), then the deploy failed.
+    const twice = (
+      reviews: unknown[],
+      first: unknown = [{ state: "in_progress" }, { state: "waiting" }],
+    ) => ({
+      ...ok,
+      actions_runs_7_jobs: { total_count: 2, jobs: [asked(45), asked(55)] },
+      "check-runs_45": { id: 45, deployment: { id: 800, environment: GATE } },
+      deployments_800_statuses: first,
+      actions_runs_7_approvals: reviews,
+    });
+    // A person approved the first try; a bot let the second through, with an entry in the history or with none.
+    const bot = approved(twice([by("sam"), by("some-app[bot]", "Bot")]));
+    expect(bot.code).toBe(1);
+    expect(bot.stderr).toContain("an approval of 'production-migration' that is not by a person");
+    const none = approved(twice([by("sam")]));
+    expect(none.code).toBe(1);
+    expect(none.stderr).toContain("got through 'production-migration' 2 time(s)");
+    expect(none.summary).toContain("Nothing was deployed.");
+    // More approvals than times through stops too. A person each time lets it go on.
+    expect(approved({ ...ok, actions_runs_7_approvals: [by("sam"), by("kim")] }).code).toBe(1);
+    expect(approved(twice([by("sam"), by("kim")])).stdout).toContain("Approved by kim, sam in");
+    // The first try's request was withdrawn while it waited: it never got through, so it is not counted.
+    expect(approved(twice([by("sam")], [{ state: "error" }, { state: "waiting" }])).code).toBe(0);
+    // Whatever GitHub does not say about the earlier try, or a list of jobs that is cut short, stops this one.
+    for (const first of [null, [], { message: "Not Found" }])
+      expect(approved(twice([by("sam"), by("kim")], first)).code).toBe(1);
+    expect(approved({ ...twice([by("sam"), by("kim")]), "check-runs_45": {} }).code).toBe(1);
+    // Got through another environment in the first try (the plan said 'no migration' then): not counted here.
+    const other = { id: 45, deployment: { id: 800, environment: "production" } };
+    expect(approved({ ...twice([by("sam")]), "check-runs_45": other }).code).toBe(0);
+    for (const jobs of [
+      { total_count: 120, jobs: [asked(55)] },
+      { total_count: 0, jobs: [] },
+    ])
+      expect(approved({ ...ok, actions_runs_7_jobs: jobs }).code).toBe(1);
   });
 
   test("an approval of another environment does not count", () => {
@@ -1221,7 +1282,7 @@ describe("the Deploy workflow's one wait in front of production", () => {
     );
     const production = job("deploy-production");
     expect(production).toContain(
-      "    permissions:\n      contents: read\n      actions: read\n      checks: read\n",
+      "    permissions:\n      contents: read\n      actions: read\n      checks: read\n      deployments: read\n",
     );
     for (const name of ["MIGRATION", "GATE_ENVIRONMENT", "APPROVAL"])
       expect(production).toMatch(
