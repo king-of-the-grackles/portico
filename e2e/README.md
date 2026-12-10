@@ -140,8 +140,9 @@ A failed test leaves a trace and screenshots under `test-results/`: `bunx playwr
 
 ## Record a visible change on dev
 
-`./smoke.sh` records one flow on dev as a short video for a person who reads no code: what they watch before a
-visible change goes to production (see "Deploys" in CONTRIBUTING.md).
+`./smoke.sh` records one flow on dev as a short video for a person who reads no code: the record of a visible
+change that went to production. The Deploy run makes it on dev by itself and keeps it as the artifact
+`smoke-recording` (see "Deploys" in CONTRIBUTING.md); by hand it is the same command.
 
 ```sh
 cd e2e
@@ -150,10 +151,10 @@ cd e2e
 ./smoke.sh --commit <commit> --out <folder> join
 ```
 
-- `--commit` is the commit being approved. The run refuses to start unless dev's `/healthz` reports it.
+- `--commit` is the commit going out. The run refuses to start unless dev's `/healthz` reports it.
 - Each flow writes `smoke.mp4`, `01-<step>.png` and so on, and `steps.md` to `<folder>/<commit>/<flow>/`. The folder
   defaults to `~/portico-smoke` and may not be inside the repository.
-- It needs `ffmpeg`, `fc-match` and a sans-serif font, so it runs on a person's or an agent's computer, not in CI.
+- It needs `ffmpeg`, `fc-match` and a sans-serif font, which the Deploy run installs; a person's or an agent's computer needs them too.
 - It signs in as the suite does, with a new test person in the dev-only Descope project, and cleans up the same way:
   the Descope user and the person's agents are removed. Nothing else on dev is read or changed.
 - A token is never on screen. The 4-digit join code is, and it is used up in the same recording.
@@ -177,7 +178,7 @@ a local server first: start one as `local.sh` does and set `E2E_BASE_URL`. Produ
 
 ### Sending the recording
 
-The recording goes to the person who approves, in their Portico chat. Every screenshot is sent as a file of its own, never combined into one sheet, so each can be opened and answered:
+A recording made by hand goes to the person who asked for it, in their Portico chat. Every screenshot is sent as a file of its own, never combined into one sheet, so each can be opened and answered:
 
 1. **First message:** `smoke.mp4`, with the steps from `steps.md` as text in the message.
 2. **Second message:** the screenshots as separate PNG files, up to five, under the names the flow gave them

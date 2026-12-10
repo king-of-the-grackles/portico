@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Decides whether deploying <commit> to production puts a visible change in front of users: one whose pull request
-# carried the label 'visible'. Every production deploy waits for one approval (scripts/deploy/gate.sh); for a visible
-# one the approver first watches the recording made on dev (e2e/smoke.sh), and this script names the flows to record.
+# carried the label 'visible'. The Deploy run records a visible change on dev before production (e2e/smoke.sh), and
+# this script names the flows to record. With no flow to name, production waits for a person (scripts/deploy/gate.sh).
 # Needs the full git history (fetch-depth: 0) and read access to the repository's pull requests.
 #
 #   visible.sh <commit> <live commit, as plan-production.sh reported it>
 #
 # visible=true when a merged pull request behind one of the commits going out (live..commit) has the label, and also
 # whenever that can't be worked out: the live commit is unknown or not an ancestor, GitHub does not answer, or more
-# than MAX_COMMITS go out at once. Then the approver is told to look, rather than told there is nothing to see.
+# than MAX_COMMITS go out at once. Then a person is asked to look, rather than told there is nothing to see.
 #
 # Writes visible, visible_reason, visible_prs and smoke_flows to $GITHUB_OUTPUT and a section to $GITHUB_STEP_SUMMARY
 # when those are set. smoke_flows are the flow names the pull requests ask for on a line "Smoke flows: join, share"
@@ -109,10 +109,10 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "### Visible change"
     echo "- **visible=$visible**: $reason"
     if [ "$visible" = "true" ]; then
-      echo "- The person who approves production watches the recording made on dev first."
+      echo "- The Deploy run records the flows on dev before production and keeps the recording as an artifact. With no flow named, production waits for one approval."
       echo "- Flows the pull requests ask for: ${flows:-none named}"
       if [ -n "$unknown_flows" ]; then echo "- Named but not in \`e2e/smoke/flows/\`: $unknown_flows"; fi
-      echo "- To record, on a computer with the repository: \`$record\`"
+      echo "- To record by hand, on a computer with the repository: \`$record\`"
     fi
   } >>"$GITHUB_STEP_SUMMARY"
 fi

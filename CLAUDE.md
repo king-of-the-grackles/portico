@@ -11,7 +11,7 @@ Checks before a pull request: `bun run typecheck`, `bun run lint`, `bun run dead
   join, that prints its address and a sign-in cookie per person for the headless browser. `e2e/preview.sh stop` when
   done. See `e2e/README.md`.
 - **`dev.portico.chat` and `app.portico.chat` are deployed only by workflows.** The Deploy workflow
-  (`.github/workflows/deploy.yml`) deploys both from `main`, after CI passes. Production always waits there for one approval by a person; agents never approve it.
+  (`.github/workflows/deploy.yml`) deploys both from `main`, after CI passes. A deploy with no migration goes to production with nobody asked; one that may change the database waits there for one approval by a person, and agents never approve it.
   A branch never goes to production. A branch goes on dev only through the workflow "Deploy a branch to dev"
   (`gh workflow run deploy-dev-branch.yml --ref main -f branch=<branch>`, see CONTRIBUTING.md), never by hand: a
   hand-deployed branch with a migration broke the pipeline. That workflow refuses a branch that changes the database
@@ -42,10 +42,10 @@ Checks before a pull request: `bun run typecheck`, `bun run lint`, `bun run dead
 - **Label it `visible`** when a user would see or do something differently: a screen, its wording, a flow, an email.
   The check "Visible change" (`scripts/check-rules.ts`) then wants a line `Smoke flows: join` naming flows in
   `e2e/smoke/flows/`; when none shows the change, add or edit one in the same pull request (see `e2e/README.md`).
-- **What the label does:** after the merge the Deploy workflow puts the commit on dev, runs the browser suite, and then
-  waits for a person's approval, as every production deploy does. For a labelled change the flows are recorded on dev
-  with `e2e/smoke.sh --commit <commit> <flows>` (the run's summary prints the line) and the person watches the
-  recording before approving production.
+- **What the label does:** after the merge the Deploy workflow puts the commit on dev, runs the browser suite, records the
+  named flows on dev with `e2e/smoke.sh` and keeps the recording as the run's artifact `smoke-recording`. Nobody watches
+  it first: with no migration the change then goes to production unasked. When the flows can't be named, the deploy
+  waits for a person's approval instead.
 - Code, tests, deploy scripts and docs that leave every screen and email as it was are not visible: no label.
 
 ## Text that agents and scripts read word for word

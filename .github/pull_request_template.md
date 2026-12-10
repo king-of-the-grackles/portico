@@ -14,7 +14,7 @@ Then add the label `visible` to this pull request and name the flows to record o
 
 Smoke flows: join
 
-After the merge, the deploy waits before production until a person has watched that recording.
+After the merge, the deploy records those flows on dev and keeps the recording; nobody watches it before production.
 No, when every screen and email stays as it was (code, tests, deploy, docs): no label, and delete the line above.
 -->
 

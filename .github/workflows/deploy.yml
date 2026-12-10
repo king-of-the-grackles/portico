@@ -2,7 +2,8 @@ name: Deploy
 # The commit in the title: scripts/deploy/newest-passed.sh reads it there to withdraw older approval requests.
 run-name: Deploy ${{ github.event.workflow_run.head_sha || github.sha }}
 
-# Dev first, the browser suite against dev, then production, which always waits for one approval by a person.
+# Dev first, the browser suite against dev, then production. A deploy that may change the database waits for one
+# approval by a person; every other deploy goes out with nobody asked (the gate script in scripts/deploy decides).
 # A run that waits for its approval holds nothing a newer commit needs. See "Deploys" in CONTRIBUTING.md.
 on:
   # Runs after CI has passed for a push to main. Never for a pull request.
@@ -57,6 +58,10 @@ jobs:
     # Only a backstop: the steps that can hang carry their own limits, 50 minutes together at the very worst.
     timeout-minutes: 90
     environment: dev
+    # pull-requests: to read which pull requests carried the label 'visible' (the flows recorded below).
+    permissions:
+      contents: read
+      pull-requests: read
     # A run in progress is never cancelled. Of the runs waiting behind it, GitHub keeps the last to arrive.
     concurrency:
       group: deploy
@@ -67,6 +72,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.DEPLOY_SHA }}
+          # The whole history: the flows to record are read from the commits since the one live on production.
+          fetch-depth: 0
           persist-credentials: false
 
       # Dev only ever gets the head of main, asked while this job holds dev. So dev never goes backwards: a newer
@@ -221,6 +228,48 @@ jobs:
       - name: Dev ran this commit to the end of the suite
         run: scripts/deploy/wait-healthz.sh "$DEV_URL" "$DEPLOY_SHA" 60
 
+      # A change users can see is recorded here, while dev still runs this commit and this job holds dev: nobody
+      # watches it before production any more, it is kept as this run's artifact. The flows are worked out as the
+      # plan will work them out, from the same two scripts, with a token that only reads; no secret in this step.
+      - name: Flows to record for a visible change
+        id: flows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          GITHUB_OUTPUT="$RUNNER_TEMP/plan" GITHUB_STEP_SUMMARY="" scripts/deploy/plan-production.sh "$DEPLOY_SHA" "$PRODUCTION_URL"
+          live="$(sed -n 's/^live_commit=//p' "$RUNNER_TEMP/plan")"
+          GITHUB_STEP_SUMMARY="" scripts/deploy/visible.sh "$DEPLOY_SHA" "$live"
+
+      - name: Install ffmpeg and a font for the recording
+        if: steps.flows.outputs.smoke_flows != ''
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fontconfig fonts-dejavu-core
+
+      # Holds the two dev-only Descope secrets the suite's step holds, and no other. A flow that fails fails the job,
+      # so nothing goes to production. With no flow named nothing is recorded, and gate.sh asks a person instead.
+      - name: Record the visible change on dev
+        id: record
+        if: steps.flows.outputs.smoke_flows != ''
+        working-directory: e2e
+        env:
+          DESCOPE_PROJECT_ID: ${{ secrets.DESCOPE_PROJECT_ID }}
+          DESCOPE_MANAGEMENT_KEY: ${{ secrets.DESCOPE_MANAGEMENT_KEY }}
+          SMOKE_FLOWS: ${{ steps.flows.outputs.smoke_flows }}
+        run: |
+          read -ra flows <<<"$SMOKE_FLOWS"
+          ./smoke.sh --commit "$DEPLOY_SHA" --out "$RUNNER_TEMP/smoke" "${flows[@]}"
+
+      # The name is the one gate.sh looks for (RECORDING) before it lets a visible change go out with nobody asked.
+      - name: Upload the recording
+        id: recording
+        if: steps.flows.outputs.smoke_flows != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-recording
+          path: ${{ runner.temp }}/smoke/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
+
       # Always, whatever happened above. Test people left behind in dev are clutter, so a failed cleanup warns
       # instead of stopping a deploy whose suite passed.
       - name: Clean up test people and agents
@@ -244,12 +293,18 @@ jobs:
         if: always() && steps.install.outcome == 'success'
         env:
           RESULT: ${{ steps.suite.outcome }}
+          SMOKE_FLOWS: ${{ steps.flows.outputs.smoke_flows }}
+          RECORD_OUTCOME: ${{ steps.record.outcome }}
+          RECORDING_URL: ${{ steps.recording.outputs.artifact-url }}
         run: |
           {
             echo "### Browser suite against dev: $RESULT"
             echo "- Target: $E2E_BASE_URL at commit \`$DEPLOY_SHA\`"
             echo "- One run, no second try."
             echo "- Traces and screenshots of failed tests are in the \`e2e-test-results\` artifact."
+            if [ -n "$SMOKE_FLOWS" ]; then
+              echo "- Visible change, flows \`$SMOKE_FLOWS\` recorded on dev: ${RECORD_OUTCOME:-not run}. ${RECORDING_URL:+[The recording]($RECORDING_URL) is the artifact \`smoke-recording\`.}"
+            fi
           } >>"$GITHUB_STEP_SUMMARY"
 
   # The suite passed: this commit becomes the newest that has, in the one record of that (the branch deploy/passed,
@@ -287,7 +342,8 @@ jobs:
     needs: newest-passed
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Reads which pull requests the commits came from and the settings of the environments production uses.
+    # Reads which pull requests the commits came from, the settings of the environments production uses, and whether
+    # this run has the recording of a visible change.
     permissions:
       contents: read
       pull-requests: read
@@ -302,6 +358,8 @@ jobs:
       smoke_flows: ${{ steps.visible.outputs.smoke_flows }}
       gate_environment: ${{ steps.gate.outputs.gate_environment }}
       deploy_environment: ${{ steps.gate.outputs.deploy_environment }}
+      approval: ${{ steps.gate.outputs.approval }}
+      approval_reason: ${{ steps.gate.outputs.approval_reason }}
       attempt: ${{ steps.newest.outputs.attempt }}
     steps:
       - uses: actions/checkout@v7
@@ -315,8 +373,8 @@ jobs:
         id: plan
         run: scripts/deploy/plan-production.sh "$DEPLOY_SHA" "$PRODUCTION_URL"
 
-      # A change users can see (a pull request with the label 'visible') is recorded on dev and watched before the
-      # approval. This step only works out whether there is one and which flows to record.
+      # A change users can see (a pull request with the label 'visible') was recorded on dev by the job 'dev'. This
+      # step works out again whether there is one and which flows it names.
       - name: Look for a visible change
         id: visible
         env:
@@ -324,8 +382,9 @@ jobs:
           LIVE_COMMIT: ${{ steps.plan.outputs.live_commit }}
         run: scripts/deploy/visible.sh "$DEPLOY_SHA" "$LIVE_COMMIT"
 
-      # Picks the environment production waits in and writes, to this run's summary, what the approver is approving.
-      # This step fails, and nothing reaches production, when no environment has a required reviewer.
+      # Decides whether a person is asked (a migration, a plan that can't be read, a visible change with no
+      # recording) or nobody is, picks the environments, and writes what goes out to this run's summary. This step
+      # fails, and nothing reaches production, when a person must be asked and no environment has a required reviewer.
       - name: Check the gate and say what is waiting
         id: gate
         env:
@@ -348,10 +407,11 @@ jobs:
           scripts/deploy/newest-passed.sh is "$DEPLOY_SHA"
           echo "attempt=$GITHUB_RUN_ATTEMPT" >>"$GITHUB_OUTPUT"
 
-  # Every production deploy waits here, once, for a person: plain, visible, migration or all of them. The job's
-  # environment has a required reviewer (scripts/deploy/gate.sh checked that); GitHub starts the job only after the
-  # approval. What is being approved is in the summary of 'Plan production'.
-  # The wait is a job of its own, with no secret. The run of a newer commit that passes the suite
+  # A deploy that may change the database waits here, once, for a person: the job's environment then has a required
+  # reviewer (scripts/deploy/gate.sh checked that) and GitHub starts the job only after the approval. Every other
+  # deploy passes straight through, in the environment without a reviewer. Which it is, and what goes out, is in the
+  # summary of 'Plan production'. The job runs on both paths, so the tries, the group and the sweep work as one.
+  # A job of its own, with no secret. The run of a newer commit that passes the suite
   # cancels this run; if this is approved in that same moment, the deploy job below stops by itself.
   approve-production:
     name: Wait for the approval
@@ -379,18 +439,25 @@ jobs:
   deploy-production:
     name: Deploy to production
     needs: [plan-production, approve-production]
-    # Only after the approval, in the try of the run in which it was given (when this job alone is run again, GitHub
-    # keeps the approval job's old result). Never always() or !cancelled(): no approval must skip this job.
+    # Only after the approval job, in the try of the run in which it passed (when this job alone is run again, GitHub
+    # keeps the approval job's old result). Never always() or !cancelled(): no approval must skip this job. The last
+    # line: anything but a plain 'no migration' deploys only when gate.sh put the approval job behind a reviewer.
     if: >-
       needs.plan-production.result == 'success'
       && needs.approve-production.result == 'success'
       && needs.approve-production.outputs.attempt == format('{0}', github.run_attempt)
       && contains(fromJSON('["production", "production-migration"]'), needs.plan-production.outputs.deploy_environment)
+      && (needs.plan-production.outputs.migration == 'false' || needs.plan-production.outputs.approval == 'person')
     runs-on: ubuntu-latest
     # Only a backstop: the steps that can hang carry their own limits, so the rollback is never what gets cut. At the
     # very worst, without a migration: two builds 17 minutes, release 10.5, smoke check 8, rollback 15.5, the rest
     # about 2: 53. With a migration: the snapshot 16 more and no rollback: 53.5.
     timeout-minutes: 70
+    # actions, checks: to read this run's jobs and review history (scripts/deploy/approved-by-person.sh).
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     # Production's FLY_API_TOKEN: from the environment without a reviewer (gate.sh), or from the gate's own.
     environment: ${{ needs.plan-production.outputs.deploy_environment }}
     # A deploy that has started is never cancelled, and two never run together.
@@ -404,12 +471,22 @@ jobs:
       VISIBLE_REASON: ${{ needs.plan-production.outputs.visible_reason }}
       SMOKE_FLOWS: ${{ needs.plan-production.outputs.smoke_flows }}
       GATE_ENVIRONMENT: ${{ needs.plan-production.outputs.gate_environment }}
+      APPROVAL: ${{ needs.plan-production.outputs.approval }}
+      APPROVAL_REASON: ${{ needs.plan-production.outputs.approval_reason }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.DEPLOY_SHA }}
           fetch-depth: 0
           persist-credentials: false
+
+      # Unless the plan says 'no migration' and asked nobody: GitHub's own record must show that the approval job
+      # of this try ran in the gate's environment and that a person approved it there. Read-only, no secret.
+      - name: A person approved this try, when one had to
+        id: approved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/deploy/approved-by-person.sh "$GATE_ENVIRONMENT"
 
       # Production never goes backwards. Read-only, and before every step that holds a secret.
       - name: This commit is still ahead of what is live
@@ -450,7 +527,7 @@ jobs:
 
       - name: Snapshot the volume before a migration
         id: snapshot
-        if: env.MIGRATION == 'true'
+        if: env.MIGRATION != 'false'
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
@@ -545,6 +622,7 @@ jobs:
         if: always()
         env:
           RESULT: ${{ job.status }}
+          APPROVED_OUTCOME: ${{ steps.approved.outcome }}
           AHEAD_OUTCOME: ${{ steps.ahead.outcome }}
           NEWEST_OUTCOME: ${{ steps.newest.outcome }}
           PREVIOUS_IMAGE: ${{ steps.previous.outputs.image }}
@@ -556,33 +634,37 @@ jobs:
           ROLLBACK_OUTCOME: ${{ steps.rollback.outcome }}
           ROLLBACK_ACTION: ${{ steps.rollback.outputs.action }}
         run: |
-          # still-ahead.sh or newest-passed.sh has already written why; nothing below happened.
-          if [ "$AHEAD_OUTCOME" != "success" ] || [ "$NEWEST_OUTCOME" != "success" ]; then
+          # approved-by-person.sh, still-ahead.sh or newest-passed.sh has already written why; nothing below happened.
+          if [ "$APPROVED_OUTCOME" != "success" ] || [ "$AHEAD_OUTCOME" != "success" ] || [ "$NEWEST_OUTCOME" != "success" ]; then
             echo "Production was not touched: this job stopped before it deployed anything." >>"$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           {
-            echo "### Production deploy: $RESULT"
+            if [ "$APPROVAL" = "person" ]; then
+              echo "### Production deploy, after one approval (${APPROVAL_REASON:-migration}): $RESULT"
+              echo "- Approved by a person, once, in the environment \`$GATE_ENVIRONMENT\`."
+            else
+              echo "### Production deploy, without approval (no migration): $RESULT"
+            fi
             echo "- App: \`$PRODUCTION_APP\` ($PRODUCTION_URL)"
             echo "- Commit: \`$DEPLOY_SHA\`"
-            echo "- Approved by a person, once, in the environment \`$GATE_ENVIRONMENT\`."
             echo "- migration=$MIGRATION: $PLAN_REASON"
             echo "- visible=$VISIBLE: $VISIBLE_REASON"
             if [ "$VISIBLE" = "true" ]; then
-              echo "- Flows recorded on dev: ${SMOKE_FLOWS:-none named}"
+              echo "- Flows recorded on dev: ${SMOKE_FLOWS:-none named}. The recording is this run's artifact \`smoke-recording\`, when there is one."
             fi
             echo "- Image running before: \`${PREVIOUS_IMAGE:-not recorded}\`"
-            if [ "$MIGRATION" = "true" ]; then
+            if [ "$MIGRATION" != "false" ]; then
               echo "- Volume snapshot taken first: \`${SNAPSHOT_ID:-none}\` of volume \`${SNAPSHOT_VOLUME:-unknown}\`"
             fi
             echo "- Build: $BUILD_OUTCOME. Deploy: $DEPLOY_OUTCOME. Smoke check: $SMOKE_OUTCOME."
             if [ "$BUILD_OUTCOME" = "failure" ]; then
               echo
-              echo "**The image could not be built, in two tries. Production was not touched** and still runs \`$PREVIOUS_IMAGE\`. Commit \`$DEPLOY_SHA\` is not live. To try again, run all jobs of this run again: it goes through dev and asks once more."
+              echo "**The image could not be built, in two tries. Production was not touched** and still runs \`$PREVIOUS_IMAGE\`. Commit \`$DEPLOY_SHA\` is not live. To try again, run all jobs of this run again: it goes through dev and the gate once more."
             fi
             if [ "$DEPLOY_OUTCOME" = "failure" ] || [ "$SMOKE_OUTCOME" = "failure" ]; then
               echo
-              if [ "$MIGRATION" = "true" ]; then
+              if [ "$MIGRATION" != "false" ]; then
                 echo "**Production may be broken and was NOT rolled back.** This deploy may have changed the database, and the previous image would run old code on it. A person must decide: fix forward, or restore snapshot \`${SNAPSHOT_ID:-none}\` (volume \`${SNAPSHOT_VOLUME:-unknown}\`) and redeploy \`${PREVIOUS_IMAGE:-the previous image}\`."
               elif [ "$ROLLBACK_OUTCOME" = "success" ] && [ "$ROLLBACK_ACTION" = "none" ]; then
                 echo "**The deploy failed before it replaced the running image.** Production still runs \`$PREVIOUS_IMAGE\` and /healthz answers ok."
