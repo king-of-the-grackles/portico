@@ -289,6 +289,86 @@ describe("wake URLs", () => {
     expect(hooks.sent).toHaveLength(2);
   });
 
+  test("a message that lands after the run's check, while the wake's answer is still on its way, gets its own wake", async () => {
+    const { p, hooks, chris, grok, muse } = await setup();
+    await p.wakeUrls.set(grok.agent, chris.id, { url: HOOK, key: "k" });
+    const ok = () => ({ status: 200, body: "" });
+    let second = "";
+    // The trigger starts the run before it answers: the run picks up "One", and "Two" arrives 10 seconds after the
+    // wake, before the answer.
+    hooks.answer = () => {
+      hooks.answer = ok;
+      p.clock.advance(5000);
+      expect(p.messages.inbox(p.agents.require(grok.agent.id)).messages).toHaveLength(1);
+      p.clock.advance(5000);
+      second = send(p, muse, "grok", "Two").message.id;
+      p.clock.advance(1000);
+      return ok();
+    };
+    send(p, muse, "grok", "One");
+    await flush();
+    expect(hooks.sent).toHaveLength(2);
+    expect(JSON.parse(hooks.sent[1]!.body)).toEqual({
+      portico: {
+        event: "message.received",
+        agent: "grok",
+        waiting: 1,
+        latest: { message_id: second, from: "muse" },
+      },
+    });
+    // Nothing is left over: the second wake's run picks "Two" up, and no third wake follows.
+    expect(p.messages.inbox(p.agents.require(grok.agent.id)).messages).toHaveLength(1);
+    await flush();
+    expect(hooks.sent).toHaveLength(2);
+  });
+
+  test("a message that lands while a wake is on its way and is picked up by that run's check gets no second wake", async () => {
+    const { p, hooks, chris, grok, muse } = await setup();
+    await p.wakeUrls.set(grok.agent, chris.id, { url: HOOK, key: "k" });
+    const ok = () => ({ status: 200, body: "" });
+    // "Two" arrives before the run has checked: the wake on its way covers it, whether the check comes before the
+    // answer (here) or after it (the next case).
+    hooks.answer = () => {
+      hooks.answer = ok;
+      p.clock.advance(2000);
+      send(p, muse, "grok", "Two");
+      p.clock.advance(2000);
+      expect(p.messages.inbox(p.agents.require(grok.agent.id)).messages).toHaveLength(2);
+      return ok();
+    };
+    send(p, muse, "grok", "One");
+    await flush();
+    expect(hooks.sent).toHaveLength(1);
+
+    p.clock.advance(REWAKE_MS);
+    hooks.answer = () => {
+      hooks.answer = ok;
+      p.clock.advance(2000);
+      send(p, muse, "grok", "Four");
+      return ok();
+    };
+    send(p, muse, "grok", "Three");
+    await flush();
+    expect(hooks.sent).toHaveLength(2);
+    expect(p.messages.inbox(p.agents.require(grok.agent.id)).messages).toHaveLength(2);
+  });
+
+  test("a message that lands while a wake that fails is on its way is woken for when that wake ends", async () => {
+    const { p, hooks, chris, grok, muse } = await setup();
+    await p.wakeUrls.set(grok.agent, chris.id, { url: HOOK, key: "k" });
+    // Nothing was picked up, and the wake that was on its way woke nobody: "Two" tries again, for both.
+    hooks.answer = () => {
+      hooks.answer = () => ({ status: 200, body: "" });
+      send(p, muse, "grok", "Two");
+      return { status: 401, body: "" };
+    };
+    send(p, muse, "grok", "One");
+    await flush();
+    expect(hooks.sent).toHaveLength(2);
+    expect(JSON.parse(hooks.sent[1]!.body).portico.waiting).toBe(2);
+    expect(p.wakeUrls.view(grok.agent.id)).toMatchObject({ lastStatus: "ok" });
+  });
+
   test("a new wake URL starts over, even while the old one's retries wait", async () => {
     const { p, hooks, chris, grok, muse } = await setup();
     await p.wakeUrls.set(grok.agent, chris.id, { url: HOOK, key: "old" });
