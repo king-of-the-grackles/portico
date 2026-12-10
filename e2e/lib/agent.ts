@@ -16,16 +16,40 @@ export class ApiError extends Error {
 
 const REQUEST_TIMEOUT_MS = 45_000;
 
-/** fetch with a timeout whose error names the call that stalled, so a hung request doesn't use a test's whole budget unnamed. */
-async function timedFetch(method: string, url: string, init: RequestInit): Promise<Response> {
+/**
+ * fetch and read the whole answer under one timeout, so a call that stalls fails with its name instead of using a
+ * test's whole budget unnamed. When the answer had started, the error says its status: a stall while the body was
+ * still coming is the transport's, not the server's decision.
+ */
+async function timedRequest(
+  method: string,
+  url: string,
+  init: RequestInit,
+): Promise<{ status: number; body: any }> {
+  let status: number | null = null;
   try {
-    return await fetch(url, { ...init, method, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const res = await fetch(url, {
+      ...init,
+      method,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    status = res.status;
+    const text = await res.text();
+    let body: any = text;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {}
+    return { status, body };
   } catch (e) {
-    if (e instanceof Error && e.name === "TimeoutError")
-      throw new Error(
-        `${method} ${url.replace(BASE_URL, "")} stalled: no answer within ${REQUEST_TIMEOUT_MS / 1000} s`,
-      );
-    throw e;
+    // Read the name only: a timeout is a DOMException, which not every runtime makes an Error.
+    if ((e as { name?: unknown } | null)?.name !== "TimeoutError") throw e;
+    const where = `${method} ${url.replace(BASE_URL, "")}`;
+    const seconds = REQUEST_TIMEOUT_MS / 1000;
+    throw new Error(
+      status === null
+        ? `${where} stalled: no answer within ${seconds} s`
+        : `${where} stalled: it answered ${status}, but the rest of the answer didn't come within ${seconds} s`,
+    );
   }
 }
 
@@ -34,19 +58,13 @@ async function http(
   url: string,
   opts: { token?: string; body?: unknown } = {},
 ): Promise<{ status: number; body: any }> {
-  const res = await timedFetch(method, url.startsWith("http") ? url : `${BASE_URL}${url}`, {
+  return timedRequest(method, url.startsWith("http") ? url : `${BASE_URL}${url}`, {
     headers: {
       ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
       ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
     },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
-  const text = await res.text();
-  let body: any = text;
-  try {
-    body = text ? JSON.parse(text) : null;
-  } catch {}
-  return { status: res.status, body };
 }
 
 // ---- joining ----
@@ -463,7 +481,7 @@ async function httpWith(
   path: string,
   opts: { token: string; body?: unknown; headers?: Record<string, string> },
 ): Promise<{ status: number; body: any }> {
-  const res = await timedFetch(method, `${BASE_URL}${path}`, {
+  return timedRequest(method, `${BASE_URL}${path}`, {
     headers: {
       Authorization: `Bearer ${opts.token}`,
       ...(opts.body !== undefined ? { "Content-Type": "application/json" } : {}),
@@ -471,12 +489,6 @@ async function httpWith(
     },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
-  const text = await res.text();
-  let body: any = text;
-  try {
-    body = text ? JSON.parse(text) : null;
-  } catch {}
-  return { status: res.status, body };
 }
 
 /** POST /api/join with a public key: the join registers the key once the person allows it and the code comes with the key's proof. */
