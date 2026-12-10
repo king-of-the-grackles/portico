@@ -458,6 +458,7 @@ describe("rule 6: pinned tool versions agree", () => {
       "ARG BUN_VERSION=v1.4.4",
       'RUN curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.4"',
       "FROM oven/bun:latest",
+      "FROM oven/bun:1.4.4-alpine",
     ),
     file(
       "e2e/package.json",
@@ -499,6 +500,7 @@ describe("rule 6: pinned tool versions agree", () => {
       "Bun .github/workflows/new.yml:6 1.4.4",
       "Bun docker/dev.Dockerfile:1 1.4.4",
       "Bun docker/dev.Dockerfile:2 1.4.4",
+      "Bun docker/dev.Dockerfile:4 1.4.4",
       "Bun e2e/package.json:1 1.4.4",
       "flyctl .github/workflows/deploy.yml:2 0.5.12",
       "flyctl .github/workflows/other.yml:5 0.5.12",
@@ -517,8 +519,23 @@ describe("rule 6: pinned tool versions agree", () => {
     const findings = pinnedVersionsAgree([...bun, bumped, ...flyctl]);
     expect(where(findings)).toEqual([".github/workflows/ci.yml:3"]);
     expect(findings[0]!.message).toBe(
-      "Bun 1.4.5 here, but 1.4.4 at Dockerfile:2, .github/workflows/new.yml:6, docker/dev.Dockerfile:1, docker/dev.Dockerfile:2 and e2e/package.json:1: pin one Bun everywhere, so set this to 1.4.4, or set all the others to 1.4.5 in the same change.",
+      "Bun 1.4.5 here, but 1.4.4 at Dockerfile:2, .github/workflows/new.yml:6, docker/dev.Dockerfile:1, docker/dev.Dockerfile:2, docker/dev.Dockerfile:4 and e2e/package.json:1: pin one Bun everywhere, so set this to 1.4.4, or set all the others to 1.4.5 in the same change.",
     );
+  });
+
+  test("a prerelease is another version", () => {
+    const canary = [
+      file("package.json", '{ "packageManager": "bun@1.4.4-canary.1" }'),
+      file("scripts/install.sh", "curl -fsSL https://bun.sh/install | bash -s bun-v1.4.4-beta.2"),
+    ];
+    expect(pins(canary)).toEqual([
+      "Bun package.json:1 1.4.4-canary.1",
+      "Bun scripts/install.sh:1 1.4.4-beta.2",
+    ]);
+    expect(where(pinnedVersionsAgree([...bun, ...canary]))).toEqual([
+      "package.json:1",
+      "scripts/install.sh:1",
+    ]);
   });
 
   test("flyctl the same, a version written in a setup-flyctl step included", () => {

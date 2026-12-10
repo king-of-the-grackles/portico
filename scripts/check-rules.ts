@@ -245,7 +245,11 @@ const and = (items: string[]) =>
 /** A version of a tool written down somewhere: the file, the line, and the version it names. */
 export type Pin = { tool: string; path: string; line: number; version: string };
 
-const NUMBER = String.raw`v?(\d+(?:\.\d+)*)`;
+/** A version, its prerelease kept (1.4.4-beta.1 is not 1.4.4), and without a leading v. */
+const VERSION = String.raw`(\d+(?:\.\d+)*(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?)`;
+const NUMBER = `v?${VERSION}`;
+/** A container image's variant, which names the same version: oven/bun:1.4.4-alpine is Bun 1.4.4. */
+const IMAGE_VARIANT = /-(?:alpine|slim|debian|distroless)\b.*$/;
 
 /**
  * How each tool's version is pinned, by pattern rather than by a list of files, so that a new workflow or Dockerfile is
@@ -259,7 +263,7 @@ const PINS: { tool: string; lines: RegExp[]; step?: RegExp }[] = [
       new RegExp(String.raw`\boven/bun:${NUMBER}`), // FROM oven/bun:1.4.4, a container image
       new RegExp(String.raw`\bbun-version\s*:\s*["']?${NUMBER}`), // oven-sh/setup-bun's input
       new RegExp(String.raw`\bBUN_VERSION\s*[:=]\s*["']?${NUMBER}`), // an env or ARG
-      /\bbun-v(\d+(?:\.\d+)*)/, // bun.sh/install's argument, a release download
+      new RegExp(String.raw`\bbun-v${VERSION}`), // bun-v1.4.4: bun.sh/install's argument, a release download
       new RegExp(String.raw`"packageManager"\s*:\s*"bun@${NUMBER}`),
     ],
   },
@@ -304,7 +308,7 @@ export function pinnedVersions(files: SourceFile[]): Pin[] {
       const found = step ? stepVersions(f, step) : new Map<number, string>();
       f.text.split(/\r?\n/).forEach((text, i) => {
         const version = lines.map((p) => p.exec(text)?.[1]).find(Boolean);
-        if (version) found.set(i + 1, version);
+        if (version) found.set(i + 1, version.replace(IMAGE_VARIANT, ""));
       });
       return [...found]
         .sort(([a], [b]) => a - b)
