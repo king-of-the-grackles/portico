@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  COMMENT,
   FLOW_NAME,
   SMOKE_LINE,
   checkFiles,
@@ -485,7 +486,8 @@ describe("rule 4: a visible change names its flows", () => {
       `capture("${jq(SMOKE_LINE.source.replace("(.*)", "(?<names>.*)"))}"; "${SMOKE_LINE.flags}")`,
     );
     expect(visibleSh).toContain(`ascii_downcase | [scan("${jq(FLOW_NAME.source)}")]`);
-    expect(visibleSh).toContain('split("\\n")[]');
+    expect(visibleSh).toContain(`match("${jq(COMMENT.source.replace("|$)", "|\\z)"))}"; "g")`);
+    expect(visibleSh).toContain('split("\\n") | to_entries[]');
   });
 
   test("the pull request is read from the event payload", () => {

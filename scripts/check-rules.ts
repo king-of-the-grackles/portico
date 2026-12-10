@@ -251,43 +251,52 @@ export async function checkFiles(files: SourceFile[], known = KNOWN_CROSSINGS): 
 /** The line and the names scripts/deploy/visible.sh reads, to pick the flows it records after the merge. */
 export const SMOKE_LINE = /^[\s>*-]*smoke flows?\s*:\s*(.*)$/i;
 export const FLOW_NAME = /[a-z0-9]+(?:-[a-z0-9]+)*/g;
+/** An HTML comment, or one left open to the end of the text. visible.sh writes the end as \z, jq's end of the text. */
+export const COMMENT = /<!--[\s\S]*?(?:-->|$)/g;
+
+/**
+ * The "Smoke flows:" lines of a pull request's text, with the names on each, read as visible.sh reads them. A line
+ * that starts inside an HTML comment, such as the template's example, isn't shown and so isn't read.
+ */
+export function smokeLines(body: string): { line: number; names: string[] }[] {
+  const comments = [...body.matchAll(COMMENT)].map(
+    (m) => [m.index, m.index + m[0].length] as const,
+  );
+  let start = 0;
+  return body.split("\n").flatMap((raw, i) => {
+    const lineStart = start;
+    start += raw.length + 1;
+    const match = SMOKE_LINE.exec(raw.replace(/\r$/, ""));
+    if (!match || comments.some(([from, to]) => lineStart >= from && lineStart < to)) return [];
+    const names = match[1]!.replace(/[A-Z]/g, (c) => c.toLowerCase()).match(FLOW_NAME) ?? [];
+    return [{ line: i + 1, names: [...new Set(names)] }];
+  });
+}
 
 /** Rule 4: a pull request labelled `visible` names, on a line `Smoke flows: join`, flows that exist in e2e/smoke/flows/. */
 export function visibleNamesFlows(pr: PullRequest, flows: string[]): Finding[] {
   if (!pr.labels.includes("visible")) return [];
   const path = `pull request #${pr.number} text`;
-  // Each line is read as visible.sh reads it. A line that starts inside an HTML comment, such as the template's
-  // example, isn't shown and so doesn't count here, though visible.sh would read it too.
-  const comments = [...pr.body.matchAll(/<!--[\s\S]*?(?:-->|$)/g)].map(
-    (m) => [m.index, m.index + m[0].length] as const,
-  );
+  const lines = smokeLines(pr.body);
   const findings: Finding[] = [];
-  let named = false;
-  let start = 0;
-  pr.body.split("\n").forEach((raw, i) => {
-    const lineStart = start;
-    start += raw.length + 1;
-    const match = SMOKE_LINE.exec(raw.replace(/\r$/, ""));
-    if (!match || comments.some(([from, to]) => lineStart >= from && lineStart < to)) return;
-    named = true;
-    const names = match[1]!.replace(/[A-Z]/g, (c) => c.toLowerCase()).match(FLOW_NAME) ?? [];
+  for (const { line, names } of lines) {
     if (names.length === 0)
       findings.push({
         path,
-        line: i + 1,
+        line,
         message: `Name at least one flow after "Smoke flows:", from e2e/smoke/flows/: ${flows.join(", ")}.`,
       });
-    for (const name of new Set(names)) {
+    for (const name of names) {
       if (!flows.includes(name)) {
         findings.push({
           path,
-          line: i + 1,
+          line,
           message: `"${name}" is not a flow in e2e/smoke/flows/: name one that is (${flows.join(", ")}), or add e2e/smoke/flows/${name}.flow.ts in this pull request.`,
         });
       }
     }
-  });
-  if (!named) {
+  }
+  if (lines.length === 0) {
     findings.push({
       path,
       line: 0,

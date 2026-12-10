@@ -15,6 +15,7 @@ import {
   videoFilter,
   wrap,
 } from "../../e2e/smoke/lib/captions";
+import { smokeLines } from "../../scripts/check-rules";
 
 const root = join(import.meta.dir, "..", "..");
 const script = join(root, "scripts", "deploy", "visible.sh");
@@ -133,6 +134,30 @@ describe("scripts/deploy/visible.sh", () => {
     expect(r.outputs.smoke_flows).toBe("join");
     expect(r.summary).toContain(`e2e/smoke.sh --commit ${commits[2]!.slice(0, 12)} join`);
     expect(r.summary).toContain("Named but not in `e2e/smoke/flows/`: no-such-flow");
+  });
+
+  test('a "Smoke flows:" line inside an HTML comment is not read, the same in visible.sh and in the check "Visible change"', () => {
+    const template = readFileSync(join(root, ".github", "pull_request_template.md"), "utf8");
+    expect(template).toMatch(/<!--[^>]*\nSmoke flows: join\n[\s\S]*-->/);
+    const real = "Smoke flows: names";
+    for (const [body, flows] of [
+      [template, ""], // the template's example alone names nothing
+      [real, "names"],
+      [`${template}\n${real}\n`, "names"], // together, only the real line
+      ["<!-- Smoke flows: join", ""], // a comment left open
+      ["<!--\nSmoke flows: join", ""],
+      ["<!-- picked -->Smoke flows: names", ""], // the line starts inside the comment
+      ["<!--\nnote\n-->\nSmoke flows: join, names\r\n", "join names"], // after a closed one
+      ["🎉é <!-- a --><!-- b\n-->Smoke flows: join\nSmoke flows: wake-ups", "wake-ups"],
+    ] as const) {
+      const fromScript = run([[pull(21, ["visible"], body)], []]).outputs.smoke_flows;
+      const fromCheck = [...new Set(smokeLines(body).flatMap((l) => l.names))].sort().join(" ");
+      expect({ body, fromScript: fromScript?.split(" ").sort().join(" "), fromCheck }).toEqual({
+        body,
+        fromScript: flows,
+        fromCheck: flows,
+      });
+    }
   });
 
   test("a labelled pull request that was never merged doesn't count", () => {
