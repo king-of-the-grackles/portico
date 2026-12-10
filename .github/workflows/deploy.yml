@@ -27,7 +27,8 @@ defaults:
 env:
   # The exact commit CI tested, not the tip of the branch. A manual run deploys the commit it was started on.
   DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-  # The same flyctl the commands below were written against; bump on purpose.
+  # The same flyctl the commands below were written against, and as deploy-dev-branch.yml (`bun run rules`
+  # checks); bump on purpose.
   FLYCTL_VERSION: 0.5.12
   DEV_APP: portico-dev
   DEV_URL: https://dev.portico.chat
@@ -196,7 +197,7 @@ jobs:
       # The browser suite, in this job so that dev stays this run's until it has finished.
       - uses: oven-sh/setup-bun@v2
         with:
-          # The same Bun as ci.yml and the Dockerfile; bump all three together.
+          # The same Bun everywhere it is pinned, the Dockerfile too (`bun run rules` checks); bump them together.
           bun-version: 1.4.4
 
       - name: Install the suite and Chromium

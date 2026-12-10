@@ -7,11 +7,15 @@ import {
   FLOW_NAME,
   SMOKE_LINE,
   checkFiles,
+  checksLine,
+  checksLinesMatch,
   deployOnlyInWorkflows,
   importBoundaries,
   importsOf,
   noFixedPorts,
   noKillByName,
+  pinnedVersions,
+  pinnedVersionsAgree,
   pullRequestFromEvent,
   repoFiles,
   smokeFlows,
@@ -129,7 +133,7 @@ describe("rule 3: deploy commands stay in workflows", () => {
   });
 });
 
-test("checkFiles runs rules 1 to 3 and 5 together", async () => {
+test("checkFiles runs rules 1 to 3 and 5 to 7 together", async () => {
   expect(
     (await checkFiles([file("e2e/x.sh", "pkill bun", "PORT=3000", "fly deploy")], [])).map(
       (f) => f.line,
@@ -140,6 +144,14 @@ test("checkFiles runs rules 1 to 3 and 5 together", async () => {
       await checkFiles([file("server/src/core/x.ts", 'import { CSP } from "../web/layout";')], []),
     ),
   ).toEqual(["server/src/core/x.ts:1"]);
+  const files = [
+    file("Dockerfile", "FROM oven/bun:1.4"),
+    file(".github/workflows/a.yml", "bun-version: 1.4.4"),
+    file(".github/workflows/b.yml", "bun-version: 1.4.4"),
+    file("CLAUDE.md", "Checks before a pull request: `bun test`."),
+    file("CONTRIBUTING.md", "Checks before a pull request: `bun test`, `bun run rules`."),
+  ];
+  expect(where(await checkFiles(files, []))).toEqual(["Dockerfile:1", "CLAUDE.md:1"]);
 });
 
 describe("rule 5: import boundaries", () => {
@@ -425,6 +437,180 @@ describe("rule 5: import boundaries", () => {
   test("only source files are read", async () => {
     expect(
       await boundaries(file("server/src/core/notes.md", 'import { CSP } from "../web/layout";')),
+    ).toEqual([]);
+  });
+});
+
+describe("rule 6: pinned tool versions agree", () => {
+  const bun = [
+    file("Dockerfile", "# syntax=docker/dockerfile:1", "FROM oven/bun:1.4.4 AS build"),
+    file(
+      ".github/workflows/new.yml",
+      "jobs:",
+      "  test:",
+      "    steps:",
+      "      - uses: oven-sh/setup-bun@v2",
+      "        with:",
+      '          bun-version: "1.4.4"',
+    ),
+    file(
+      "docker/dev.Dockerfile",
+      "ARG BUN_VERSION=v1.4.4",
+      'RUN curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.4"',
+      "FROM oven/bun:latest",
+    ),
+    file(
+      "e2e/package.json",
+      '{ "packageManager": "bun@1.4.4", "devDependencies": { "@types/bun": "^1.4.3" } }',
+    ),
+  ];
+  const flyctl = [
+    file(
+      ".github/workflows/deploy.yml",
+      "env:",
+      "  FLYCTL_VERSION: 0.5.12",
+      "jobs:",
+      "  dev:",
+      "    steps:",
+      "      - uses: superfly/flyctl-actions/setup-flyctl@1.5",
+      "        with:",
+      "          version: ${{ env.FLYCTL_VERSION }}",
+      "      - uses: pnpm/action-setup@v4",
+      "        with:",
+      "          version: 9",
+    ),
+    file(
+      ".github/workflows/other.yml",
+      "    steps:",
+      "      - name: flyctl",
+      "        with:",
+      "          # a comment in the step",
+      "          version: v0.5.12",
+      "        uses: superfly/flyctl-actions/setup-flyctl@1.5",
+      "      - run: curl -L https://fly.io/install.sh | sh -s 0.5.12",
+    ),
+  ];
+  const pins = (files: { path: string; text: string }[]) =>
+    pinnedVersions(files).map((p) => `${p.tool} ${p.path}:${p.line} ${p.version}`);
+
+  test("the places are found by pattern, and when each tool's agree they pass", () => {
+    expect(pins([...bun, ...flyctl])).toEqual([
+      "Bun Dockerfile:2 1.4.4",
+      "Bun .github/workflows/new.yml:6 1.4.4",
+      "Bun docker/dev.Dockerfile:1 1.4.4",
+      "Bun docker/dev.Dockerfile:2 1.4.4",
+      "Bun e2e/package.json:1 1.4.4",
+      "flyctl .github/workflows/deploy.yml:2 0.5.12",
+      "flyctl .github/workflows/other.yml:5 0.5.12",
+      "flyctl .github/workflows/other.yml:7 0.5.12",
+    ]);
+    expect(pinnedVersionsAgree([...bun, ...flyctl])).toEqual([]);
+  });
+
+  test("a place that differs fails at its line, naming every other place and its version", () => {
+    const bumped = file(
+      ".github/workflows/ci.yml",
+      "      - uses: oven-sh/setup-bun@v2",
+      "        with:",
+      "          bun-version: 1.4.5",
+    );
+    const findings = pinnedVersionsAgree([...bun, bumped, ...flyctl]);
+    expect(where(findings)).toEqual([".github/workflows/ci.yml:3"]);
+    expect(findings[0]!.message).toBe(
+      "Bun 1.4.5 here, but 1.4.4 at Dockerfile:2, .github/workflows/new.yml:6, docker/dev.Dockerfile:1, docker/dev.Dockerfile:2 and e2e/package.json:1: pin one Bun everywhere, so set this to 1.4.4, or set all the others to 1.4.5 in the same change.",
+    );
+  });
+
+  test("flyctl the same, a version written in a setup-flyctl step included", () => {
+    const step = file(
+      ".github/workflows/new.yml",
+      "      - uses: superfly/flyctl-actions/setup-flyctl@1.5",
+      "        with:",
+      "          version: 0.6.0",
+      "      - run: flyctl version",
+    );
+    const findings = pinnedVersionsAgree([...bun, ...flyctl, step]);
+    expect(where(findings)).toEqual([".github/workflows/new.yml:3"]);
+    expect(findings[0]!.message).toContain(
+      "flyctl 0.6.0 here, but 0.5.12 at .github/workflows/deploy.yml:2, .github/workflows/other.yml:5 and .github/workflows/other.yml:7",
+    );
+  });
+
+  test("the repository's own pins are found", () => {
+    const found = pinnedVersions(repoFiles(root));
+    const places = (tool: string) => found.filter((p) => p.tool === tool).map((p) => p.path);
+    expect(places("Bun")).toEqual(
+      expect.arrayContaining([
+        "Dockerfile",
+        ".github/workflows/ci.yml",
+        ".github/workflows/deploy.yml",
+      ]),
+    );
+    expect(places("flyctl")).toEqual(
+      expect.arrayContaining([
+        ".github/workflows/deploy.yml",
+        ".github/workflows/deploy-dev-branch.yml",
+      ]),
+    );
+  });
+});
+
+describe("rule 7: the checks line matches", () => {
+  const claude = file(
+    "CLAUDE.md",
+    "# Working in this repository",
+    "",
+    "Checks before a pull request: `bun run typecheck`, `bun run lint`, `bun test`, and `bun run typecheck` in `e2e/`.",
+    "",
+    "## Testing a branch",
+  );
+
+  test("the commands are compared, not the words around them, their order or the line breaks", () => {
+    expect(checksLine(claude)).toEqual({
+      line: 3,
+      commands: [
+        "`bun run typecheck`",
+        "`bun run lint`",
+        "`bun test`",
+        "`bun run typecheck` in `e2e/`",
+      ],
+    });
+    const contributing = file(
+      "CONTRIBUTING.md",
+      "This page is for people working on the code.",
+      "",
+      "Checks before a pull request: first `bun test` and `bun run  lint`, then `bun run typecheck` in `e2e`",
+      "and `bun run typecheck` at the top.",
+    );
+    expect(checksLinesMatch([claude, contributing])).toEqual([]);
+  });
+
+  test("a command one file leaves out fails at that file's line, saying which and where the other names it", () => {
+    const contributing = file(
+      "CONTRIBUTING.md",
+      "Checks before a pull request: `bun run typecheck`, `bun test`, `bun run rules`, and `bun run typecheck` in `server/`.",
+    );
+    const findings = checksLinesMatch([claude, contributing]);
+    expect(where(findings)).toEqual(["CLAUDE.md:3", "CONTRIBUTING.md:1"]);
+    expect(findings[1]!.message).toBe(
+      "The checks before a pull request here leave out `bun run lint` and `bun run typecheck` in `e2e/`, which CLAUDE.md:3 names: CLAUDE.md and CONTRIBUTING.md name the same commands, so add them here or take them out there.",
+    );
+    expect(findings[0]!.message).toContain(
+      "leave out `bun run rules` and `bun run typecheck` in `server/`",
+    );
+  });
+
+  test("a file without the paragraph fails once the other has it; other files are not read", () => {
+    expect(checksLinesMatch([claude, file("CONTRIBUTING.md", "# Contributing")])).toEqual([
+      {
+        path: "CONTRIBUTING.md",
+        line: 0,
+        message:
+          'has no paragraph "Checks before a pull request: ...": add one naming the commands CLAUDE.md:3 names.',
+      },
+    ]);
+    expect(
+      checksLinesMatch([claude, file("README.md", "Checks before a pull request: `make`.")]),
     ).toEqual([]);
   });
 });
