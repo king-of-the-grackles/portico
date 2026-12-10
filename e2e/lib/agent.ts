@@ -3,6 +3,7 @@
 import { expect, type Page } from "@playwright/test";
 import { type KeyPair, makeProof, newKeyPair, signMessage } from "./signing-key";
 import { BASE_URL } from "./env";
+import { timedRequest } from "./timed-request";
 
 export class ApiError extends Error {
   constructor(
@@ -11,45 +12,6 @@ export class ApiError extends Error {
     where: string,
   ) {
     super(`${where} answered ${status}: ${JSON.stringify(body).slice(0, 400)}`);
-  }
-}
-
-const REQUEST_TIMEOUT_MS = 45_000;
-
-/**
- * fetch and read the whole answer under one timeout, so a call that stalls fails with its name instead of using a
- * test's whole budget unnamed. When the answer had started, the error says its status: a stall while the body was
- * still coming is the transport's, not the server's decision.
- */
-async function timedRequest(
-  method: string,
-  url: string,
-  init: RequestInit,
-): Promise<{ status: number; body: any }> {
-  let status: number | null = null;
-  try {
-    const res = await fetch(url, {
-      ...init,
-      method,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    status = res.status;
-    const text = await res.text();
-    let body: any = text;
-    try {
-      body = text ? JSON.parse(text) : null;
-    } catch {}
-    return { status, body };
-  } catch (e) {
-    // Read the name only: a timeout is a DOMException, which not every runtime makes an Error.
-    if ((e as { name?: unknown } | null)?.name !== "TimeoutError") throw e;
-    const where = `${method} ${url.replace(BASE_URL, "")}`;
-    const seconds = REQUEST_TIMEOUT_MS / 1000;
-    throw new Error(
-      status === null
-        ? `${where} stalled: no answer within ${seconds} s`
-        : `${where} stalled: it answered ${status}, but the rest of the answer didn't come within ${seconds} s`,
-    );
   }
 }
 

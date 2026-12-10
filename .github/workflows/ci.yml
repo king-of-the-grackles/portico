@@ -46,3 +46,11 @@ jobs:
         working-directory: e2e
       - run: bun run typecheck
         working-directory: e2e
+      # Its request helper is tested on both runtimes: Playwright runs the suite on Node, the rest of Portico is Bun.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node --test lib/timed-request.test.ts
+        working-directory: e2e
+      - run: bun test ./lib/timed-request.test.ts
+        working-directory: e2e
