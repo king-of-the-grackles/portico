@@ -1,5 +1,5 @@
 import type { AnalyticsConfig } from "./types";
-import type { WebhookPost } from "./webhooks";
+import { laterTimer, type WebhookPost } from "./webhooks";
 
 /** What an event may say: IDs, kinds, outcomes and timings. Never text a person or an agent wrote. */
 export type AnalyticsProperties = Record<string, string | number | boolean | null | undefined>;
@@ -18,8 +18,8 @@ interface Queued {
  */
 export type OthersNamed = Record<string, string>;
 
-/** The IDs of the people left out of analytics, kept where a restart finds them. */
-export interface OptOutStore {
+/** A list of person IDs kept where a restart finds them: the people left out, or the removals not yet confirmed. */
+export interface PersonIdStore {
   load(): string[];
   save(personIds: string[]): void;
 }
@@ -92,6 +92,9 @@ const BATCH = 50;
 const FLUSH_AFTER_MS = 10_000;
 const QUEUE_MAX = 1000;
 const STRING_MAX = 200;
+/** How long a removal PostHog didn't accept waits before the next try, doubling each time up to an hour. */
+const RETRY_FIRST_MS = 30_000;
+const RETRY_MAX_MS = 3_600_000;
 
 /**
  * Product analytics, sent from this server to PostHog's capture API. No browser talks to PostHog: the pages'
@@ -100,6 +103,10 @@ const STRING_MAX = 200;
  *
  * Events wait in memory and go out together: when 50 wait, or 10 seconds after the first. A post that fails is logged
  * and its events are dropped, never tried again: analytics may lose events, and must never hold a request up.
+ *
+ * Taking an email address off a person is the one thing that must arrive. Such a removal is kept in the store until
+ * PostHog has accepted it, goes out before any waiting event, is tried again with a growing pause while PostHog is
+ * away, and outlasts a full queue and a restart.
  */
 export class Analytics {
   readonly on: boolean;
@@ -112,9 +119,16 @@ export class Analytics {
   private readonly othersOf = new WeakMap<Queued, OthersNamed>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private sending: Promise<void> | null = null;
-  private readonly optOuts: OptOutStore | null;
+  private readonly optOuts: PersonIdStore | null;
   /** The people left out, read from the store the first time anything asks. */
   private out: Set<string> | null = null;
+  private readonly removals: PersonIdStore | null;
+  /** The people whose email address is still to come off in PostHog. */
+  private readonly pending = new Set<string>();
+  private readonly schedule: (fn: () => void, ms: number) => void;
+  /** A try of the removals is already set for later. */
+  private retrying = false;
+  private retryDelay = RETRY_FIRST_MS;
 
   constructor(deps: {
     config: AnalyticsConfig | null;
@@ -122,14 +136,28 @@ export class Analytics {
     now: () => Date;
     log?: (level: "warn", msg: string, fields: Record<string, unknown>) => void;
     /** Where the people who opted out are kept, so a restart doesn't forget them. Without one, memory only. */
-    optOuts?: OptOutStore;
+    optOuts?: PersonIdStore;
+    /** Where the email removals PostHog hasn't accepted yet are kept, so a restart sends them. Without one, memory only. */
+    removals?: PersonIdStore;
+    /** Runs the next try of the removals later. A timer that doesn't keep the process alive, unless a test says otherwise. */
+    schedule?: (fn: () => void, ms: number) => void;
   }) {
     this.optOuts = deps.optOuts ?? null;
+    this.removals = deps.removals ?? null;
     this.config = deps.config;
     this.on = deps.config !== null;
     this.post = deps.post;
     this.now = deps.now;
     this.log = deps.log ?? (() => {});
+    this.schedule = deps.schedule ?? laterTimer;
+    if (this.on && this.removals) {
+      try {
+        for (const id of this.removals.load()) this.pending.add(id);
+      } catch {
+        this.log("warn", "analytics_removals_unreadable", {});
+      }
+      if (this.pending.size > 0) this.retryLater();
+    }
   }
 
   /**
@@ -174,13 +202,19 @@ export class Analytics {
   }
 
   /**
-   * The account is being removed: the email address comes off the person in PostHog. Sent whatever Portico holds now
-   * and whatever the person's browser said, since an address may have gone out at an earlier sign-in, before it was
-   * taken off or before the person opted out. Only the person's live record changes; events PostHog already holds
-   * stay as they were.
+   * The email address sent at an earlier sign-in comes off the person in PostHog: the account is being removed, or
+   * Portico no longer holds an address for it. Sent whatever the person's browser said, since the address may have
+   * gone out before the person opted out. Kept until PostHog accepts it (see the class), and an address still waiting
+   * to go out for the person doesn't go. Only the person's live record changes; events PostHog already holds stay as
+   * they were. Never throws.
    */
-  forget(personId: string): void {
-    this.queueEvent("$set", personId, {}, { $unset: ["email"] }, {}, { evenIfLeftOut: true });
+  removeEmail(personId: string): void {
+    if (!this.config) return;
+    this.pending.add(personId);
+    this.savePending();
+    for (const queued of this.queue)
+      if (queued.distinct_id === personId) delete queued.properties.$set;
+    void this.flush();
   }
 
   /** Queues an event with its plain properties cleaned, plus what it changes on the person, as PostHog reads it. */
@@ -190,12 +224,11 @@ export class Analytics {
     properties: AnalyticsProperties,
     person: { $set_once?: AnalyticsProperties; $set?: { email: string }; $unset?: ["email"] },
     others: OthersNamed = {},
-    { evenIfLeftOut = false }: { evenIfLeftOut?: boolean } = {},
   ): void {
     if (!this.config) return;
     try {
       const out = this.leftOut();
-      if (out.has(distinctId) && !evenIfLeftOut) return;
+      if (out.has(distinctId)) return;
       const sent: Record<string, unknown> = clean(properties);
       for (const [key, personId] of Object.entries(others))
         if (key in sent && out.has(personId)) sent[key] = null;
@@ -284,28 +317,88 @@ export class Analytics {
   private async drain(): Promise<void> {
     const config = this.config;
     if (!config) return;
-    while (this.queue.length > 0) {
-      const batch = this.queue.splice(0, BATCH);
-      try {
-        const answer = await this.post({
-          url: `${config.host}/batch/`,
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ api_key: config.key, batch }),
-        });
-        if (answer.status === null)
-          this.log("warn", "analytics_flush_failed", { error: answer.error, events: batch.length });
-        else if (answer.status >= 300)
-          this.log("warn", "analytics_flush_failed", {
-            status: answer.status,
-            events: batch.length,
-          });
-      } catch (err) {
-        this.log("warn", "analytics_flush_failed", {
-          error: err instanceof Error ? err.name : typeof err,
-          events: batch.length,
-        });
+    // Removals first, so that no event sent in this run lands before one. After a failed try they wait for the next
+    // run, and the other events go on as before.
+    let removalsFailed = false;
+    for (;;) {
+      const ids = removalsFailed ? [] : [...this.pending].slice(0, BATCH);
+      if (ids.length > 0) {
+        const at = this.now().toISOString();
+        const batch: Queued[] = ids.map((id) => ({
+          event: "$set",
+          distinct_id: id,
+          timestamp: at,
+          properties: {
+            $unset: ["email"],
+            environment: config.environment,
+            $lib: "portico-server",
+            $geoip_disable: true,
+          },
+        }));
+        if (await this.send(config, batch, "analytics_removal_failed", "removals")) {
+          for (const id of ids) this.pending.delete(id);
+          this.savePending();
+          this.retryDelay = RETRY_FIRST_MS;
+        } else {
+          removalsFailed = true;
+          this.retryLater();
+        }
+        continue;
       }
+      if (this.queue.length === 0) return;
+      await this.send(config, this.queue.splice(0, BATCH), "analytics_flush_failed", "events");
     }
+  }
+
+  /** Posts one batch. True only when PostHog took it; anything else is logged under `failure`. Never rejects. */
+  private async send(
+    config: AnalyticsConfig,
+    batch: Queued[],
+    failure: string,
+    counted: "events" | "removals",
+  ): Promise<boolean> {
+    try {
+      const answer = await this.post({
+        url: `${config.host}/batch/`,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ api_key: config.key, batch }),
+      });
+      if (answer.status !== null && answer.status >= 200 && answer.status < 300) return true;
+      this.log(
+        "warn",
+        failure,
+        answer.status === null
+          ? { error: answer.error, [counted]: batch.length }
+          : { status: answer.status, [counted]: batch.length },
+      );
+    } catch (err) {
+      this.log("warn", failure, {
+        error: err instanceof Error ? err.name : typeof err,
+        [counted]: batch.length,
+      });
+    }
+    return false;
+  }
+
+  /** Writes the removals still to go out. A store that can't be written keeps them in memory only. */
+  private savePending(): void {
+    if (!this.removals) return;
+    try {
+      this.removals.save([...this.pending]);
+    } catch {
+      this.log("warn", "analytics_removals_unsaved", { removals: this.pending.size });
+    }
+  }
+
+  /** Tries the removals again after a pause that doubles each time, up to an hour. One timer at a time. */
+  private retryLater(): void {
+    if (this.retrying) return;
+    this.retrying = true;
+    this.schedule(() => {
+      this.retrying = false;
+      void this.flush();
+    }, this.retryDelay);
+    this.retryDelay = Math.min(this.retryDelay * 2, RETRY_MAX_MS);
   }
 }
 

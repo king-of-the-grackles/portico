@@ -5,6 +5,7 @@ type Key =
   | "public_url"
   | "setup_done_at"
   | "analytics_opt_out"
+  | "analytics_email_removals"
   | "first_message_sent_backfilled"
   | ReturnType<typeof firstMessageKey>
   | ReturnType<typeof signupAttributionKey>;
@@ -29,8 +30,9 @@ export function signupAttributionKey(personId: string): `signup_attribution:${st
 
 /**
  * Portico-wide values kept in the database: the public URL confirmed at setup, when setup was done, the people whose
- * browser said to leave them out of analytics (a JSON list of person IDs), and for analytics, per person, that a first
- * message was sent and where the sign-up came from.
+ * browser said to leave them out of analytics (a JSON list of person IDs), the people whose email address PostHog
+ * hasn't yet confirmed taking off (another such list), and for analytics, per person, that a first message was sent
+ * and where the sign-up came from.
  */
 export class Settings {
   constructor(

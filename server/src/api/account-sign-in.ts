@@ -70,6 +70,7 @@ export function accountSignInRoutes(core: Core, signIn: AccountSignIn): Hono<Per
     // The stored address is what the sign-in service vouches for now: a change is taken up, and an address no longer
     // verified is dropped, so an old address can't keep claiming links sent to it.
     const email = account.email?.toLowerCase() ?? null;
+    const hadEmail = person.email !== null;
     if (email !== person.email) {
       try {
         person = email === null ? people.clearEmail(person.id) : people.setEmail(person.id, email);
@@ -87,6 +88,8 @@ export function accountSignInRoutes(core: Core, signIn: AccountSignIn): Hono<Per
         personId,
         optedOut((name) => c.req.header(name)),
       );
+      // An address dropped here may have gone to PostHog at an earlier sign-in: it comes off there for sure.
+      if (hadEmail && heldEmail === null) a.removeEmail(personId);
       // Who the person is, on each sign-in: the address Portico holds now, and the browser's anonymous ID when the
       // page sent one, so the visit before sign-in becomes this person's.
       const anonId = body.anon_id;

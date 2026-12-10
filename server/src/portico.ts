@@ -179,19 +179,24 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
     log: logInfo,
   });
   const settings = new Settings(db, config);
+  // A list of person IDs kept as one JSON value among the settings.
+  const idList = (key: "analytics_opt_out" | "analytics_email_removals") => ({
+    load: (): string[] => {
+      const ids: unknown = JSON.parse(settings.get(key) ?? "[]");
+      return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+    },
+    save: (ids: string[]) => settings.set(key, JSON.stringify(ids)),
+  });
   const analytics = new Analytics({
     config: config.analytics,
     post: opts.analyticsPost ?? safePost({ timeoutMs: 5000 }),
     now,
     log,
-    // The people whose browser said Do Not Track or Global Privacy Control, as one JSON list among the settings.
-    optOuts: {
-      load: () => {
-        const ids: unknown = JSON.parse(settings.get("analytics_opt_out") ?? "[]");
-        return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-      },
-      save: (ids) => settings.set("analytics_opt_out", JSON.stringify(ids)),
-    },
+    // The people whose browser said Do Not Track or Global Privacy Control.
+    optOuts: idList("analytics_opt_out"),
+    // The people whose email address is still to come off in PostHog, until PostHog accepts it.
+    removals: idList("analytics_email_removals"),
+    schedule: opts.schedule,
   });
   const presence = new Presence();
   const agentStreams = new AgentStreams();
@@ -1238,8 +1243,9 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   // out, so the record says so, the agents there are told, and what was on its way is withdrawn.
   people.onRemoving = (personId) => {
     // The account's email address comes off the person in PostHog, also for one who opted out or holds no address now:
-    // an earlier sign-in may have sent one. A removed person's ID isn't kept on the opt-out list.
-    analytics.forget(personId);
+    // an earlier sign-in may have sent one. Kept until PostHog accepts it. A removed person's ID isn't kept on the
+    // opt-out list.
+    analytics.removeEmail(personId);
     analytics.setOptOut(personId, false);
     withdrawQuestions(agents.ownedBy(personId).map((agent) => agent.id));
     for (const workspace of workspaces.forPerson(personId)) {
