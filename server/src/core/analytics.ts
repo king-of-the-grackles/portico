@@ -174,11 +174,13 @@ export class Analytics {
   }
 
   /**
-   * The account is being removed: the email address comes off the person in PostHog. Only the person's live record
-   * changes; events PostHog already holds stay as they were.
+   * The account is being removed: the email address comes off the person in PostHog. Sent whatever Portico holds now
+   * and whatever the person's browser said, since an address may have gone out at an earlier sign-in, before it was
+   * taken off or before the person opted out. Only the person's live record changes; events PostHog already holds
+   * stay as they were.
    */
   forget(personId: string): void {
-    this.queueEvent("$set", personId, {}, { $unset: ["email"] });
+    this.queueEvent("$set", personId, {}, { $unset: ["email"] }, {}, { evenIfLeftOut: true });
   }
 
   /** Queues an event with its plain properties cleaned, plus what it changes on the person, as PostHog reads it. */
@@ -188,11 +190,12 @@ export class Analytics {
     properties: AnalyticsProperties,
     person: { $set_once?: AnalyticsProperties; $set?: { email: string }; $unset?: ["email"] },
     others: OthersNamed = {},
+    { evenIfLeftOut = false }: { evenIfLeftOut?: boolean } = {},
   ): void {
     if (!this.config) return;
     try {
       const out = this.leftOut();
-      if (out.has(distinctId)) return;
+      if (out.has(distinctId) && !evenIfLeftOut) return;
       const sent: Record<string, unknown> = clean(properties);
       for (const [key, personId] of Object.entries(others))
         if (key in sent && out.has(personId)) sent[key] = null;

@@ -1224,10 +1224,13 @@ describe("server events", () => {
     expect(p.settings.get("analytics_opt_out")).toBe(JSON.stringify([bobId, adaId]));
     await mcp(p, tool("list_agents"));
     expect(await sent(p)).toHaveLength(5);
-    // A person who is removed isn't kept on the list, and one who opted out is sent nothing on the way out either.
+    // A person who is removed isn't kept on the list. On the way out the email address an earlier sign-in may have
+    // sent comes off, also for one who opted out; nothing else is sent.
     p.people.remove(bobId);
     expect(p.settings.get("analytics_opt_out")).toBe(JSON.stringify([adaId]));
-    expect(await sent(p)).toHaveLength(5);
+    expect(
+      (await sent(p)).slice(5).map((e) => [e.event, e.distinct_id, e.properties.$unset]),
+    ).toEqual([["$set", bobId, ["email"]]]);
     p.close();
     p.db.close();
   });
@@ -1889,19 +1892,24 @@ describe("server events", () => {
     ]);
   });
 
-  test("removing an account takes its email address off the person in PostHog; one without an address sends nothing", async () => {
+  test("removing an account takes its email address off the person in PostHog, also when Portico holds none now", async () => {
     const { p, named } = start();
     const chris = await addOwner(p);
     const maya = await addMember(p, "Maya");
     const sam = await addMember(p, "Sam");
     p.people.setEmail(maya.id, "maya@example.com");
     p.people.removeMember(chris.id, maya.id);
+    // Sam holds no address now, but an earlier sign-in may have sent one.
     p.people.removeMember(chris.id, sam.id);
+    const unset = {
+      $unset: ["email"],
+      environment: "dev",
+      $lib: "portico-server",
+      $geoip_disable: true,
+    };
     expect((await named("$set")).map((e) => [e.distinct_id, e.properties])).toEqual([
-      [
-        maya.id,
-        { $unset: ["email"], environment: "dev", $lib: "portico-server", $geoip_disable: true },
-      ],
+      [maya.id, unset],
+      [sam.id, unset],
     ]);
   });
 });
