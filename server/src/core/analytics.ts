@@ -144,6 +144,51 @@ export class Analytics {
     setOnce?: AnalyticsProperties,
     others: OthersNamed = {},
   ): void {
+    const kept = setOnce ? clean(setOnce) : {};
+    this.queueEvent(
+      event,
+      distinctId,
+      properties,
+      Object.keys(kept).length > 0 ? { $set_once: kept } : {},
+      others,
+    );
+  }
+
+  /**
+   * Says who the person is, on every sign-in: the account's email address becomes a property of the person in PostHog,
+   * or is taken off it when Portico holds no verified address for them any more. The address goes only there, never
+   * into an event's own properties. With the anonymous ID of the browser that signed in, what that visit did before
+   * sign-in becomes the person's too.
+   */
+  identify(personId: string, who: { email: string | null; anonId?: unknown }): void {
+    const properties: AnalyticsProperties = {};
+    if (typeof who.anonId === "string" && ANON_ID.test(who.anonId) && who.anonId !== personId)
+      properties.$anon_distinct_id = who.anonId;
+    const email = typeof who.email === "string" && who.email !== "" ? who.email : null;
+    this.queueEvent(
+      "$identify",
+      personId,
+      properties,
+      email === null ? { $unset: ["email"] } : { $set: { email } },
+    );
+  }
+
+  /**
+   * The account is being removed: the email address comes off the person in PostHog. Only the person's live record
+   * changes; events PostHog already holds stay as they were.
+   */
+  forget(personId: string): void {
+    this.queueEvent("$set", personId, {}, { $unset: ["email"] });
+  }
+
+  /** Queues an event with its plain properties cleaned, plus what it changes on the person, as PostHog reads it. */
+  private queueEvent(
+    event: string,
+    distinctId: string,
+    properties: AnalyticsProperties,
+    person: { $set_once?: AnalyticsProperties; $set?: { email: string }; $unset?: ["email"] },
+    others: OthersNamed = {},
+  ): void {
     if (!this.config) return;
     try {
       const out = this.leftOut();
@@ -151,7 +196,7 @@ export class Analytics {
       const sent: Record<string, unknown> = clean(properties);
       for (const [key, personId] of Object.entries(others))
         if (key in sent && out.has(personId)) sent[key] = null;
-      if (setOnce && Object.keys(clean(setOnce)).length > 0) sent.$set_once = clean(setOnce);
+      Object.assign(sent, person);
       // The request to PostHog comes from this server, so its address says nothing about where the person is.
       Object.assign(sent, {
         environment: this.config.environment,
@@ -177,12 +222,6 @@ export class Analytics {
     } catch {
       // An event that can't be queued is lost.
     }
-  }
-
-  /** Says that the anonymous browser ID and the person are one: what the visit did before sign-in becomes the person's. */
-  identify(personId: string, anonId: string): void {
-    if (!ANON_ID.test(anonId) || anonId === personId) return;
-    this.capture("$identify", personId, { $anon_distinct_id: anonId });
   }
 
   /**

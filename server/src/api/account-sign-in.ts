@@ -1,7 +1,7 @@
 import { type Context, Hono } from "hono";
 import type { Core } from "../core/core";
 import { NO_PASSWORD } from "../core/accounts";
-import { ANON_ID, attributionOf, optedOut } from "../core/analytics";
+import { attributionOf, optedOut } from "../core/analytics";
 import { PorticoError } from "../core/errors";
 import { checkHandle, cleanPersonName } from "../core/people";
 import { signupAttributionKey } from "../core/settings";
@@ -80,15 +80,17 @@ export function accountSignInRoutes(core: Core, signIn: AccountSignIn): Hono<Per
     startBrowserSession(c, core, person.id);
     log("info", "account_sign_in", { person_id: person.id });
     const personId = person.id;
+    const heldEmail = person.email;
     core.analytics.track((a) => {
       // A browser that says Do Not Track or Global Privacy Control leaves the person out from here on, sign-up included.
       a.setOptOut(
         personId,
         optedOut((name) => c.req.header(name)),
       );
-      // The browser's anonymous ID, when the page sent one: the visit before sign-in becomes this person's.
+      // Who the person is, on each sign-in: the address Portico holds now, and the browser's anonymous ID when the
+      // page sent one, so the visit before sign-in becomes this person's.
       const anonId = body.anon_id;
-      if (typeof anonId === "string" && ANON_ID.test(anonId)) a.identify(personId, anonId);
+      a.identify(personId, { email: heldEmail, anonId });
       if (signedUp) {
         // Where the sign-up came from, as the sign-in page kept it through the sign-in: on this event, and kept for
         // the person's first message. A person left out has nothing captured and nothing kept.

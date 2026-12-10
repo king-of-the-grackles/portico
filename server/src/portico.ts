@@ -1237,7 +1237,10 @@ export function createPortico(config: PorticoConfig, opts: PorticoOptions): Port
   // A person's account is about to be removed: the person leaves each Portico of someone else's first, as if taken
   // out, so the record says so, the agents there are told, and what was on its way is withdrawn.
   people.onRemoving = (personId) => {
-    // A removed person's ID isn't kept on the opt-out list.
+    // The account's email address comes off the person in PostHog, before the opt-out list lets go of the ID: one who
+    // opted out is sent nothing, and one without an address was never sent one. A removed person's ID isn't kept on
+    // the opt-out list.
+    if (people.get(personId)?.email) analytics.forget(personId);
     analytics.setOptOut(personId, false);
     withdrawQuestions(agents.ownedBy(personId).map((agent) => agent.id));
     for (const workspace of workspaces.forPerson(personId)) {
