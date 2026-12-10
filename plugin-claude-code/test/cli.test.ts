@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { copyProblems } from "../../server/test/helpers";
 import { type CliDeps, type CliIo, runCli } from "../src/cli-run";
 import { folderId, readComputerFile, writeComputerFile } from "../src/computer";
-import { contractPortico, tempDir } from "./helpers";
+import { contractPortico, tempDir, withoutRandom } from "./helpers";
 
 const CLI = join(import.meta.dir, "../src/cli.ts");
 
@@ -103,8 +103,9 @@ describe("join", () => {
     const file = readComputerFile(path)!;
     expect(file.computer).toBe("macbook");
     expect(run.lines.join("\n")).not.toContain(file.token);
-    expect(run.lines.join("\n")).not.toContain("ps_");
-    expect(run.lines.join("\n")).not.toContain("4821");
+    const printed = withoutRandom(run.lines.join("\n"), server.url, dir);
+    expect(printed).not.toContain("ps_");
+    expect(printed).not.toContain("4821");
   });
 
   test("the address may come as the sentence a person says, with --name", async () => {
@@ -193,7 +194,7 @@ describe("join", () => {
     ).toHaveLength(1);
     expect(existsSync(settingsOf(path))).toBe(true);
     for (const run of [asked, early, odd, wrong, again, done])
-      expect(run.lines.join("\n")).not.toMatch(/ps_|pc_/);
+      expect(withoutRandom(run.lines.join("\n"), server.url, dir)).not.toMatch(/ps_|pc_/);
   });
 
   test("allows the Portico tools in Claude Code's settings once, and --no-allow skips it", async () => {

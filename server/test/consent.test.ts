@@ -26,6 +26,7 @@ import {
   signIn,
   type TestPortico,
   visibleCopy,
+  withoutIds,
   acquaint,
 } from "./helpers";
 
@@ -221,7 +222,7 @@ describe("an agent-started join, where signing in creates the account", () => {
     expect(done.html).toContain(`data-api="PUT /api/computers/${first.computer.id}/always-allow"`);
     expect(done.html).toContain("/assets/forms.js");
     expect(done.html).toContain("/assets/onboarding.css");
-    expect(done.html).not.toContain(code);
+    expect(withoutIds(done.html)).not.toContain(code);
     expect(copyProblems(visibleCopy(done.html))).toEqual([]);
     const who = await callAs(p, { token: first.token }, "GET", "/api/computer");
     expect(await who.json()).toEqual({ computer: first.computer, signing_key: "none" });
@@ -503,7 +504,7 @@ describe("the code", () => {
     const other = await page(p, `/c/${asked.id}`, cookies.chris);
     expect(other.status).toBe(404);
     expect(other.html).toBe((await page(p, "/c/no-such-request", cookies.chris)).html);
-    expect(other.html).not.toContain(code);
+    expect(withoutIds(other.html)).not.toContain(code);
     for (const decision of ["approve", "deny"])
       expect((await answerConsent(p, cookies.chris, asked.id, { decision })).status).toBe(404);
     // Signed out: the sign-in page every address gets.
@@ -511,7 +512,7 @@ describe("the code", () => {
     expect(out.html.replaceAll(asked.id, "ID")).toBe(
       (await page(p, "/c/no-such-request")).html.replaceAll("no-such-request", "ID"),
     );
-    expect(out.html).not.toContain(code);
+    expect(withoutIds(out.html)).not.toContain(code);
     // Neither the answer to Allow, nor the person's own lists, nor the asker's poll carries the code.
     for (const path of ["/", "/api/state", "/api/me"])
       expect(await (await callPerson(p, cookies.maya, "GET", path)).text()).not.toContain(
@@ -585,7 +586,7 @@ describe("the code", () => {
     // The page tells Maya that nothing joined, and shows no code any more.
     const closed = await page(p, `/c/${asked.id}`, cookies.maya);
     expect(closed.html).toContain("<h1>Not allowed</h1>");
-    expect(closed.html).not.toContain(code);
+    expect(withoutIds(closed.html)).not.toContain(code);
     // Handing in a code needs the request's own poll secret: without it, or with another request's, nothing is learned.
     const second = await askToJoin(p, { kind: "agent", name: "helper" });
     expect((await answerConsent(p, cookies.maya, second.id, { decision: "approve" })).status).toBe(

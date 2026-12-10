@@ -449,6 +449,14 @@ export function fakeConnection() {
   return { conn, sent, isClosed: () => closed };
 }
 
+/**
+ * `text` with the IDs a test run numbers (id-0001, id-0021…) taken out, for a check that a random 4-digit code is
+ * absent: code 0021 would otherwise match a page that links to id-0021. A code written onto an ID ("id-00214821") stays.
+ */
+export function withoutIds(text: string): string {
+  return text.replace(/\bid-\d{4}(?!\d)/g, "id-<n>");
+}
+
 /** Runs fn and returns the PorticoError code it threw, or null if it didn't throw. */
 export function errorCode(fn: () => unknown): string | null {
   try {

@@ -189,6 +189,14 @@ export function tempDir(prefix = "po-"): string {
   return mkdtempSync(join(tmpdir(), prefix));
 }
 
+/**
+ * `text` with the parts a run makes at random (the fake server's address with its port, a temp folder) taken out, for a
+ * check that a short secret such as the code 4821 is never printed: port 34821 holds those digits by chance.
+ */
+export function withoutRandom(text: string, ...random: string[]): string {
+  return random.reduce((out, part) => out.replaceAll(part, "<random>"), text);
+}
+
 /** Writes `<dir>/<pid>.json` the way Claude Code's session registry does. */
 export function writeSessionFile(
   dir: string,
