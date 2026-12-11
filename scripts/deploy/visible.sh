@@ -71,23 +71,22 @@ else
       prs="$prs $(jq -r '[.[].number | select(type == "number") | "#\(.)"] | join(" ")' <<<"$labelled")"
       # A line that starts inside an HTML comment (<!-- -->, or one left open to the end) isn't shown, so it isn't read:
       # the template's example sits in one. The same reading as smokeLines in scripts/check-rules.ts (rule 4).
-      asked="$(jq -r '[.[].body // ""
+      asked="$(jq -r '.[] | [.body // ""
         | [match("<!--[\\s\\S]*?(?:-->|\\z)"; "g") | [.offset, .offset + .length]] as $comments
         | [0, (match("\n"; "g") | .offset + 1)] as $starts
         | split("\n") | to_entries[] | select($starts[.key] as $start | all($comments[]; $start < .[0] or $start >= .[1]))
-        | .value | (capture("^[\\s>*-]*smoke flows?\\s*:\\s*(?<names>.*)$"; "i") // empty) | .names | ascii_downcase | [scan("[a-z0-9]+(?:-[a-z0-9]+)*")] | .[]] | unique | .[]' <<<"$labelled")"
-      found=0
+        | .value | (capture("^[\\s>*-]*smoke flows?\\s*:\\s*(?<names>.*)$"; "i") // empty) | .names | ascii_downcase | [scan("[a-z0-9]+(?:-[a-z0-9]+)*")] | .[]] | unique | join(" ")' <<<"$labelled")"
+      # One line for each pull request: an empty one is a visible change that names no flow.
+      ! grep -q '^$' <<<"$asked" || complete=false
       for name in $asked; do
         [[ "$name" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || continue
         if [ -f "$root/e2e/smoke/flows/$name.flow.ts" ]; then
-          found=1
           case " $flows " in *" $name "*) ;; *) flows="$flows $name" ;; esac
         else
           complete=false
           case " $unknown_flows " in *" $name "*) ;; *) unknown_flows="$unknown_flows $name" ;; esac
         fi
       done
-      [ "$found" -eq 1 ] || complete=false
     done
     prs="$(xargs <<<"$prs")"
     flows="$(xargs <<<"$flows")"
