@@ -669,7 +669,7 @@ jobs:
             echo "- Build: $BUILD_OUTCOME. Deploy: $DEPLOY_OUTCOME. Smoke check: $SMOKE_OUTCOME."
             if [ "$BUILD_OUTCOME" = "failure" ]; then
               echo
-              echo "**The image could not be built, in two tries. Production was not touched** and still runs \`$PREVIOUS_IMAGE\`. Commit \`$DEPLOY_SHA\` is not live. To try again, run all jobs of this run again: it goes through dev and the gate once more."
+              echo "**The image could not be built, in two tries. Production was not touched** and still runs \`$PREVIOUS_IMAGE\`. Commit \`$DEPLOY_SHA\` is not live. To try again: if nobody was asked to approve, run all jobs of this run again; if somebody was, start a new run (gh workflow run deploy.yml --ref main), because a run that already asked for an approval does not deploy on a second try. Either way it goes through dev and the gate once more."
             fi
             if [ "$DEPLOY_OUTCOME" = "failure" ] || [ "$SMOKE_OUTCOME" = "failure" ]; then
               echo

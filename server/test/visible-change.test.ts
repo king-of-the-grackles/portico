@@ -688,7 +688,6 @@ describe("scripts/deploy/approved-by-person.sh", () => {
   });
 
   test("a new approval job with an old review: a try stops when an earlier try asked in the gate's environment", () => {
-    // The first try's approval job asked there too (job 45, deployment 800).
     const again = (
       reviews: unknown[],
       first: unknown = [{ state: "success" }, { state: "waiting" }],
@@ -707,8 +706,7 @@ describe("scripts/deploy/approved-by-person.sh", () => {
       );
       expect(r.summary).toContain("Nothing was deployed.");
     };
-    // A person approved the first try. The second got through by a bot, by nobody or by a person: the history does
-    // not say which try an approval was for, so none of them is taken.
+    // A person approved try 1 (job 45). Try 2 got through by a bot, by nobody or by a person: none is taken.
     stops(again([by("sam"), by("some-app[bot]", "Bot")]));
     stops(again([by("sam")]));
     stops(again([by("sam"), by("kim")]));
