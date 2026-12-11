@@ -565,9 +565,10 @@ describe("scripts/deploy/approved-by-person.sh", () => {
     user: { login, type },
     environments: [{ name: GATE }],
   });
-  const asked = (id: number, conclusion = "success") => ({
+  const asked = (id: number, run_attempt = 2, conclusion = "success") => ({
     id,
     name: "Wait for the approval",
+    run_attempt,
     conclusion,
   });
   /** GitHub's answers for run 7, try 2: the approval job ran in this try, in the gate's environment, and a person approved. */
@@ -593,7 +594,7 @@ describe("scripts/deploy/approved-by-person.sh", () => {
     },
     "check-runs_55": { id: 55, deployment: { id: 900, environment: GATE } },
     // The approval jobs of every try: the first try asked nobody.
-    actions_runs_7_jobs: { total_count: 2, jobs: [asked(45, "skipped"), asked(55)] },
+    actions_runs_7_jobs: { total_count: 2, jobs: [asked(45, 1, "skipped"), asked(55)] },
     deployments_900_statuses: [{ state: "success" }, { state: "queued" }, { state: "waiting" }],
     actions_runs_7_approvals: [by("sam")],
   };
@@ -686,55 +687,51 @@ describe("scripts/deploy/approved-by-person.sh", () => {
     expect(approved({ ...ok, actions_runs_7_attempts_2: { run_started_at: null } }).code).toBe(1);
   });
 
-  test("a new approval job with an old review: each time through the gate needs its own approval by a person", () => {
-    // The first try's approval job got through the gate too (job 45, deployment 800), then the deploy failed.
-    const twice = (
+  test("a new approval job with an old review: a try stops when an earlier try asked in the gate's environment", () => {
+    // The first try's approval job asked there too (job 45, deployment 800).
+    const again = (
       reviews: unknown[],
-      first: unknown = [{ state: "in_progress" }, { state: "waiting" }],
+      first: unknown = [{ state: "success" }, { state: "waiting" }],
     ) => ({
       ...ok,
-      actions_runs_7_jobs: { total_count: 2, jobs: [asked(45), asked(55)] },
+      actions_runs_7_jobs: { total_count: 2, jobs: [asked(45, 1), asked(55)] },
       "check-runs_45": { id: 45, deployment: { id: 800, environment: GATE } },
       deployments_800_statuses: first,
       actions_runs_7_approvals: reviews,
     });
-    // A person approved the first try; a bot let the second through, with an entry in the history or with none.
-    const bot = approved(twice([by("sam"), by("some-app[bot]", "Bot")]));
-    expect(bot.code).toBe(1);
-    expect(bot.stderr).toContain("an approval of 'production-migration' that is not by a person");
-    const none = approved(twice([by("sam")]));
-    expect(none.code).toBe(1);
-    expect(none.stderr).toContain("got through 'production-migration' 2 time(s)");
-    // Both environments have a reviewer, so the deploy job waits in the gate's too: its approval is counted with it.
+    const stops = (answers: Answers) => {
+      const r = approved(answers);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain(
+        "an earlier try of this run already asked in 'production-migration'",
+      );
+      expect(r.summary).toContain("Nothing was deployed.");
+    };
+    // A person approved the first try. The second got through by a bot, by nobody or by a person: the history does
+    // not say which try an approval was for, so none of them is taken.
+    stops(again([by("sam"), by("some-app[bot]", "Bot")]));
+    stops(again([by("sam")]));
+    stops(again([by("sam"), by("kim")]));
+    // The first try was approved and then withdrawn while it still waited, or GitHub does not say what it did.
+    stops(again([by("sam")], [{ state: "error" }, { state: "waiting" }]));
+    stops({ ...again([by("sam")]), "check-runs_45": {} });
+    // In the first try it asked in another environment (the plan said 'no migration' then): that is not this gate.
+    const other = { id: 45, deployment: { id: 800, environment: "production" } };
+    expect(approved({ ...again([by("sam")]), "check-runs_45": other }).code).toBe(0);
+    // Both environments have a reviewer, so this try's deploy job waits in the gate's too: one approval for each.
     const deploy = {
       ...ok,
-      actions_runs_7_jobs: {
-        total_count: 2,
-        jobs: [asked(55), { id: 60, name: "Deploy to production" }],
-      },
+      actions_runs_7_jobs: { total_count: 2, jobs: [asked(55), asked(60)] },
       "check-runs_60": { id: 60, deployment: { id: 950, environment: GATE } },
       deployments_950_statuses: [{ state: "in_progress" }, { state: "waiting" }],
     };
-    expect(approved(deploy).code).toBe(1);
+    expect(approved(deploy).stderr).toContain("got through 'production-migration' 2 time(s)");
     expect(approved({ ...deploy, actions_runs_7_approvals: [by("sam"), by("sam")] }).code).toBe(0);
-    expect(none.summary).toContain("Nothing was deployed.");
-    // More approvals than times through stops too. A person each time lets it go on.
+    // More approvals than times through, or a list of jobs that is cut short, stops too.
     expect(approved({ ...ok, actions_runs_7_approvals: [by("sam"), by("kim")] }).code).toBe(1);
-    expect(approved(twice([by("sam"), by("kim")])).stdout).toContain("Approved by kim, sam in");
-    // The first try's request was withdrawn while it waited: it never got through, so it is not counted.
-    expect(approved(twice([by("sam")], [{ state: "error" }, { state: "waiting" }])).code).toBe(0);
-    // Whatever GitHub does not say about the earlier try, or a list of jobs that is cut short, stops this one.
-    for (const first of [null, [], { message: "Not Found" }])
-      expect(approved(twice([by("sam"), by("kim")], first)).code).toBe(1);
-    expect(approved({ ...twice([by("sam"), by("kim")]), "check-runs_45": {} }).code).toBe(1);
-    // Got through another environment in the first try (the plan said 'no migration' then): not counted here.
-    const other = { id: 45, deployment: { id: 800, environment: "production" } };
-    expect(approved({ ...twice([by("sam")]), "check-runs_45": other }).code).toBe(0);
-    for (const jobs of [
-      { total_count: 120, jobs: [asked(55)] },
-      { total_count: 0, jobs: [] },
-    ])
-      expect(approved({ ...ok, actions_runs_7_jobs: jobs }).code).toBe(1);
+    expect(
+      approved({ ...ok, actions_runs_7_jobs: { total_count: 120, jobs: [asked(55)] } }).code,
+    ).toBe(1);
   });
 
   test("an approval of another environment does not count", () => {
