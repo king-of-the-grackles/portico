@@ -140,7 +140,11 @@ describe("scripts/deploy/visible.sh", () => {
     expect(run([[line], []]).outputs.smoke_flows_complete).toBe("true");
     // Another visible pull request names no flow: on another commit, or on the same one.
     const none = pull(20, ["visible"], "none");
-    for (const pulls of [[[line], [none]], [[line, none]]])
+    for (const pulls of [
+      [[line], [none]],
+      [[line, none], []],
+      [[none, line], []],
+    ])
       expect(run(pulls).outputs.smoke_flows_complete).toBe("false");
     expect(run([[line], null]).outputs.smoke_flows_complete).toBe("false");
     expect(r.summary).toContain(`e2e/smoke.sh --commit ${commits[2]!.slice(0, 12)} join`);
