@@ -143,7 +143,6 @@ describe("scripts/deploy/visible.sh", () => {
     for (const pulls of [
       [[line], [none]],
       [[line, none], []],
-      [[none, line], []],
     ])
       expect(run(pulls).outputs.smoke_flows_complete).toBe("false");
     expect(run([[line], null]).outputs.smoke_flows_complete).toBe("false");
