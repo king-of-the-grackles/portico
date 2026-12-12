@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Records a visible flow on dev as a short phone-sized video, for a person to watch before production: smoke.mp4
+# Records a visible flow on dev as a short phone-sized video, kept as the record of what went to production: smoke.mp4
 # (H.264, a caption under each step), numbered screenshots and steps.md. See "Recording a visible change" in README.md.
 #
 #   ./smoke.sh --commit <commit> join            one flow: smoke/flows/join.flow.ts
@@ -7,13 +7,14 @@
 #   ./smoke.sh --list                            the flows there are
 #
 # --commit is the commit the recording is about, 7 to 40 characters of its ID. The run refuses to start unless dev's
-# /healthz reports that commit, so a recording never shows an older or newer build than the one being approved.
+# /healthz reports that commit, so a recording never shows an older or newer build than the one going out.
 # --out <folder> is where the recordings go: default ~/portico-smoke. Never inside the repository. Each flow writes to
 # <folder>/<commit, 7 characters>/<flow>/, replacing what an earlier run of the same flow and commit left there.
 #
-# Runs on a person's or an agent's own computer (it needs ffmpeg and a font), against https://dev.portico.chat. It
-# signs in as the browser suite does, with a test person made in the dev-only Descope project, and cleans up the same
-# way: the test person's Descope user and their agents are removed, and nothing else on dev is touched.
+# Runs in the Deploy workflow's job 'dev', or on a person's or an agent's own computer (it needs ffmpeg and a font),
+# against https://dev.portico.chat. It signs in as the browser suite does, with a test person made in the dev-only
+# Descope project, and cleans up the same way: the test person's Descope user and their agents are removed, and
+# nothing else on dev is touched.
 set -euo pipefail
 cd "$(dirname "$0")"
 repo="$(cd .. && pwd -P)"
