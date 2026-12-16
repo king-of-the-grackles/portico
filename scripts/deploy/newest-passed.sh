@@ -11,8 +11,12 @@
 # 'record' is GitHub's "update a reference" without force, which GitHub refuses unless it is a fast-forward: of two
 # runs that record at once, the older commit's loses. 'sweep' cancels only a run that has recorded and has not been
 # approved, and never another run of this same commit (the approval job's group settles those). Every doubt stops.
-# NEWEST_API_DIR, when set, stands in for GitHub (tests): a GET is answered from <dir>/<key>.json (no file: 404),
-# anything else is written to <dir>/calls and answered with the status in <dir>/<key>.code, or 200.
+# GitHub can answer a read made straight after a write with the record from before it. The record only moves forward,
+# so such a read shows an older commit or none: where only "exactly this commit" goes on, the record is read again, up to
+# NEWEST_READ_TRIES times (6), waiting NEWEST_READ_WAIT seconds (2) and twice as long each time after, before it stops.
+# NEWEST_API_DIR, when set, stands in for GitHub (tests): the n-th GET of a key is answered from <dir>/<key>.<n>.json,
+# or else from <dir>/<key>.json (no file: 404), and the key is written to <dir>/gets; anything else is written to
+# <dir>/calls and answered with the status in <dir>/<key>.code, or 200.
 set -euo pipefail
 
 action="${1:?usage: newest-passed.sh head|record|sweep|is <commit>}"
@@ -31,7 +35,12 @@ api() {
     if [ "$1" != GET ]; then
       echo "$1 $2${4:+ $4}" >>"$NEWEST_API_DIR/calls"
       body="" code="$(cat "$NEWEST_API_DIR/$3.code" 2>/dev/null || echo 200)"
-    elif body="$(cat "$NEWEST_API_DIR/$3.json" 2>/dev/null)"; then code=200; else code=404; fi
+    else
+      echo "$3" >>"$NEWEST_API_DIR/gets"
+      local file="$NEWEST_API_DIR/$3.$(grep -cxF -- "$3" "$NEWEST_API_DIR/gets").json"
+      [ -f "$file" ] || file="$NEWEST_API_DIR/$3.json"
+      if body="$(cat "$file" 2>/dev/null)"; then code=200; else code=404; fi
+    fi
     return 0
   fi
   if out="$(curl -sS --max-time 20 --retry 2 --retry-delay 3 -w '\n%{http_code}' -X "$1" ${4:+-d "$4"} \
@@ -76,7 +85,21 @@ read_record() {
   else relation=apart; fi
 }
 
-read_record
+# read_record, read again while it may only be late: an older record (ahead) or none. 'behind' and 'apart' are final.
+read_settled() {
+  local tries="${NEWEST_READ_TRIES:-6}" wait="${NEWEST_READ_WAIT:-2}"
+  read_record
+  while { [ "$relation" = ahead ] || [ "$relation" = none ]; } && [ "$tries" -gt 1 ]; do
+    echo "The record shows ${passed:-nothing yet}, older than this commit: reading it again in ${wait}s, in case GitHub answered with what it held before the last write."
+    sleep "$wait"
+    wait=$((wait * 2)) tries=$((tries - 1))
+    read_record
+  done
+}
+
+# 'record' writes when the record is older, so a late read costs it nothing: GitHub itself refuses a write that is not
+# a fast-forward of what it really holds.
+if [ "$action" = record ]; then read_record; else read_settled; fi
 if [ "$relation" = behind ]; then superseded; fi
 if [ "$relation" = apart ]; then stop "The commit that passed last, \`$passed\`, and this one are on different lines of history. A person has to look."; fi
 
@@ -95,8 +118,9 @@ case "$action" in
     if [ "$code" != 200 ] && [ "$code" != 201 ]; then
       # Refused: another run moved the record in this moment. Read it again; only the newest commit comes through.
       refused="$code"
-      read_record
+      read_settled
       if [ "$relation" = behind ]; then superseded; fi
+      if [ "$relation" = same ]; then echo "$mine is already recorded as the newest commit that passed." && exit 0; fi
       stop "GitHub did not record this commit as the newest that passed ($refused). Run this job again."
     fi
     echo "Recorded $mine as the newest commit that passed."

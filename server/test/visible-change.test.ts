@@ -907,13 +907,27 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
           NEWEST_API_DIR: github,
           GITHUB_RUN_ID: runId,
           GITHUB_STEP_SUMMARY: join(github, "summary"),
+          // A record read again waits no time here; the waits themselves are the script's own business.
+          NEWEST_READ_WAIT: "0",
         },
       },
     );
     const made = calls().slice(before);
     if (done.exitCode === 0 && action === "record" && made.length > 0) recordIs(sha);
-    return { ok: done.exitCode === 0, stderr: done.stderr.toString(), made };
+    return {
+      ok: done.exitCode === 0,
+      stdout: done.stdout.toString(),
+      stderr: done.stderr.toString(),
+      made,
+    };
   }
+  /** How many times the record was read since the folder was made. */
+  const reads = () =>
+    text(join(github, "gets"))
+      .split("\n")
+      .filter((key) => key === "record").length;
+  /** The n-th read of the record (counted since the folder was made) answers `sha`, as a read GitHub answers late. */
+  const nthReadIs = (n: number, sha: string) => put(`record.${n}`, { object: { sha } });
   const run = (id: number, sha: string, more: Record<string, unknown> = {}) => ({
     id,
     display_title: `Deploy ${sha}`,
@@ -1129,6 +1143,84 @@ describe("scripts/deploy/still-ahead.sh and newest-passed.sh", () => {
         expect(newest(action, at.approved!)).toMatchObject({ ok: false, made: [] });
     }
     expect(Bun.spawnSync(["ls", repo]).stdout.toString()).not.toContain("pwned");
+  });
+
+  test("a read GitHub answers late, straight after the write, is read again: run 48591220119 goes on", () => {
+    // That run: 'record' moved the record from the older commit to its own, and the 'sweep' right after read the older
+    // one back. Here the second read of the record is that late answer; the third has caught up.
+    fresh();
+    recordIs(at.older!);
+    expect(newest("record", at.approved!).made).toEqual([
+      `PATCH git/refs/heads/deploy/passed {"sha":"${at.approved}","force":false}`,
+    ]);
+    expect(reads()).toBe(1);
+    nthReadIs(2, at.older!);
+    flying("waiting", [run(7, at.older!)]);
+    jobs(7, null);
+    const swept = newest("sweep", at.approved!);
+    expect(swept).toMatchObject({ ok: true, made: [cancelled(7)] });
+    expect(swept.stdout).toContain("reading it again");
+    expect(reads()).toBe(3);
+    // The approval job's 'is' answered late the same way goes on too.
+    nthReadIs(4, at.older!);
+    expect(newest("is", at.approved!).ok).toBe(true);
+    expect(reads()).toBe(5);
+  });
+
+  test("a record that stays older, or missing, still stops 'is' and 'sweep', after six reads", () => {
+    for (const record of [at.approved!, undefined]) {
+      for (const action of ["is", "sweep"]) {
+        fresh();
+        if (record) recordIs(record);
+        const r = newest(action, at.newer!);
+        expect(r).toMatchObject({ ok: false, made: [] });
+        expect(r.stderr).toContain("is not recorded as the newest that passed");
+        expect(reads()).toBe(6);
+      }
+    }
+  });
+
+  test("a newer record, or one on another line, is final: read once, never waited on", () => {
+    for (const [record, says] of [
+      [at.newer!, "has already passed the browser suite on dev"],
+      [at.side!, "are on different lines of history"],
+    ] as const) {
+      for (const action of ["record", "sweep", "is"]) {
+        fresh();
+        recordIs(record);
+        const r = newest(action, at.approved!);
+        expect(r).toMatchObject({ ok: false, made: [] });
+        expect(r.stderr).toContain(says);
+        expect(reads()).toBe(1);
+      }
+    }
+  });
+
+  test("'record' reads once before it writes; after a refusal it reads until the record settles", () => {
+    // An older record: one read, then the write without force, which GitHub refuses unless it is a fast-forward.
+    fresh();
+    recordIs(at.older!);
+    expect(newest("record", at.approved!).made).toHaveLength(1);
+    expect(reads()).toBe(1);
+    // Refused, and read back late (the older commit) before the newer one shows: this commit was superseded.
+    fresh();
+    nthReadIs(1, at.older!);
+    nthReadIs(2, at.older!);
+    recordIs(at.newer!);
+    writeFileSync(join(github, "record.code"), "422");
+    const superseded = newest("record", at.approved!);
+    expect(superseded).toMatchObject({ ok: false });
+    expect(superseded.stderr).toContain("has already passed the browser suite on dev");
+    expect(reads()).toBe(3);
+    // Refused because another run of this same commit recorded it in that moment: it is recorded, so this goes on.
+    fresh();
+    nthReadIs(1, at.older!);
+    recordIs(at.approved!);
+    writeFileSync(join(github, "record.code"), "422");
+    const same = newest("record", at.approved!);
+    expect(same).toMatchObject({ ok: true });
+    expect(same.stdout).toContain("is already recorded as the newest commit that passed");
+    expect(reads()).toBe(2);
   });
 });
 
