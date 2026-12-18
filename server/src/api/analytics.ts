@@ -3,7 +3,13 @@ import { getCookie } from "hono/cookie";
 import { clientIp } from "../client-ip";
 import { WindowLimiter } from "../computer-api/limiter";
 import { SESSION_COOKIE } from "../core/accounts";
-import { ANON_ID, type AnalyticsProperties, attributionOf, optedOut } from "../core/analytics";
+import {
+  ANON_ID,
+  type AnalyticsProperties,
+  attributionOf,
+  optedOut,
+  sessionOf,
+} from "../core/analytics";
 import type { Core } from "../core/core";
 import { HOUR_MS } from "../core/limits";
 
@@ -58,7 +64,14 @@ export function analyticsRoute(core: Core): (c: Context) => Promise<Response> {
 
 function forward(core: Core, c: Context, body: unknown): void {
   if (typeof body !== "object" || body === null) return;
-  const { event, anon_id: anonId, path, referrer, utm } = body as Record<string, unknown>;
+  const {
+    event,
+    anon_id: anonId,
+    path,
+    referrer,
+    utm,
+    session_id: sessionId,
+  } = body as Record<string, unknown>;
   if (event !== "pageview" && event !== "sign_in_viewed") return;
   const person = core.accounts.personForSession(getCookie(c, SESSION_COOKIE));
   const distinctId =
@@ -77,6 +90,8 @@ function forward(core: Core, c: Context, body: unknown): void {
     $current_url: `${publicUrl}${shape === "other" ? "" : shape}`,
     signed_in: person !== null,
     ...from,
+    // The marketing site's session, when the sign-in page's link carried one: its pages and this one are one session.
+    ...sessionOf(sessionId),
   };
   const first: AnalyticsProperties = {};
   for (const [name, value] of Object.entries(from))

@@ -1,7 +1,7 @@
 import { type Context, Hono } from "hono";
 import type { Core } from "../core/core";
 import { NO_PASSWORD } from "../core/accounts";
-import { attributionOf, optedOut } from "../core/analytics";
+import { attributionOf, optedOut, sessionOf } from "../core/analytics";
 import { PorticoError } from "../core/errors";
 import { checkHandle, cleanPersonName } from "../core/people";
 import { signupAttributionKey } from "../core/settings";
@@ -103,7 +103,9 @@ export function accountSignInRoutes(core: Core, signIn: AccountSignIn): Hono<Per
         );
         if (!optedOut((name) => c.req.header(name)) && Object.keys(from).length > 0)
           core.settings.setOnce(signupAttributionKey(personId), JSON.stringify(from));
-        a.capture("account_created", personId, from);
+        // The sign-up is in the marketing site's session too, when the link carried one; the first message, later,
+        // is not, so the session isn't kept with the rest.
+        a.capture("account_created", personId, { ...from, ...sessionOf(body.session_id) });
       }
     });
     return c.json({ next: afterAccountSignIn(person, body.next) });

@@ -55,12 +55,13 @@ async function visit(): Promise<{
   anon_id?: string;
   utm?: Record<string, string>;
   referrer?: string;
+  session_id?: string;
 }> {
   if (!document.querySelector('script[src="/assets/analytics.js"]')) return {};
   try {
     const { anonId, visitSource } = (await import("./analytics.js")) as {
       anonId: () => string | null;
-      visitSource: () => { utm?: Record<string, string>; referrer?: string };
+      visitSource: () => { utm?: Record<string, string>; referrer?: string; session_id?: string };
     };
     const id = anonId();
     // With where the visit came from, so a new account's first events can say it.
