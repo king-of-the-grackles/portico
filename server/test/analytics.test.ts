@@ -79,6 +79,9 @@ const toolAnswer = async <T>(res: Response | Promise<Response>) =>
       .text,
   ) as T;
 
+/** A session ID as posthog-js makes one (a UUIDv7), as the marketing site's link carries it in `ph_sid`. */
+const SITE_SESSION = "019b2f4c-8e6a-7d3b-9c1e-4f5a6b7c8d9e";
+
 /** What the browser module posts. */
 function report(
   p: ReturnType<typeof makePortico>,
@@ -304,6 +307,38 @@ describe("POST /api/analytics", () => {
       ["$pageview", chris.id, true, "/settings"],
       ["$pageview", chris.id, true, "/activity"],
       ["sign_in_viewed", "anon-12345678", false, "/sign-in"],
+    ]);
+  });
+
+  test("the marketing site's session ID is the session of the sign-in page's events; anything else is dropped", async () => {
+    const { p, events } = start();
+    for (const event of ["pageview", "sign_in_viewed"])
+      await report(p, {
+        event,
+        anon_id: "site-visitor-0001",
+        path: "/sign-in",
+        session_id: SITE_SESSION,
+      });
+    for (const session_id of [
+      "not-a-session",
+      `${SITE_SESSION}0`,
+      `{${SITE_SESSION}}`,
+      SITE_SESSION.replaceAll("-", ""),
+      "019b2f4c-8e6a-7d3b-9c1e-4f5a6b7c8d9g",
+      12345,
+      null,
+    ])
+      await report(p, {
+        event: "pageview",
+        anon_id: "site-visitor-0001",
+        path: "/sign-in",
+        session_id,
+      });
+    const sent = await events();
+    expect(sent.map((e) => [e.event, e.properties.$session_id ?? null])).toEqual([
+      ["$pageview", SITE_SESSION],
+      ["sign_in_viewed", SITE_SESSION],
+      ...Array(7).fill(["$pageview", null]),
     ]);
   });
 
@@ -653,7 +688,7 @@ describe("server events", () => {
     $identify: { always: [], sometimes: ["$anon_distinct_id", "$set", "$unset"] },
     // Only the removal of an email address: kept until PostHog accepts it.
     $set: { always: ["$unset"] },
-    account_created: { always: [], sometimes: FROM },
+    account_created: { always: [], sometimes: [...FROM, "$session_id"] },
     welcome_completed: { always: ["via"] },
     portico_created: { always: ["kind", "portico_id", "via"] },
     join_code_created: { always: ["agent_kind", "kind"] },
@@ -715,8 +750,14 @@ describe("server events", () => {
       ],
       sometimes: ["tool_name"],
     },
-    $pageview: { always: ["$current_url", "$pathname", "signed_in"], sometimes: FROM },
-    sign_in_viewed: { always: ["$current_url", "$pathname", "signed_in"], sometimes: FROM },
+    $pageview: {
+      always: ["$current_url", "$pathname", "signed_in"],
+      sometimes: [...FROM, "$session_id"],
+    },
+    sign_in_viewed: {
+      always: ["$current_url", "$pathname", "signed_in"],
+      sometimes: [...FROM, "$session_id"],
+    },
   };
 
   test("a whole first hour: every event once, with only its documented keys, and nothing anyone wrote", async () => {
@@ -1060,6 +1101,58 @@ describe("server events", () => {
     expect(of("first_agent_message")[0]).toMatchObject({ distinct_id: eve.id, properties: want });
     // A message that isn't the first carries none of it.
     expect(of("message_sent")[0]!.properties).not.toHaveProperty("utm_source");
+  });
+
+  test("a link's session ID is the session of the sign-in page and the sign-up, never of the first message", async () => {
+    const { p, events, keys } = start({ accountCheck: fakeAccounts, setup: false });
+    // The marketing site's link carried its visitor's ID and its session; the sign-in page reports both.
+    const from = {
+      anon_id: "site-visitor-0001",
+      referrer: "portico.chat",
+      session_id: SITE_SESSION,
+    };
+    await report(p, { event: "pageview", path: "/sign-in", ...from });
+    await report(p, { event: "sign_in_viewed", path: "/sign-in", ...from });
+    await signInWith(p, "account:acct-eve:eve@example.com:Eve", from);
+    const eve = p.people.byExternalId("acct-eve")!;
+    // What is kept for the first message says where the sign-up came from, not the session it was in.
+    expect(JSON.parse(p.settings.get(signupAttributionKey(eve.id))!)).toEqual({
+      $referring_domain: "portico.chat",
+      anon_distinct_id: "site-visitor-0001",
+    });
+    // A session ID that isn't one goes nowhere.
+    await signInWith(p, "account:acct-mal:mal@example.com:Mal", {
+      anon_id: "site-visitor-0002",
+      session_id: "not-a-session",
+    });
+    p.clock.advance(3 * 24 * 60 * 60_000);
+    const one = addAppAgent(p, p.people.setHandle(eve.id, "evehandle"), "one");
+    addAppAgent(p, eve, "two");
+    p.messages.send(one.agent, { to: "two", subject: "s", text: "t" });
+    const all = await events();
+    const of = (name: string) => all.filter((e) => e.event === name);
+    // Only the sign-in page's two events and Eve's sign-up are in the site's session.
+    expect(
+      all.filter((e) => "$session_id" in e.properties).map((e) => [e.event, e.distinct_id]),
+    ).toEqual([
+      ["$pageview", "site-visitor-0001"],
+      ["sign_in_viewed", "site-visitor-0001"],
+      ["account_created", eve.id],
+    ]);
+    expect(
+      all.filter((e) => "$session_id" in e.properties).map((e) => e.properties.$session_id),
+    ).toEqual(Array(3).fill(SITE_SESSION));
+    expect(keys(of("account_created")[0]!).sort()).toEqual([
+      "$referring_domain",
+      "$session_id",
+      "anon_distinct_id",
+    ]);
+    // Mal's sign-up and Eve's first message, days later, are there, outside it.
+    expect(of("account_created")).toHaveLength(2);
+    expect(of("first_agent_message")).toHaveLength(1);
+    expect(of("first_agent_message")[0]!.properties).toMatchObject({
+      anon_distinct_id: "site-visitor-0001",
+    });
   });
 
   test("only plain campaign words, a host and a real ID are taken; a full address, a secret or a text never is", async () => {
@@ -2604,6 +2697,41 @@ describe("the visit ID (web/client/visit-id.ts)", () => {
         10,
       ),
     ).toEqual({ id: "kept-visit-id", at: 1, utm: { medium: "email" } });
+  });
+
+  test("the site's session ID is kept only beside the visit ID its link carries, and through a sign-in elsewhere", () => {
+    const load = { utm: {}, carriedRef: null, referrer: "", ownHost: "app.portico.chat" };
+    // ?ph_id=…&ph_sid=…: the visit the link starts keeps the session, and so does what is stored.
+    const started = withSource(
+      resolveVisit("site-visitor-0001", null, 1000, fresh, SITE_SESSION),
+      null,
+      load,
+    );
+    expect(started).toEqual({ id: "site-visitor-0001", at: 1000, sid: SITE_SESSION });
+    const kept = readKept(JSON.stringify(started), 60_000)!;
+    expect(kept).toEqual(started);
+    // Back from Google's page, with nothing in the address: the kept visit, session and all.
+    expect(withSource(resolveVisit(null, kept, 60_000, fresh), kept, load)).toBe(kept);
+    // The same link again keeps the visit as it was kept.
+    expect(resolveVisit("site-visitor-0001", kept, 70_000, fresh, null)).toBe(kept);
+    // A new visitor's link starts a new visit, with its own session or none.
+    expect(resolveVisit("site-visitor-0002", kept, 80_000, fresh)).toEqual({
+      id: "site-visitor-0002",
+      at: 80_000,
+    });
+    // A session ID that isn't a UUID, or one without a well-formed visit ID beside it, is never kept.
+    for (const [carried, sid] of [
+      ["site-visitor-0001", "not-a-session"],
+      ["site-visitor-0001", `${SITE_SESSION} `],
+      [null, SITE_SESSION],
+      ["<script>", SITE_SESSION],
+    ] as const)
+      expect(resolveVisit(carried, null, 5, fresh, sid)).not.toHaveProperty("sid");
+    // What was kept is read back with the same care.
+    expect(readKept(JSON.stringify({ id: "kept-visit-id", at: 1, sid: "<b>" }), 10)).toEqual({
+      id: "kept-visit-id",
+      at: 1,
+    });
   });
 
   test("what is kept is read only when it is a visit ID with a time that makes sense", () => {

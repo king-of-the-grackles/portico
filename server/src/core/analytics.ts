@@ -27,6 +27,17 @@ export interface PersonIdStore {
 /** An anonymous browser ID, as the browser module makes one and as a link may carry one (`ph_id`). */
 export const ANON_ID = /^[A-Za-z0-9_.:-]{8,128}$/;
 
+/** The marketing site's session ID, as its link carries one (`ph_sid`): a UUID, made by posthog-js. */
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The session an event belongs to, as PostHog names it (`$session_id`): the marketing site's, when the visit's link
+ * carried one, so the site's pages and Portico's sign-in are one session. Nothing for anything else.
+ */
+export function sessionOf(raw: unknown): AnalyticsProperties {
+  return typeof raw === "string" && SESSION_ID.test(raw) ? { $session_id: raw } : {};
+}
+
 /** A browser that sent Do Not Track or Global Privacy Control: nothing about its visit is captured. */
 export function optedOut(header: (name: string) => string | undefined): boolean {
   return header("dnt") === "1" || header("sec-gpc") === "1";

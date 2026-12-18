@@ -2,7 +2,8 @@
 // where analytics is on. One thing is kept in the browser: a random visit ID, in localStorage for at most 30 minutes from when it
 // was first kept and until sign-in, so a sign-in that leaves the page and comes back (Google's, an emailed link) is still the same
 // visit. With it, where the visit came from when it started: the campaign tags of that address and the referring
-// site's host, never a full address. No cookie, no sessionStorage, nothing else. For a browser that says Do Not Track
+// site's host, never a full address, and the marketing site's session ID when its link carried one beside the visit's
+// ID, so the site's pages and this one are one session. No cookie, no sessionStorage, nothing else. For a browser that says Do Not Track
 // or Global Privacy Control nothing runs, nothing is read, and what was kept is removed.
 
 import { type KeptVisit, readKept, resolveVisit, withSource } from "./visit-id.js";
@@ -52,7 +53,13 @@ function startVisit(): KeptVisit | null {
   try {
     // The time the ID was first kept goes back into storage unchanged: opening the page again never renews it.
     const before = signInPage ? kept() : null;
-    const visit = resolveVisit(query.get("ph_id"), before, Date.now(), () => crypto.randomUUID());
+    const visit = resolveVisit(
+      query.get("ph_id"),
+      before,
+      Date.now(),
+      () => crypto.randomUUID(),
+      query.get("ph_sid"),
+    );
     if (!signInPage) return visit;
     // Where the visit came from is kept with it, so it is still known after a sign-in that left this page.
     const sourced = withSource(visit, before, {
@@ -76,13 +83,18 @@ export function anonId(): string | null {
 }
 
 /**
- * Where this visit came from, for the sign-in to hand to Portico with the ID: campaign tags and the referring host,
- * as kept when the visit started. Empty when nothing is reported or nothing is known.
+ * Where this visit came from, for the sign-in to hand to Portico with the ID: campaign tags, the referring host and
+ * the marketing site's session ID, as kept when the visit started. Empty when nothing is reported or nothing is known.
  */
-export function visitSource(): { utm?: Record<string, string>; referrer?: string } {
+export function visitSource(): {
+  utm?: Record<string, string>;
+  referrer?: string;
+  session_id?: string;
+} {
   return {
     ...(visit?.utm ? { utm: visit.utm } : {}),
     ...(visit?.ref ? { referrer: visit.ref } : {}),
+    ...(visit?.sid ? { session_id: visit.sid } : {}),
   };
 }
 
@@ -115,6 +127,7 @@ function send(event: "pageview" | "sign_in_viewed"): void {
               path: location.pathname,
               referrer: visit?.ref ?? "",
               utm: visit?.utm ?? {},
+              ...(visit?.sid ? { session_id: visit.sid } : {}),
             }
           : {
               event,
