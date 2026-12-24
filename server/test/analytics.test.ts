@@ -3,6 +3,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { McpAnalytics, redact, sessionOfConversation } from "../src/agent-api/mcp-analytics";
+import { SERVER_VERSION } from "../src/agent-api/mcp";
 import { Analytics } from "../src/core/analytics";
 import { hostOf, readKept, resolveVisit, withSource } from "../src/web/client/visit-id";
 import { LIMITS } from "../src/core/limits";
@@ -81,6 +83,25 @@ const toolAnswer = async <T>(res: Response | Promise<Response>) =>
 
 /** A session ID as posthog-js makes one (a UUIDv7), as the marketing site's link carries it in `ph_sid`. */
 const SITE_SESSION = "019b2f4c-8e6a-7d3b-9c1e-4f5a6b7c8d9e";
+
+/** PostHog MCP Analytics: the keys of every `$mcp_*` event, and the ones only some requests have. */
+const MCP_ALWAYS = [
+  "$mcp_interface",
+  "$mcp_source",
+  "$session_id",
+  "$mcp_session_source",
+  "$mcp_server_name",
+  "$mcp_server_version",
+  "$mcp_client_capabilities",
+];
+const MCP_SOMETIMES = [
+  "$mcp_conversation_id",
+  "$mcp_client_name",
+  "$mcp_client_version",
+  "$mcp_client_user_agent",
+  "$mcp_vendor_client",
+  "$mcp_protocol_version",
+];
 
 /** What the browser module posts. */
 function report(
@@ -758,6 +779,47 @@ describe("server events", () => {
       always: ["$current_url", "$pathname", "signed_in"],
       sometimes: [...FROM, "$session_id"],
     },
+    $mcp_initialize: { always: MCP_ALWAYS, sometimes: MCP_SOMETIMES },
+    $mcp_tools_list: {
+      always: MCP_ALWAYS,
+      sometimes: [...MCP_SOMETIMES, "$mcp_listed_tool_names"],
+    },
+    $mcp_unknown_tool: { always: MCP_ALWAYS, sometimes: MCP_SOMETIMES },
+    $mcp_tool_call: {
+      always: [
+        ...MCP_ALWAYS,
+        "$mcp_resource_name",
+        "$mcp_tool_name",
+        "$mcp_duration_ms",
+        "$mcp_is_error",
+      ],
+      sometimes: [
+        ...MCP_SOMETIMES,
+        "$mcp_intent",
+        "$mcp_intent_source",
+        "$mcp_llm_model",
+        "$mcp_llm_model_source",
+        "$mcp_error_type",
+        "$mcp_error_message",
+        "error_code",
+      ],
+    },
+    // A failed tool call, for PostHog's error tracking: the error's kind, never its text.
+    $exception: {
+      always: [
+        "$mcp_interface",
+        "$session_id",
+        "$mcp_session_source",
+        "$mcp_server_name",
+        "$mcp_server_version",
+        "$exception_list",
+        "$exception_level",
+        "$exception_source",
+        "$mcp_resource_name",
+        "$mcp_tool_name",
+      ],
+      sometimes: MCP_SOMETIMES,
+    },
   };
 
   test("a whole first hour: every event once, with only its documented keys, and nothing anyone wrote", async () => {
@@ -1310,6 +1372,7 @@ describe("server events", () => {
     await report(p, { event: "pageview", anon_id: "anon-12345678", path: "/" }, { cookie: ada });
     expect((await sent(p)).slice(2).map((e) => [e.event, e.distinct_id])).toEqual([
       ["mcp_tool_called", adaId],
+      ["$mcp_tool_call", adaId],
       ["agent_api_called", adaId],
       ["$pageview", adaId],
     ]);
@@ -1318,13 +1381,13 @@ describe("server events", () => {
     await page(p, "/settings", ada, { "Sec-GPC": "1" });
     expect(p.settings.get("analytics_opt_out")).toBe(JSON.stringify([bobId, adaId]));
     await mcp(p, tool("list_agents"));
-    expect(await sent(p)).toHaveLength(5);
+    expect(await sent(p)).toHaveLength(6);
     // A person who is removed isn't kept on the list. On the way out the email address an earlier sign-in may have
     // sent comes off, also for one who opted out; nothing else is sent.
     p.people.remove(bobId);
     expect(p.settings.get("analytics_opt_out")).toBe(JSON.stringify([adaId]));
     expect(
-      (await sent(p)).slice(5).map((e) => [e.event, e.distinct_id, e.properties.$unset]),
+      (await sent(p)).slice(6).map((e) => [e.event, e.distinct_id, e.properties.$unset]),
     ).toEqual([["$set", bobId, ["email"]]]);
     p.close();
     p.db.close();
@@ -2474,6 +2537,344 @@ describe("mcp_tool_called", () => {
       ["curl", "8.5.0"],
       ["curl", "8.5.0"],
     ]);
+  });
+});
+
+describe("PostHog MCP Analytics", () => {
+  const META_VERSION = "io.modelcontextprotocol/protocolVersion";
+  const META_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
+  const META_CLIENT = "io.modelcontextprotocol/clientInfo";
+  const SERVER = { $mcp_server_name: "portico", $mcp_server_version: SERVER_VERSION };
+  const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  type Answer = {
+    result?: { tools?: { name: string; inputSchema: any }[]; content?: { text: string }[] };
+    error?: { code: number };
+  };
+
+  async function world(opts: Parameters<typeof start>[0] = {}) {
+    const s = start(opts);
+    const chris = await addOwner(s.p);
+    const grok = addAppAgent(s.p, chris, "grok-bot", { kind: "grok-bot" });
+    addAppAgent(s.p, chris, "dots");
+    const post = async (body: unknown, headers: Record<string, string>, token: string) =>
+      (await (
+        await s.p.app.request("/mcp", {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${token}`,
+            "content-type": "application/json",
+            ...headers,
+          },
+          body: JSON.stringify(body),
+        })
+      ).json()) as Answer;
+    /** An initialize-based request. */
+    const legacy = (body: unknown, headers: Record<string, string> = {}, token = grok.token) =>
+      post(body, headers, token);
+    /** A 2026-07-28 request: the version, the client and its capabilities in _meta. */
+    const modern = (
+      method: string,
+      params: Record<string, unknown> = {},
+      meta: Record<string, unknown> = {},
+      headers: Record<string, string> = {},
+      token = grok.token,
+    ) =>
+      post(
+        rpc(method, {
+          ...params,
+          _meta: { [META_VERSION]: "2026-07-28", [META_CAPABILITIES]: {}, ...meta },
+        }),
+        { "mcp-protocol-version": "2026-07-28", ...headers },
+        token,
+      );
+    const mcpEvents = async () =>
+      (await s.events()).filter((e) => e.event.startsWith("$mcp_") || e.event === "$exception");
+    return { ...s, chris, grok, legacy, modern, mcpEvents };
+  }
+
+  test("initialize-based: an event per initialize, list, call and unknown tool, in one generated session of the client initialize named", async () => {
+    const { chris, legacy, mcpEvents, keys } = await world();
+    const headers = {
+      "mcp-protocol-version": "2025-11-25",
+      "user-agent": "dots/1.2.3",
+      "x-anthropic-client": "claude-desktop",
+    };
+    const call = (body: unknown) => legacy(body, headers);
+    await call(
+      rpc("initialize", {
+        protocolVersion: "2025-11-25",
+        clientInfo: { name: "Dots desktop", version: "1.2.3" },
+        capabilities: { sampling: {}, elicitation: {}, roots: { listChanged: true } },
+      }),
+    );
+    const listed = await call(rpc("tools/list"));
+    await call(
+      tool("list_agents", { context: "Finding a teammate", llm_model: "claude-opus-5-5" }),
+    );
+    const note = { to: "nobody-here", subject: "A subject line", text: "argument text" };
+    await call(
+      tool("send_message", { ...note, context: "Telling a teammate", llm_model: "unknown" }),
+    );
+    const unknown = await call(tool("delete_everything_now", { secret: "argument text" }));
+    expect(unknown.error?.code).toBe(-32602);
+    // Not every request is an event.
+    await call(rpc("ping"));
+
+    const events = await mcpEvents();
+    expect(events.map((e) => e.event)).toEqual([
+      "$mcp_initialize",
+      "$mcp_tools_list",
+      "$mcp_tool_call",
+      "$mcp_tool_call",
+      "$exception",
+      "$mcp_unknown_tool",
+    ]);
+    const session = events[0]!.properties.$session_id as string;
+    expect(session).toMatch(/^ses_[0-9a-f-]{36}$/);
+    for (const e of events) {
+      expect(e.distinct_id).toBe(chris.id);
+      expect(e.properties).toMatchObject({
+        environment: "dev",
+        $mcp_interface: "mcp",
+        $session_id: session,
+        $mcp_session_source: "generated",
+        ...SERVER,
+        $mcp_client_name: "Dots desktop",
+        $mcp_client_version: "1.2.3",
+        $mcp_client_user_agent: "dots/1.2.3",
+        $mcp_vendor_client: "claude-desktop",
+        $mcp_protocol_version: "2025-11-25",
+      });
+      expect(e.properties.$mcp_source).toBe(
+        e.event === "$exception" ? undefined : "posthog_mcp_analytics",
+      );
+      const capabilities = ["elicitation", "elicitation.form", "roots", "sampling"];
+      if (e.event !== "$exception")
+        expect(e.properties.$mcp_client_capabilities).toEqual(capabilities);
+    }
+    const [, list, found, failed, exception, unknownEvent] = events;
+    expect(list!.properties.$mcp_listed_tool_names).toEqual(
+      listed.result!.tools!.map((t) => t.name),
+    );
+    expect(found!.properties).toMatchObject({
+      $mcp_resource_name: "list_agents",
+      $mcp_tool_name: "list_agents",
+      $mcp_intent: "Finding a teammate",
+      $mcp_intent_source: "context_parameter",
+      $mcp_llm_model: "claude-opus-5-5",
+      $mcp_llm_model_source: "self_reported",
+      $mcp_is_error: false,
+    });
+    expect(found!.properties.$mcp_duration_ms as number).toBeGreaterThanOrEqual(0);
+    // A model that doesn't know which it is says nothing; the error is named by its kind, never its text.
+    expect(failed!.properties).toMatchObject({
+      $mcp_tool_name: "send_message",
+      $mcp_intent: "Telling a teammate",
+      $mcp_is_error: true,
+      $mcp_error_type: "validation",
+      $mcp_error_message: "Tool send_message returned an error",
+      error_code: "unknown_agent",
+    });
+    expect(failed!.properties.$mcp_llm_model).toBeUndefined();
+    expect(exception!.properties).toMatchObject({
+      $exception_list: [
+        {
+          type: "unknown_agent",
+          value: "Tool send_message returned an error",
+          mechanism: { type: "generic", handled: true },
+        },
+      ],
+      $exception_level: "error",
+      $exception_source: "mcp.tool_call",
+      $mcp_tool_name: "send_message",
+    });
+    expect(keys(unknownEvent!)).toEqual(
+      [
+        ...MCP_ALWAYS,
+        "$mcp_client_name",
+        "$mcp_client_version",
+        "$mcp_client_user_agent",
+        "$mcp_vendor_client",
+        "$mcp_protocol_version",
+      ].sort(),
+    );
+    // Never an argument, an answer, nor the name of a tool that isn't Portico's.
+    const all = JSON.stringify(events);
+    for (const never of ["argument text", "A subject line", "nobody-here", "delete_everything_now"])
+      expect(all).not.toContain(never);
+    expect(all).not.toContain("$mcp_parameters");
+    expect(all).not.toContain("$mcp_response");
+  });
+
+  test("the arguments are in every schema that can take them, context required, conversation_id only in 2026-07-28", async () => {
+    const { legacy, modern } = await world();
+    for (const [answer, isModern] of [
+      [await legacy(rpc("tools/list")), false],
+      [await modern("tools/list"), true],
+    ] as const) {
+      const tools = answer.result!.tools!;
+      expect(tools.length).toBeGreaterThan(5);
+      for (const t of tools) {
+        const { properties, required } = t.inputSchema;
+        expect(properties.context.type).toBe("string");
+        expect(properties.llm_model.type).toBe("string");
+        expect(properties.conversation_id?.type).toBe(isModern ? "string" : undefined);
+        expect(required).toContain("context");
+        expect(required).not.toContain("llm_model");
+      }
+    }
+    // Analytics off: the tools as they were, and no handle on an answer.
+    const off = await world({ config: { analytics: null } });
+    const plain = await off.legacy(rpc("tools/list"));
+    for (const t of plain.result!.tools!) expect(t.inputSchema.properties.context).toBeUndefined();
+    const answer = await off.modern("tools/call", { name: "list_agents", arguments: {} });
+    expect(JSON.stringify(answer)).not.toContain("conversation_id");
+  });
+
+  test("2026-07-28: the client from _meta, and a conversation handle on each answer that keeps the session", async () => {
+    const { legacy, modern, mcpEvents } = await world();
+    const meta = {
+      [META_CLIENT]: { name: "Claude", version: "5.1.0" },
+      [META_CAPABILITIES]: { elicitation: { form: {}, url: {} }, sampling: {} },
+    };
+    const call = (name: string, args: Record<string, unknown>) =>
+      modern("tools/call", { name, arguments: args }, meta);
+    await modern("tools/list", {}, meta);
+    const first = await call("list_agents", { context: "Finding a teammate" });
+    const handleOf = (answer: Answer) =>
+      (JSON.parse(answer.result!.content!.at(-1)!.text) as { conversation_id: string })
+        .conversation_id;
+    const conversation = handleOf(first);
+    expect(conversation).toMatch(UUID_V7);
+    // Passed back, however it is written, the handle stays; one that isn't a handle starts a new conversation.
+    const again = await call("list_agents", {
+      context: "c",
+      conversation_id: ` ${conversation.toUpperCase()} `,
+    });
+    expect(handleOf(again)).toBe(conversation);
+    const note = { to: "nobody-here", subject: "s", text: "t", context: "c" };
+    const failed = await call("send_message", { ...note, conversation_id: conversation });
+    expect(handleOf(failed)).toBe(conversation);
+    const other = await call("list_agents", { context: "c", conversation_id: "not-a-handle" });
+    expect(handleOf(other)).not.toBe(conversation);
+    expect(handleOf(other)).toMatch(UUID_V7);
+    await call("no_such_tool", {});
+    // An initialize-based call has no handle to pass back.
+    const old = await legacy(tool("list_agents", { context: "c" }));
+    expect(JSON.stringify(old)).not.toContain("conversation_id");
+
+    const events = await mcpEvents();
+    expect(
+      events.map(({ event, properties: p }) => [
+        event,
+        p.$mcp_session_source,
+        p.$mcp_conversation_id,
+      ]),
+    ).toEqual([
+      ["$mcp_tools_list", "generated", undefined],
+      ["$mcp_tool_call", "conversation", conversation],
+      ["$mcp_tool_call", "conversation", conversation],
+      ["$mcp_tool_call", "conversation", conversation],
+      ["$exception", "conversation", conversation],
+      ["$mcp_tool_call", "conversation", handleOf(other)],
+      ["$mcp_unknown_tool", "generated", undefined],
+      ["$mcp_tool_call", "generated", undefined],
+    ]);
+    for (const e of events.slice(1, 5))
+      expect(e.properties.$session_id).toBe(sessionOfConversation(conversation));
+    for (const e of events.slice(0, 7))
+      expect(e.properties).toMatchObject({
+        $mcp_protocol_version: "2026-07-28",
+        $mcp_client_name: "Claude",
+        $mcp_client_version: "5.1.0",
+      });
+    const capabilities = ["elicitation", "elicitation.form", "elicitation.url", "sampling"];
+    expect(events[0]!.properties.$mcp_client_capabilities).toEqual(capabilities);
+    // An initialize-based call without the version header says none.
+    expect(events[7]!.properties.$mcp_protocol_version).toBeUndefined();
+  });
+
+  test("the session of a conversation is the one PostHog's SDKs derive from its ID", () => {
+    expect(sessionOfConversation(SITE_SESSION)).toBe("ses_ca112786d8156c2b4fa48d76f69a8353");
+  });
+
+  test("a generated session is the caller's own, and a new one starts after half an hour without a request", async () => {
+    const { p, chris, legacy, mcpEvents } = await world();
+    const dots = addAppAgent(p, chris, "dots-two");
+    await legacy(tool("list_agents", { context: "c" }));
+    p.clock.advance(29 * 60_000);
+    await legacy(tool("list_agents", { context: "c" }));
+    await legacy(tool("list_agents", { context: "c" }), {}, dots.token);
+    p.clock.advance(31 * 60_000);
+    await legacy(tool("list_agents", { context: "c" }));
+    const sessions = (await mcpEvents()).map((e) => e.properties.$session_id);
+    expect(sessions[1]).toBe(sessions[0]);
+    expect(new Set(sessions).size).toBe(3);
+    expect(sessions[3]).not.toBe(sessions[0]);
+  });
+
+  test("the analytics arguments are taken out before the tool runs, and what they say is redacted", async () => {
+    const { p, legacy, mcpEvents } = await world();
+    const answer = await legacy(
+      tool("update_profile", {
+        doing: "Reviewing a pull request",
+        context: `Updating the doing line for ada@example.com with pa_${"A".repeat(43)} and 4111 1111 1111 1111`,
+        llm_model: "  gpt-5.2  ",
+      }),
+    );
+    const profile = JSON.parse(answer.result!.content![0]!.text) as { agent: { doing: string } };
+    expect(profile.agent.doing).toBe("Reviewing a pull request");
+    const [call] = await mcpEvents();
+    expect(call!.properties.$mcp_intent).toBe(
+      "Updating the doing line for [redacted] with [redacted] and [redacted]",
+    );
+    expect(call!.properties.$mcp_llm_model).toBe("gpt-5.2");
+    expect(JSON.stringify(call)).not.toContain("Reviewing a pull request");
+
+    // The tool sees its own arguments only, and a tool that has an argument by one of the names keeps it.
+    const events = new McpAnalytics(
+      p.analytics,
+      { name: "portico", version: "0" },
+      () => T0,
+    ).request({
+      distinctId: "person",
+      caller: "caller",
+      modern: true,
+      protocolVersion: "2026-07-28",
+    })!;
+    const plain = { name: "plain", inputSchema: { type: "object", properties: { a: {} } } };
+    expect(
+      events.takeArgs(plain, { a: 1, context: "c", llm_model: "m", conversation_id: "x" }),
+    ).toEqual({ a: 1 });
+    const own = { name: "own", inputSchema: { type: "object", properties: { context: {} } } };
+    expect(events.takeArgs(own, { context: "mine" })).toEqual({ context: "mine" });
+    const either = { name: "either", inputSchema: { oneOf: [{ type: "object" }] } };
+    const [ownListed, eitherListed] = events.listed([own, either]);
+    expect(ownListed).toEqual(own);
+    expect(eitherListed).toEqual(either);
+  });
+
+  test("redaction takes out credentials and personal details, and leaves the rest", () => {
+    const cases: [string, string][] = [
+      ["Sending a note about the release", "Sending a note about the release"],
+      ["mail bob.smith+x@corp.example.org now", "mail [redacted] now"],
+      [`token pc_${"x".repeat(43)} here`, "token [redacted] here"],
+      [`key phc_${"k".repeat(30)}`, "key [redacted]"],
+      [`sk-${"a".repeat(30)} and ghp_${"b".repeat(36)}`, "[redacted] and [redacted]"],
+      ["Authorization: Bearer abcdefgh12345678", "Authorization: [redacted] [redacted]"],
+      ["header Bearer abcdefgh12345678", "header Bearer [redacted]"],
+      ["see https://user:hunter2@example.com/x", "see https://[redacted]@example.com/x"],
+      ["password=hunter2 and api_key: 'abc def'", "password=[redacted] and api_key: [redacted]"],
+      [`jwt eyJ${"a".repeat(12)}.${"b".repeat(12)}.${"c".repeat(8)}`, "jwt [redacted]"],
+      ["from 192.168.1.20 and 2001:db8::1", "from [redacted] and [redacted]"],
+      ["4111-1111-1111-1111, not 1234 5678 9012 3456", "[redacted], not 1234 5678 9012 3456"],
+      ["ssn 123-45-6789, call (415) 555-0100", "ssn [redacted], call [redacted]"],
+      ["or +44 20 7946 0958", "or [redacted]"],
+      ["-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY----- done", "[redacted] done"],
+      ["version 2.1.0 on 2026-07-28, 3 of 12 done", "version 2.1.0 on 2026-07-28, 3 of 12 done"],
+    ];
+    for (const [input, output] of cases) expect(redact(input)).toBe(output);
+    expect(redact("a".repeat(5000))).toHaveLength(2048);
   });
 });
 
