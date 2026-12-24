@@ -248,8 +248,8 @@ export class McpAnalytics {
   /** What each caller said at initialize, for the requests that follow it. */
   readonly clients = new Map<string, Client>();
   private readonly sessions = new Map<string, { id: string; seen: number }>();
-  /** The conversation each task's tools/call was in: tasks/get hands its handle back with the task's answer. */
-  readonly taskConversations = new Map<string, string>();
+  /** The conversation each task's tools/call was in (null for two): tasks/get hands its handle back. */
+  readonly taskConversations = new Map<string, string | null>();
 
   constructor(
     readonly analytics: Analytics,
@@ -349,8 +349,11 @@ export class McpRequestEvents {
 
   /** A task handle instead of the answer: the conversation's handle waits for the task's answer. */
   taskOpened(task: Record<string, unknown>): void {
-    if (this.conversationId !== null && typeof task.taskId === "string")
-      remember(this.owner.taskConversations, task.taskId, this.conversationId);
+    if (this.conversationId === null || typeof task.taskId !== "string") return;
+    const known = this.owner.taskConversations.get(task.taskId);
+    // A key's retry from another conversation opens the same task: neither is handed the other's handle.
+    const id = known === undefined || known === this.conversationId ? this.conversationId : null;
+    remember(this.owner.taskConversations, task.taskId, id);
   }
 
   /**
@@ -360,7 +363,7 @@ export class McpRequestEvents {
   polled<T>(taskId: unknown, answer: T): T {
     const id = typeof taskId === "string" ? this.owner.taskConversations.get(taskId) : undefined;
     const task = isObject(answer) && isObject(answer.result) ? answer.result : null;
-    if (id === undefined || task === null) return answer;
+    if (id == null || task === null) return answer;
     const handle = handleOf(id);
     const result = isObject(task.result) ? task.result : null;
     if (result && Array.isArray(result.content)) result.content = [...result.content, handle];

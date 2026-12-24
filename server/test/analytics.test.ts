@@ -2567,7 +2567,6 @@ describe("PostHog MCP Analytics", () => {
     expect(unknown.error?.code).toBe(-32602);
     // Not every request is an event.
     await call(rpc("ping"));
-
     const events = await mcpEvents();
     const names = "$mcp_initialize $mcp_tools_list $mcp_tool_call $mcp_tool_call $exception";
     expect(events.map((e) => e.event)).toEqual([...names.split(" "), "$mcp_unknown_tool"]);
@@ -2827,17 +2826,12 @@ describe("PostHog MCP Analytics", () => {
   test("a task's answer carries the handle of the conversation its tools/call was in, also when it failed or was cancelled", async () => {
     const { p, dots, modern, mcpEvents } = await world();
     const meta = { [META_CAPABILITIES]: { extensions: { [TASKS_EXTENSION]: {} } } };
-    const open = async (subject: string) => {
-      const ask = { name: "send_message", arguments: { to: "dots", subject, text: "t" } };
+    const open = async (subject: string, key?: string) => {
+      const ask = { name: "send_message", arguments: { to: "dots", subject, text: "t", key } };
       const { taskId } = (await modern("tools/call", ask, meta)).result as { taskId: string };
       const conversation = (await mcpEvents()).at(-1)!.properties.$mcp_conversation_id;
       const get = async () => (await modern("tasks/get", { taskId }, meta)).result as any;
-      return {
-        taskId,
-        conversation,
-        get,
-        handle: JSON.stringify({ conversation_id: conversation }),
-      };
+      return { taskId, conversation, get, handle: `{"conversation_id":"${conversation}"}` };
     };
     const answered = await open("Answered");
     const cancelled = await open("Cancelled");
@@ -2865,6 +2859,12 @@ describe("PostHog MCP Analytics", () => {
     });
     expect(failed.statusMessage).toEndWith(`\n${expiring.handle}`);
     expect(failed.error.message).toEndWith(`\n${expiring.handle}`);
+    // A retry with its key, from another conversation, opens the same task: its answer carries neither handle.
+    const [first, again] = [await open("Twice", "twice"), await open("Twice", "twice")];
+    expect(again.taskId).toBe(first.taskId);
+    expect(again.conversation).not.toBe(first.conversation);
+    p.messages.send(dots.agent, { replyTo: first.taskId, subject: "Done", text: "Done." });
+    expect(JSON.stringify(await first.get())).not.toContain("conversation_id");
   });
 
   test("the session of a conversation is the one PostHog's SDKs derive from its ID", () => {
