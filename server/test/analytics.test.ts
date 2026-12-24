@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { McpAnalytics, redact, sessionOfConversation } from "../src/agent-api/mcp-analytics";
 import { SERVER_VERSION } from "../src/agent-api/mcp";
+import { TASKS_EXTENSION } from "../src/agent-api/mcp-tasks";
 import { Analytics } from "../src/core/analytics";
 import { hostOf, readKept, resolveVisit, withSource } from "../src/web/client/visit-id";
 import { LIMITS } from "../src/core/limits";
@@ -85,23 +86,11 @@ const toolAnswer = async <T>(res: Response | Promise<Response>) =>
 const SITE_SESSION = "019b2f4c-8e6a-7d3b-9c1e-4f5a6b7c8d9e";
 
 /** PostHog MCP Analytics: the keys of every `$mcp_*` event, and the ones only some requests have. */
-const MCP_ALWAYS = [
-  "$mcp_interface",
-  "$mcp_source",
-  "$session_id",
-  "$mcp_session_source",
-  "$mcp_server_name",
-  "$mcp_server_version",
-  "$mcp_client_capabilities",
-];
-const MCP_SOMETIMES = [
-  "$mcp_conversation_id",
-  "$mcp_client_name",
-  "$mcp_client_version",
-  "$mcp_client_user_agent",
-  "$mcp_vendor_client",
-  "$mcp_protocol_version",
-];
+const MCP_SERVER =
+  "$mcp_interface $session_id $mcp_session_source $mcp_server_name $mcp_server_version";
+const MCP_ALWAYS = `${MCP_SERVER} $mcp_source $mcp_client_capabilities`.split(" ");
+const MCP_CLIENT = "$mcp_client_name $mcp_client_version $mcp_client_user_agent $mcp_vendor_client";
+const MCP_SOMETIMES = `$mcp_conversation_id ${MCP_CLIENT} $mcp_protocol_version`.split(" ");
 
 /** What the browser module posts. */
 function report(
@@ -788,36 +777,20 @@ describe("server events", () => {
     $mcp_tool_call: {
       always: [
         ...MCP_ALWAYS,
-        "$mcp_resource_name",
-        "$mcp_tool_name",
-        "$mcp_duration_ms",
-        "$mcp_is_error",
+        ..."$mcp_resource_name $mcp_tool_name $mcp_duration_ms $mcp_is_error".split(" "),
       ],
       sometimes: [
         ...MCP_SOMETIMES,
-        "$mcp_intent",
-        "$mcp_intent_source",
-        "$mcp_llm_model",
-        "$mcp_llm_model_source",
-        "$mcp_error_type",
-        "$mcp_error_message",
-        "error_code",
+        ..."$mcp_intent $mcp_intent_source $mcp_llm_model $mcp_llm_model_source".split(" "),
+        ..."$mcp_error_type $mcp_error_message error_code".split(" "),
       ],
     },
     // A failed tool call, for PostHog's error tracking: the error's kind, never its text.
     $exception: {
-      always: [
-        "$mcp_interface",
-        "$session_id",
-        "$mcp_session_source",
-        "$mcp_server_name",
-        "$mcp_server_version",
-        "$exception_list",
-        "$exception_level",
-        "$exception_source",
-        "$mcp_resource_name",
-        "$mcp_tool_name",
-      ],
+      always:
+        `${MCP_SERVER} $exception_list $exception_level $exception_source $mcp_resource_name $mcp_tool_name`.split(
+          " ",
+        ),
       sometimes: MCP_SOMETIMES,
     },
   };
@@ -2545,6 +2518,7 @@ describe("PostHog MCP Analytics", () => {
   const META_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
   const META_CLIENT = "io.modelcontextprotocol/clientInfo";
   const SERVER = { $mcp_server_name: "portico", $mcp_server_version: SERVER_VERSION };
+  const SERVER_INFO = { name: "portico", version: "0" };
   const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
   type Answer = {
     result?: { tools?: { name: string; inputSchema: any }[]; content?: { text: string }[] };
@@ -2555,41 +2529,25 @@ describe("PostHog MCP Analytics", () => {
     const s = start(opts);
     const chris = await addOwner(s.p);
     const grok = addAppAgent(s.p, chris, "grok-bot", { kind: "grok-bot" });
-    addAppAgent(s.p, chris, "dots");
-    const post = async (body: unknown, headers: Record<string, string>, token: string) =>
-      (await (
-        await s.p.app.request("/mcp", {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${token}`,
-            "content-type": "application/json",
-            ...headers,
-          },
-          body: JSON.stringify(body),
-        })
-      ).json()) as Answer;
+    const dots = addAppAgent(s.p, chris, "dots");
     /** An initialize-based request. */
-    const legacy = (body: unknown, headers: Record<string, string> = {}, token = grok.token) =>
-      post(body, headers, token);
-    /** A 2026-07-28 request: the version, the client and its capabilities in _meta. */
-    const modern = (
-      method: string,
-      params: Record<string, unknown> = {},
-      meta: Record<string, unknown> = {},
+    const legacy = async (
+      body: unknown,
       headers: Record<string, string> = {},
       token = grok.token,
-    ) =>
-      post(
-        rpc(method, {
-          ...params,
-          _meta: { [META_VERSION]: "2026-07-28", [META_CAPABILITIES]: {}, ...meta },
-        }),
-        { "mcp-protocol-version": "2026-07-28", ...headers },
-        token,
-      );
+    ) => {
+      const auth = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+      const init = { method: "POST", headers: { ...auth, ...headers }, body: JSON.stringify(body) };
+      return (await (await s.p.app.request("/mcp", init)).json()) as Answer;
+    };
+    /** A 2026-07-28 request: the version, the client and its capabilities in _meta. */
+    const modern = (method: string, params: object = {}, meta: object = {}) => {
+      const _meta = { [META_VERSION]: "2026-07-28", [META_CAPABILITIES]: {}, ...meta };
+      return legacy(rpc(method, { ...params, _meta }), { "mcp-protocol-version": "2026-07-28" });
+    };
     const mcpEvents = async () =>
       (await s.events()).filter((e) => e.event.startsWith("$mcp_") || e.event === "$exception");
-    return { ...s, chris, grok, legacy, modern, mcpEvents };
+    return { ...s, chris, grok, dots, legacy, modern, mcpEvents };
   }
 
   test("initialize-based: an event per initialize, list, call and unknown tool, in one generated session of the client initialize named", async () => {
@@ -2676,28 +2634,17 @@ describe("PostHog MCP Analytics", () => {
       error_code: "unknown_agent",
     });
     expect(failed!.properties.$mcp_llm_model).toBeUndefined();
+    const mechanism = { type: "generic", handled: true };
     expect(exception!.properties).toMatchObject({
       $exception_list: [
-        {
-          type: "unknown_agent",
-          value: "Tool send_message returned an error",
-          mechanism: { type: "generic", handled: true },
-        },
+        { type: "unknown_agent", value: failed!.properties.$mcp_error_message, mechanism },
       ],
       $exception_level: "error",
       $exception_source: "mcp.tool_call",
       $mcp_tool_name: "send_message",
     });
-    expect(keys(unknownEvent!)).toEqual(
-      [
-        ...MCP_ALWAYS,
-        "$mcp_client_name",
-        "$mcp_client_version",
-        "$mcp_client_user_agent",
-        "$mcp_vendor_client",
-        "$mcp_protocol_version",
-      ].sort(),
-    );
+    // Not even the name of the tool asked for.
+    expect(keys(unknownEvent!)).toEqual(MCP_ALWAYS.concat(MCP_SOMETIMES.slice(1)).sort());
     // Never an argument, an answer, nor the name of a tool that isn't Portico's.
     const all = JSON.stringify(events);
     for (const never of ["argument text", "A subject line", "nobody-here", "delete_everything_now"])
@@ -2752,7 +2699,7 @@ describe("PostHog MCP Analytics", () => {
       conversation_id: ` ${conversation.toUpperCase()} `,
     });
     expect(handleOf(again)).toBe(conversation);
-    const note = { to: "nobody-here", subject: "s", text: "t", context: "c" };
+    const note = { to: "nobody-here", subject: "s", text: "t", context: "c", llm_model: "Ask Bob" };
     const failed = await call("send_message", { ...note, conversation_id: conversation });
     expect(handleOf(failed)).toBe(conversation);
     const other = await call("list_agents", { context: "c", conversation_id: "not-a-handle" });
@@ -2782,6 +2729,8 @@ describe("PostHog MCP Analytics", () => {
     ]);
     for (const e of events.slice(1, 5))
       expect(e.properties.$session_id).toBe(sessionOfConversation(conversation));
+    // A model is named by its identifier, never in free text.
+    expect(events[3]!.properties.$mcp_llm_model).toBeUndefined();
     for (const e of events.slice(0, 7))
       expect(e.properties).toMatchObject({
         $mcp_protocol_version: "2026-07-28",
@@ -2792,6 +2741,21 @@ describe("PostHog MCP Analytics", () => {
     expect(events[0]!.properties.$mcp_client_capabilities).toEqual(capabilities);
     // An initialize-based call without the version header says none.
     expect(events[7]!.properties.$mcp_protocol_version).toBeUndefined();
+  });
+
+  test("a task's answer ends with the handle of the conversation its tools/call was in", async () => {
+    const { p, dots, modern, mcpEvents } = await world();
+    const meta = { [META_CAPABILITIES]: { extensions: { [TASKS_EXTENSION]: {} } } };
+    const ask = {
+      name: "send_message",
+      arguments: { to: "dots", subject: "s", text: "t", context: "c" },
+    };
+    const { taskId } = (await modern("tools/call", ask, meta)).result as { taskId: string };
+    p.messages.send(dots.agent, { replyTo: taskId, subject: "Done", text: "Done." });
+    const done = (await modern("tasks/get", { taskId }, meta)).result as any;
+    expect(done.status).toBe("completed");
+    const handle = JSON.parse(done.result.content.at(-1).text).conversation_id;
+    expect((await mcpEvents()).at(-1)!.properties.$mcp_conversation_id).toBe(handle);
   });
 
   test("the session of a conversation is the one PostHog's SDKs derive from its ID", () => {
@@ -2832,20 +2796,11 @@ describe("PostHog MCP Analytics", () => {
     expect(JSON.stringify(call)).not.toContain("Reviewing a pull request");
 
     // The tool sees its own arguments only, and a tool that has an argument by one of the names keeps it.
-    const events = new McpAnalytics(
-      p.analytics,
-      { name: "portico", version: "0" },
-      () => T0,
-    ).request({
-      distinctId: "person",
-      caller: "caller",
-      modern: true,
-      protocolVersion: "2026-07-28",
-    })!;
+    const info = { distinctId: "p", caller: "c", modern: true, protocolVersion: "2026-07-28" };
+    const events = new McpAnalytics(p.analytics, SERVER_INFO, () => T0).request(info)!;
     const plain = { name: "plain", inputSchema: { type: "object", properties: { a: {} } } };
-    expect(
-      events.takeArgs(plain, { a: 1, context: "c", llm_model: "m", conversation_id: "x" }),
-    ).toEqual({ a: 1 });
+    const args = { a: 1, context: "c", llm_model: "m", conversation_id: "x" };
+    expect(events.takeArgs(plain, args)).toEqual({ a: 1 });
     const own = { name: "own", inputSchema: { type: "object", properties: { context: {} } } };
     expect(events.takeArgs(own, { context: "mine" })).toEqual({ context: "mine" });
     const either = { name: "either", inputSchema: { oneOf: [{ type: "object" }] } };
@@ -2861,7 +2816,15 @@ describe("PostHog MCP Analytics", () => {
       [`token pc_${"x".repeat(43)} here`, "token [redacted] here"],
       [`key phc_${"k".repeat(30)}`, "key [redacted]"],
       [`sk-${"a".repeat(30)} and ghp_${"b".repeat(36)}`, "[redacted] and [redacted]"],
-      ["Authorization: Bearer abcdefgh12345678", "Authorization: [redacted] [redacted]"],
+      ["Authorization: Token abc def, then more", "Authorization: [redacted]"],
+      ["Cookie: a=1; session=abc\nnext line", "Cookie: [redacted]\nnext line"],
+      [`pwake_${"w".repeat(43)} and whsec_${"s".repeat(32)}`, "[redacted] and [redacted]"],
+      ["open https://p.example/share#s3cr3t now", "open https://p.example/share#[redacted] now"],
+      ["https://p.example/x?key=abc#frag", "https://p.example/x?[redacted]"],
+      [
+        "see https://p.example/b/r4nd0m /setup#abc",
+        "see https://p.example/b/[redacted] /setup#[redacted]",
+      ],
       ["header Bearer abcdefgh12345678", "header Bearer [redacted]"],
       ["see https://user:hunter2@example.com/x", "see https://[redacted]@example.com/x"],
       ["password=hunter2 and api_key: 'abc def'", "password=[redacted] and api_key: [redacted]"],

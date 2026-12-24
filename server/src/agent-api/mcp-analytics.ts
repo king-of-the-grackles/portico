@@ -83,14 +83,20 @@ const REDACTIONS: [RegExp, string][] = [
     /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY-----|$)/g,
     REDACTED,
   ],
-  // Portico's own secrets (core/tokens.ts), PostHog's, and the common formats with a prefix.
+  // A header's value, in any scheme and with any number of cookies: all of it, to the end of the line.
+  [/(\b(?:proxy-)?authorization|\b(?:set-)?cookie)(["']?\s*[:=]\s*)[^\r\n]+/gi, `$1$2${REDACTED}`],
+  // Portico's secrets (core/tokens.ts, core/webhooks.ts), PostHog's, and the common formats with a prefix.
   [
-    /(?<![A-Za-z0-9])(?:(?:pc|pa|pt|pr|pw|ps|pb)_[A-Za-z0-9_-]{40,}|ph[a-z]_[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|xox[abeoprs]-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{35}|(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{36})/g,
+    /(?<![A-Za-z0-9])(?:(?:pc|pa|pt|pr|pw|ps|pb)_[A-Za-z0-9_-]{40,}|ph[a-z]_[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|xox[abeoprs]-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{35}|(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{36}|pwake_[A-Za-z0-9_-]{20,}|whsec_[A-Za-z0-9+/=_-]{16,})/g,
     REDACTED,
   ],
   [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}/g, REDACTED],
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${REDACTED}`],
   [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+(?::[^\s/@]*)?@/gi, `$1${REDACTED}@`],
+  // A link's query and fragment, a beacon's address and Portico's share, invite and setup links hold secrets.
+  [/(\b[a-z][a-z0-9+.-]*:\/\/[^\s?#]*[?#])\S+/gi, `$1${REDACTED}`],
+  [/(:\/\/[^\s/]+\/b\/)[^\s/?#]+/g, `$1${REDACTED}`],
+  [/(\/(?:share|invite|setup)#)\S+/g, `$1${REDACTED}`],
   [
     new RegExp(
       `(["']?\\b(?:[\\w-]*[-_])?${CREDENTIAL_KEY}["']?\\s*[:=]\\s*)(?:"[^"]*"|'[^']*'|[^\\s&,;"'}]+)`,
@@ -161,6 +167,11 @@ export function sessionOfConversation(conversationId: string): string {
   return `ses_${fnv1aHex(conversationId)}${fnv1aHex(`${conversationId}::salt`)}`;
 }
 
+const handleOf = (id: string) => ({
+  type: "text" as const,
+  text: JSON.stringify({ conversation_id: id }),
+});
+
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** The conversation a call is in: the handle the model passed back, or a new one for a model that has none. */
@@ -169,24 +180,21 @@ function conversationOf(raw: unknown): string {
   return UUID_V7.test(handle) ? handle.toLowerCase() : Bun.randomUUIDv7();
 }
 
-/** The model the caller says it is: nothing when it said none, or that it doesn't know. */
+const MODEL_ID = /^[A-Za-z0-9][\w.:/@[\]+-]{0,99}$/;
+
+/** The model the caller says it is, when it looks like a model's identifier: never free text. */
 function modelOf(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const model = raw.trim().slice(0, TEXT_MAX);
-  return model === "" || model.toLowerCase() === "unknown" ? null : model;
+  const model = typeof raw === "string" ? raw.trim() : "";
+  if (!MODEL_ID.test(model) || model.toLowerCase() === "unknown") return null;
+  return redact(model) === model ? model : null;
 }
 
 const TEXT_MAX = 256;
 
 /** A client's name, version or header as PostHog takes it: no control characters, trimmed, at most 256 characters. */
 function text(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  return (
-    value
-      .replace(/[\u0000-\u001f\u007f]/g, "")
-      .trim()
-      .slice(0, TEXT_MAX) || null
-  );
+  const clean = typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, "").trim() : "";
+  return clean.slice(0, TEXT_MAX) || null;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -210,7 +218,7 @@ function capabilitiesOf(capabilities: unknown): string[] {
     .slice(0, 32);
 }
 
-/** PostHog's kind of error for each of Portico's error codes. */
+/** PostHog's kind of error for Portico's error codes: api_4xx for any other. */
 const ERROR_TYPES: Record<string, string> = {
   not_allowed: "permission",
   key_required: "permission",
@@ -220,9 +228,6 @@ const ERROR_TYPES: Record<string, string> = {
   unknown_agent: "validation",
   rate_limited: "rate_limited",
   setup_required: "api_5xx",
-  not_found: "api_4xx",
-  wrong_status: "api_4xx",
-  conflict: "api_4xx",
 };
 
 /** How a request may be named in events, as the route reads it. */
@@ -234,9 +239,8 @@ export interface McpRequestInfo {
   modern: boolean;
   /** The version: 2026-07-28, or the one the client sent in its header. */
   protocolVersion: string | null;
-  /** clientInfo from 2026-07-28's _meta. */
+  /** clientInfo and the client's capabilities, from 2026-07-28's _meta. */
   clientInfo?: unknown;
-  /** The client's capabilities, from 2026-07-28's _meta. */
   clientCapabilities?: unknown;
   /** The client as the rest of /mcp names it, when nothing better is known. */
   fallbackClient?: { name: string | null; version: string | null };
@@ -254,7 +258,7 @@ interface Client {
 
 /** A generated session ends after half an hour without a request, as PostHog's SDKs end one. */
 const SESSION_IDLE_MS = 30 * 60 * 1000;
-/** Callers remembered for their client and session, in memory: beyond it, or after a restart, they start again. */
+/** Callers and tasks remembered, in memory: beyond it, or after a restart, they start again. */
 const CALLERS_MAX = 5000;
 
 function remember<V>(map: Map<string, V>, key: string, value: V): void {
@@ -267,6 +271,8 @@ function remember<V>(map: Map<string, V>, key: string, value: V): void {
 export class McpAnalytics {
   private readonly clients = new Map<string, Client>();
   private readonly sessions = new Map<string, { id: string; seen: number }>();
+  /** The conversation each task's tools/call was in: tasks/get hands its handle back with the task's answer. */
+  readonly taskConversations = new Map<string, string>();
 
   constructor(
     private readonly analytics: Analytics,
@@ -368,12 +374,7 @@ export class McpRequestEvents {
   /** The tool's own arguments, with the analytics ones taken out and kept for the call's event. */
   takeArgs(tool: SchemaTool, raw: unknown): unknown {
     if (!isObject(raw) || !injectable(tool)) return raw;
-    const {
-      [CONTEXT]: context,
-      [LLM_MODEL]: model,
-      [CONVERSATION_ID]: conversation,
-      ...args
-    } = raw;
+    const { context, llm_model: model, conversation_id: conversation, ...args } = raw;
     if (typeof context === "string" && context.trim() !== "") this.intent = redact(context.trim());
     this.model = modelOf(model);
     if (this.info.modern) this.conversationId = conversationOf(conversation);
@@ -382,9 +383,23 @@ export class McpRequestEvents {
 
   /** The block a 2026-07-28 answer ends with: the handle the model passes back as conversation_id. */
   handle(): { type: "text"; text: string }[] {
-    return this.conversationId === null
-      ? []
-      : [{ type: "text", text: JSON.stringify({ conversation_id: this.conversationId }) }];
+    return this.conversationId === null ? [] : [handleOf(this.conversationId)];
+  }
+
+  /** A task handle instead of the answer: the conversation's handle waits for the task's answer. */
+  taskOpened(task: Record<string, unknown>): void {
+    if (this.conversationId !== null && typeof task.taskId === "string")
+      remember(this.owner.taskConversations, task.taskId, this.conversationId);
+  }
+
+  /** tasks/get: a completed task's answer ends with the handle, as the tool call's answer would have. */
+  polled<T>(taskId: unknown, answer: T): T {
+    const id = typeof taskId === "string" ? this.owner.taskConversations.get(taskId) : undefined;
+    const task = isObject(answer) && isObject(answer.result) ? answer.result : null;
+    const result = task && isObject(task.result) ? task.result : null;
+    if (id !== undefined && result && Array.isArray(result.content))
+      result.content = [...result.content, handleOf(id)];
+    return answer;
   }
 
   /** The call's event, and with a failed call the exception PostHog's error tracking reads. */

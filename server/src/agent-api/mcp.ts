@@ -1178,7 +1178,10 @@ async function handle(deps: McpDeps, all: Tool[], agent: Agent, req: JsonRpcRequ
         called(name, call.held ? "held" : "success");
         call.mcp?.called(name, { ok: true });
       }
-      if (call.task) return rpcResult(id, call.task);
+      if (call.task) {
+        call.mcp?.taskOpened(call.task);
+        return rpcResult(id, call.task);
+      }
       return rpcResult(id, {
         content: [...content, ...unreadLine(deps, agent, name), ...(call.mcp?.handle() ?? [])],
         ...structured,
@@ -1187,10 +1190,13 @@ async function handle(deps: McpDeps, all: Tool[], agent: Agent, req: JsonRpcRequ
     }
     case "tasks/get":
     case "tasks/update":
-    case "tasks/cancel":
-      return call.tasks
-        ? call.tasks.serve(agent, req.method, id, params)
-        : missingTasksCapability(id);
+    case "tasks/cancel": {
+      if (!call.tasks) return missingTasksCapability(id);
+      const answer = await call.tasks.serve(agent, req.method, id, params);
+      return call.mcp && req.method === "tasks/get"
+        ? call.mcp.polled(params.taskId, answer)
+        : answer;
+    }
     case "resources/list":
       return rpcResult(id, { resources: [CARD_RESOURCE] });
     case "resources/templates/list":
