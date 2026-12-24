@@ -196,22 +196,9 @@ export class Analytics {
     );
   }
 
-  /**
-   * Queues one event of PostHog MCP Analytics (`$mcp_tool_call` and the others, and `$exception`), whose properties
-   * PostHog names and shapes itself: longer strings (an intent, already redacted), lists of names, and the list of an
-   * exception's parts. `at` is when the request came in. Never throws and never waits.
-   */
-  captureMcp(
-    event: string,
-    distinctId: string,
-    properties: Record<string, unknown>,
-    at?: Date,
-  ): void {
-    try {
-      this.queueEvent(event, distinctId, cleanMcp(properties), {}, {}, at);
-    } catch {
-      // An event that can't be queued is lost.
-    }
+  /** Queues an event of PostHog MCP Analytics, shaped as PostHog names it, at `at`, when the request came in. */
+  captureMcp(event: string, distinctId: string, props: Record<string, unknown>, at: Date): void {
+    this.queueEvent(event, distinctId, cleanMcp(props), {}, {}, at);
   }
 
   /**
@@ -460,32 +447,25 @@ function clean(properties: AnalyticsProperties): Record<string, string | number 
   return out;
 }
 
-const MCP_STRING_MAX = 2048;
-
-/**
- * The properties of an MCP Analytics event: plain values with strings cut at 2048 characters, lists of strings, and
- * `$exception_list`, the parts of an exception as PostHog reads them. Anything else is dropped.
- */
+/** The properties of an MCP Analytics event: plain values, lists of strings, and `$exception_list`. */
 function cleanMcp(properties: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(properties)) {
-    if (typeof value === "string") out[key] = value.slice(0, MCP_STRING_MAX);
+    if (typeof value === "string") out[key] = value.slice(0, STRING_MAX);
     else if (typeof value === "boolean" || value === null) out[key] = value;
     else if (typeof value === "number" && Number.isFinite(value)) out[key] = value;
     else if (key === "$exception_list" && Array.isArray(value))
-      out[key] = value.filter(isExceptionPart).map((part) => ({
-        type: part.type.slice(0, STRING_MAX),
-        value: part.value.slice(0, MCP_STRING_MAX),
-        mechanism: { type: "generic", handled: true },
-      }));
+      out[key] = value.flatMap((part) => {
+        const { type, value: text } = isObjectLike(part) ? part : {};
+        if (typeof type !== "string" || typeof text !== "string") return [];
+        return [{ type: type.slice(0, STRING_MAX), value: text.slice(0, STRING_MAX), mechanism }];
+      });
     else if (Array.isArray(value) && value.every((item) => typeof item === "string"))
       out[key] = value.map((item) => item.slice(0, STRING_MAX));
   }
   return out;
 }
 
-function isExceptionPart(part: unknown): part is { type: string; value: string } {
-  if (typeof part !== "object" || part === null) return false;
-  const { type, value } = part as Record<string, unknown>;
-  return typeof type === "string" && typeof value === "string";
-}
+const mechanism = { type: "generic", handled: true };
+const isObjectLike = (part: unknown): part is Record<string, unknown> =>
+  typeof part === "object" && part !== null;

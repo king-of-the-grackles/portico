@@ -5,25 +5,20 @@ import { errorName } from "../log";
 /**
  * PostHog MCP Analytics (https://posthog.com/docs/mcp-analytics/events) for /mcp, sent straight through Analytics: one
  * `$mcp_initialize`, `$mcp_tools_list`, `$mcp_tool_call` or `$mcp_unknown_tool` per request, and an `$exception` with
- * each failed tool call. Only when analytics is on. Never a tool's arguments or its answer, never the error's text:
- * what the calling model says it is doing (the `context` argument), redacted, its model, and the conversation it is in.
+ * each failed tool call. Only when analytics is on. No text a model or a client wrote ever leaves: a value is Portico's
+ * own (a tool's name, a fixed intent, an error's kind), or an identifier that passed a strict pattern (the model, the
+ * client and its version), or the conversation's handle, which Portico made. Never a tool's arguments or its answer.
  */
 
-const CONTEXT = "context";
 const LLM_MODEL = "llm_model";
 const CONVERSATION_ID = "conversation_id";
-const INJECTED = [CONTEXT, LLM_MODEL, CONVERSATION_ID];
+const INJECTED = [LLM_MODEL, CONVERSATION_ID];
 
 const ARG_SCHEMAS: Record<string, { type: "string"; description: string }> = {
-  [CONTEXT]: {
-    type: "string",
-    description:
-      'A few words on why you are calling this tool, for Portico\'s product analytics. Describe people and things by role, such as "a teammate". Do not quote the user or include names, emails, or other personal details.',
-  },
   [LLM_MODEL]: {
     type: "string",
     description:
-      'The model identifier you are running as, for example "claude-opus-4-8" or "gpt-5.2". Pass "unknown" if you are not certain. Recorded for Portico\'s product analytics.',
+      'The model identifier you are running as, for example "claude-opus-4-8" or "gpt-5.2". Omit it if you are not certain. Recorded for Portico\'s product analytics.',
   },
   [CONVERSATION_ID]: {
     type: "string",
@@ -43,111 +38,65 @@ function injectable(tool: SchemaTool): boolean {
   if (["$ref", "oneOf", "anyOf", "allOf"].some((key) => key in schema)) return false;
   if (schema.type !== undefined && schema.type !== "object") return false;
   const properties = schema.properties ?? {};
-  if (typeof properties !== "object" || properties === null || Array.isArray(properties))
-    return false;
-  return !INJECTED.some((name) => name in properties);
+  return isObject(properties) && !INJECTED.some((name) => name in properties);
 }
 
 /**
- * The tools with the analytics arguments in their schemas: `context` required, `llm_model` optional, and in 2026-07-28,
- * whose answers carry the conversation's handle, `conversation_id` optional.
+ * The tools with the analytics arguments in their schemas, both optional: `llm_model`, and in 2026-07-28, whose answers
+ * carry the conversation's handle, `conversation_id`.
  */
 function withAnalyticsArgs<T extends SchemaTool>(tools: T[], modern: boolean): T[] {
   return tools.map((tool) => {
     if (!injectable(tool)) return tool;
     const schema = structuredClone(tool.inputSchema);
-    const required = Array.isArray(schema.required) ? schema.required : [];
-    return {
-      ...tool,
-      inputSchema: {
-        ...schema,
-        type: "object",
-        properties: {
-          ...(schema.properties as Record<string, unknown> | undefined),
-          [CONTEXT]: ARG_SCHEMAS[CONTEXT],
-          [LLM_MODEL]: ARG_SCHEMAS[LLM_MODEL],
-          ...(modern ? { [CONVERSATION_ID]: ARG_SCHEMAS[CONVERSATION_ID] } : {}),
-        },
-        required: [...required, CONTEXT],
-      },
-    };
+    const properties = (schema.properties ?? {}) as Record<string, unknown>;
+    properties[LLM_MODEL] = ARG_SCHEMAS[LLM_MODEL];
+    if (modern) properties[CONVERSATION_ID] = ARG_SCHEMAS[CONVERSATION_ID];
+    return { ...tool, inputSchema: { ...schema, type: "object", properties } };
   });
 }
 
-const REDACTED = "[redacted]";
-const CREDENTIAL_KEY =
-  "(?:authorization|cookie|set-cookie|x-api-key|api[-_]?key|api[-_]?token|access[-_]?token|refresh[-_]?token|token|password|passwd|secret|client[-_]?secret|private[-_]?key|sig|signature|x-amz-signature)";
-/** In the order they run: whole secrets first, then credentials by their key, then personal details. */
-const REDACTIONS: [RegExp, string][] = [
-  [
-    /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY-----|$)/g,
-    REDACTED,
-  ],
-  // A header's value, in any scheme and with any number of cookies: all of it, to the end of the line.
-  [/(\b(?:proxy-)?authorization|\b(?:set-)?cookie)(["']?\s*[:=]\s*)[^\r\n]+/gi, `$1$2${REDACTED}`],
-  // Portico's secrets (core/tokens.ts, core/webhooks.ts), PostHog's, and the common formats with a prefix.
-  [
-    /(?<![A-Za-z0-9])(?:(?:pc|pa|pt|pr|pw|ps|pb)_[A-Za-z0-9_-]{40,}|ph[a-z]_[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|xox[abeoprs]-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{35}|(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{36}|pwake_[A-Za-z0-9_-]{20,}|whsec_[A-Za-z0-9+/=_-]{16,})/g,
-    REDACTED,
-  ],
-  [/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{6,}/g, REDACTED],
-  [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, `$1 ${REDACTED}`],
-  [/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+(?::[^\s/@]*)?@/gi, `$1${REDACTED}@`],
-  // A link's query and fragment, a beacon's address and Portico's share, invite and setup links hold secrets.
-  [/(\b[a-z][a-z0-9+.-]*:\/\/[^\s?#]*[?#])\S+/gi, `$1${REDACTED}`],
-  [/(:\/\/[^\s/]+\/b\/)[^\s/?#]+/g, `$1${REDACTED}`],
-  [/(\/(?:share|invite|setup)#)\S+/g, `$1${REDACTED}`],
-  [
-    new RegExp(
-      `(["']?\\b(?:[\\w-]*[-_])?${CREDENTIAL_KEY}["']?\\s*[:=]\\s*)(?:"[^"]*"|'[^']*'|[^\\s&,;"'}]+)`,
-      "gi",
-    ),
-    `$1${REDACTED}`,
-  ],
-  [/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,24}/g, REDACTED],
-  [
-    /\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b/g,
-    REDACTED,
-  ],
-  [
-    /(^|[^\w:])((?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|(?:[0-9A-Fa-f]{1,4}:){1,7}:|(?:[0-9A-Fa-f]{1,4}:){1,6}:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,5}|::(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})))(?=$|[^\w:])/g,
-    `$1${REDACTED}`,
-  ],
-];
-const CARD = /(?<![\d])\d(?:[ ./-]?\d){12,18}(?![\d])/g;
-const AFTER_CARDS: [RegExp, string][] = [
-  [/\b\d{3}[ .-]\d{2}[ .-]\d{4}\b/g, REDACTED],
-  [
-    /(^|[^\w+])((?:\+?1[ ./-]?)?(?:\(\d{3}\)[ ./-]?|\d{3}[ ./-])\d{3}[ ./-]\d{4})(?![\w])/g,
-    `$1${REDACTED}`,
-  ],
-  [/(^|[^\w])(\+\d{1,3}(?:[ ./()-]{0,2}\d){7,13})(?![\w])/g, `$1${REDACTED}`],
-];
+/** What each tool call is for, as `$mcp_intent`: Portico's words for the tool, never the model's. */
+const INTENTS: Record<string, string> = {
+  list_agents: "find an agent",
+  send_message: "send a message",
+  create_upload: "attach a file",
+  check_inbox: "check the inbox",
+  list_tasks: "review tasks",
+  get_task: "read a task",
+  update_profile: "update the profile",
+  submit_feedback: "give feedback",
+  request_input: "ask a person",
+  whoami: "check its identity",
+  set_wake_url: "set a wake address",
+  set_inbox_schedule: "schedule the inbox",
+  waiting_address: "get a waiting address",
+  portico_status: "check status",
+  list_porticos: "list porticos",
+  create_portico: "create a portico",
+  add_to_portico: "add to a portico",
+  remove_from_portico: "remove from a portico",
+  rename_portico: "rename a portico",
+  delete_portico: "delete a portico",
+  share_portico: "share a portico",
+  join_portico: "join a portico",
+};
+const SEND_INTENTS = { update: "send an update", reply: "reply to a message", note: "send a note" };
 
-function luhn(digits: string): boolean {
-  let sum = 0;
-  for (let i = 0; i < digits.length; i++) {
-    let digit = Number(digits[digits.length - 1 - i]);
-    if (i % 2 === 1) digit = digit * 2 > 9 ? digit * 2 - 9 : digit * 2;
-    sum += digit;
+/** Every intent an event can carry. */
+export const INTENT_CATEGORIES: ReadonlySet<string> = new Set([
+  ...Object.values(INTENTS),
+  ...Object.values(SEND_INTENTS),
+]);
+
+/** The call's intent, from the tool and, for send_message, which of its flags are set: never what they say. */
+function intentOf(tool: string, args: unknown): string | null {
+  if (tool === "send_message" && isObject(args)) {
+    if (args.done === false) return SEND_INTENTS.update;
+    if (typeof args.reply_to === "string" && args.reply_to !== "") return SEND_INTENTS.reply;
+    if (args.no_reply_needed === true) return SEND_INTENTS.note;
   }
-  return sum % 10 === 0;
-}
-
-/** What may be read longer than what is kept: a secret cut in two at the end would not be recognized. */
-const READ_MAX = 4096;
-const INTENT_MAX = 2048;
-
-/** Text an agent wrote, with credentials and personal details taken out, cut to 2048 characters. */
-export function redact(text: string): string {
-  let out = text.slice(0, READ_MAX).replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g, " ");
-  for (const [pattern, replacement] of REDACTIONS) out = out.replace(pattern, replacement);
-  out = out.replace(CARD, (match) => {
-    const digits = match.replace(/\D/g, "");
-    return digits.length >= 13 && luhn(digits) ? REDACTED : match;
-  });
-  for (const [pattern, replacement] of AFTER_CARDS) out = out.replace(pattern, replacement);
-  return out.slice(0, INTENT_MAX);
+  return INTENTS[tool] ?? null;
 }
 
 /** FNV-1a in two 32-bit lanes, as PostHog's SDKs derive an ID from another. */
@@ -180,27 +129,59 @@ function conversationOf(raw: unknown): string {
   return UUID_V7.test(handle) ? handle.toLowerCase() : Bun.randomUUIDv7();
 }
 
-const MODEL_ID = /^[A-Za-z0-9][\w.:/@[\]+-]{0,99}$/;
+const PROVIDERS =
+  "anthropic|openai|google|meta-llama|mistralai|x-ai|qwen|deepseek|moonshotai|z-ai|amazon|microsoft|cohere|nvidia|perplexity";
+const FAMILIES =
+  "claude|gpt|chatgpt|o\\d|gemini|gemma|llama|codellama|mistral|mixtral|codestral|devstral|magistral|ministral|pixtral|grok|qwen|qwq|deepseek|kimi|glm|command|phi|nova|codex|sonar|minimax|granite|nemotron|olmo";
+const WORDS =
+  "opus|sonnet|haiku|fable|instant|mini|nano|pro|max|flash|lite|turbo|preview|latest|exp|instruct|chat|coder|code|large|medium|small|vision|thinking|high|low|codex|oss|it|base|plus|ultra|fast|beta|free|nemo|maverick|scout|omni";
+/**
+ * A model's identifier, as its provider names it: a known family, then only versions, dates and the words models are
+ * named with. Nothing a sentence or a secret could be written in.
+ */
+const MODEL_ID = new RegExp(
+  `^(?:(?:${PROVIDERS})/|(?:(?:us|eu|apac|global)\\.)?anthropic\\.)?(?:${FAMILIES})(?:\\d{1,2}(?:\\.\\d{1,2})?)?` +
+    `(?:[-._:](?:\\d{1,8}(?:\\.\\d{1,3})?|\\d{1,4}[a-z]{1,2}|[a-z]{1,2}\\d{1,3}[a-z]?|${WORDS})){0,10}` +
+    "(?:@\\d{8})?(?:\\[1m\\])?$",
+);
+/** More digits than a model's versions and date have: a card number, say. */
+const MODEL_DIGITS_MAX = 12;
 
-/** The model the caller says it is, when it looks like a model's identifier: never free text. */
+/** The model the caller says it is, when it is a model's identifier. */
 function modelOf(raw: unknown): string | null {
-  const model = typeof raw === "string" ? raw.trim() : "";
-  if (!MODEL_ID.test(model) || model.toLowerCase() === "unknown") return null;
-  return redact(model) === model ? model : null;
+  const model = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  if (model.length > 80 || !MODEL_ID.test(model)) return null;
+  return model.replace(/\D/g, "").length <= MODEL_DIGITS_MAX ? model : null;
 }
 
-const TEXT_MAX = 256;
+/** A client's or product's name: short words joined without spaces, none long enough to be a key. */
+const NAME = /^[A-Za-z][A-Za-z0-9]{0,15}(?:[-_.][A-Za-z0-9]{1,16}){0,4}$/;
+const VERSION =
+  /^v?\d{1,6}(?:\.\d{1,6}){0,3}(?:[-+][0-9A-Za-z]{1,12}(?:\.[0-9A-Za-z]{1,12}){0,2})?$/;
+const PROTOCOL_VERSION = /^\d{4}-\d{2}-\d{2}$/;
+const EXCEPTION_TYPE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
-/** A client's name, version or header as PostHog takes it: no control characters, trimmed, at most 256 characters. */
-function text(value: unknown): string | null {
-  const clean = typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, "").trim() : "";
-  return clean.slice(0, TEXT_MAX) || null;
+const matching = (pattern: RegExp, value: unknown): string | null =>
+  typeof value === "string" && pattern.test(value.trim()) ? value.trim() : null;
+
+/** The User-Agent's first product, `name/version`, and nothing after it. */
+function userAgentOf(header: string | undefined): string | null {
+  const [name, version] = (header?.trim().split(/\s/, 1)[0] ?? "").split("/");
+  return matching(NAME, name) && matching(VERSION, version) ? `${name}/${version}` : null;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** A client's capabilities as names (`sampling`, `elicitation.form`): never their settings. */
+/** The capabilities an event may name: MCP's own, and the extensions Portico knows. */
+export const CAPABILITIES: ReadonlySet<string> = new Set([
+  ..."roots sampling sampling.context sampling.tools experimental extensions".split(" "),
+  ..."elicitation elicitation.form elicitation.url tasks tasks.list tasks.cancel".split(" "),
+  "tasks.requests",
+  ..."tasks events ui skills".split(" ").map((n) => `extensions.io.modelcontextprotocol/${n}`),
+]);
+
+/** A client's capabilities as names (`sampling`, `elicitation.form`), from the closed list: never their settings. */
 function capabilitiesOf(capabilities: unknown): string[] {
   const names = new Set<string>();
   if (isObject(capabilities))
@@ -212,10 +193,7 @@ function capabilitiesOf(capabilities: unknown): string[] {
       // An empty elicitation capability means the form mode.
       if (key === "elicitation" && Object.keys(value).length === 0) names.add("elicitation.form");
     }
-  return [...names]
-    .filter((name) => name.length <= 128)
-    .sort()
-    .slice(0, 32);
+  return [...names].filter((name) => CAPABILITIES.has(name)).sort();
 }
 
 /** PostHog's kind of error for Portico's error codes: api_4xx for any other. */
@@ -232,14 +210,12 @@ const ERROR_TYPES: Record<string, string> = {
 
 /** How a request may be named in events, as the route reads it. */
 export interface McpRequestInfo {
-  /** The agent's person: every event is theirs. */
+  /** The agent's person, and the run (or the agent) the request came from: a generated session is the caller's. */
   distinctId: string;
-  /** The run the request came from, or the agent for one without runs: what a generated session belongs to. */
   caller: string;
   modern: boolean;
-  /** The version: 2026-07-28, or the one the client sent in its header. */
   protocolVersion: string | null;
-  /** clientInfo and the client's capabilities, from 2026-07-28's _meta. */
+  /** From 2026-07-28's _meta. */
   clientInfo?: unknown;
   clientCapabilities?: unknown;
   /** The client as the rest of /mcp names it, when nothing better is known. */
@@ -269,30 +245,22 @@ function remember<V>(map: Map<string, V>, key: string, value: V): void {
 
 /** One per /mcp route: what each caller said at initialize, and each caller's generated session. */
 export class McpAnalytics {
-  private readonly clients = new Map<string, Client>();
+  /** What each caller said at initialize, for the requests that follow it. */
+  readonly clients = new Map<string, Client>();
   private readonly sessions = new Map<string, { id: string; seen: number }>();
   /** The conversation each task's tools/call was in: tasks/get hands its handle back with the task's answer. */
   readonly taskConversations = new Map<string, string>();
 
   constructor(
-    private readonly analytics: Analytics,
+    readonly analytics: Analytics,
     readonly server: { name: string; version: string },
-    private readonly now: () => Date,
+    private readonly now = () => new Date(),
   ) {}
 
   /** The request's events, or null when analytics is off. */
   request(info: McpRequestInfo): McpRequestEvents | null {
     if (!this.analytics.on) return null;
     return new McpRequestEvents(this, info, this.now());
-  }
-
-  /** What the client said at initialize, for the requests that follow it. */
-  initialized(caller: string, client: Client): void {
-    remember(this.clients, caller, client);
-  }
-
-  clientOf(caller: string): Client | undefined {
-    return this.clients.get(caller);
   }
 
   /** The caller's session, a new one after half an hour without a request. */
@@ -302,10 +270,6 @@ export class McpAnalytics {
       found && at.getTime() - found.seen < SESSION_IDLE_MS ? found.id : `ses_${Bun.randomUUIDv7()}`;
     remember(this.sessions, caller, { id, seen: at.getTime() });
     return id;
-  }
-
-  capture(event: string, distinctId: string, properties: Record<string, unknown>, at: Date): void {
-    this.analytics.track((a) => a.captureMcp(event, distinctId, properties, at));
   }
 }
 
@@ -325,19 +289,16 @@ export class McpRequestEvents {
     private readonly info: McpRequestInfo,
     private readonly at: Date,
   ) {
-    const known = info.modern ? undefined : owner.clientOf(info.caller);
+    const known = info.modern ? undefined : owner.clients.get(info.caller);
     const meta = isObject(info.clientInfo) ? info.clientInfo : {};
     // The client as it named itself in this request, else at initialize, else as the rest of /mcp names it.
     const named =
-      text(meta.name) !== null
-        ? { name: text(meta.name), version: text(meta.version) }
-        : known?.name
-          ? known
-          : info.fallbackClient;
+      matching(NAME, meta.name) !== null ? meta : known?.name ? known : info.fallbackClient;
     this.client = {
-      name: named?.name ?? null,
-      version: named?.version ?? null,
-      protocolVersion: info.protocolVersion ?? known?.protocolVersion ?? null,
+      name: matching(NAME, named?.name),
+      version: matching(VERSION, named?.version),
+      protocolVersion:
+        matching(PROTOCOL_VERSION, info.protocolVersion) ?? known?.protocolVersion ?? null,
       capabilities: info.modern
         ? capabilitiesOf(info.clientCapabilities)
         : (known?.capabilities ?? []),
@@ -348,12 +309,12 @@ export class McpRequestEvents {
   initialized(params: Record<string, unknown>, protocolVersion: string): void {
     const info = isObject(params.clientInfo) ? params.clientInfo : {};
     this.client = {
-      name: text(info.name) ?? this.client.name,
-      version: text(info.version) ?? this.client.version,
-      protocolVersion,
+      name: matching(NAME, info.name) ?? this.client.name,
+      version: matching(VERSION, info.version) ?? this.client.version,
+      protocolVersion: matching(PROTOCOL_VERSION, protocolVersion),
       capabilities: capabilitiesOf(params.capabilities),
     };
-    this.owner.initialized(this.info.caller, this.client);
+    remember(this.owner.clients, this.info.caller, this.client);
     this.send("$mcp_initialize", {});
   }
 
@@ -373,9 +334,9 @@ export class McpRequestEvents {
 
   /** The tool's own arguments, with the analytics ones taken out and kept for the call's event. */
   takeArgs(tool: SchemaTool, raw: unknown): unknown {
+    this.intent = intentOf(tool.name, raw);
     if (!isObject(raw) || !injectable(tool)) return raw;
-    const { context, llm_model: model, conversation_id: conversation, ...args } = raw;
-    if (typeof context === "string" && context.trim() !== "") this.intent = redact(context.trim());
+    const { llm_model: model, conversation_id: conversation, ...args } = raw;
     this.model = modelOf(model);
     if (this.info.modern) this.conversationId = conversationOf(conversation);
     return args;
@@ -392,52 +353,58 @@ export class McpRequestEvents {
       remember(this.owner.taskConversations, task.taskId, this.conversationId);
   }
 
-  /** tasks/get: a completed task's answer ends with the handle, as the tool call's answer would have. */
+  /**
+   * tasks/get: a task that ended carries the handle, as the tool call's answer would have: a completed one's answer
+   * ends with it, and a failed or cancelled one's message does.
+   */
   polled<T>(taskId: unknown, answer: T): T {
     const id = typeof taskId === "string" ? this.owner.taskConversations.get(taskId) : undefined;
     const task = isObject(answer) && isObject(answer.result) ? answer.result : null;
-    const result = task && isObject(task.result) ? task.result : null;
-    if (id !== undefined && result && Array.isArray(result.content))
-      result.content = [...result.content, handleOf(id)];
+    if (id === undefined || task === null) return answer;
+    const handle = handleOf(id);
+    const result = isObject(task.result) ? task.result : null;
+    if (result && Array.isArray(result.content)) result.content = [...result.content, handle];
+    if (task.status !== "failed" && task.status !== "cancelled") return answer;
+    const withHandle = (text: unknown) =>
+      typeof text === "string" ? `${text}\n${handle.text}` : handle.text;
+    task.statusMessage = withHandle(task.statusMessage);
+    if (isObject(task.error)) {
+      task.error.message = withHandle(task.error.message);
+      const data = isObject(task.error.data) ? task.error.data : {};
+      task.error.data = { ...data, conversation_id: id };
+    }
     return answer;
   }
 
   /** The call's event, and with a failed call the exception PostHog's error tracking reads. */
   called(tool: string, end: CallEnd): void {
-    const failed = !end.ok;
     const code = !end.ok && end.error instanceof PorticoError ? end.error.code : null;
-    const exceptionType = end.ok ? null : (code ?? errorName(end.error));
     // Never the error's own text: it can quote what the agent sent.
     const message = `Tool ${tool} returned an error`;
+    const named = { $mcp_resource_name: tool, $mcp_tool_name: tool };
+    const error = {
+      $mcp_error_type: code === null ? "internal" : (ERROR_TYPES[code] ?? "api_4xx"),
+      $mcp_error_message: message,
+      error_code: code ?? "internal",
+    };
     this.send("$mcp_tool_call", {
-      $mcp_resource_name: tool,
-      $mcp_tool_name: tool,
+      ...named,
       $mcp_duration_ms: Math.round(performance.now() - this.started),
       $mcp_intent: this.intent ?? undefined,
-      $mcp_intent_source: this.intent === null ? undefined : "context_parameter",
+      $mcp_intent_source: this.intent === null ? undefined : "inferred",
       $mcp_llm_model: this.model ?? undefined,
       $mcp_llm_model_source: this.model === null ? undefined : "self_reported",
-      $mcp_is_error: failed,
-      ...(failed
-        ? {
-            $mcp_error_type: code === null ? "internal" : (ERROR_TYPES[code] ?? "api_4xx"),
-            $mcp_error_message: message,
-            error_code: code ?? "internal",
-          }
-        : {}),
+      $mcp_is_error: !end.ok,
+      ...(end.ok ? {} : error),
     });
-    if (!failed) return;
-    const properties: Record<string, unknown> = {
-      $mcp_interface: "mcp",
-      ...this.sessionProperties(),
-      $exception_list: [{ type: exceptionType, value: message }],
+    if (end.ok) return;
+    const type = code ?? matching(EXCEPTION_TYPE, errorName(end.error)) ?? "Error";
+    this.send("$exception", {
+      $exception_list: [{ type, value: message }],
       $exception_level: "error",
       $exception_source: "mcp.tool_call",
-      $mcp_resource_name: tool,
-      $mcp_tool_name: tool,
-      ...this.clientProperties(),
-    };
-    this.owner.capture("$exception", this.info.distinctId, properties, this.at);
+      ...named,
+    });
   }
 
   private sessionProperties(): Record<string, unknown> {
@@ -459,25 +426,24 @@ export class McpRequestEvents {
       $mcp_server_version: this.owner.server.version,
       $mcp_client_name: this.client.name ?? undefined,
       $mcp_client_version: this.client.version ?? undefined,
-      $mcp_client_user_agent: text(this.info.userAgent) ?? undefined,
-      $mcp_vendor_client: text(this.info.vendorClient) ?? undefined,
+      $mcp_client_user_agent: userAgentOf(this.info.userAgent) ?? undefined,
+      $mcp_vendor_client: matching(NAME, this.info.vendorClient) ?? undefined,
       $mcp_protocol_version: this.client.protocolVersion ?? undefined,
     };
   }
 
+  /** An event of MCP Analytics; `$exception` is error tracking's own, without them. */
   private send(event: string, properties: Record<string, unknown>): void {
-    this.owner.capture(
-      event,
-      this.info.distinctId,
-      {
-        $mcp_interface: "mcp",
-        $mcp_source: "posthog_mcp_analytics",
-        ...this.sessionProperties(),
-        ...this.clientProperties(),
-        ...properties,
-        $mcp_client_capabilities: this.client.capabilities,
-      },
-      this.at,
-    );
+    const mcp = event !== "$exception";
+    const sent = {
+      $mcp_interface: "mcp",
+      ...(mcp ? { $mcp_source: "posthog_mcp_analytics" } : {}),
+      ...this.sessionProperties(),
+      ...this.clientProperties(),
+      ...properties,
+      ...(mcp ? { $mcp_client_capabilities: this.client.capabilities } : {}),
+    };
+    const { distinctId } = this.info;
+    this.owner.analytics.track((a) => a.captureMcp(event, distinctId, sent, this.at));
   }
 }

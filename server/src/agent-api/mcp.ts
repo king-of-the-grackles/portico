@@ -1327,11 +1327,8 @@ async function handleModern(
       return complete({});
     case "tools/list": {
       const offered = toolsFor(agent, tools);
-      return complete({
-        tools: call.mcp ? call.mcp.listed(offered) : offered,
-        ttlMs: HOUR_MS,
-        cacheScope: "public",
-      });
+      const listed = call.mcp ? call.mcp.listed(offered) : offered;
+      return complete({ tools: listed, ttlMs: HOUR_MS, cacheScope: "public" });
     }
     case "tools/call":
     case "tasks/get":
@@ -1447,13 +1444,8 @@ export function mcpRoutes(deps: McpDeps): Hono {
   // finds the name here. In memory and bounded: after a restart, or beyond the bound, the User-Agent header stands in.
   const clients = new Map<string, ClientInfo>();
   const mcpTasks = new McpTasks(deps);
-  const mcpAnalytics = deps.analytics
-    ? new McpAnalytics(
-        deps.analytics,
-        { name: "portico", version: SERVER_VERSION },
-        deps.now ?? (() => new Date()),
-      )
-    : null;
+  const server = { name: "portico", version: SERVER_VERSION };
+  const mcpAnalytics = deps.analytics ? new McpAnalytics(deps.analytics, server, deps.now) : null;
 
   mcp.get("/", (c) =>
     c.json(
@@ -1548,17 +1540,13 @@ export function mcpRoutes(deps: McpDeps): Hono {
       tasks: declaresTasks(req.params) ? mcpTasks : null,
     };
     const meta = (req.params as { _meta?: Record<string, unknown> } | undefined)?._meta;
-    const versionHeader = c.req.header("mcp-protocol-version");
+    const header = c.req.header("mcp-protocol-version") ?? "";
+    const legacyVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(header) ? header : null;
     call.mcp = mcpAnalytics?.request({
       distinctId: agent.ownerId,
       caller: runId ?? agent.id,
       modern: era.kind === "modern",
-      protocolVersion:
-        era.kind === "modern"
-          ? MODERN_PROTOCOL_VERSION
-          : versionHeader && SUPPORTED_PROTOCOL_VERSIONS.includes(versionHeader)
-            ? versionHeader
-            : null,
+      protocolVersion: era.kind === "modern" ? MODERN_PROTOCOL_VERSION : legacyVersion,
       clientInfo: era.kind === "modern" ? meta?.[META_CLIENT_INFO] : undefined,
       clientCapabilities: era.kind === "modern" ? era.clientCapabilities : undefined,
       fallbackClient: call.client,
