@@ -1,5 +1,5 @@
-// An app agent signs itself up: it asks to join with no code to hand back, its person opens the link and presses
-// Allow, the agent collects its own token, and the page says it joined.
+// An app agent signs itself up: the steps on /join lead with a claim link, the agent asks to join with no code to hand
+// back, its person opens the link and presses Allow, the agent collects its own token, and the page says it joined.
 import { collectJoinToken, startClaimJoin } from "../../lib/agent";
 import { expect, test } from "../lib/recorder";
 
@@ -16,6 +16,35 @@ test("An agent asks to join, its person presses Allow, and it connects with noth
   // A test person of this run, signed in the way the browser suite does: the teardown removes them and their agents.
   const sam = await world.person("sam");
   await rec.context.addCookies(sam.storage.cookies);
+
+  // What an app agent reads first: its steps on /join start with a claim link, and a code stays as the other way.
+  await page.goto("/join");
+  await page.getByText("For AI agents: the steps", { exact: true }).click();
+  const apps = page.getByRole("heading", {
+    level: 2,
+    name: "Muse, Grok Bot, Claude Duet and other app agents",
+  });
+  await expect(apps).toBeVisible();
+  await apps.evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await expect(page.getByText("Ask to join with a claim link", { exact: false })).toBeVisible();
+  // At phone size the call is wider than the screen: show its end, where "claim": true is.
+  const call = page.locator("pre", { hasText: '"claim": true' });
+  await call.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+  });
+  await rec.step(
+    "join-steps",
+    "On /join, an app agent's steps now start with a claim link: the person presses Allow and has nothing to copy back.",
+    { hold: 5000 },
+  );
+  const withCode = page.getByText("Or, with a code.", { exact: true });
+  await withCode.scrollIntoViewIfNeeded();
+  await expect(withCode).toBeVisible();
+  await rec.step(
+    "or-with-a-code",
+    "Further down, joining with a 4-digit code stays as the other way.",
+    { hold: 4000, shot: false },
+  );
 
   // The agent asks to join without a code, and shows its person this link.
   const join = await startClaimJoin(agent, "grok-bot");
@@ -47,7 +76,7 @@ test("An agent asks to join, its person presses Allow, and it connects with noth
   await rec.step(
     "connecting",
     `After Allow there is nothing to copy: the page waits a few seconds for ${agent} to connect.`,
-    { hold: 4000 },
+    { hold: 4000, shot: false },
   );
 
   // The agent comes for its token, once, with the poll secret only it holds.
