@@ -235,8 +235,8 @@ describe("a claim join runs out", () => {
   test("an Allow near the end leaves the agent 5 minutes to collect; an early one keeps the 15", async () => {
     const { p, cookie } = await world();
     const late = await claimed(p);
-    const early = await claimed(p, { name: "dots" });
-    await answerConsent(p, cookie, early.id, { decision: "approve" });
+    const early = await claimed(p, { name: "ledger" });
+    expect((await answerConsent(p, cookie, early.id, { decision: "approve" })).status).toBe(200);
     expect(p.consents.get(early.id)!.expiresAt).toBe(early.expires_at);
     p.clock.advance(14 * MINUTE);
     await answerConsent(p, cookie, late.id, { decision: "approve" });
@@ -247,6 +247,35 @@ describe("a claim join runs out", () => {
     p.consents.sweepMinute();
     expect((await collect(p, early)).status).toBe(410);
     expect((await collect(p, late)).status).toBe(200);
+  });
+
+  test("with a share link about to run out, Allow gives no extra minutes past the link, for a newcomer or a member", async () => {
+    const { p, chris } = await world();
+    const robert = p.people.setHandle((await addMember(p, "Robert")).id, "robert");
+    const dana = p.people.setHandle((await addMember(p, "Dana")).id, "dana");
+    const launch = p.workspaces.create(chris.id, "Launch");
+    p.workspaces.admit(launch.id, dana.id);
+    expect(p.workspaces.hasPerson(launch.id, robert.id)).toBe(false);
+    const before = p.workspaces.agentsIn(launch.id);
+    const { share, secret } = p.shares.create(chris.id, launch.id);
+    p.clock.advance(LIMITS.shareDays * DAY - 2 * MINUTE);
+    const link = `${PUBLIC_URL}/share#${secret}`;
+    const asks = [
+      { person: robert, asked: await claimed(p, { link }) },
+      { person: dana, asked: await claimed(p, { link, name: "ledger" }) },
+    ];
+    for (const { person, asked } of asks) {
+      expect(asked.expires_at).toBe(share.expiresAt);
+      const allowed = await answerConsent(p, signIn(p, person), asked.id, { decision: "approve" });
+      expect(allowed.status).toBe(200);
+      expect(p.consents.get(asked.id)!.expiresAt).toBe(share.expiresAt);
+    }
+    p.clock.advance(2 * MINUTE + SECOND);
+    for (const { person, asked } of asks) {
+      expect((await collect(p, asked)).status).toBe(410);
+      expect(p.agents.ownedBy(person.id)).toEqual([]);
+    }
+    expect(p.workspaces.agentsIn(launch.id)).toEqual(before);
   });
 
   test("allowed but never collected: nothing joins, the page says so, and the request is gone after a week", async () => {
@@ -278,7 +307,7 @@ describe("limits", () => {
     }
     expect((await claim(p, { name: "one-more" }, "198.51.100.1")).status).toBe(429);
     for (let i = 0; i < LIMITS.consentWaitingPerClient; i++)
-      await claimed(p, { name: `dots-${i}` }, "198.51.100.2");
+      await claimed(p, { name: `probe-${i}` }, "198.51.100.2");
     expect((await claim(p, { name: "one-more" }, "198.51.100.2")).status).toBe(429);
   });
 
@@ -350,12 +379,12 @@ describe("once only", () => {
     expect(await again.json()).toMatchObject({ error: "collected" });
     expect(p.agents.all().filter((a) => a.name === "scout")).toHaveLength(1);
 
-    const denied = await claimed(p, { name: "dots" });
+    const denied = await claimed(p, { name: "ledger" });
     await answerConsent(p, cookie, denied.id, { decision: "deny" });
     const no = await collect(p, denied);
     expect(no.status).toBe(403);
     expect(await no.json()).toMatchObject({ error: "denied" });
-    expect(p.agents.all().map((a) => a.name)).not.toContain("dots");
+    expect(p.agents.all().map((a) => a.name)).not.toContain("ledger");
 
     const coded = await claimed(p, { name: "helper" });
     await answerConsent(p, cookie, coded.id, { decision: "approve" });

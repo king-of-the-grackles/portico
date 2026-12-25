@@ -1079,8 +1079,15 @@ export class Consents {
         ...(share ? { bring: (picked ?? []).map((a) => a.id), allow: input.allow === true } : {}),
       };
       const code = claim ? null : signInCode();
-      const collectBy = new Date(this.now().getTime() + CLAIM_COLLECT_MS).toISOString();
-      const expiresAt = claim && collectBy > request.expiresAt ? collectBy : request.expiresAt;
+      // A claim join gets at least 5 minutes after Allow to collect, but never past the share link it came with.
+      const collectBy = Math.min(
+        this.now().getTime() + CLAIM_COLLECT_MS,
+        share ? Date.parse(share.expiresAt) : Number.POSITIVE_INFINITY,
+      );
+      const expiresAt =
+        claim && collectBy > Date.parse(request.expiresAt)
+          ? new Date(collectBy).toISOString()
+          : request.expiresAt;
       this.db.transaction(() => {
         if (person.handle === null) {
           if (ownName !== "") this.people.rename(person.id, ownName);
