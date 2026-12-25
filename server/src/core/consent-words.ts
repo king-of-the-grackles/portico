@@ -39,6 +39,17 @@ export const JOIN_WORDS = {
     `${name} is connected${where}. It finishes its own setup from here, so there's nothing more for you to do.`,
   /** Only for a join allowed without the person's "I started this". */
   askedFirst: (name: string) => `You're asked before the first messages from ${name} go out.`,
+  /** A claim join (`detail.claim`), on the page that asks: the agent is the one that asked, just now. */
+  claimWarning: "Only allow an agent you just asked to join.",
+  /** A claim join, in the page's Details, where a code join says what its code does: no code, and what waits. */
+  claimDetail: (name: string) =>
+    `After Allow, ${name} connects on its own. Its first messages to your agents and to other people wait for you.`,
+  /** A claim join after Allow, until the agent collects its token: the page's title, then its one line. */
+  connecting: (name: string) => `Connecting ${name}…`,
+  connectingLine: (name: string) => `Allowed. ${name} connects in a few seconds.`,
+  /** A claim join allowed but never collected: nothing joined. */
+  notConnected: (name: string) => `${name} didn't connect in time`,
+  notConnectedBody: (name: string) => `Nothing was added. Ask ${name} for a new link.`,
 };
 
 /** Why an agent that could act at once asks first. */
@@ -193,6 +204,7 @@ function wordsFor(
           ...(request.detail.key ? [WITH_KEY("agent")] : []),
         ],
         allow: "Allow",
+        ...(request.detail.claim ? { warning: JOIN_WORDS.claimWarning } : {}),
       };
     }
     case "enter":

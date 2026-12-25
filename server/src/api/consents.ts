@@ -92,12 +92,14 @@ export function consentRoutes(core: Core): Hono<PersonEnv> {
       // The consent page takes a new person's handle with the answer.
       if (me.handle === null && core.people.get(me.id)?.handle)
         a.capture("welcome_completed", me.id, { via: "consent" });
-      // Allow on a join joins nothing yet: the page now shows the code. Pressed again, the same code shows and nothing is counted.
+      // Allow on a join joins nothing yet: the page now shows the code, or for a claim waits for the asker to collect
+      // its token. Pressed again, the same page shows and nothing is counted.
       if (isJoin(request.kind) && request.status === "allowed") {
         if (before === "pending")
           a.capture("join_code_created", me.id, {
             kind: request.kind,
             agent_kind: request.agentKind,
+            ...(request.detail.claim === true ? { claim: true } : {}),
           });
       } else
         a.capture("approval_decided", me.id, {

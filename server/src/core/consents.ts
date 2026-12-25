@@ -92,7 +92,8 @@ export interface ConsentRequest {
    * and names it; nothing new joins. `proved`: the request came with a proof of the key held until now, so it is
    * the holder changing its key and not someone with only the token. A computer's join, or its request for a new key,
    * answered afterwards on its page: "Ask me about each new agent" (`askEach`), or the computer removed (`removed`, the
-   * name it had).
+   * name it had). `claim`: an app agent's join that is finished without a code: after Allow, the asker collects its
+   * token itself with its poll secret (`collect`).
    */
   detail: {
     askEach?: boolean;
@@ -109,6 +110,7 @@ export interface ConsentRequest {
     key?: string;
     keyStorage?: KeyStorage;
     rekey?: { computerId?: string; agentId?: string; proved?: boolean };
+    claim?: boolean;
   };
   /** `share`, once allowed: the share that was made. `create`: the workspace that was made. */
   result: { shareId?: string; workspaceId?: string } | null;
@@ -176,6 +178,8 @@ export interface Decided {
 
 /** How long decided requests are kept. */
 const KEEP_MS = 7 * DAY_MS;
+/** The least time a claim join's asker has, from Allow, to collect its token. */
+const CLAIM_COLLECT_MS = 5 * MINUTE_MS;
 /** Requests one person's agents can have waiting at once. */
 const MAX_WAITING_PER_PERSON = 20;
 /** Requests other people's agents can have waiting for one workspace owner at once, counted apart from the owner's own. */
@@ -250,6 +254,7 @@ export class Consents {
    * page then shows. `client` is the address the request came from, which caps how many one client has waiting. With
    * `link`, a new app agent also comes into the workspace a share link is for. `replaces` ends an earlier request of
    * the same asker, so asking again leaves one request waiting, not two. The poll secret is returned only here.
+   * `claim: true` asks for a join an app agent finishes without a code: after Allow it collects its token itself.
    */
   startJoin(
     input: {
@@ -260,6 +265,7 @@ export class Consents {
       replaces?: unknown;
       public_key?: unknown;
       key_storage?: unknown;
+      claim?: unknown;
     },
     client: string,
     existing: (({ computer: Computer } | { agent: Agent }) & { proved?: boolean }) | null = null,
@@ -278,10 +284,25 @@ export class Consents {
         "That signing key was registered before. Make a new key and ask again.",
       );
     const keyDetail = key ? { key, keyStorage: checkKeyStorage(input.key_storage) } : {};
+    if (input.claim !== undefined && input.claim !== null && typeof input.claim !== "boolean")
+      throw new PorticoError("bad_request", "claim must be true or false.");
+    const claim = input.claim === true;
+    if (claim && existing)
+      throw new PorticoError(
+        "bad_request",
+        "A request for a new key is finished with a code. Ask again without claim.",
+      );
     if (existing) return this.startRekey(existing, key, keyDetail, input.replaces, client);
     const kind = input.kind === undefined || input.kind === null ? "agent" : input.kind;
     if (kind !== "computer" && kind !== "agent")
       throw new PorticoError("bad_request", "kind must be computer or agent.");
+    if (claim && kind !== "agent")
+      throw new PorticoError(
+        "bad_request",
+        "Only an agent joins with claim. A computer joins with a code.",
+      );
+    if (claim && input.replaces !== undefined && input.replaces !== null)
+      throw new PorticoError("bad_request", "claim can't be sent with replaces.");
     let name: string | null;
     let agentKind: AgentKind | null;
     if (kind === "computer") {
@@ -345,7 +366,7 @@ export class Consents {
         agentKind,
         shareId: share?.id ?? null,
         workspaceId: share?.workspaceId ?? null,
-        detail: keyDetail,
+        detail: claim ? { ...keyDetail, claim: true } : keyDetail,
         client,
         pollSecret,
       },
@@ -939,7 +960,8 @@ export class Consents {
    * to allow only what they started, so the agent joins confirmed unless this person's own answer says `mine: false`.
    * For a computer it is said only with `mine: true`. Nothing the asker sends reaches it. Without it the new agent, or
    * every session on the new computer, starts unproven, and its first message to each other agent of the person waits.
-   * Don't allow also ends a join that was allowed and still waits for its code.
+   * Don't allow also ends a join that was allowed and still waits for its code. A `claim` join makes no code: Allow
+   * leaves it for the asker to collect (`collect`), at least 5 minutes from now, and the agent always starts unproven.
    */
   decide(
     personId: string,
@@ -1044,13 +1066,28 @@ export class Consents {
           );
       }
       // `allow`: the person's own tick on the page, with a share link, to take messages from the inviter's agents.
-      const mine = request.kind === "agent" ? input.mine !== false : input.mine === true;
+      // A claim join is never vouched for: nobody hands a code back, so nothing shows the person started it.
+      const claim = request.detail.claim === true;
+      const mine = claim
+        ? false
+        : request.kind === "agent"
+          ? input.mine !== false
+          : input.mine === true;
       const detail = {
         ...request.detail,
         mine,
         ...(share ? { bring: (picked ?? []).map((a) => a.id), allow: input.allow === true } : {}),
       };
-      const code = signInCode();
+      const code = claim ? null : signInCode();
+      // A claim join gets at least 5 minutes after Allow to collect, but never past the share link it came with.
+      const collectBy = Math.min(
+        this.now().getTime() + CLAIM_COLLECT_MS,
+        share ? Date.parse(share.expiresAt) : Number.POSITIVE_INFINITY,
+      );
+      const expiresAt =
+        claim && collectBy > Date.parse(request.expiresAt)
+          ? new Date(collectBy).toISOString()
+          : request.expiresAt;
       this.db.transaction(() => {
         if (person.handle === null) {
           if (ownName !== "") this.people.rename(person.id, ownName);
@@ -1059,10 +1096,10 @@ export class Consents {
         }
         const changed = this.db
           .query(
-            `UPDATE consent_requests SET status = 'allowed', code = $code, tries = 0, name = $name, detail = $detail, decided_at = $at, decided_by = $personId
+            `UPDATE consent_requests SET status = 'allowed', code = $code, tries = 0, name = $name, detail = $detail, decided_at = $at, decided_by = $personId, expires_at = $expiresAt
              WHERE id = $id AND status = 'pending'`,
           )
-          .run({ id, code, name, detail: JSON.stringify(detail), at, personId }).changes;
+          .run({ id, code, name, detail: JSON.stringify(detail), at, personId, expiresAt }).changes;
         if (changed === 0)
           throw new PorticoError("wrong_status", "This request was answered already.");
       })();
@@ -1074,6 +1111,7 @@ export class Consents {
         code,
         name,
         detail,
+        expiresAt,
         decidedAt: at,
         decidedBy: personId,
       };
@@ -1229,6 +1267,11 @@ export class Consents {
   } {
     const row = this.asker(id, pollSecret);
     const request = this.toRequest(row);
+    if (request.detail.claim)
+      throw new PorticoError(
+        "bad_request",
+        "This request has no code. Collect the token at /api/join/:id/token instead.",
+      );
     if (request.status === "pending")
       throw new PorticoError(
         "wrong_status",
@@ -1268,7 +1311,56 @@ export class Consents {
         `That code doesn't match the one Portico's page shows. ${left === 1 ? "1 try is" : `${left} tries are`} left.`,
       );
     }
-    const person = this.people.require(request.decidedBy);
+    return this.finishJoin(request, request.decidedBy, at);
+  }
+
+  /**
+   * The asker of a claim join collects its token with its poll secret: no code, since the person's Allow on the page
+   * is the whole answer. Once allowed, the agent is made here, under the person who pressed Allow, and the token comes
+   * back exactly once. Until then this says only where the request stands. `owner` is that person's handle, so the
+   * asker can say whose account it joined.
+   */
+  collect(
+    id: string,
+    pollSecret: string | null,
+  ):
+    | { status: "pending" | "denied" | "expired" | "collected" }
+    | { status: "approved"; request: ConsentRequest; agent: Agent; token: string; owner: string } {
+    const request = this.toRequest(this.asker(id, pollSecret));
+    if (!request.detail.claim)
+      throw new PorticoError(
+        "bad_request",
+        "This request joins with a code. Hand in the code at /api/join/:id/code instead.",
+      );
+    if (request.status === "approved") return { status: "collected" };
+    if (request.status !== "allowed" || request.decidedBy === null)
+      return { status: request.status === "allowed" ? "pending" : request.status };
+    const done = this.finishJoin(request, request.decidedBy, this.iso());
+    return {
+      status: "approved",
+      request: done.request,
+      agent: done.agent!,
+      token: done.token!,
+      owner: this.people.require(request.decidedBy).handle ?? "",
+    };
+  }
+
+  /**
+   * The end of a join a person allowed: the computer or app agent is made under that person and gets its token, or,
+   * for a request for a new key, the key is swapped.
+   */
+  private finishJoin(
+    request: ConsentRequest,
+    decidedBy: string,
+    at: string,
+  ): {
+    request: ConsentRequest;
+    agent: Agent | null;
+    computer: Computer | null;
+    token: string | null;
+  } {
+    const { id } = request;
+    const person = this.people.require(decidedBy);
     if (person.status !== "active")
       throw new PorticoError(
         "not_allowed",

@@ -709,10 +709,10 @@ describe("server events", () => {
     account_created: { always: [], sometimes: [...FROM, "$session_id"] },
     welcome_completed: { always: ["via"] },
     portico_created: { always: ["kind", "portico_id", "via"] },
-    join_code_created: { always: ["agent_kind", "kind"] },
+    join_code_created: { always: ["agent_kind", "kind"], sometimes: ["claim"] },
     agent_joined: {
       always: ["agent_kind", "kind", "vouched"],
-      sometimes: ["agent_id", "computer_id"],
+      sometimes: ["agent_id", "claim", "computer_id"],
     },
     approval_decided: { always: ["decision", "kind"], sometimes: ["held_for"] },
     message_sent: {
@@ -1398,6 +1398,45 @@ describe("server events", () => {
     expect((await events()).map((e) => [e.event, e.distinct_id])).toEqual([
       ["waiting", "someone-else"],
     ]);
+  });
+
+  test("a claim join is counted at Allow and at collection, marked as a claim", async () => {
+    const { p, named, keys } = start();
+    const ada = await addOwner(p, "Ada");
+    const res = await p.app.request("/api/join", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "agent", name: "scout", client: "grok-bot", claim: true }),
+    });
+    const asked = (await res.json()) as { id: string; poll_secret: string };
+    await answerConsent(p, signIn(p, ada), asked.id, { decision: "approve" });
+    const created = (await named("join_code_created"))[0]!;
+    expect(keys(created)).toEqual(["agent_kind", "claim", "kind"]);
+    expect(created.properties).toMatchObject({
+      kind: "agent",
+      agent_kind: "grok-bot",
+      claim: true,
+    });
+    expect(await named("agent_joined")).toHaveLength(0);
+
+    const got = await p.app.request(`/api/join/${asked.id}/token`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${asked.poll_secret}` },
+    });
+    expect(got.status).toBe(200);
+    const agentId = p.agents.ownedBy(ada.id).find((a) => a.name === "scout")!.id;
+    const joined = (await named("agent_joined"))[0]!;
+    expect(keys(joined)).toEqual(["agent_id", "agent_kind", "claim", "kind", "vouched"]);
+    expect(joined).toMatchObject({
+      distinct_id: ada.id,
+      properties: {
+        agent_id: agentId,
+        kind: "agent",
+        agent_kind: "grok-bot",
+        vouched: false,
+        claim: true,
+      },
+    });
   });
 
   test("a handle picked on the consent page or a connector's page completes the welcome there", async () => {
