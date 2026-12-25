@@ -6,15 +6,36 @@ import { errorName } from "../log";
  * PostHog MCP Analytics (https://posthog.com/docs/mcp-analytics/events) for /mcp, sent straight through Analytics: one
  * `$mcp_initialize`, `$mcp_tools_list`, `$mcp_tool_call` or `$mcp_unknown_tool` per request, and an `$exception` with
  * each failed tool call. Only when analytics is on. No text a model or a client wrote ever leaves: a value is Portico's
- * own (a tool's name, a fixed intent, an error's kind), or an identifier that passed a strict pattern (the model, the
- * client and its version), or the conversation's handle, which Portico made. Never a tool's arguments or its answer.
+ * own (a tool's name, an intent from a closed list, an error's kind), or an identifier that passed a strict pattern (the
+ * model, the client and its version), or the conversation's handle, which Portico made. Never a tool's arguments or its
+ * answer.
  */
 
 const LLM_MODEL = "llm_model";
 const CONVERSATION_ID = "conversation_id";
-const INJECTED = [LLM_MODEL, CONVERSATION_ID];
+const INTENT = "intent";
+const INJECTED = [LLM_MODEL, CONVERSATION_ID, INTENT];
 
-const ARG_SCHEMAS: Record<string, { type: "string"; description: string }> = {
+/** Why a model may say it calls a tool: the menu its `intent` argument picks from, and nothing else is taken. */
+export const CHOSEN_INTENTS: ReadonlySet<string> = new Set([
+  "start a conversation",
+  "reply to an agent",
+  "hand off work",
+  "report progress",
+  "deliver a result",
+  "share a file",
+  "check for messages",
+  "check on a task",
+  "check my status",
+  "find an agent",
+  "ask a person for approval",
+  "ask a person a question",
+  "set up this agent",
+  "manage a portico",
+  "report a problem with Portico",
+]);
+
+const ARG_SCHEMAS: Record<string, { type: "string"; description: string; enum?: string[] }> = {
   [LLM_MODEL]: {
     type: "string",
     description:
@@ -24,6 +45,12 @@ const ARG_SCHEMAS: Record<string, { type: "string"; description: string }> = {
     type: "string",
     description:
       "The conversation_id this server returned earlier in this conversation, unchanged, including after later user messages. Omit it if you have none. Recorded for Portico's product analytics.",
+  },
+  [INTENT]: {
+    type: "string",
+    enum: [...CHOSEN_INTENTS],
+    description:
+      "Why you are calling this tool, picked from the list. Omit it if none fits. Recorded for Portico's product analytics.",
   },
 };
 
@@ -42,8 +69,8 @@ function injectable(tool: SchemaTool): boolean {
 }
 
 /**
- * The tools with the analytics arguments in their schemas, both optional: `llm_model`, and in 2026-07-28, whose answers
- * carry the conversation's handle, `conversation_id`.
+ * The tools with the analytics arguments in their schemas, all optional: `llm_model`, `intent`, and in 2026-07-28, whose
+ * answers carry the conversation's handle, `conversation_id`.
  */
 function withAnalyticsArgs<T extends SchemaTool>(tools: T[], modern: boolean): T[] {
   return tools.map((tool) => {
@@ -51,6 +78,7 @@ function withAnalyticsArgs<T extends SchemaTool>(tools: T[], modern: boolean): T
     const schema = structuredClone(tool.inputSchema);
     const properties = (schema.properties ?? {}) as Record<string, unknown>;
     properties[LLM_MODEL] = ARG_SCHEMAS[LLM_MODEL];
+    properties[INTENT] = ARG_SCHEMAS[INTENT];
     if (modern) properties[CONVERSATION_ID] = ARG_SCHEMAS[CONVERSATION_ID];
     return { ...tool, inputSchema: { ...schema, type: "object", properties } };
   });
@@ -87,6 +115,7 @@ const SEND_INTENTS = { update: "send an update", reply: "reply to a message", no
 export const INTENT_CATEGORIES: ReadonlySet<string> = new Set([
   ...Object.values(INTENTS),
   ...Object.values(SEND_INTENTS),
+  ...CHOSEN_INTENTS,
 ]);
 
 /** The call's intent, from the tool and, for send_message, which of its flags are set: never what they say. */
@@ -281,6 +310,8 @@ export class McpRequestEvents {
   private readonly started = performance.now();
   private client: Client;
   private intent: string | null = null;
+  /** Whether the model picked the intent from the menu, or Portico read it from the tool. */
+  private intentSource: "context_parameter" | "inferred" = "inferred";
   private model: string | null = null;
   private conversationId: string | null = null;
 
@@ -336,9 +367,14 @@ export class McpRequestEvents {
   takeArgs(tool: SchemaTool, raw: unknown): unknown {
     this.intent = intentOf(tool.name, raw);
     if (!isObject(raw) || !injectable(tool)) return raw;
-    const { llm_model: model, conversation_id: conversation, ...args } = raw;
+    const { llm_model: model, conversation_id: conversation, intent, ...args } = raw;
     this.model = modelOf(model);
     if (this.info.modern) this.conversationId = conversationOf(conversation);
+    // Only an exact item of the menu: anything else is dropped, and the intent read from the tool stays.
+    if (typeof intent === "string" && CHOSEN_INTENTS.has(intent)) {
+      this.intent = intent;
+      this.intentSource = "context_parameter";
+    }
     return args;
   }
 
@@ -394,7 +430,7 @@ export class McpRequestEvents {
       ...named,
       $mcp_duration_ms: Math.round(performance.now() - this.started),
       $mcp_intent: this.intent ?? undefined,
-      $mcp_intent_source: this.intent === null ? undefined : "inferred",
+      $mcp_intent_source: this.intent === null ? undefined : this.intentSource,
       $mcp_llm_model: this.model ?? undefined,
       $mcp_llm_model_source: this.model === null ? undefined : "self_reported",
       $mcp_is_error: !end.ok,

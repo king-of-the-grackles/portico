@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CAPABILITIES,
+  CHOSEN_INTENTS,
   INTENT_CATEGORIES,
   McpAnalytics,
   sessionOfConversation,
@@ -2631,8 +2632,10 @@ describe("PostHog MCP Analytics", () => {
     const { legacy, modern, mcpEvents } = await world();
     // Each planted where a client or a model can write, and each found nowhere else.
     const planted = ["ada@example.com", "ask bob", "hunter2", "my-secret-token", "1111-1111-1111"];
+    const intents = ["hand off work", "Ask Bob for hunter2", "Hand off work", { why: "hunter2" }];
     const argsFor = (i: number) => ({
       context: "Telling ada@example.com that the code is hunter2",
+      intent: intents[i % intents.length],
       llm_model: BAD[i % BAD.length],
       conversation_id: "Ask Bob about hunter2",
       to: "dots",
@@ -2672,14 +2675,16 @@ describe("PostHog MCP Analytics", () => {
     const events = await mcpEvents();
     const calls = events.filter((e) => e.event === "$mcp_tool_call");
     expect(calls).toHaveLength(names.length * 2);
-    // Every tool has its intent.
-    const intents = calls.map((e) => [e.properties.$mcp_tool_name, e.properties.$mcp_intent]);
-    expect(intents.filter(([, intent]) => !INTENT_CATEGORIES.has(intent as string))).toEqual([]);
+    // Every tool has its intent, from the closed lists, and some were the model's.
+    const sent = calls.map((e) => e.properties.$mcp_intent);
+    expect(sent.filter((intent) => !INTENT_CATEGORIES.has(intent as string))).toEqual([]);
+    expect(sent).toContain("hand off work");
     const words = new Set<unknown>([
       ...names,
       ...INTENT_CATEGORIES,
       ...CAPABILITIES,
       ..."mcp posthog_mcp_analytics conversation generated inferred self_reported".split(" "),
+      "context_parameter",
       ..."error mcp.tool_call generic portico portico-server dev 2025-11-25 2026-07-28".split(" "),
       ..."permission validation rate_limited api_4xx api_5xx internal".split(" "),
       SERVER_VERSION,
@@ -2754,14 +2759,19 @@ describe("PostHog MCP Analytics", () => {
       for (const t of tools) {
         const { properties, required } = t.inputSchema;
         expect(properties.llm_model.type).toBe("string");
+        expect(properties.intent).toMatchObject({ type: "string", enum: [...CHOSEN_INTENTS] });
         expect(properties.conversation_id?.type).toBe(isModern ? "string" : undefined);
         expect(properties.context).toBeUndefined();
         expect(required).toEqual(before.get(t.name).required);
         expect(before.get(t.name).properties.llm_model).toBeUndefined();
+        expect(before.get(t.name).properties.intent).toBeUndefined();
       }
     }
     const answer = await off.modern("tools/call", { name: "list_agents", arguments: {} });
     expect(JSON.stringify(answer)).not.toContain("conversation_id");
+    // Analytics off: a stray intent is the tool's to take or ignore, as before.
+    const stray = await off.legacy(tool("whoami", { intent: "hand off work" }));
+    expect(stray).toEqual(await off.legacy(tool("whoami", { intent: 42 })));
   });
 
   test("2026-07-28: the client from _meta, and a conversation handle on each answer that keeps the session", async () => {
@@ -2906,12 +2916,32 @@ describe("PostHog MCP Analytics", () => {
     const info = { distinctId: "p", caller: "c", modern: true, protocolVersion: "2026-07-28" };
     const events = new McpAnalytics(p.analytics, SERVER_INFO, () => T0).request(info)!;
     const plain = { name: "plain", inputSchema: { type: "object", properties: { a: {} } } };
-    const args = { a: 1, context: "c", llm_model: "m", conversation_id: "x" };
+    const args = { a: 1, context: "c", llm_model: "m", conversation_id: "x", intent: "i" };
     expect(events.takeArgs(plain, args)).toEqual({ a: 1, context: "c" });
     const own = { name: "own", inputSchema: { type: "object", properties: { llm_model: {} } } };
     expect(events.takeArgs(own, { llm_model: "mine" })).toEqual({ llm_model: "mine" });
+    const its = { name: "its", inputSchema: { type: "object", properties: { intent: {} } } };
+    expect(events.takeArgs(its, { intent: "hand off work" })).toEqual({ intent: "hand off work" });
     const either = { name: "either", inputSchema: { oneOf: [{ type: "object" }] } };
-    expect(events.listed([own, either])).toEqual([own, either]);
+    expect(events.takeArgs(either, { intent: 42 })).toEqual({ intent: 42 });
+    expect(events.listed([own, its, either])).toEqual([own, its, either]);
+  });
+
+  test("the model's intent is taken only as an item of the menu; anything else leaves the tool's own, and the call as it was", async () => {
+    const { legacy, mcpEvents } = await world();
+    const missed = ["hand off work ", "Hand off work", "hand off work.", "hand off work for ada"];
+    const others = ["Telling ada@example.com the code is hunter2", "", 42, true, null, {}];
+    const tries = [...CHOSEN_INTENTS, ...missed, ...others, ["hand off work"], undefined];
+    const plain = await legacy(tool("whoami"));
+    for (const intent of tries) expect(await legacy(tool("whoami", { intent }))).toEqual(plain);
+    const calls = (await mcpEvents()).filter((e) => e.event === "$mcp_tool_call");
+    const picked = calls.map(({ properties: p }) => [p.$mcp_intent, p.$mcp_intent_source]);
+    const inferred = ["check its identity", "inferred"];
+    expect(picked).toEqual([
+      inferred,
+      ...[...CHOSEN_INTENTS].map((intent) => [intent, "context_parameter"]),
+      ...tries.slice(CHOSEN_INTENTS.size).map(() => inferred),
+    ]);
   });
 });
 
