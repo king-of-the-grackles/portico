@@ -190,10 +190,15 @@ export class Analytics {
     this.queueEvent(
       event,
       distinctId,
-      properties,
+      clean(properties),
       Object.keys(kept).length > 0 ? { $set_once: kept } : {},
       others,
     );
+  }
+
+  /** Queues an event of PostHog MCP Analytics, shaped as PostHog names it, at `at`, when the request came in. */
+  captureMcp(event: string, distinctId: string, props: Record<string, unknown>, at: Date): void {
+    this.queueEvent(event, distinctId, cleanMcp(props), {}, {}, at);
   }
 
   /**
@@ -210,7 +215,7 @@ export class Analytics {
     this.queueEvent(
       "$identify",
       personId,
-      properties,
+      clean(properties),
       email === null ? { $unset: ["email"] } : { $set: { email } },
     );
   }
@@ -231,19 +236,19 @@ export class Analytics {
     void this.flush();
   }
 
-  /** Queues an event with its plain properties cleaned, plus what it changes on the person, as PostHog reads it. */
+  /** Queues an event with its properties already cleaned, plus what it changes on the person, as PostHog reads it. */
   private queueEvent(
     event: string,
     distinctId: string,
-    properties: AnalyticsProperties,
+    sent: Record<string, unknown>,
     person: { $set_once?: AnalyticsProperties; $set?: { email: string }; $unset?: ["email"] },
     others: OthersNamed = {},
+    at?: Date,
   ): void {
     if (!this.config) return;
     try {
       const out = this.leftOut();
       if (out.has(distinctId)) return;
-      const sent: Record<string, unknown> = clean(properties);
       for (const [key, personId] of Object.entries(others))
         if (key in sent && out.has(personId)) sent[key] = null;
       Object.assign(sent, person);
@@ -256,7 +261,7 @@ export class Analytics {
       const queued: Queued = {
         event,
         distinct_id: distinctId,
-        timestamp: this.now().toISOString(),
+        timestamp: (at ?? this.now()).toISOString(),
         properties: sent,
       };
       if (Object.keys(others).length > 0) this.othersOf.set(queued, others);
@@ -441,3 +446,26 @@ function clean(properties: AnalyticsProperties): Record<string, string | number 
   }
   return out;
 }
+
+/** The properties of an MCP Analytics event: plain values, lists of strings, and `$exception_list`. */
+function cleanMcp(properties: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(properties)) {
+    if (typeof value === "string") out[key] = value.slice(0, STRING_MAX);
+    else if (typeof value === "boolean" || value === null) out[key] = value;
+    else if (typeof value === "number" && Number.isFinite(value)) out[key] = value;
+    else if (key === "$exception_list" && Array.isArray(value))
+      out[key] = value.flatMap((part) => {
+        const { type, value: text } = isObjectLike(part) ? part : {};
+        if (typeof type !== "string" || typeof text !== "string") return [];
+        return [{ type: type.slice(0, STRING_MAX), value: text.slice(0, STRING_MAX), mechanism }];
+      });
+    else if (Array.isArray(value) && value.every((item) => typeof item === "string"))
+      out[key] = value.map((item) => item.slice(0, STRING_MAX));
+  }
+  return out;
+}
+
+const mechanism = { type: "generic", handled: true };
+const isObjectLike = (part: unknown): part is Record<string, unknown> =>
+  typeof part === "object" && part !== null;

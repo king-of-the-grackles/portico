@@ -19,6 +19,7 @@ import { clip, errorName, log } from "../log";
 import { bearer, KEY_REPLACED, type Resolver, signedIn, unauthorized } from "./auth";
 import { type JsonRpcId, type JsonRpcRequest, parseRequest, rpcError, rpcResult } from "./jsonrpc";
 import { jsonBodyLimit } from "./limits";
+import { McpAnalytics, type McpRequestEvents } from "./mcp-analytics";
 import { getAgentTask, listAgentTasks, taskToAskAbout, TASK_FILTERS } from "./tasks";
 import {
   declaresTasks,
@@ -65,6 +66,7 @@ export const SERVER_VERSION = "0.4.0";
 const META_VERSION = "io.modelcontextprotocol/protocolVersion";
 const META_CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
 const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
+const META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
 /** The events extension (SEP-3415). ChatGPT reads the older top-level `events` capability, so both are advertised. */
 export const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
 /** MCP Apps: a host that knows the extension draws the status card (cards.ts) from portico_status's answer. */
@@ -797,6 +799,8 @@ interface Call {
   tasks?: McpTasks | null;
   /** Set by send_message when the answer is a task handle instead of the usual result. */
   task?: Record<string, unknown> | null;
+  /** PostHog MCP Analytics for the request: null while analytics is off. */
+  mcp?: McpRequestEvents | null;
 }
 
 interface ClientInfo {
@@ -1103,6 +1107,7 @@ async function handle(deps: McpDeps, all: Tool[], agent: Agent, req: JsonRpcRequ
       const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requested)
         ? requested
         : SUPPORTED_PROTOCOL_VERSIONS[0]!;
+      call.mcp?.initialized(params, protocolVersion);
       return rpcResult(id, {
         protocolVersion,
         capabilities: LEGACY_CAPABILITIES,
@@ -1113,7 +1118,7 @@ async function handle(deps: McpDeps, all: Tool[], agent: Agent, req: JsonRpcRequ
     case "ping":
       return rpcResult(id, {});
     case "tools/list":
-      return rpcResult(id, { tools });
+      return rpcResult(id, { tools: call.mcp ? call.mcp.listed(tools) : tools });
     case "tools/call": {
       const name = params.name;
       const started = performance.now();
@@ -1138,9 +1143,13 @@ async function handle(deps: McpDeps, all: Tool[], agent: Agent, req: JsonRpcRequ
       if (typeof name !== "string" || !tools.some((tool) => tool.name === name)) {
         // Never the name as sent: a name Portico doesn't know is whatever the client typed.
         called("unknown", "error", "unknown_tool");
+        call.mcp?.unknownTool();
         return rpcError(id, -32602, "Unknown tool.");
       }
-      const args = (params.arguments ?? {}) as Record<string, unknown>;
+      const tool = tools.find((one) => one.name === name)!;
+      // The analytics arguments are taken out before the tool sees its arguments.
+      const raw = params.arguments ?? {};
+      const args = (call.mcp ? call.mcp.takeArgs(tool, raw) : raw) as Record<string, unknown>;
       let content: TextContent;
       let structured: { structuredContent?: StatusCard } = {};
       let isError = false;
@@ -1154,27 +1163,40 @@ async function handle(deps: McpDeps, all: Tool[], agent: Agent, req: JsonRpcRequ
         // The caller's credential stopped working during the call: the route's 401, not a tool's error.
         if (err instanceof PorticoError && err.code === "unauthorized") throw new SignedOut();
         if (!(err instanceof PorticoError)) {
-          if (!(err instanceof SignedOut)) called(name, "error", "internal");
+          if (!(err instanceof SignedOut)) {
+            called(name, "error", "internal");
+            call.mcp?.called(name, { ok: false, error: err });
+          }
           throw err;
         }
         called(name, err.code === "rate_limited" ? "rate_limited" : "error", err.code);
+        call.mcp?.called(name, { ok: false, error: err });
         content = [{ type: "text", text: `${err.code}: ${err.message}` }];
         isError = true;
       }
-      if (!isError) called(name, call.held ? "held" : "success");
-      if (call.task) return rpcResult(id, call.task);
+      if (!isError) {
+        called(name, call.held ? "held" : "success");
+        call.mcp?.called(name, { ok: true });
+      }
+      if (call.task) {
+        call.mcp?.taskOpened(call.task);
+        return rpcResult(id, call.task);
+      }
       return rpcResult(id, {
-        content: [...content, ...unreadLine(deps, agent, name)],
+        content: [...content, ...unreadLine(deps, agent, name), ...(call.mcp?.handle() ?? [])],
         ...structured,
         isError,
       });
     }
     case "tasks/get":
     case "tasks/update":
-    case "tasks/cancel":
-      return call.tasks
-        ? call.tasks.serve(agent, req.method, id, params)
-        : missingTasksCapability(id);
+    case "tasks/cancel": {
+      if (!call.tasks) return missingTasksCapability(id);
+      const answer = await call.tasks.serve(agent, req.method, id, params);
+      return call.mcp && req.method === "tasks/get"
+        ? call.mcp.polled(params.taskId, answer)
+        : answer;
+    }
     case "resources/list":
       return rpcResult(id, { resources: [CARD_RESOURCE] });
     case "resources/templates/list":
@@ -1303,8 +1325,11 @@ async function handleModern(
     // Gone from 2026-07-28, but answered for clients that still check the server is there.
     case "ping":
       return complete({});
-    case "tools/list":
-      return complete({ tools: toolsFor(agent, tools), ttlMs: HOUR_MS, cacheScope: "public" });
+    case "tools/list": {
+      const offered = toolsFor(agent, tools);
+      const listed = call.mcp ? call.mcp.listed(offered) : offered;
+      return complete({ tools: listed, ttlMs: HOUR_MS, cacheScope: "public" });
+    }
     case "tools/call":
     case "tasks/get":
     case "tasks/update":
@@ -1419,6 +1444,8 @@ export function mcpRoutes(deps: McpDeps): Hono {
   // finds the name here. In memory and bounded: after a restart, or beyond the bound, the User-Agent header stands in.
   const clients = new Map<string, ClientInfo>();
   const mcpTasks = new McpTasks(deps);
+  const server = { name: "portico", version: SERVER_VERSION };
+  const mcpAnalytics = deps.analytics ? new McpAnalytics(deps.analytics, server, deps.now) : null;
 
   mcp.get("/", (c) =>
     c.json(
@@ -1512,6 +1539,20 @@ export function mcpRoutes(deps: McpDeps): Hono {
       runId,
       tasks: declaresTasks(req.params) ? mcpTasks : null,
     };
+    const meta = (req.params as { _meta?: Record<string, unknown> } | undefined)?._meta;
+    const header = c.req.header("mcp-protocol-version") ?? "";
+    const legacyVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(header) ? header : null;
+    call.mcp = mcpAnalytics?.request({
+      distinctId: agent.ownerId,
+      caller: runId ?? agent.id,
+      modern: era.kind === "modern",
+      protocolVersion: era.kind === "modern" ? MODERN_PROTOCOL_VERSION : legacyVersion,
+      clientInfo: era.kind === "modern" ? meta?.[META_CLIENT_INFO] : undefined,
+      clientCapabilities: era.kind === "modern" ? era.clientCapabilities : undefined,
+      fallbackClient: call.client,
+      userAgent: c.req.header("user-agent"),
+      vendorClient: c.req.header("x-anthropic-client"),
+    });
     try {
       if (era.kind === "modern") {
         const answer = await handleModern(deps, tools, agent, req, call, era.clientCapabilities);
