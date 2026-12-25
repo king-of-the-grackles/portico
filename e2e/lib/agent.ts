@@ -55,6 +55,20 @@ export async function startJoin(name: string, shareLink?: string, client = "othe
   return body;
 }
 
+/** POST /api/join with `claim: true`: an app agent that finishes its own join after Allow, with no code to hand in. */
+export async function startClaimJoin(name: string, client = "other"): Promise<Join> {
+  const { status, body } = await http("POST", "/api/join", {
+    body: { kind: "agent", name, client, claim: true },
+  });
+  if (status !== 201) throw new ApiError(status, body, "POST /api/join (claim)");
+  return body;
+}
+
+/** POST /api/join/:id/token: a claim join's asker collects its token with its poll secret. `{ status, body }`, never throws. */
+export function collectJoinToken(join: Join) {
+  return http("POST", `/api/join/${join.id}/token`, { token: join.poll_secret });
+}
+
 /** GET /api/join/:id with the poll secret: the status and nothing else (pending, allowed, approved, denied, expired). */
 export async function joinStatus(join: Join): Promise<any> {
   const { status, body } = await http("GET", `/api/join/${join.id}`, { token: join.poll_secret });

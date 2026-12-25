@@ -137,6 +137,16 @@ ${GO_HOME}`,
 ${next}</div>`,
       });
     }
+    if (request.status === "expired" && request.detail.claim && request.decidedBy !== null) {
+      // A claim join the person allowed whose agent never came for its token: nothing joined.
+      const name = request.name ?? "The agent";
+      return narrowPage(c, {
+        title: JOIN_WORDS.notConnected(name),
+        status: 410,
+        styles: ["onboarding.css"],
+        main: html`<div class="ask one-box"><h1>${JOIN_WORDS.notConnected(name)}</h1><p>${JOIN_WORDS.notConnectedBody(name)}</p>${GO_HOME}</div>`,
+      });
+    }
     if (request.status === "expired") {
       return narrowPage(c, {
         title: "This request ran out",
@@ -366,6 +376,23 @@ ${GO_HOME}`,
     });
   };
 
+  /**
+   * A claim join the person allowed: no code to show. The agent that asked collects its token itself, and
+   * code-wait.js shows the next page once it has, or once the request ran out. Nothing here to take back.
+   */
+  const connecting = (c: Context<PersonEnv>, view: ConsentView) => {
+    const name = view.request.name ?? "the agent";
+    c.header("Cache-Control", "no-store");
+    return narrowPage(c, {
+      title: JOIN_WORDS.connecting(name),
+      referrer: "no-referrer",
+      scripts: ["code-wait.js"],
+      styles: ["onboarding.css"],
+      main: html`<div class="ask one-box"><h1>${JOIN_WORDS.connecting(name)}</h1>
+<p class="code-wait"><span class="dot-wait" aria-hidden="true"></span>${JOIN_WORDS.connectingLine(name)}</p></div>`,
+    });
+  };
+
   route.get("/c/:id", (c) => {
     const id = c.req.param("id");
     const back = `/c/${encodeURIComponent(id)}`;
@@ -377,7 +404,8 @@ ${GO_HOME}`,
     const { request } = view;
     const removing = c.req.query("remove") !== undefined ? removePage(c, me, view) : null;
     if (removing) return removing;
-    if (request.status === "allowed") return showCode(c, view);
+    if (request.status === "allowed")
+      return request.detail.claim ? connecting(c, view) : showCode(c, view);
     if (request.status !== "pending") return answered(c, me, view);
     if (isJoin(request.kind)) core.consents.opened(request.id);
     const words = consentWords(
@@ -415,7 +443,7 @@ ${
     ? html`<li>Only something that holds the token of ${what} can ask for a new key for it. The name is the one already on your account.</li>
 <li>After Allow you get a 4-digit code. The new key counts only once that code is entered where this request started.</li>`
     : html`<li>Anyone can start a request like this. ${request.name === null ? "The app is" : request.agentKind ? "The name and app are" : "The name is"} what the request said.</li>
-<li>After Allow you get a 4-digit code. Whoever has the code gets ${what} on your account.</li>`
+${request.detail.claim ? html`<li>${JOIN_WORDS.claimDetail(request.name ?? "the agent")}</li>` : html`<li>After Allow you get a 4-digit code. Whoever has the code gets ${what} on your account.</li>`}`
 }
 <li>Expires ${expiresIn(request.expiresAt, core.now())}.</li>
 </ul>
