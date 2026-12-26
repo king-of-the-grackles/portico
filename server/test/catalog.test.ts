@@ -154,7 +154,7 @@ describe("machine-readable descriptions of what is here", () => {
     }
   });
 
-  test("auth.md names the two real ways to a credential, and claims no registration protocol", async () => {
+  test("auth.md names the real ways to a credential, and claims no registration protocol", async () => {
     const p = makePortico();
     const res = await p.app.request("/auth.md");
     expect(res.status).toBe(200);
@@ -186,6 +186,25 @@ describe("machine-readable descriptions of what is here", () => {
       expect.arrayContaining(["id", "link", "poll_secret", "expires_at", "show"]),
     );
     expect(await (await p.app.request("/robots.txt")).text()).toContain("Allow: /auth.md\n");
+    // The claim link is a third way in, and still one that needs the person's Allow.
+    expect(text).toContain("\n### 1a. Join with a claim link\n");
+    expect(text).toContain(`POST ${PUBLIC_URL}/api/join/<id>/token`);
+    expect(text).toContain("\n## Not supported\n\nEvery way in needs the person's Allow.");
+    const claimed = await p.app.request("/api/join", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "agent", name: "ledger", client: "muse", claim: true }),
+    });
+    const claim = (await claimed.json()) as { id: string; poll_secret: string };
+    expect(Object.keys(claim)).toEqual(
+      expect.arrayContaining(["id", "link", "poll_secret", "expires_at", "interval", "show"]),
+    );
+    const check = await p.app.request(`/api/join/${claim.id}/token`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${claim.poll_secret}` },
+    });
+    expect(check.status).toBe(428);
+    expect(await check.json()).toEqual({ status: "pending" });
   });
 
   test("the OAuth documents and the MCP endpoint answer as before", async () => {

@@ -226,6 +226,38 @@ describe("/join", () => {
     expect(copyProblems(visibleCopy(html))).toEqual([]);
   });
 
+  test("an app agent asks with a claim link first, and joining with a code stays as the other way", async () => {
+    const p = makePortico();
+    const html = await (await p.app.request("/join")).text();
+    const at = (s: string) => {
+      const i = html.indexOf(s);
+      expect({ s, found: i >= 0 }).toEqual({ s, found: true });
+      return i;
+    };
+    const order = [
+      at('"client": "muse", "claim": true}'),
+      at(`curl -sS -X POST ${PUBLIC_URL}/api/join/&lt;id&gt;/token `),
+      at("<strong>Or, with a code.</strong>"),
+      at(`curl -sS -X POST ${PUBLIC_URL}/api/join/&lt;id&gt;/code `),
+      at('<li id="wake">'),
+    ];
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    for (const answer of ["428", "429", "200", "403", "410", "409"])
+      expect(html).toContain(`<li><p>${answer} `);
+    expect(visibleCopy(html)).toContain("whoever chooses Allow on a claim link gets the agent");
+    // The page's call answers with the fields the page names.
+    const asked = await p.app.request("/api/join", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "agent", name: "scout", client: "muse", claim: true }),
+    });
+    expect(asked.status).toBe(201);
+    const answer = (await asked.json()) as Record<string, unknown>;
+    expect(Object.keys(answer).sort()).toEqual(
+      ["expires_at", "id", "interval", "link", "poll_secret", "show"].sort(),
+    );
+  });
+
   test("the steps tell an agent to give its own name, never the app's", async () => {
     const p = makePortico();
     await addOwner(p);

@@ -139,7 +139,10 @@ describe("a public page as Markdown", () => {
       "\n## Claude Code\n\n1. Install the Portico plugin. Needs [Bun](https://bun.sh) on the PATH.\n\n   ```\n   claude plugin marketplace add",
     );
     expect(text).toContain(
-      `curl -sS -X POST ${PUBLIC_URL}/api/join \\\n     -H 'content-type: application/json' \\\n     -d '{"kind": "agent", "name": "scout", "client": "muse"}'`,
+      `curl -sS -X POST ${PUBLIC_URL}/api/join \\\n     -H 'content-type: application/json' \\\n     -d '{"kind": "agent", "name": "scout", "client": "muse", "claim": true}'`,
+    );
+    expect(text).toContain(
+      `curl -sS -X POST ${PUBLIC_URL}/api/join/<id>/token \\\n     -H 'authorization: Bearer <poll_secret>'`,
     );
     expect(text).toContain("chooses **Allow**");
     expect(text).toContain("join --code <the 4 digits>");
